@@ -589,7 +589,7 @@ const initiateSignup = async (
   input: SignupInput,
   role: 'DRIVER' | 'FLEET_MANAGER' = 'DRIVER',
 ): Promise<{
-  signupSessionId: string;
+  authSessionId: string;
   channel: 'EMAIL';
   maskedTarget: string;
   expiresIn: number;
@@ -617,7 +617,7 @@ const initiateSignup = async (
   const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
   const rawOtp = crypto.randomInt(100000, 1000000).toString();
   const codeHash = hashSha256(rawOtp);
-  const signupSessionId = crypto.randomUUID();
+  const authSessionId = crypto.randomUUID();
 
   const now = Date.now();
   const expiresAt = now + config.otp.expiresInSeconds * 1000;
@@ -639,13 +639,13 @@ const initiateSignup = async (
     lastSentAt: now,
   };
 
-  const redisKey = `signup:session:${signupSessionId}`;
+  const redisKey = `auth:session:${authSessionId}`;
   await redis.set(redisKey, JSON.stringify(sessionData), 'EX', config.otp.signupSessionTtlSeconds);
 
   await dispatchOtp(channel, rawOtp, email ?? null);
 
   return {
-    signupSessionId,
+    authSessionId,
     channel,
     maskedTarget: maskTarget(channel, email),
     expiresIn: config.otp.expiresInSeconds,
@@ -669,13 +669,13 @@ const assertSessionContact = (
 const resendSignupOtp = async (
   input: ResendOtpInput,
 ): Promise<{
-  signupSessionId: string;
-  channel: 'EMAIL';
+  authSessionId: string;
+  channel: 'EMAIL' | 'PHONE';
   maskedTarget: string;
   expiresIn: number;
 }> => {
-  const redisKey = `signup:session:${input.signupSessionId}`;
-  const attemptsKey = `signup:otp:attempts:${input.signupSessionId}`;
+  const redisKey = `auth:session:${input.authSessionId}`;
+  const attemptsKey = `auth:otp:attempts:${input.authSessionId}`;
   const rawData = await redis.get(redisKey);
 
   if (!rawData) {
@@ -729,7 +729,7 @@ const resendSignupOtp = async (
   );
 
   return {
-    signupSessionId: input.signupSessionId,
+    authSessionId: input.authSessionId,
     channel: targetChannel as 'EMAIL',
     maskedTarget: maskTarget(targetChannel, session.payload.email, session.payload.contactNumber),
     expiresIn: config.otp.expiresInSeconds,
@@ -740,8 +740,8 @@ const verifySignupOtp = async (
   input: VerifyOtpInput,
   clientInfo: ClientInfo,
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
-  const redisKey = `signup:session:${input.signupSessionId}`;
-  const attemptsKey = `signup:otp:attempts:${input.signupSessionId}`;
+  const redisKey = `auth:session:${input.authSessionId}`;
+  const attemptsKey = `auth:otp:attempts:${input.authSessionId}`;
   const rawData = await redis.get(redisKey);
 
   if (!rawData) {
@@ -791,7 +791,7 @@ const verifySignupOtp = async (
           firstName: null,
           lastName: null,
           role: session.payload.role || 'DRIVER',
-          status: 'ACTIVE',
+          status: 'PENDING_VERIFICATION',
           referralCode: ownReferralCode,
           referrerId: session.payload.referrerId,
           isEmailVerified: session.otp.channel === 'EMAIL',
@@ -894,9 +894,6 @@ const login = async (
   }
   if (user.status === 'DEACTIVATED') {
     throw new ForbiddenError('Your account has been deactivated.');
-  }
-  if (user.status === 'PENDING_VERIFICATION') {
-    throw new ForbiddenError('Account verification is pending.');
   }
 
   return issueSessionAndTokens(user, Boolean(input.rememberMe), clientInfo);
@@ -1068,9 +1065,6 @@ const handleSocialAuth = async (
     if (user.status === 'DEACTIVATED') {
       throw new ForbiddenError('Your account has been deactivated.');
     }
-    if (user.status === 'PENDING_VERIFICATION') {
-      throw new ForbiddenError('Account verification is pending.');
-    }
 
     return issueSessionAndTokens(user, rememberMe, clientInfo);
   }
@@ -1089,10 +1083,7 @@ const handleSocialAuth = async (
     });
 
     if (existingUserByEmail) {
-      if (
-        existingUserByEmail.role !== 'CUSTOMER' ||
-        existingUserByEmail.status === 'PENDING_VERIFICATION'
-      ) {
+      if (existingUserByEmail.role !== 'CUSTOMER') {
         throw new ForbiddenError('Social login is not allowed for this account.');
       }
 

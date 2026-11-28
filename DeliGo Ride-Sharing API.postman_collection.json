@@ -88,7 +88,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"email\": \"{{existingCustomerEmail}}\"\n}",
+                  "raw": "{\n  \"email\": \"{{email}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -96,15 +96,14 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/customer/otp/request",
+                  "raw": "{{baseUrl}}/auth/customer/request-otp",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
                     "customer",
-                    "otp",
-                    "request"
+                    "request-otp"
                   ]
                 },
                 "description": "Public POST /auth/customer/otp/request। আগে থেকে থাকা CUSTOMER account-এর email দিন; নতুন/পুরোনো account flow server contact দেখে নির্ধারণ করে। Body-তে email এবং optional referralCode। 200 response data: authSessionId, channel, maskedTarget, expiresIn—isNewUser field নেই।"
@@ -137,7 +136,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{existingCustomerEmail}}\",\n  \"otp\": \"{{otp}}\"\n}",
+                  "raw": "{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{email}}\",\n  \"otp\": \"{{otp}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -145,15 +144,14 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/customer/otp/verify",
+                  "raw": "{{baseUrl}}/auth/customer/verify-otp",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
                     "customer",
-                    "otp",
-                    "verify"
+                    "verify-otp"
                   ]
                 },
                 "description": "Public POST /auth/customer/otp/verify। existing customer login; আগের OTP request-এর authSessionId, একই email ও ছয়-সংখ্যার otp দিন। পুরোনো account-এ 200, নতুন account-এ 201। data-তে user, tokens (refreshToken-সহ) ও isNewUser থাকে; এই endpoint cookie সেট করে না।"
@@ -186,7 +184,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"contactNumber\": \"{{existingCustomerContactNumber}}\"\n}",
+                  "raw": "{\n  \"contactNumber\": \"{{contactNumber}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -194,15 +192,14 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/customer/otp/request",
+                  "raw": "{{baseUrl}}/auth/customer/request-otp",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
                     "customer",
-                    "otp",
-                    "request"
+                    "request-otp"
                   ]
                 },
                 "description": "Public POST /auth/customer/otp/request। আগে থেকে থাকা CUSTOMER account-এর Portuguese contactNumber দিন; নতুন/পুরোনো account flow server contact দেখে নির্ধারণ করে। Body-তে Portuguese contactNumber এবং optional referralCode। 200 response data: authSessionId, channel, maskedTarget, expiresIn—isNewUser field নেই।"
@@ -243,18 +240,93 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/customer/otp/verify",
+                  "raw": "{{baseUrl}}/auth/customer/verify-otp",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
                     "customer",
-                    "otp",
-                    "verify"
+                    "verify-otp"
                   ]
                 },
                 "description": "Public POST /auth/customer/otp/verify। existing customer login; আগের OTP request-এর authSessionId, একই Portuguese contactNumber ও ছয়-সংখ্যার otp দিন। পুরোনো account-এ 200, নতুন account-এ 201। data-তে user, tokens (refreshToken-সহ) ও isNewUser থাকে; এই endpoint cookie সেট করে না।"
+              },
+              "response": []
+            },
+            {
+              "name": "Resend otp (Email)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "x-client-platform",
+                    "value": "mobile",
+                    "description": "Mobile apps receive refreshToken in the JSON body as well as the cookie"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{email}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/customer/resend-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "customer",
+                    "resend-otp"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Resend otp (SMS)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "x-client-platform",
+                    "value": "mobile",
+                    "description": "Mobile apps receive refreshToken in the JSON body as well as the cookie"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"contactNumber\": \"{{contactNumber}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/customer/resend-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "customer",
+                    "resend-otp"
+                  ]
+                }
               },
               "response": []
             }
@@ -298,15 +370,14 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/driver/signup/initiate",
+                  "raw": "{{baseUrl}}/auth/driver/signup",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
                     "driver",
-                    "signup",
-                    "initiate"
+                    "signup"
                   ]
                 },
                 "description": "Public POST /auth/driver/signup/initiate। Email-only signup; body-তে email, password এবং optional referralCode। 200 response-এর signupSessionId-টি Shared Signup OTP requests-এ ব্যবহার করুন।"
@@ -381,7 +452,7 @@
               "response": []
             },
             {
-              "name": "Request Password rest otp (Driver)",
+              "name": "Forget Password  otp (Driver) (Comment out)",
               "request": {
                 "method": "POST",
                 "header": [],
@@ -395,14 +466,14 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/driver/request-password-reset-otp",
+                  "raw": "{{baseUrl}}/auth/driver/forget-password",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
                     "driver",
-                    "request-password-reset-otp"
+                    "forget-password"
                   ]
                 }
               },
@@ -420,7 +491,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"signupSessionId\": \"{{signupSessionId}}\",\n    \"email\": \"{{email}}\",\n    \"otp\": \"{{otp}}\"\n}",
+                  "raw": "{\n    \"authSessionId\": \"{{authSessionId}}\",\n    \"email\": \"{{email}}\",\n    \"otp\": \"{{otp}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -428,13 +499,13 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/signup/verify-otp",
+                  "raw": "{{baseUrl}}/auth/driver/verify-otp",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
-                    "signup",
+                    "driver",
                     "verify-otp"
                   ]
                 }
@@ -442,7 +513,7 @@
               "response": []
             },
             {
-              "name": "Rest Password (Driver)",
+              "name": "Rest Password (Driver) (Comment out)",
               "request": {
                 "method": "POST",
                 "header": [
@@ -469,6 +540,34 @@
                     "auth",
                     "driver",
                     "reset-password"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Resend otp (Email)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{email}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/driver/resend-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "driver",
+                    "resend-otp"
                   ]
                 }
               },
@@ -514,15 +613,14 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/fleet-manager/signup/initiate",
+                  "raw": "{{baseUrl}}/auth/fleet-manager/signup",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
                     "fleet-manager",
-                    "signup",
-                    "initiate"
+                    "signup"
                   ]
                 },
                 "description": "Public POST /auth/fleet-manager/signup/initiate। Email-only body: email, password, optional referralCode। 200 response-এর signupSessionId-টি Shared Signup OTP requests-এ দিন."
@@ -578,7 +676,7 @@
               "response": []
             },
             {
-              "name": "Request Password rest otp (fleet-manager)",
+              "name": "Forget Password (fleet-manager) ( Comment out)",
               "request": {
                 "method": "POST",
                 "header": [],
@@ -612,7 +710,7 @@
                 "header": [],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n    \"signupSessionId\": \"{{signupSessionId}}\",\n    \"email\": \"{{email}}\",\n    \"otp\": \"{{otp}}\"\n}",
+                  "raw": "{\n    \"authSessionId\": \"{{authSessionId}}\",\n    \"email\": \"{{email}}\",\n    \"otp\": \"{{otp}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -620,13 +718,13 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/signup/verify-otp",
+                  "raw": "{{baseUrl}}/auth/fleet-manager/verify-otp",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "auth",
-                    "signup",
+                    "fleet-manager",
                     "verify-otp"
                   ]
                 }
@@ -634,7 +732,7 @@
               "response": []
             },
             {
-              "name": "Rest Password (fleet-manager)",
+              "name": "Rest Password (fleet-manager) ( Comment out)",
               "request": {
                 "method": "POST",
                 "header": [],
@@ -656,6 +754,34 @@
                     "auth",
                     "fleet-manager",
                     "reset-password"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Resend otp (Email)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{email}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/fleet-manager/resend-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "fleet-manager",
+                    "resend-otp"
                   ]
                 }
               },

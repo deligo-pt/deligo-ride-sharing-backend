@@ -106,15 +106,15 @@ export const EmailOnlySignupSchema = z.object({
 export type EmailOnlySignupInput = z.infer<typeof EmailOnlySignupSchema>;
 
 const ResendOtpSchema = z.object({
-  signupSessionId: z.string().uuid('Invalid signupSessionId format'),
-  email: emailSchema,
+  authSessionId: z.string().uuid('Invalid signupSessionId format'),
+  ...contactFields,
 });
 
 export type ResendOtpInput = z.infer<typeof ResendOtpSchema>;
 
 const VerifyOtpSchema = z.object({
   includeRefreshToken: z.boolean().optional(),
-  signupSessionId: z.string().uuid('Invalid signupSessionId format'),
+  authSessionId: z.string().uuid('Invalid signupSessionId format'),
   email: emailSchema,
   otp: z
     .string()
@@ -135,11 +135,11 @@ const LoginSchema = z
 
 export type LoginInput = z.infer<typeof LoginSchema>;
 
-const ResetPasswordRequestOtpSchema = z.object({
+const ForgetPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email('Invalid email address'),
 });
 
-export type ResetPasswordRequestOtpInput = z.infer<typeof ResetPasswordRequestOtpSchema>;
+export type ResetPasswordRequestOtpInput = z.infer<typeof ForgetPasswordSchema>;
 
 const ResetPasswordSchema = z.object({
   resetSessionId: z.string(),
@@ -227,7 +227,7 @@ export const AuthValidation = {
   resendOtp: { body: ResendOtpSchema },
   verifyOtp: { body: VerifyOtpSchema },
   login: { body: LoginSchema },
-  resetPasswordRequestOtp: { body: ResetPasswordRequestOtpSchema },
+  ForgetPassword: { body: ForgetPasswordSchema },
   resetPassword: { body: ResetPasswordSchema },
   googleLogin: { body: GoogleLoginSchema },
   facebookLogin: { body: FacebookLoginSchema },

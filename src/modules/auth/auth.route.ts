@@ -7,32 +7,27 @@ import { AuthValidation } from './auth.validation';
 
 const router: Router = Router();
 
+// CUSTOMER ENDPOINTS
+
 router.post(
-  '/customer/otp/request',
+  '/customer/request-otp',
   authRateLimiter,
   validateRequest(AuthValidation.CustomerAuthRequestSchema),
   AuthController.requestCustomerAuthOtp,
 );
 
 router.post(
-  '/customer/otp/verify',
+  '/customer/verify-otp',
   authRateLimiter,
   validateRequest(AuthValidation.CustomerAuthVerifySchema),
   AuthController.verifyCustomerAuthOtp,
 );
 
 router.post(
-  '/signup/resend-otp',
+  '/customer/resend-otp',
   authRateLimiter,
   validateRequest(AuthValidation.resendOtp),
   AuthController.resendOtp,
-);
-
-router.post(
-  '/signup/verify-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.verifyOtp),
-  AuthController.verifyOtp,
 );
 
 router.post(
@@ -58,6 +53,9 @@ router.post(
   validateRequest(AuthValidation.refreshToken),
   AuthController.refreshToken,
 );
+
+// UNIVERSAL
+
 router.post(
   '/logout',
   optionalAuthenticate,
@@ -65,12 +63,29 @@ router.post(
   AuthController.logout,
 );
 
+// DRIVER ENDPOINTS
+
 router.post(
-  '/driver/signup/initiate',
+  '/driver/signup',
   authRateLimiter,
   validateRequest(AuthValidation.emailOnlySignup),
   AuthController.driverInitiateSignup,
 );
+
+router.post(
+  '/driver/resend-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.resendOtp),
+  AuthController.resendOtp,
+);
+
+router.post(
+  '/driver/verify-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.verifyOtp),
+  AuthController.verifyOtp,
+);
+
 router.post(
   '/driver/login',
   authRateLimiter,
@@ -78,25 +93,41 @@ router.post(
   AuthController.driverLogin,
 );
 
-router.post(
-  '/driver/request-password-reset-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.resetPasswordRequestOtp),
-  AuthController.requestPasswordResetOtp,
-);
+// router.post(
+//   '/driver/forget-password',
+//   authRateLimiter,
+//   validateRequest(AuthValidation.ForgetPassword),
+//   AuthController.requestPasswordResetOtp,
+// );
+
+// router.post(
+//   '/driver/reset-password',
+//   authRateLimiter,
+//   validateRequest(AuthValidation.resetPassword),
+//   AuthController.resetPassword,
+// );
+
+// FLEET MANAGER ENDPOINTS
 
 router.post(
-  '/driver/reset-password',
-  authRateLimiter,
-  validateRequest(AuthValidation.resetPassword),
-  AuthController.resetPassword,
-);
-
-router.post(
-  '/fleet-manager/signup/initiate',
+  '/fleet-manager/signup',
   authRateLimiter,
   validateRequest(AuthValidation.emailOnlySignup),
   AuthController.fleetInitiateSignup,
+);
+
+router.post(
+  '/fleet-manager/resend-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.resendOtp),
+  AuthController.resendOtp,
+);
+
+router.post(
+  '/fleet-manager/verify-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.verifyOtp),
+  AuthController.verifyOtp,
 );
 
 router.post(
@@ -106,19 +137,21 @@ router.post(
   AuthController.fleetLogin,
 );
 
-router.post(
-  '/fleet-manager/request-password-reset-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.resetPasswordRequestOtp),
-  AuthController.requestPasswordResetOtp,
-);
+// router.post(
+//   '/fleet-manager/forget-password',
+//   authRateLimiter,
+//   validateRequest(AuthValidation.ForgetPassword),
+//   AuthController.requestPasswordResetOtp,
+// );
 
-router.post(
-  '/fleet-manager/reset-password',
-  authRateLimiter,
-  validateRequest(AuthValidation.resetPassword),
-  AuthController.resetPassword,
-);
+// router.post(
+//   '/fleet-manager/reset-password',
+//   authRateLimiter,
+//   validateRequest(AuthValidation.resetPassword),
+//   AuthController.resetPassword,
+// );
+
+// ADMIN ENDPOINTS
 
 router.post(
   '/admin/login',
@@ -151,9 +184,9 @@ router.post(
 );
 
 router.post(
-  '/admin/request-password-reset-otp',
+  '/admin/forget-password',
   authRateLimiter,
-  validateRequest(AuthValidation.resetPasswordRequestOtp),
+  validateRequest(AuthValidation.ForgetPassword),
   AuthController.requestPasswordResetOtp,
 );
 
