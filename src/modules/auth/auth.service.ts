@@ -346,15 +346,8 @@ interface CustomerAuthRedisSession {
 const OTP_COOLDOWN_SECONDS = 60;
 const OTP_MAX_PER_HOUR = 5;
 
-const enforceOtpRateLimit = async (identifier: string): Promise<void> => {
-  const cooldownKey = `otp:cooldown:${identifier}`;
+const enforceOtpHourlyLimit = async (identifier: string): Promise<void> => {
   const hourlyKey = `otp:hourly:${identifier}`;
-
-  const inCooldown = await redis.get(cooldownKey);
-  if (inCooldown) {
-    throw new RateLimitError('Please wait before requesting another verification code.');
-  }
-
   const hourlyCount = await redis.incr(hourlyKey);
   if (hourlyCount === 1) {
     await redis.expire(hourlyKey, 3600);
@@ -362,7 +355,17 @@ const enforceOtpRateLimit = async (identifier: string): Promise<void> => {
   if (hourlyCount > OTP_MAX_PER_HOUR) {
     throw new RateLimitError('Too many OTP requests. Please try again after an hour.');
   }
+};
 
+const enforceOtpRateLimit = async (identifier: string): Promise<void> => {
+  const cooldownKey = `otp:cooldown:${identifier}`;
+
+  const inCooldown = await redis.get(cooldownKey);
+  if (inCooldown) {
+    throw new RateLimitError('Please wait before requesting another verification code.');
+  }
+
+  await enforceOtpHourlyLimit(identifier);
   await redis.set(cooldownKey, '1', 'EX', OTP_COOLDOWN_SECONDS);
 };
 
@@ -699,6 +702,12 @@ const resendSignupOtp = async (
       'Maximum OTP resend limit reached for this session. Please restart registration.',
     );
   }
+
+  const identifier = session.payload.email ?? session.payload.contactNumber;
+  if (!identifier) {
+    throw new BadRequestError('Signup session is missing a contact');
+  }
+  await enforceOtpHourlyLimit(identifier);
 
   const rawOtp = crypto.randomInt(100000, 1000000).toString();
   const codeHash = hashSha256(rawOtp);
