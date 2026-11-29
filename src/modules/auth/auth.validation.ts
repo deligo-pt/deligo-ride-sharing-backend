@@ -9,9 +9,9 @@ const passwordSchema = z
   .regex(/[0-9]/, 'Password must contain at least one number')
   .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character');
 
-const emailSchema = z.string().trim().toLowerCase().email('Invalid email address');
+export const emailSchema = z.string().trim().toLowerCase().email('Invalid email address');
 
-const contactNumberSchema = z
+export const contactNumberSchema = z
   .string()
   .trim()
   .transform((val, ctx) => {
@@ -72,6 +72,7 @@ export type CustomerAuthRequestInput = z.infer<typeof CustomerAuthRequestSchema>
 
 const CustomerAuthVerifySchema = z
   .object({
+    includeRefreshToken: z.boolean().optional(),
     authSessionId: z.string().uuid('Invalid session ID'),
     otp: z
       .string()
@@ -106,15 +107,15 @@ export const EmailOnlySignupSchema = z.object({
 export type EmailOnlySignupInput = z.infer<typeof EmailOnlySignupSchema>;
 
 const ResendOtpSchema = z.object({
-  signupSessionId: z.string().uuid('Invalid signupSessionId format'),
-  email: emailSchema,
+  authSessionId: z.string().uuid('Invalid signupSessionId format'),
+  ...contactFields,
 });
 
 export type ResendOtpInput = z.infer<typeof ResendOtpSchema>;
 
 const VerifyOtpSchema = z.object({
   includeRefreshToken: z.boolean().optional(),
-  signupSessionId: z.string().uuid('Invalid signupSessionId format'),
+  authSessionId: z.string().uuid('Invalid signupSessionId format'),
   email: emailSchema,
   otp: z
     .string()
@@ -135,14 +136,14 @@ const LoginSchema = z
 
 export type LoginInput = z.infer<typeof LoginSchema>;
 
-const ResetPasswordRequestOtpSchema = z.object({
+const ForgetPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email('Invalid email address'),
 });
 
-export type ResetPasswordRequestOtpInput = z.infer<typeof ResetPasswordRequestOtpSchema>;
+export type ResetPasswordRequestOtpInput = z.infer<typeof ForgetPasswordSchema>;
 
 const ResetPasswordSchema = z.object({
-  resetSessionId: z.string(),
+  resetSessionId: z.string().uuid('Invalid reset session ID'),
   otp: z.string(),
   password: passwordSchema,
 });
@@ -227,7 +228,7 @@ export const AuthValidation = {
   resendOtp: { body: ResendOtpSchema },
   verifyOtp: { body: VerifyOtpSchema },
   login: { body: LoginSchema },
-  resetPasswordRequestOtp: { body: ResetPasswordRequestOtpSchema },
+  ForgetPassword: { body: ForgetPasswordSchema },
   resetPassword: { body: ResetPasswordSchema },
   googleLogin: { body: GoogleLoginSchema },
   facebookLogin: { body: FacebookLoginSchema },

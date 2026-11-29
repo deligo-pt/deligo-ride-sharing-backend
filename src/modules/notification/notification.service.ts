@@ -2,6 +2,7 @@ import { NotificationType, Prisma } from '@prisma/client';
 import admin from '../../utils/firebase';
 import prisma from '../../config/db';
 import { sendBulkGateSms } from '../../utils/bulkgate';
+import { isDevTestRecipient } from '../../utils/devTestRecipient';
 import { Resend } from 'resend';
 import type { RideStatusUpdatedPayload } from '../../sockets/socket.types';
 import type { BroadcastNotificationInput, ListNotificationsQuery } from './notification.validation';
@@ -20,6 +21,7 @@ import {
 } from './notification.constant';
 import { config } from '../../config';
 import { NotFoundError } from '../../utils/errors';
+import { redactContacts } from '../../utils/redact';
 
 let _io: IoServer | null = null;
 
@@ -98,12 +100,10 @@ const emitNotification = (
 
 const pushOverWebSocket = (opts: DispatchOptions, record: { id: string } | null): void => {
   if (!_io) {
-    console.warn('[NOTIFICATION] WebSocket channel requested but io is not initialized yet.');
     return;
   }
 
   emitNotification(opts.userId, record?.id ?? '', opts);
-  console.info(`[NOTIFICATION] WebSocket → user room "${userRoom(opts.userId)}" | ${opts.title}`);
 };
 
 const isInvalidTokenError = (err: unknown): boolean => {
@@ -122,24 +122,19 @@ const sendPush = async (opts: DispatchOptions): Promise<void> => {
   });
 
   if (!user?.fcmToken) {
-    console.warn(`[PUSH] No FCM token for userId=${opts.userId} — skipping push notification.`);
     return;
   }
 
   const token = user.fcmToken;
 
   try {
-    const messageId = await admin.messaging().send({
+    await admin.messaging().send({
       token,
       notification: { title: opts.title, body: opts.message },
       data: serializePushData(opts.data),
     });
-
-    console.info(`[PUSH] ✅ Sent | messageId=${messageId} | userId=${opts.userId} | ${opts.title}`);
   } catch (err: unknown) {
     if (isInvalidTokenError(err)) {
-      console.warn(`[PUSH] Token expired/invalid for userId=${opts.userId} — clearing from DB.`);
-
       await prisma.user.updateMany({
         where: { id: opts.userId, fcmToken: token },
         data: { fcmToken: null },
@@ -155,21 +150,25 @@ const sendSMS = async (phone: string, message: string): Promise<void> => {
 };
 
 const sendEmail = async (to: string, subject: string, html: string): Promise<void> => {
+  if (isDevTestRecipient(to)) {
+    console.info(`[EMAIL SKIPPED – dev test address] → ${to} | ${subject}`);
+    return;
+  }
+
   const apiKey = config.resend.apiKey;
   const fromAddr = config.email.fromAddress;
 
   if (!apiKey) {
-    console.log(`[EMAIL FALLBACK] → ${to} | ${subject}`);
+    console.warn(`[EMAIL] Resend is not configured — email not sent | subject=${subject}`);
     return;
   }
 
   try {
     const resend = new Resend(apiKey);
-    const { data, error } = await resend.emails.send({ from: fromAddr, to, subject, html });
+    const { error } = await resend.emails.send({ from: fromAddr, to, subject, html });
     if (error) throw new Error(error.message);
-    console.info(`[EMAIL] ✅ Sent | id=${data?.id} | to=${to}`);
   } catch (err) {
-    console.error(`[EMAIL] ❌ Failed to send to ${to}:`, err);
+    console.error('[EMAIL] ❌ Failed to send:', redactContacts((err as Error).message));
   }
 };
 
@@ -229,11 +228,6 @@ const sendToUsers = async (
   };
 
   const wantsSocket = channels.includes('WEBSOCKET');
-  if (wantsSocket && !_io) {
-    console.warn(
-      '[NOTIFICATION] WebSocket channel requested but io is not initialized in this process.',
-    );
-  }
 
   for (let i = 0; i < unique.length; i += BULK_DB_CHUNK) {
     const chunk = unique.slice(i, i + BULK_DB_CHUNK);
@@ -302,9 +296,6 @@ const dispatch = async (
   if (channels.includes('IN_APP')) {
     try {
       record = await persistInApp(opts);
-      console.info(
-        `[NOTIFICATION] IN_APP persisted | id=${record.id} userId=${opts.userId} type=${opts.type}`,
-      );
     } catch (err) {
       fail('IN_APP', err);
     }
@@ -334,8 +325,6 @@ const dispatch = async (
       });
       if (userForSms?.phone) {
         await sendSMS(userForSms.phone, `${opts.title}: ${opts.message}`);
-      } else {
-        console.warn(`[SMS] No phone number for userId=${opts.userId} — skipping.`);
       }
     } catch (err) {
       fail('SMS', err);
@@ -351,8 +340,6 @@ const dispatch = async (
       if (userForEmail?.email) {
         const html = opts.emailHtml ?? `<p>${escapeHtml(opts.message)}</p>`;
         await sendEmail(userForEmail.email, opts.title, html);
-      } else {
-        console.warn(`[EMAIL] No email for userId=${opts.userId} — skipping.`);
       }
     } catch (err) {
       fail('EMAIL', err);

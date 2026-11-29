@@ -192,6 +192,9 @@ const evaluateRecurringProfiles = async (): Promise<{
           dropoffLatitude: profile.dropoffLat,
           dropoffLongitude: profile.dropoffLng,
           estimatedFare,
+          zoneSurcharges: (fareBreakdowns[0]?.zoneSurcharges ?? []).map(
+            ({ zoneId, zoneName, amount }) => ({ zoneId, zoneName, amount }),
+          ),
           estimatedDistance,
           estimatedDuration,
           status: 'SCHEDULED',

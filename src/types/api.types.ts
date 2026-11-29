@@ -1,4 +1,5 @@
 import { TMeta } from '../utils/sendResponse';
+import type { ErrorMeta } from '../utils/errors';
 
 export interface ErrorSource {
   path: string;
@@ -11,6 +12,7 @@ export interface ApiErrorResponse {
   message: string;
   code: string;
   errorSources: ErrorSource[];
+  meta?: ErrorMeta;
   stack?: string;
 }
 
@@ -21,6 +23,7 @@ export interface PaginationQuery {
 
 export interface ErrorResponseOptions {
   errorSources?: ErrorSource[];
+  meta?: ErrorMeta;
   stack?: string;
 }
 
@@ -30,13 +33,14 @@ export function errorResponse(
   code: string,
   options: ErrorResponseOptions = {},
 ): ApiErrorResponse {
-  const { errorSources, stack } = options;
+  const { errorSources, meta, stack } = options;
   return {
     success: false,
     statusCode,
     message,
     code,
     errorSources: errorSources && errorSources.length > 0 ? errorSources : [{ path: '', message }],
+    ...(meta !== undefined && { meta }),
     ...(stack !== undefined && { stack }),
   };
 }

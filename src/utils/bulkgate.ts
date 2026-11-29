@@ -1,5 +1,7 @@
 import axios from 'axios';
 import { config } from '../config';
+import { AppError } from './errors';
+import { isDevTestRecipient } from './devTestRecipient';
 
 const BULKGATE_API_URL = 'https://portal.bulkgate.com/api/1.0/simple/transactional';
 
@@ -11,66 +13,66 @@ interface BulkGatePayload {
   country?: string;
 }
 
-interface BulkGateSuccessResponse {
-  status: string;
-  sms_id?: string;
-  part_id?: string;
+/** https://www.bulkgate.com/en/docs/simple-api/simple-transactional/: success is nested in `data`. */
+interface BulkGateResponse {
+  data?: { status?: string; sms_id?: string };
 }
 
-interface BulkGateErrorResponse {
-  status: string;
-  error?: string;
-  message?: string;
+/** Statuses meaning BulkGate took the message for delivery. */
+const ACCEPTED_STATUSES = new Set(['accepted', 'scheduled']);
+
+export class SmsDeliveryError extends AppError {
+  constructor() {
+    super('Failed to send SMS. Please try again.', 502, 'SMS_DELIVERY_FAILED');
+  }
 }
 
+/** Resolves only when BulkGate accepted the message; otherwise throws `SmsDeliveryError`. */
 export async function sendBulkGateSms(phone: string, message: string): Promise<void> {
-  const { applicationId, applicationToken } = config.bulkgate;
-
-  if (!applicationId || !applicationToken) {
-    console.log(`[SMS FALLBACK – BulkGate] → ${phone} | ${message}`);
+  if (isDevTestRecipient(phone)) {
+    console.info(`[SMS SKIPPED – dev test number] → ${phone}`);
     return;
   }
 
-  const normalisedNumber = phone.replace(/^\+/, '');
+  const { applicationId, applicationToken } = config.bulkgate;
+
+  if (!applicationId || !applicationToken) {
+    // Message text can hold sign-in codes, so only an explicit development server may print it.
+    if (config.isExplicitDevelopment) {
+      console.info(`[SMS FALLBACK – development only] → ${phone} | ${message}`);
+      return;
+    }
+    console.error('[SMS] ❌ BulkGate is not configured');
+    throw new SmsDeliveryError();
+  }
 
   const payload: BulkGatePayload = {
     application_id: applicationId,
     application_token: applicationToken,
-    number: normalisedNumber,
+    number: phone.replace(/^\+/, ''),
     text: message,
   };
 
+  // Provider response bodies and request errors are never logged: either can echo the message
+  // text or the application token.
+  let body: BulkGateResponse | undefined;
   try {
-    const response = await axios.post<BulkGateSuccessResponse | BulkGateErrorResponse>(
-      BULKGATE_API_URL,
-      payload,
-      {
-        headers: { 'Content-Type': 'application/json' },
-        timeout: 10_000,
-      },
-    );
-
-    const data = response.data;
-
-    if (data.status === 'accepted') {
-      const successData = data as BulkGateSuccessResponse;
-      console.info(
-        `[SMS] ✅ Sent via BulkGate | sms_id=${successData.sms_id ?? 'n/a'} | to=${phone}`,
-      );
-    } else {
-      const errorData = data as BulkGateErrorResponse;
-      console.error(
-        `[SMS] ❌ BulkGate rejected message | status=${data.status} | error=${errorData.error ?? errorData.message ?? 'unknown'} | to=${phone}`,
-      );
-    }
+    const response = await axios.post<BulkGateResponse>(BULKGATE_API_URL, payload, {
+      headers: { 'Content-Type': 'application/json' },
+      timeout: 10_000,
+    });
+    body = response.data;
   } catch (err: unknown) {
-    if (axios.isAxiosError(err)) {
-      console.error(
-        `[SMS] ❌ BulkGate HTTP error | status=${err.response?.status ?? 'no-response'} | to=${phone}`,
-        err.response?.data,
-      );
-    } else {
-      console.error(`[SMS] ❌ BulkGate unexpected error | to=${phone}:`, err);
-    }
+    const status = axios.isAxiosError(err) ? (err.response?.status ?? 'no-response') : 'unknown';
+    console.error(`[SMS] ❌ BulkGate request failed | status=${status}`);
+    throw new SmsDeliveryError();
+  }
+
+  const status = body?.data?.status;
+  if (!status || !ACCEPTED_STATUSES.has(status)) {
+    // Only a status-like word is echoed, never free text from the provider.
+    const reason = status && /^[a-z_]{1,40}$/.test(status) ? status : 'unrecognised response';
+    console.error(`[SMS] ❌ BulkGate did not accept the message | ${reason}`);
+    throw new SmsDeliveryError();
   }
 }

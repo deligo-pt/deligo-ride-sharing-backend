@@ -1,3 +1,4 @@
+import { signAppleToken } from './helpers/fake-identity-providers';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 import { AuthService } from '../src/modules/auth/auth.service';
@@ -15,11 +16,11 @@ async function runTests() {
   const createdUserIds: string[] = [];
 
   try {
-    console.log('--- Test 1: Apple Sign-In Demo Mode (Case C: New User) ---');
+    console.log('--- Test 1: Apple Sign-In (Case C: New User) ---');
     const demoEmail1 = `apple_test_${testId}_1@example.com`;
     const result1 = await AuthService.appleLogin(
       {
-        idToken: `demo_apple_token_${demoEmail1}`,
+        idToken: signAppleToken({ sub: `test-sub-${demoEmail1}`, email: demoEmail1 }),
         user: {
           firstName: 'Apple',
           lastName: 'Tester',
@@ -31,7 +32,7 @@ async function runTests() {
     );
 
     createdUserIds.push(result1.user.id);
-    console.log(`✅ User created via Apple Demo: ${result1.user.id} (${result1.user.email})`);
+    console.log(`✅ User created via Apple: ${result1.user.id} (${result1.user.email})`);
     console.log(
       `   Tokens issued: Access (${result1.tokens.accessToken ? 'yes' : 'no'}), Refresh (${result1.tokens.refreshToken ? 'yes' : 'no'})`,
     );
@@ -64,10 +65,10 @@ async function runTests() {
     if (!dbWallet) throw new Error('Wallet not found in DB');
     console.log('✅ DB records verified: User, Account (APPLE), CustomerProfile, Wallet');
 
-    console.log('\n--- Test 2: Apple Sign-In Demo Mode (Case A: Existing Account) ---');
+    console.log('\n--- Test 2: Apple Sign-In (Case A: Existing Account) ---');
     const result2 = await AuthService.appleLogin(
       {
-        idToken: `demo_apple_token_${demoEmail1}`,
+        idToken: signAppleToken({ sub: `test-sub-${demoEmail1}`, email: demoEmail1 }),
         preferredLanguage: 'EN',
         rememberMe: false,
       },
@@ -80,7 +81,7 @@ async function runTests() {
     console.log(`✅ Existing user successfully logged in with Apple: ${result2.user.id}`);
 
     console.log(
-      '\n--- Test 3: Apple Sign-In Demo Mode (Case B: Security Reject & Auto-Linking / Takeover Protection) ---',
+      '\n--- Test 3: Apple Sign-In (Case B: Security Reject & Auto-Linking / Takeover Protection) ---',
     );
     const demoEmailPending = `takeover_pending_${testId}@example.com`;
 
@@ -101,7 +102,7 @@ async function runTests() {
     try {
       await AuthService.appleLogin(
         {
-          idToken: `demo_apple_token_${demoEmailPending}`,
+          idToken: signAppleToken({ sub: `test-sub-${demoEmailPending}`, email: demoEmailPending }),
           user: {
             firstName: 'Real',
             lastName: 'Owner',
@@ -149,7 +150,7 @@ async function runTests() {
 
     const result3 = await AuthService.appleLogin(
       {
-        idToken: `demo_apple_token_${demoEmailActive}`,
+        idToken: signAppleToken({ sub: `test-sub-${demoEmailActive}`, email: demoEmailActive }),
         user: {
           firstName: 'Real',
           lastName: 'Owner',
@@ -186,10 +187,10 @@ async function runTests() {
     }
     console.log('✅ Apple account successfully linked to existing user');
 
-    console.log('\n--- Test 4: Apple Sign-In Demo Mode (No Email Flow) ---');
+    console.log('\n--- Test 4: Apple Sign-In (No Email Flow) ---');
     const result4 = await AuthService.appleLogin(
       {
-        idToken: `demo_apple_token_noemail_${testId}`,
+        idToken: signAppleToken({ sub: `test-sub-noemail-${testId}` }),
         user: {
           firstName: 'Private',
           lastName: 'User',

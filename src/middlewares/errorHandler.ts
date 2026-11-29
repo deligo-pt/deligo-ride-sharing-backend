@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { MulterError } from 'multer';
 import { Prisma } from '@prisma/client';
-import { AppError } from '../utils/errors';
+import { AppError, type ErrorMeta } from '../utils/errors';
 import { ErrorSource, errorResponse } from '../types/api.types';
 import { config } from '../config';
 import { persistErrorLog, shouldPersistError } from '../utils/errorLogger';
@@ -12,6 +12,7 @@ interface ResolvedError {
   message: string;
   code: string;
   errorSources?: ErrorSource[];
+  meta?: ErrorMeta;
 }
 
 const isErrorSource = (value: unknown): value is ErrorSource =>
@@ -47,6 +48,7 @@ function resolveError(err: unknown): ResolvedError {
       message: err.message,
       code: err.code,
       errorSources: toErrorSources(err.details),
+      meta: err.meta,
     };
   }
 
@@ -106,7 +108,12 @@ function resolveError(err: unknown): ResolvedError {
   }
 
   if (err instanceof Prisma.PrismaClientValidationError) {
-    console.error('[Prisma Validation Error]', err.message);
+    // The full message repeats the query arguments, so outside development only its last line,
+    // which names the problem, is logged.
+    console.error(
+      '[Prisma Validation Error]',
+      config.isExplicitDevelopment ? err.message : err.message.trim().split('\n').pop(),
+    );
     return {
       statusCode: 400,
       message: 'Invalid data sent to the database',
@@ -126,7 +133,8 @@ function resolveError(err: unknown): ResolvedError {
     }
   }
 
-  console.error('[Unhandled Error]', err);
+  // Log the stack, not the object: HTTP client errors carry request headers and bodies.
+  console.error('[Unhandled Error]', err instanceof Error ? err.stack : err);
   return {
     statusCode: 500,
     message: 'An unexpected internal server error occurred',
@@ -141,6 +149,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   res.status(resolved.statusCode).json(
     errorResponse(resolved.statusCode, resolved.message, resolved.code, {
       errorSources: resolved.errorSources,
+      meta: resolved.meta,
       stack: config.isDevelopment ? stack : undefined,
     }),
   );

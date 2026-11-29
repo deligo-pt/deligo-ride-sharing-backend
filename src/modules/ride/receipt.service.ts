@@ -147,7 +147,6 @@ const generateAndSendReceipt = async (rideId: string): Promise<void> => {
     });
 
     if (!ride || ride.status !== 'COMPLETED') {
-      console.warn(`[RECEIPT] Ride ${rideId} is not COMPLETED or not found — skipping.`);
       return;
     }
 
@@ -169,8 +168,6 @@ const generateAndSendReceipt = async (rideId: string): Promise<void> => {
       },
       ['EMAIL', 'SMS'],
     );
-
-    console.info(`[RECEIPT] ✅ Receipt dispatched | rideId=${rideId} userId=${user.id}`);
   } catch (err) {
     console.error('[RECEIPT] ❌ Failed to generate/send receipt:', err);
   }

@@ -9,14 +9,12 @@
 
 The core backend microservice for the **Deligo Ride-Sharing** platform. Built for high scalability and rapid iteration, this service handles the ride-booking engine, vehicle registration, driver compliance (KYC), and user profiling. 
 
-> **Note:** Deligo utilizes a microservices architecture, offloading identity and authentication to an external service to ensure this application remains lightweight and domain-focused.
-
 ---
 
 ## 📑 Table of Contents
 - [System Architecture](#-system-architecture)
 - [API Contract](#-api-contract)
-- [Authentication Strategy](#-authentication-strategy-local-development)
+- [Authentication](#-authentication)
 - [Getting Started](#-getting-started)
 - [Engineering Standards](#-engineering-standards)
 
@@ -80,29 +78,40 @@ To ensure seamless frontend and mobile integration, all API endpoints must adher
   "errorSources": [{ "path": "body.licensePlate", "message": "Invalid license plate format." }]
 }
 ```
-`errorSources` is always an array (non-field errors get one entry with an empty `path`); `stack` appears only when `NODE_ENV=development`.
+`errorSources` is always an array (non-field errors get one entry with an empty `path`). Some errors add `meta` with facts the client can act on, such as `{ "attemptsRemaining": 4 }` after a wrong one-time code. `stack` appears only when `NODE_ENV=development`.
 
 Server errors (5xx) are also persisted, redacted and non-blocking, to the `error_logs` table (`ErrorLog` model). Passwords, tokens, OTPs, secrets, `authorization`/`cookie` values and sensitive query-string params are replaced with `[REDACTED]` first (`src/utils/redact.ts`). Which statuses are stored is controlled by `shouldPersistError()` in `src/utils/errorLogger.ts`.
 
 ---
 
-## 🔐 Authentication Strategy
+## 🔐 Authentication
 
-In production, Deligo utilizes a centralized **Identity Microservice**. Therefore, this repository contains no password hashing (`bcrypt`) or JWT generation logic.
+> 📘 **Building the customer app (Web or Mobile)?** Read [Customer Authentication, Profile & Contact Verification](docs/customer-auth.md).
 
-Instead, this service acts as a resource server. Authentication and Role-Based Access Control (RBAC) are enforced using a dedicated authentication middleware (`src/middlewares/auth.ts`). 
+Sign-in is handled **by this service** (`src/modules/auth/`). It verifies one-time codes and social provider tokens, checks passwords (hashed with `bcrypt`), and issues its own JWTs. The endpoint reference, including driver, fleet manager and admin sign-in, is in [docs/Auth.md](docs/Auth.md) (written in Bengali).
 
-To interact with protected routes, clients must obtain a JWT from the Identity Service and inject it into the HTTP headers:
+| Who | How they sign in |
+| :--- | :--- |
+| Customer | Phone or email one-time code, Google, Facebook or Apple (no password) |
+| Driver, Fleet Manager | Email and password; sign-up is confirmed with an email code |
+| Admin | Invitation by email, then email and password |
+
+Signing in returns a short-lived access token (15 minutes by default) and a refresh token (1 or 30 days). The refresh token is set as an `HttpOnly` cookie; mobile clients also receive it in the response body. Each refresh replaces the refresh token, and reusing an old one revokes all of that user's sessions.
+
+Protected routes need this header:
 
 | Header | Description | Example Value |
 | :--- | :--- | :--- |
-| `Authorization` | Bearer token containing user identity and role claims | `Bearer eyJhbGciOiJIUzI1NiIsInR...` |
+| `Authorization` | Bearer access token issued by this service | `Bearer eyJhbGciOiJIUzI1NiIsInR...` |
+
+The authentication middleware (`src/middlewares/auth.ts`) verifies the token, checks that it hasn't been revoked, and reads the account's current status from the database on every request.
 
 ### Role-Based Access Control (RBAC)
-The decoded JWT payload provides the user's `role`. The middleware enforces strict RBAC across the API:
+Each user has one role, which routes check with `authorize` or `requireRole`:
 - `CUSTOMER`: Can book rides and view their own history.
 - `DRIVER`: Can accept rides, update coordinates, and manage KYC documents.
-- `ADMIN` / `SUPER_ADMIN`: Have elevated access to review KYC documents, suspend users, and view global analytics.
+- `FLEET_MANAGER`: Manages a fleet.
+- `ADMIN`: Has elevated access to review KYC documents, suspend users, and view global analytics. `SUPER_ADMIN` is not a separate role but an access level on an admin account.
 
 ---
 
@@ -134,10 +143,24 @@ npx prisma migrate deploy
 npx prisma generate
 ```
 
-*(Optional)* Seed your local database with dummy users and drivers:
+*(Optional)* Seed your local database with development data: pricing rules, Lisbon surcharge zones, the `WELCOME20` promo code and test accounts (the script prints their logins):
 ```bash
-node prisma/seed_drivers.js
+pnpm run seed:dev
 ```
+
+The seed only creates missing records. It never deletes or updates existing ones, so it is safe to re-run. It refuses to run when `NODE_ENV=production`. If `DATABASE_URL` points anywhere other than `localhost` or `127.0.0.1` (for example a shared Supabase database), it also refuses unless you opt in for that one run:
+```bash
+ALLOW_HOSTED_DB_SEED=true pnpm run seed:dev
+```
+Customers sign in with a one-time code. When `NODE_ENV` is explicitly `development`, the code for any `*@deligo.test` email or `+35191000000X` phone is `123456`, it is printed in the server console, and no email or SMS is sent to those contacts. Never run an internet-reachable server with `NODE_ENV=development`: anyone could sign in to those customer accounts.
+
+`pnpm run test:ride` runs the ride billing end-to-end test, and `pnpm run test:auth-security` runs the authentication security regression tests. Both need a local database and Redis that have been migrated and seeded.
+
+`docker compose` runs with `NODE_ENV=production` unless your `.env` sets `NODE_ENV=development`. Production (also what an unset `NODE_ENV` means) additionally requires `SMTP_USER`, `SMTP_PASS`, both `BULKGATE_*` values and a non-localhost `ADMIN_FRONTEND_URL`.
+
+`docker compose` does not start until `JWT_SECRET`, `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` are set in your `.env` or shell. Generate a different value for each with `openssl rand -base64 48`.
+
+> ⚠️ The seeded passwords are public in this repository and include a Super Admin. Do not set `ALLOW_HOSTED_DB_SEED` in `.env`, and never seed a database that is reachable by real users.
 
 ### 4. Bootstrapping the Server
 Start the application in development mode with hot-reloading enabled:

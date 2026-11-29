@@ -2,6 +2,11 @@ import type { RideStatus } from '@prisma/client';
 
 export const NEARBY_DRIVER_RADIUS_KM = 5;
 
+/** Largest accepted gap between the client's `estimatedFare` and the cached `grandTotal`. */
+export const FARE_MATCH_TOLERANCE = 0.01;
+/** Absorbs binary rounding, e.g. 100.01 - 100 evaluates to slightly more than 0.01. */
+export const FLOAT_COMPARISON_EPSILON = 1e-9;
+
 export const RIDE_STATUS_NOTICES: Partial<Record<RideStatus, { title: string; message: string }>> =
   {
     DRIVER_ARRIVED: {

@@ -64,7 +64,9 @@ const triggerSos = async (userId: string, role: string, dto: TriggerSosDto) => {
     });
     console.info(`[SAFETY] 🚨 sos_alert emitted to admin_security_desk | alertId=${alert.id}`);
   } else {
-    console.warn('[SAFETY] Socket.io not initialised — skipping WebSocket broadcast.');
+    console.warn(
+      `[SAFETY] Socket.io not initialised — skipping WebSocket broadcast | alertId=${alert.id}`,
+    );
   }
 
   const mapsLink = `https://maps.google.com/?q=${dto.lat},${dto.lng}`;
@@ -72,16 +74,21 @@ const triggerSos = async (userId: string, role: string, dto: TriggerSosDto) => {
     `🚨 URGENT: ${initiatorName} has triggered an SOS alert on Deligo. ` +
     `Their live location: ${mapsLink}`;
 
-  await Promise.allSettled(
-    initiator.emergencyContacts.map((contact) => {
-      console.info(`[SAFETY] SMS → ${contact.name} (${contact.phoneNumber})`);
-      return NotificationService.sendSMS(contact.phoneNumber, smsBody);
-    }),
+  const deliveries = await Promise.allSettled(
+    initiator.emergencyContacts.map((contact) =>
+      NotificationService.sendSMS(contact.phoneNumber, smsBody),
+    ),
   );
+  const smsSentTo = deliveries.filter((delivery) => delivery.status === 'fulfilled').length;
+  if (smsSentTo < deliveries.length) {
+    console.error(
+      `[SAFETY] ❌ ${deliveries.length - smsSentTo} of ${deliveries.length} SOS messages failed | alertId=${alert.id}`,
+    );
+  }
 
   return {
     alert,
-    smsSentTo: initiator.emergencyContacts.length,
+    smsSentTo,
     rideStatusUpdated,
   };
 };

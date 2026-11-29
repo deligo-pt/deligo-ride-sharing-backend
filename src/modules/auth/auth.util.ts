@@ -54,6 +54,14 @@ export function isMobileClient(req: Request): boolean {
   return NATIVE_APP_USER_AGENT.test(req.headers['user-agent'] ?? '');
 }
 
+/** For web sessions: the refresh token travels only in the HttpOnly cookie. */
+export function tokensWithoutRefresh(tokens: AuthTokens): {
+  accessToken: string;
+  expiresIn: number;
+} {
+  return { accessToken: tokens.accessToken, expiresIn: tokens.expiresIn };
+}
+
 export function tokensForClient(
   req: Request,
   tokens: AuthTokens,
@@ -64,5 +72,5 @@ export function tokensForClient(
         refreshToken: tokens.refreshToken,
         expiresIn: tokens.expiresIn,
       }
-    : { accessToken: tokens.accessToken, expiresIn: tokens.expiresIn };
+    : tokensWithoutRefresh(tokens);
 }

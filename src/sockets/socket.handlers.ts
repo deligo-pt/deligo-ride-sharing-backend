@@ -21,7 +21,6 @@ const rideRoom = (rideId: string) => `ride_${rideId}`;
 export function registerSocketHandlers(io: IoServer): void {
   io.on('connection', (socket: AuthenticatedSocket) => {
     const { id: userId, role, sessionId } = socket.data.user;
-    console.info(`🔌 [SOCKET] Connected   | socketId=${socket.id} userId=${userId} role=${role}`);
 
     void socket.join(userRoom(userId));
 
@@ -35,7 +34,6 @@ export function registerSocketHandlers(io: IoServer): void {
       const room = `user_${userId}`;
       await socket.join(room);
       socket.emit('room_joined', { room });
-      console.info(`[SOCKET] ${userId} subscribed to notification room "${room}"`);
     });
 
     socket.on('join_ride', async (payload: unknown) => {
@@ -45,7 +43,6 @@ export function registerSocketHandlers(io: IoServer): void {
           : ((payload as Record<string, unknown>)?.rideId as string | undefined);
 
       if (!rideId || typeof rideId !== 'string') {
-        console.warn(`[SOCKET] join_ride rejected — invalid payload from ${socket.id}:`, payload);
         socket.emit('error', { message: 'join_ride requires { "rideId": "your-ride-id" }.' });
         return;
       }
@@ -76,8 +73,6 @@ export function registerSocketHandlers(io: IoServer): void {
 
       try {
         await socket.join(room);
-        console.info(`[SOCKET] ${userId} (${role}) joined room "${room}"`);
-        console.info(`[SOCKET] ${socket.id} current rooms: ${[...socket.rooms].join(', ')}`);
         socket.emit('room_joined', { room });
       } catch (err) {
         console.error('[SOCKET] Failed to join room:', err);
@@ -86,10 +81,6 @@ export function registerSocketHandlers(io: IoServer): void {
     });
 
     socket.on('driver_location_update', (payload: LocationPayload) => {
-      console.info(
-        `[SOCKET] driver_location_update from ${userId} | rooms: ${[...socket.rooms].join(', ')}`,
-      );
-
       if (role !== 'DRIVER') {
         socket.emit('error', { message: 'Only drivers may emit driver_location_update.' });
         return;
@@ -100,7 +91,6 @@ export function registerSocketHandlers(io: IoServer): void {
         return;
       }
 
-      let broadcastCount = 0;
       socket.rooms.forEach((room) => {
         if (room.startsWith('ride_')) {
           socket.to(room).emit('live_location', {
@@ -111,11 +101,8 @@ export function registerSocketHandlers(io: IoServer): void {
             speed: payload.speed,
             timestamp: new Date().toISOString(),
           });
-          broadcastCount++;
         }
       });
-
-      console.info(`[SOCKET] live_location broadcast to ${broadcastCount} room(s)`);
     });
 
     socket.on('message', (rawPayload: unknown) => {
@@ -141,24 +128,14 @@ export function registerSocketHandlers(io: IoServer): void {
         if (room.startsWith('ride_')) {
           io.to(room).emit('new_chat_message', chatPayload);
           broadcastCount++;
-          console.info(`[SOCKET] new_chat_message → room "${room}" | sender=${userId} (${role})`);
         }
       });
 
       if (broadcastCount === 0) {
-        console.warn(
-          `[SOCKET] message from ${userId} was NOT broadcast — socket is not in any ride_ room!`,
-        );
         socket.emit('error', {
           message: 'You are not in a ride room. Send join_ride first.',
         });
       }
-    });
-
-    socket.on('disconnect', (reason) => {
-      console.info(
-        `🔌 [SOCKET] Disconnected | socketId=${socket.id} userId=${userId} reason=${reason}`,
-      );
     });
   });
 }

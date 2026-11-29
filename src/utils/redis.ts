@@ -7,7 +7,7 @@ const redis = new Redis(config.redis.url, {
 });
 
 redis.on('connect', () => {
-  console.log('✅ Redis connected');
+  console.info('✅ Redis connected');
 });
 
 redis.on('error', (err: Error) => {

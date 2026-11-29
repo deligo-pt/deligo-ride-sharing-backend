@@ -70,6 +70,9 @@ model Ride {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  zoneSurcharges Json    @default("[]")
+  promoDiscount  Decimal @default(0) @db.Decimal(10, 2)
+
   promoCodeId String?
   promoCode   PromoCode?      @relation(fields: [promoCodeId], references: [id])
   payment     Payment?

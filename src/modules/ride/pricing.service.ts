@@ -3,34 +3,72 @@ import prisma from '../../config/db';
 import { getMultiStopRouteData, type Coordinate } from '../../utils/map.service';
 import { isPointInPolygon, parsePolygon } from '../../utils/geo.utils';
 import { InternalError } from '../../utils/errors';
-import type { FareBreakdown, ZoneSurcharge } from './pricing.interface';
+import { calculatePromoDiscount, getPromoUnavailableReason } from '../promotion/promotion.util';
+import { PromotionService } from '../promotion/promotion.service';
+import type { FareBreakdown, PromoDiscountTerms, ZoneSurcharge } from './pricing.interface';
 import { SERVICE_FEE, TAX_RATE } from './pricing.constant';
 
 const round2 = (n: number): number => {
   return Math.round(n * 100) / 100;
 };
 
-const resolvePromoCode = async (code: string | undefined) => {
+/** The promo an estimate may quote: available to everyone and not yet used by this customer. */
+const resolveEstimatePromo = async (
+  code: string | undefined,
+  customerUserId: string | undefined,
+): Promise<PromoDiscountTerms | null> => {
   if (!code) return null;
 
-  return prisma.promoCode.findUnique({
-    where: { code },
-    select: {
-      id: true,
-      code: true,
-      discountType: true,
-      discountValue: true,
-      maxDiscountCap: true,
-      minRideValue: true,
-      maxGlobalUses: true,
-      currentUses: true,
-      validFrom: true,
-      validUntil: true,
-      isActive: true,
-      isDeleted: true,
-      deletedAt: true,
-    },
+  const promo = await prisma.promoCode.findUnique({
+    // Codes are stored upper-case; match the normalisation `/promotions/validate` applies.
+    where: { code: code.toUpperCase().trim() },
   });
+
+  if (!promo || getPromoUnavailableReason(promo)) return null;
+
+  if (customerUserId && (await PromotionService.hasUserRedeemed(customerUserId, promo.id))) {
+    return null;
+  }
+
+  return promo;
+};
+
+/** Reads the surcharge list stored on a ride, ignoring anything that is not one. */
+const parseZoneSurcharges = (stored: unknown): ZoneSurcharge[] => {
+  if (!Array.isArray(stored)) return [];
+
+  return stored.filter(
+    (item): item is ZoneSurcharge =>
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as ZoneSurcharge).amount === 'number',
+  );
+};
+
+const sumZoneSurcharges = (surcharges: ZoneSurcharge[]): number => {
+  return round2(surcharges.reduce((acc, z) => acc + z.amount, 0));
+};
+
+/** Active surcharge zones containing the pickup or the dropoff point, each counted once. */
+const findZoneSurcharges = async (
+  pickup: Coordinate,
+  dropoff: Coordinate,
+): Promise<ZoneSurcharge[]> => {
+  const activeZones = await prisma.zone.findMany({
+    where: { isActive: true, type: 'SURCHARGE' },
+    orderBy: { name: 'asc' },
+  });
+
+  return activeZones
+    .filter((zone) => {
+      const polygon = parsePolygon(zone.polygon);
+      return (
+        polygon.length >= 3 &&
+        (isPointInPolygon(pickup.lat, pickup.lng, polygon) ||
+          isPointInPolygon(dropoff.lat, dropoff.lng, polygon))
+      );
+    })
+    .map((zone) => ({ zoneId: zone.id, zoneName: zone.name, amount: zone.surchargeAmount }));
 };
 
 const computeFare = async (
@@ -39,7 +77,7 @@ const computeFare = async (
   durationMinutes: number,
   surgeMultiplier: number = 1.0,
   tolls: number = 0,
-  promoCode?: string,
+  promo: PromoDiscountTerms | null = null,
   zoneSurcharges: ZoneSurcharge[] = [],
 ): Promise<FareBreakdown> => {
   const rule = await prisma.pricingRule.findUnique({
@@ -68,34 +106,21 @@ const computeFare = async (
   const timeFare = round2(durationMinutes * rule.perMinRate);
   const subtotal = round2(baseFare + distanceFare + timeFare);
   const surgeAmount = round2(subtotal * (surgeMultiplier - 1));
-  const zoneSurchargeTotal = round2(zoneSurcharges.reduce((acc, z) => acc + z.amount, 0));
+  const zoneSurchargeTotal = sumZoneSurcharges(zoneSurcharges);
   const afterSurge = round2(subtotal + surgeAmount + tolls + zoneSurchargeTotal);
   const serviceFee = SERVICE_FEE;
   const taxAmount = round2((afterSurge + serviceFee) * TAX_RATE);
+  const totalBeforeDiscount = round2(afterSurge + serviceFee + taxAmount);
 
-  const promo = await resolvePromoCode(promoCode);
   let discount = 0;
   let appliedCode: string | null = null;
 
-  if (promo) {
-    const now = new Date();
-    const isValid =
-      promo.isActive &&
-      promo.validFrom <= now &&
-      promo.validUntil >= now &&
-      (promo.maxGlobalUses === null || promo.currentUses < promo.maxGlobalUses);
-
-    if (isValid) {
-      appliedCode = promo.code;
-      if (promo.discountType === 'PERCENTAGE' && promo.discountValue !== null) {
-        discount = round2((afterSurge + serviceFee + taxAmount) * (promo.discountValue / 100));
-      } else if (promo.maxDiscountCap !== null) {
-        discount = round2(Number(promo.maxDiscountCap));
-      }
-    }
+  if (promo && totalBeforeDiscount >= promo.minRideValue) {
+    appliedCode = promo.code;
+    discount = calculatePromoDiscount(promo, totalBeforeDiscount);
   }
 
-  const grandTotal = round2(Math.max(0, afterSurge + serviceFee + taxAmount - discount));
+  const grandTotal = round2(Math.max(0, totalBeforeDiscount - discount));
 
   return {
     vehicleType,
@@ -138,6 +163,7 @@ const calculateEstimate = async (
   promoCode?: string,
   surgeMultiplier: number = 1.0,
   stops: Coordinate[] = [],
+  customerUserId?: string,
 ): Promise<FareBreakdown[]> => {
   const coordinates: Coordinate[] = [
     { lat: pickupLat, lng: pickupLng },
@@ -149,31 +175,11 @@ const calculateEstimate = async (
   const distanceKm = routeData.distanceMeters / 1_000;
   const durationMinutes = routeData.durationSeconds / 60;
 
-  const activeZones = await prisma.zone.findMany({
-    where: { isActive: true, type: 'SURCHARGE' },
-  });
-
-  const matchedZones: ZoneSurcharge[] = [];
-  const seenZoneIds = new Set<string>();
-
-  for (const zone of activeZones) {
-    if (seenZoneIds.has(zone.id)) continue;
-
-    const polygon = parsePolygon(zone.polygon);
-    if (polygon.length < 3) continue;
-
-    const pickupHit = isPointInPolygon(pickupLat, pickupLng, polygon);
-    const dropoffHit = isPointInPolygon(dropoffLat, dropoffLng, polygon);
-
-    if (pickupHit || dropoffHit) {
-      matchedZones.push({
-        zoneId: zone.id,
-        zoneName: zone.name,
-        amount: zone.surchargeAmount,
-      });
-      seenZoneIds.add(zone.id);
-    }
-  }
+  const matchedZones = await findZoneSurcharges(
+    { lat: pickupLat, lng: pickupLng },
+    { lat: dropoffLat, lng: dropoffLng },
+  );
+  const promo = await resolveEstimatePromo(promoCode, customerUserId);
 
   let rules = await prisma.pricingRule.findMany();
   if (vehicleType) {
@@ -188,7 +194,7 @@ const calculateEstimate = async (
         durationMinutes,
         surgeMultiplier,
         0,
-        promoCode,
+        promo,
         matchedZones,
       ),
     ),
@@ -203,10 +209,21 @@ const calculateFinalFare = async (
     tolls?: number;
     waitingTimeMinutes?: number;
     surgeMultiplier?: number;
-    promoCode?: string;
+    /**
+     * Terms of a promo already redeemed for this ride. Availability is deliberately not
+     * re-checked (the redemption is already counted); minimum value and cap still apply.
+     */
+    redeemedPromo?: PromoDiscountTerms | null;
+    zoneSurcharges?: ZoneSurcharge[];
   } = {},
 ): Promise<FareBreakdown> => {
-  const { tolls = 0, waitingTimeMinutes = 0, surgeMultiplier = 1.0, promoCode } = options;
+  const {
+    tolls = 0,
+    waitingTimeMinutes = 0,
+    surgeMultiplier = 1.0,
+    redeemedPromo = null,
+    zoneSurcharges = [],
+  } = options;
 
   const totalMinutes = actualDurationMinutes + waitingTimeMinutes;
 
@@ -216,12 +233,16 @@ const calculateFinalFare = async (
     totalMinutes,
     surgeMultiplier,
     tolls,
-    promoCode,
+    redeemedPromo,
+    zoneSurcharges,
   );
 };
 
 export const PricingService = {
   calculateEstimate,
   calculateFinalFare,
+  findZoneSurcharges,
+  parseZoneSurcharges,
+  sumZoneSurcharges,
   haversineKm,
 };
