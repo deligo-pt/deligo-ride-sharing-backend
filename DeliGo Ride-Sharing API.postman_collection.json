@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "4805d5c5-a976-4c36-9720-7e62de45519b",
     "name": "DeliGo Ride-Sharing API",
-    "description": "DeliGo Ride-Sharing API-এর Postman collection।\n\nBASE URL\nbaseUrl-এ API prefix-সহ local default http://localhost:3000/api/v1 সেট করা আছে; deployment-এর জন্য Postman environment-এ মান বদলান। serverUrl হলো /health-এর origin।\n\nAUTH\nProtected request-এ Bearer access token লাগে; role-specific request-এ driverAccessToken, fleetAccessToken বা adminAccessToken ব্যবহৃত হয়। Public request-এ inherited auth বন্ধ। Admin create-এ ADMIN/SUPER_ADMIN token আবশ্যক। Logout optional-auth route; এই collection-এ request-টি noauth, তাই Bearer token দিতে হলে নিজে যোগ করুন।\n\nToken আচরণ: web login/signup/social/refresh response refreshToken কেবল httpOnly cookie-তে দেয়; mobile signal-এ JSON-এও দেয়। Customer OTP verify আলাদা—এটি সবসময় refreshToken JSON-এ দেয় এবং cookie সেট করে না। Postman cookie jar refresh endpoint-এর জন্য cookie ধরে রাখতে পারে।\n\nRESPONSE\nসফল JSON response-এ success, statusCode, message ও controller-নির্ধারিত data থাকে। Error-এ success:false, statusCode, message, code, errorSources থাকে; development-এ stack-ও থাকতে পারে। Validation error 422, auth/role error সাধারণত 401/403।\n\nVARIABLES\nCollection-এ baseUrl, accessToken, refreshToken, role-specific access tokens, signupSessionId, authSessionId ও sample-input variables আছে। Customer OTP request-এ authSessionId; signup initiate-এ signupSessionId স্বয়ংক্রিয়ভাবে capture হয়। Admin invitation token response-এ আসে না—invitation email link থেকে adminInviteToken-এ কপি করুন। Secret ও token local environment variable-এ রাখুন, commit করবেন না।\n\nঅন্যান্য API folders, upload ও Socket.IO-র অনুরোধগুলো collection-এ অপরিবর্তিত রাখা হয়েছে।",
+    "description": "DeliGo Ride-Sharing API-এর Postman collection।\n\nBASE URL\nbaseUrl-এ API prefix-সহ local default http://localhost:5000/api/v1 সেট করা আছে; deployment-এর জন্য Postman environment-এ মান বদলান। serverUrl হলো /health-এর origin।\n\nAUTH\nProtected request-এ Bearer access token লাগে; role-specific request-এ driverAccessToken, fleetAccessToken বা adminAccessToken ব্যবহৃত হয়। Public request-এ inherited auth বন্ধ। Admin create-এ ADMIN/SUPER_ADMIN token আবশ্যক। Logout optional-auth route; এই collection-এ request-টি noauth, তাই Bearer token দিতে হলে নিজে যোগ করুন।\n\nToken আচরণ: web login/signup/social/refresh response refreshToken কেবল httpOnly cookie-তে দেয়; mobile signal-এ JSON-এও দেয়। Customer OTP verify আলাদা—এটি সবসময় refreshToken JSON-এ দেয় এবং cookie সেট করে না। Postman cookie jar refresh endpoint-এর জন্য cookie ধরে রাখতে পারে।\n\nRESPONSE\nসফল JSON response-এ success, statusCode, message ও controller-নির্ধারিত data থাকে। Error-এ success:false, statusCode, message, code, errorSources থাকে; development-এ stack-ও থাকতে পারে। Validation error 422, auth/role error সাধারণত 401/403।\n\nVARIABLES\nCollection-এ baseUrl, accessToken, refreshToken, role-specific access tokens, signupSessionId, authSessionId ও sample-input variables আছে। Customer OTP request-এ authSessionId; signup initiate-এ signupSessionId স্বয়ংক্রিয়ভাবে capture হয়। Admin invitation token response-এ আসে না—invitation email link থেকে adminInviteToken-এ কপি করুন। Secret ও token local environment variable-এ রাখুন, commit করবেন না।\n\nঅন্যান্য API folders, upload ও Socket.IO-র অনুরোধগুলো collection-এ অপরিবর্তিত রাখা হয়েছে।",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "49011259",
     "_collection_link": "https://go.postman.co/collection/49011259-4805d5c5-a976-4c36-9720-7e62de45519b?source=collection_link"
@@ -21,12 +21,8 @@
             "header": [],
             "url": {
               "raw": "{{serverUrl}}/health",
-              "host": [
-                "{{serverUrl}}"
-              ],
-              "path": [
-                "health"
-              ]
+              "host": ["{{serverUrl}}"],
+              "path": ["health"]
             },
             "description": "Returns server operational health, environment, process uptime, and timestamp.\n\n### Implementation snapshot\n- Implemented route: GET {{serverUrl}}/health.\n- Authentication: Public; no bearer required.\n- Required headers: none. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { status: 'ok', environment: config.env, timestamp: new Date().toISOString(), uptime: process.uptime() }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -42,12 +38,8 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                ""
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": [""]
             },
             "description": "Returns API status and welcome confirmation from Express router root.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}.\n- Authentication: Public; no bearer required.\n- Required headers: none. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { message: 'Ride-Sharing API v1 is running' }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -97,14 +89,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/customer/request-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "customer",
-                    "request-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "customer", "request-otp"]
                 },
                 "description": "Public POST /auth/customer/otp/request। আগে থেকে থাকা CUSTOMER account-এর email দিন; নতুন/পুরোনো account flow server contact দেখে নির্ধারণ করে। Body-তে email এবং optional referralCode। 200 response data: authSessionId, channel, maskedTarget, expiresIn—isNewUser field নেই।"
               },
@@ -145,14 +131,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/customer/verify-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "customer",
-                    "verify-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "customer", "verify-otp"]
                 },
                 "description": "Public POST /auth/customer/otp/verify। existing customer login; আগের OTP request-এর authSessionId, একই email ও ছয়-সংখ্যার otp দিন। পুরোনো account-এ 200, নতুন account-এ 201। data-তে user, tokens (refreshToken-সহ) ও isNewUser থাকে; এই endpoint cookie সেট করে না।"
               },
@@ -193,14 +173,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/customer/request-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "customer",
-                    "request-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "customer", "request-otp"]
                 },
                 "description": "Public POST /auth/customer/otp/request। আগে থেকে থাকা CUSTOMER account-এর Portuguese contactNumber দিন; নতুন/পুরোনো account flow server contact দেখে নির্ধারণ করে। Body-তে Portuguese contactNumber এবং optional referralCode। 200 response data: authSessionId, channel, maskedTarget, expiresIn—isNewUser field নেই।"
               },
@@ -241,14 +215,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/customer/verify-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "customer",
-                    "verify-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "customer", "verify-otp"]
                 },
                 "description": "Public POST /auth/customer/otp/verify। existing customer login; আগের OTP request-এর authSessionId, একই Portuguese contactNumber ও ছয়-সংখ্যার otp দিন। পুরোনো account-এ 200, নতুন account-এ 201। data-তে user, tokens (refreshToken-সহ) ও isNewUser থাকে; এই endpoint cookie সেট করে না।"
               },
@@ -280,14 +248,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/customer/resend-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "customer",
-                    "resend-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "customer", "resend-otp"]
                 }
               },
               "response": []
@@ -318,14 +280,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/customer/resend-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "customer",
-                    "resend-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "customer", "resend-otp"]
                 }
               },
               "response": []
@@ -371,14 +327,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/driver/signup",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "driver",
-                    "signup"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "driver", "signup"]
                 },
                 "description": "Public POST /auth/driver/signup/initiate। Email-only signup; body-তে email, password এবং optional referralCode। 200 response-এর signupSessionId-টি Shared Signup OTP requests-এ ব্যবহার করুন।"
               },
@@ -438,14 +388,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/driver/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "driver",
-                    "login"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "driver", "login"]
                 },
                 "description": "Public POST /auth/driver/login। DRIVER role-এর email অথবা Portuguese contactNumber (একটি), password, optional rememberMe দিন। এই request mobile platform header পাঠায়; 200-তে user/accessToken এবং refreshToken JSON ও httpOnly cookie-তে আসে।"
               },
@@ -467,14 +411,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/driver/forget-password",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "driver",
-                    "forget-password"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "driver", "forget-password"]
                 }
               },
               "response": []
@@ -500,14 +438,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/driver/verify-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "driver",
-                    "verify-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "driver", "verify-otp"]
                 }
               },
               "response": []
@@ -533,14 +465,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/driver/reset-password",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "driver",
-                    "reset-password"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "driver", "reset-password"]
                 }
               },
               "response": []
@@ -561,14 +487,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/driver/resend-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "driver",
-                    "resend-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "driver", "resend-otp"]
                 }
               },
               "response": []
@@ -614,14 +534,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/fleet-manager/signup",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "fleet-manager",
-                    "signup"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "fleet-manager", "signup"]
                 },
                 "description": "Public POST /auth/fleet-manager/signup/initiate। Email-only body: email, password, optional referralCode। 200 response-এর signupSessionId-টি Shared Signup OTP requests-এ দিন."
               },
@@ -662,14 +576,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/fleet-manager/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "fleet-manager",
-                    "login"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "fleet-manager", "login"]
                 },
                 "description": "Public POST /auth/fleet-manager/login। FLEET_MANAGER role-এর email অথবা Portuguese contactNumber (একটি), password, optional rememberMe দিন। Web হিসেবে refreshToken cookie-তে আসে; JSON-এ accessToken ফেরত আসে."
               },
@@ -691,14 +599,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/fleet-manager/request-password-reset-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "fleet-manager",
-                    "request-password-reset-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "fleet-manager", "request-password-reset-otp"]
                 }
               },
               "response": []
@@ -719,14 +621,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/fleet-manager/verify-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "fleet-manager",
-                    "verify-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "fleet-manager", "verify-otp"]
                 }
               },
               "response": []
@@ -747,14 +643,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/fleet-manager/reset-password",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "fleet-manager",
-                    "reset-password"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "fleet-manager", "reset-password"]
                 }
               },
               "response": []
@@ -775,14 +665,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/fleet-manager/resend-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "fleet-manager",
-                    "resend-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "fleet-manager", "resend-otp"]
                 }
               },
               "response": []
@@ -837,14 +721,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/admin/login",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "admin",
-                    "login"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "admin", "login"]
                 },
                 "description": "Public POST /auth/admin/login। ADMIN email অথবা Portuguese contactNumber (একটি) ও password দিন। Web response-এ accessToken JSON-এ, refreshToken httpOnly cookie-তে আসে; SUPER_ADMIN access-label-সহ admin-ও এই route ব্যবহার করে।"
               },
@@ -890,14 +768,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/admin/create",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "admin",
-                    "create"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "admin", "create"]
                 },
                 "description": "Bearer ADMIN বা SUPER_ADMIN আবশ্যক: POST /auth/admin/create। Body-তে firstName, lastName, email এবং optional role (ADMIN/SUPER_ADMIN) দিন। 201-তে invited user ফেরত আসে; invite token response-এ নেই—ইমেইল link থেকে adminInviteToken নিন। SUPER_ADMIN কেবল SUPER_ADMIN তৈরি করতে পারে।"
               },
@@ -936,14 +808,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/admin/set-password",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "admin",
-                    "set-password"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "admin", "set-password"]
                 },
                 "description": "Public POST /auth/admin/set-password। Invitation email থেকে token এবং policy-সম্মত password দিন। 200-তে account activate হয়; token একবার ব্যবহারযোগ্য ও 24 ঘণ্টায় মেয়াদোত্তীর্ণ।"
               },
@@ -965,14 +831,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/admin/request-password-reset-otp",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "admin",
-                    "request-password-reset-otp"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "admin", "request-password-reset-otp"]
                 }
               },
               "response": []
@@ -993,14 +853,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/admin/reset-password",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "admin",
-                    "reset-password"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "admin", "reset-password"]
                 }
               },
               "response": []
@@ -1026,14 +880,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/admin/resend-invite",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "admin",
-                    "resend-invite"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "admin", "resend-invite"]
                 }
               },
               "response": []
@@ -1093,13 +941,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/google",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "google"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "google"]
                 },
                 "description": "Public POST /auth/google। Body: idToken আবশ্যক; referralCode, preferredLanguage (EN/PT), rememberMe optional। Collection mobile header পাঠায়; accessToken ও refreshToken JSON-এ এবং refresh cookie-তে আসে।"
               },
@@ -1154,13 +997,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/facebook",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "facebook"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "facebook"]
                 },
                 "description": "Public POST /auth/facebook। Body: Facebook accessToken আবশ্যক; referralCode, preferredLanguage (EN/PT), rememberMe optional। Collection mobile header পাঠায়; accessToken ও refreshToken JSON-এ এবং refresh cookie-তে আসে।"
               },
@@ -1215,13 +1053,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/apple",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "apple"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "apple"]
                 },
                 "description": "Public POST /auth/apple। Body: idToken আবশ্যক; user.firstName/lastName, referralCode, preferredLanguage (EN/PT), rememberMe optional। Collection mobile header পাঠায়; accessToken ও refreshToken JSON-এ এবং refresh cookie-তে আসে।"
               },
@@ -1280,13 +1113,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/refresh-token",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "refresh-token"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "refresh-token"]
                 },
                 "description": "Public POST /auth/refresh-token। Body-তে optional refreshToken, অথবা cookie jar-এর refreshToken cookie ব্যবহার করুন; body token cookie-কে অগ্রাধিকার দেয়। প্রতিবার token rotate হয়। এই request mobile header পাঠায়, তাই নতুন refreshToken JSON-এ এবং cookie-তে ফেরত আসে।"
               },
@@ -1312,13 +1140,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/auth/logout",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "auth",
-                    "logout"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["auth", "logout"]
                 },
                 "description": "POST /auth/logout; collection auth noauth। Optional Bearer access token এবং/অথবা body/cookie refreshToken দিয়ে session revoke করুন। Body-তে optional fcmToken ও clearFcmToken আছে। Bearer দিলে token valid হতে হবে; সফল হলে cookie clear হয়।"
               },
@@ -1380,13 +1203,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/rides/location",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "location"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "location"]
             },
             "description": "Driver broadcasts live GPS coordinates to Redis geospatial index and Postgres.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/rides/location.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: lat: number, lng: number. Requiredness/constraints are enforced by RideValidation.updateLocation; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { message: 'Location updated successfully.' }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1440,13 +1258,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/rides/search",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "search"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "search"]
             },
             "description": "Customer searches for approved, active, and available drivers within 5 km radius.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/search.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: pickupLat: number, pickupLng: number. Requiredness/constraints are enforced by RideValidation.searchRide; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: drivers.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1500,13 +1313,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/rides/estimate",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "estimate"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "estimate"]
             },
             "description": "Calculates fare breakdowns and caches the result for this customer for five minutes. The ride-request endpoint requires estimatedFare to match the first breakdown subtotal; the collection test captures it into {{estimatedFare}}.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/estimate.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number, vehicleType: string, promoCode: string, stops: array. Requiredness/constraints are enforced by RideValidation.estimateFare; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: estimates.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1566,13 +1374,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/rides/request",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "request"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "request"]
             },
             "description": "Requests an immediate or scheduled ride. First run fare estimate with matching route, vehicle, stops, and promo inputs; this collection captures the first subtotal into {{estimatedFare}}. Optional scheduledAt must be ISO datetime at least 30 minutes in the future.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/request.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: pickupLat: number, pickupLng: number, pickupAddress: string, dropoffLat: number, dropoffLng: number, dropoffAddress: string, vehicleType: string, estimatedFare: number, stops: array. Requiredness/constraints are enforced by RideValidation.requestRide; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { ride: result.ride, scheduled: true, message: `Ride scheduled for ${result.ride.scheduledAt?.toISOString()}. Driver search will begin 30 minutes before pickup.`, dispatchedDriverIds: [], } or { ride: result.ride, scheduled: false, dispatchedDriverIds: result.dispatchedDriverIds, }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1632,13 +1435,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/rides/recurring",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "recurring"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "recurring"]
             },
             "description": "Customer creates a recurring scheduled ride template with weekly repeating days.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/recurring.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: vehicleType: string, pickupAddress: string, pickupLat: number, pickupLng: number, dropoffAddress: string, dropoffLat: number, dropoffLng: number, daysOfWeek: array, timeOfDay: string, startDate: string, endDate: string. Requiredness/constraints are enforced by RideValidation.createRecurringProfile; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { profile }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1682,13 +1480,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides/recurring",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "recurring"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "recurring"]
             },
             "description": "Customer retrieves all active recurring ride profile templates.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/rides/recurring.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { profiles, total: profiles.length }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1732,14 +1525,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides/recurring/evaluate",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "recurring",
-                "evaluate"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "recurring", "evaluate"]
             },
             "description": "Admin triggers the evaluation engine to mint scheduled ride records for matching recurring profiles.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/recurring/evaluate.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1783,14 +1570,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides/recurring/{{activeRecurringProfileId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "recurring",
-                "{{activeRecurringProfileId}}"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "recurring", "{{activeRecurringProfileId}}"]
             },
             "description": "Customer soft-deletes a recurring profile to stop automated generation.\n\n### Implementation snapshot\n- Implemented route: DELETE {{baseUrl}}/rides/recurring/{{activeRecurringProfileId}}.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { profile }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1834,14 +1615,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides/{{rideId}}/accept",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "{{rideId}}",
-                "accept"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "{{rideId}}", "accept"]
             },
             "description": "Driver claims a REQUESTED ride atomically via Redis lock.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/rides/{{rideId}}/accept.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { ride }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1894,14 +1669,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/rides/{{rideId}}/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "{{rideId}}",
-                "status"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "{{rideId}}", "status"]
             },
             "description": "Driver advances ride to DRIVER_ARRIVED, IN_PROGRESS, or COMPLETED (calculating final fare with tolls and waiting).\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/rides/{{rideId}}/status.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: status: string, actualDistanceKm: number, actualDurationMinutes: number, tolls: number, waitingTimeMinutes: number. Requiredness/constraints are enforced by RideValidation.updateRideStatus; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -1954,14 +1723,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/rides/{{rideId}}/cancel",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "{{rideId}}",
-                "cancel"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "{{rideId}}", "cancel"]
             },
             "description": "Customer or Driver cancels a non-terminal ride with cancellation fee checks.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/{{rideId}}/cancel.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER, DRIVER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: reason: string. Requiredness/constraints are enforced by RideValidation.cancelRide; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { ride }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2006,14 +1769,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides/{{rideId}}/share",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "{{rideId}}",
-                "share"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "{{rideId}}", "share"]
             },
             "description": "Customer generates a 24-hour public tracking token and live share URL.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/{{rideId}}/share.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER, DRIVER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2057,12 +1814,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides?status=REQUESTED&page=1&limit=20",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["rides"],
               "query": [
                 {
                   "key": "status",
@@ -2123,12 +1876,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides?status=COMPLETED&page=1&limit=20",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["rides"],
               "query": [
                 {
                   "key": "status",
@@ -2189,12 +1938,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides?status=REQUESTED&page=1&limit=20",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["rides"],
               "query": [
                 {
                   "key": "status",
@@ -2261,13 +2006,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides/{{rideId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "{{rideId}}"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "{{rideId}}"]
             },
             "description": "Returns one ride the customer owns. Rides outside the caller's scope return 404.\n\n(Role: CUSTOMER. Path: /rides/:id)\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/rides/{{rideId}}.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER, DRIVER, ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. Requiredness/constraints are enforced by RideValidation.getRide; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { ride }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2311,13 +2051,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides/{{rideId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "{{rideId}}"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "{{rideId}}"]
             },
             "description": "Returns one ride assigned to the driver. Rides outside the caller's scope return 404.\n\n(Role: DRIVER. Path: /rides/:id)\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/rides/{{rideId}}.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER, DRIVER, ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. Requiredness/constraints are enforced by RideValidation.getRide; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { ride }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2361,13 +2096,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/rides/{{rideId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "{{rideId}}"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "{{rideId}}"]
             },
             "description": "Returns any ride with full customer/driver details.\n\n(Role: ADMIN. Path: /rides/:id)\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/rides/{{rideId}}.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER, DRIVER, ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. Requiredness/constraints are enforced by RideValidation.getRide; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { ride }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2420,14 +2150,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/rides/{{rideId}}/admin-cancel",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "rides",
-                "{{rideId}}",
-                "admin-cancel"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["rides", "{{rideId}}", "admin-cancel"]
             },
             "description": "Admin overrides and cancels any active ride.\n\n(Role: ADMIN. Path: /rides/:id/admin-cancel)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/rides/{{rideId}}/admin-cancel.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: reason: string. Requiredness/constraints are enforced by RideValidation.adminCancelRide; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2477,13 +2201,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/drivers/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "drivers",
-                "me"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["drivers", "me"]
             },
             "description": "Driver dashboard with assigned vehicle, approval status, averageRating, totalRides, and completion stats.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/drivers/me.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { profile }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2527,14 +2246,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/drivers/me/history?page=1&limit=10",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "drivers",
-                "me",
-                "history"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["drivers", "me", "history"],
               "query": [
                 {
                   "key": "page",
@@ -2609,12 +2322,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/upload",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "upload"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["upload"]
             },
             "description": "Uploads one file to RustFS storage and returns its URL. Pass the returned `url` to endpoints such as POST /kyc/documents or POST /vehicles/photos. `folder` may also be sent as a query parameter.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/upload.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. multipart/form-data; Postman supplies the boundary.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: file: file, folder: text. Requiredness/constraints are enforced by UploadValidation.upload; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2676,13 +2385,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/upload/multiple",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "upload",
-                "multiple"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["upload", "multiple"]
             },
             "description": "Uploads up to 10 files at once. If any upload fails, files already stored by the request are rolled back. Returns an array of { key, url, originalName, mimetype, size }.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/upload/multiple.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. multipart/form-data; Postman supplies the boundary.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: files: file, files: file, folder: text. Requiredness/constraints are enforced by UploadValidation.upload; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: results.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2748,12 +2452,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/vehicles",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "vehicles"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["vehicles"]
             },
             "description": "Driver registers their primary vehicle with class, model, license plate, and insurance.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/vehicles.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: vehicleClass: string, vehicleType: string, brand: string, model: string, year: number, color: string, licensePlate: string, capacity: number, registrationExpiryDate: string, insuranceExpiryDate: string. Requiredness/constraints are enforced by VehicleValidation.create; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: vehicle.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2797,13 +2497,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/vehicles/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "vehicles",
-                "me"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["vehicles", "me"]
             },
             "description": "Driver retrieves their currently registered vehicle with approval status.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/vehicles/me.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: vehicle.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2856,12 +2551,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/vehicles",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "vehicles"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["vehicles"]
             },
             "description": "Driver updates vehicle specs. Resets approvalStatus back to PENDING_REVIEW.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/vehicles.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: color: string, capacity: number. Requiredness/constraints are enforced by VehicleValidation.update; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: vehicle.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2914,13 +2605,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/vehicles/photos",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "vehicles",
-                "photos"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["vehicles", "photos"]
             },
             "description": "Driver attaches up to 5 vehicle photos by URL. Upload each file first with POST /upload/multiple (folder=vehicle-photos) and send the returned `url` values. Photos are appended; the vehicle may hold at most 5 in total.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/vehicles/photos.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: photos: array. Requiredness/constraints are enforced by VehicleValidation.addPhotos; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: vehicle.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -2964,12 +2650,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/vehicles?status=PENDING_REVIEW",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "vehicles"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["vehicles"],
               "query": [
                 {
                   "key": "status",
@@ -3029,14 +2711,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/vehicles/{{activeVehicleId}}/review",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "vehicles",
-                "{{activeVehicleId}}",
-                "review"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["vehicles", "{{activeVehicleId}}", "review"]
             },
             "description": "Admin approves, rejects, or suspends vehicle registration.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/vehicles/{{activeVehicleId}}/review.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: approvalStatus: string, adminNote: string. Requiredness/constraints are enforced by VehicleValidation.review; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: vehicle.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3100,13 +2776,8 @@
                 ],
                 "url": {
                   "raw": "{{baseUrl}}/kyc/pending?page=1&limit=20",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "kyc",
-                    "pending"
-                  ],
+                  "host": ["{{baseUrl}}"],
+                  "path": ["kyc", "pending"],
                   "query": [
                     {
                       "key": "role",
@@ -3170,14 +2841,8 @@
                 ],
                 "url": {
                   "raw": "{{baseUrl}}/kyc/{{targetUserId}}/accept-user",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "kyc",
-                    "{{targetUserId}}",
-                    "accept-user"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["kyc", "{{targetUserId}}", "accept-user"]
                 },
                 "description": "Admin approves a DRIVER or FLEET_MANAGER user KYC application, activating the account.\n\n(Role: ADMIN. Path: PATCH /api/v1/kyc/:id/accept-user)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/kyc/{{targetUserId}}/accept-user.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. Requiredness/constraints are enforced by KycValidation.acceptUser; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
               },
@@ -3232,14 +2897,8 @@
                 },
                 "url": {
                   "raw": "{{baseUrl}}/kyc/{{targetUserId}}/reject-user",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "kyc",
-                    "{{targetUserId}}",
-                    "reject-user"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["kyc", "{{targetUserId}}", "reject-user"]
                 },
                 "description": "Admin rejects a DRIVER or FLEET_MANAGER user KYC application with a required reason.\n\n(Role: ADMIN. Path: PATCH /api/v1/kyc/:id/reject-user)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/kyc/{{targetUserId}}/reject-user.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: rejectionReason: string. Requiredness/constraints are enforced by KycValidation.rejectUser; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
               },
@@ -3285,14 +2944,8 @@
                 ],
                 "url": {
                   "raw": "{{baseUrl}}/kyc/{{targetUserId}}/block-user",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "kyc",
-                    "{{targetUserId}}",
-                    "block-user"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["kyc", "{{targetUserId}}", "block-user"]
                 },
                 "description": "Admin blocks/suspends a DRIVER or FLEET_MANAGER user, revoking all active sessions.\n\n(Role: ADMIN. Path: PATCH /api/v1/kyc/:id/block-user)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/kyc/{{targetUserId}}/block-user.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. Requiredness/constraints are enforced by KycValidation.blockUser; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
               },
@@ -3336,14 +2989,8 @@
                 ],
                 "url": {
                   "raw": "{{baseUrl}}/kyc/{{targetUserId}}/unblock-user",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "kyc",
-                    "{{targetUserId}}",
-                    "unblock-user"
-                  ]
+                  "host": ["{{baseUrl}}"],
+                  "path": ["kyc", "{{targetUserId}}", "unblock-user"]
                 },
                 "description": "Admin unblocks a previously blocked DRIVER or FLEET_MANAGER user, restoring previous non-suspended status.\n\n(Role: ADMIN. Path: PATCH /api/v1/kyc/:id/unblock-user)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/kyc/{{targetUserId}}/unblock-user.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. Requiredness/constraints are enforced by KycValidation.unblockUser; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
               },
@@ -3384,13 +3031,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/kyc/requirements",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "requirements"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "requirements"]
             },
             "description": "Returns static specifications of all 7 mandatory documents required for driver verification.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/kyc/requirements.\n- Authentication: Public; no bearer required.\n- Required headers: none. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: requirements.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3434,13 +3076,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/kyc/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "status"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "status"]
             },
             "description": "Driver checks document-by-document upload progress and current review decision.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/kyc/status.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: status.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3493,13 +3130,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/kyc/documents",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "documents"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "documents"]
             },
             "description": "Driver submits all 7 KYC documents as URLs. Upload each file first with POST /upload (folder=kyc-documents) and use the returned `url`. Every document type must appear exactly once; expiryDate (ISO 8601) is optional. Re-submitting replaces the previous documents (the superseded files are deleted from storage).\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/kyc/documents.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: documents: array. Requiredness/constraints are enforced by KycValidation.submitDocuments; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { message: 'All 7 KYC documents submitted successfully. Your application is now under review.', document: savedDocuments, }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3543,14 +3175,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/kyc/documents/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "documents",
-                "me"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "documents", "me"]
             },
             "description": "Driver views raw list of their uploaded KYC documents with secure CDN URLs.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/kyc/documents/me.\n- Authentication: {{bearer_token_0fml}}; role: DRIVER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: documents.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3594,14 +3220,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/kyc/documents/pending",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "documents",
-                "pending"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "documents", "pending"]
             },
             "description": "Admin fetches all documents awaiting verification review.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/kyc/documents/pending.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: documents.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3645,14 +3265,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/kyc/documents/all",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "documents",
-                "all"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "documents", "all"]
             },
             "description": "Admin fetches all documents across all statuses.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/kyc/documents/all.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: documents.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3705,15 +3319,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/kyc/documents/{{kycDocumentId}}/review",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "documents",
-                "{{kycDocumentId}}",
-                "review"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "documents", "{{kycDocumentId}}", "review"]
             },
             "description": "Admin marks single document as APPROVED, REJECTED, SUSPENDED, or TEMPORARILY_BLOCKED.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/kyc/documents/{{kycDocumentId}}/review.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: verificationStatus: string, reviewNote: string. Requiredness/constraints are enforced by KycValidation.reviewDocument; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: updated.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3757,14 +3364,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/kyc/profiles/pending",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "profiles",
-                "pending"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "profiles", "pending"]
             },
             "description": "Lists all DriverProfiles under review with attached document URLs.\n\n(Role: ADMIN. Path: /kyc/profiles/pending)\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/kyc/profiles/pending.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { count: profiles.length, profiles }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3817,15 +3418,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/kyc/profiles/{{driverProfileId}}/review",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "kyc",
-                "profiles",
-                "{{driverProfileId}}",
-                "review"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["kyc", "profiles", "{{driverProfileId}}", "review"]
             },
             "description": "Approves or rejects driver KYC. Activates user and driver profile on approval.\n\n(Role: ADMIN. Path: /kyc/profiles/:driverProfileId/review)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/kyc/profiles/{{driverProfileId}}/review.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: driverProfileId.\n- Query parameters: none.\n- Example body fields/types: kycStatus: string, reviewNote: string. Requiredness/constraints are enforced by KycValidation.reviewProfile; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3860,14 +3454,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/fleet/onboarding/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "fleet",
-                "onboarding",
-                "status"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["fleet", "onboarding", "status"]
             },
             "description": "Fetches the Fleet Manager profile and computed completedSteps object.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/fleet/onboarding/status.\n- Authentication: {{bearer_token_0fml}}; role: FLEET_MANAGER.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3900,14 +3488,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/fleet/onboarding/business",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "fleet",
-                "onboarding",
-                "business"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["fleet", "onboarding", "business"]
             },
             "description": "Updates business name, legal name, license number, and NIF number.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/fleet/onboarding/business.\n- Authentication: {{bearer_token_0fml}}; role: FLEET_MANAGER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: businessName: string, legalBusinessName: string, licenseNumber: string, nifNumber: string, businessEmail: string, businessPhone: string. Requiredness/constraints are enforced by FleetValidation.businessDetails; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3940,14 +3522,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/fleet/onboarding/location",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "fleet",
-                "onboarding",
-                "location"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["fleet", "onboarding", "location"]
             },
             "description": "Updates fleet operational coordinates and registered office address.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/fleet/onboarding/location.\n- Authentication: {{bearer_token_0fml}}; role: FLEET_MANAGER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: latitude: number, longitude: number, street: string, city: string, district: string, state: string, postalCode: string, country: string. Requiredness/constraints are enforced by FleetValidation.locationDetails; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -3980,14 +3556,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/fleet/onboarding/bank",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "fleet",
-                "onboarding",
-                "bank"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["fleet", "onboarding", "bank"]
             },
             "description": "Updates bank payout details with normalized IBAN validation.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/fleet/onboarding/bank.\n- Authentication: {{bearer_token_0fml}}; role: FLEET_MANAGER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: accountHolderName: string, iban: string. Requiredness/constraints are enforced by FleetValidation.bankDetails; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4020,14 +3590,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/fleet/onboarding/documents",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "fleet",
-                "onboarding",
-                "documents"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["fleet", "onboarding", "documents"]
             },
             "description": "Incrementally updates verification document URLs without clearing unsupplied fields.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/fleet/onboarding/documents.\n- Authentication: {{bearer_token_0fml}}; role: FLEET_MANAGER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: photoUrl: string, businessLicenseUrl: string, idProofFrontUrl: string, idProofBackUrl: string, addressProofUrl: string, activityDocumentUrl: string, ibanProofUrl: string. Requiredness/constraints are enforced by FleetValidation.documents; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4060,14 +3624,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/fleet/onboarding/submit",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "fleet",
-                "onboarding",
-                "submit"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["fleet", "onboarding", "submit"]
             },
             "description": "Validates completeness across Steps 3–6, records signature & terms acceptance, and moves status to UNDER_REVIEW.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/fleet/onboarding/submit.\n- Authentication: {{bearer_token_0fml}}; role: FLEET_MANAGER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: signerType: string, signatureUrl: string, termsAccepted: boolean, privacyAccepted: boolean. Requiredness/constraints are enforced by FleetValidation.submit; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4117,12 +3675,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/notifications?page=1&limit=20&unread=false",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "notifications"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications"],
               "query": [
                 {
                   "key": "page",
@@ -4183,13 +3737,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/notifications/read-all",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "notifications",
-                "read-all"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "read-all"]
             },
             "description": "Marks all unread notifications in the authenticated user inbox as read.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/notifications/read-all.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4233,14 +3782,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/notifications/{{notificationId}}/read",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "notifications",
-                "{{notificationId}}",
-                "read"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "{{notificationId}}", "read"]
             },
             "description": "Marks one of YOUR notifications as read. Another user's (or a non-existent) id returns 404; ownership is never revealed.\n\n(Any authenticated user. Path: /notifications/:id/read)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/notifications/{{notificationId}}/read.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: none. Requiredness/constraints are enforced by NotificationValidation.markAsRead; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { notification }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4293,13 +3836,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/notifications/test-sms",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "notifications",
-                "test-sms"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test-sms"]
             },
             "description": "Utility endpoint to test BulkGate SMS provider integration.\n\n(Role: ADMIN. Path: /notifications/test-sms)\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/notifications/test-sms.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: phone: string, message: string. Requiredness/constraints are enforced by NotificationValidation.testSms; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { message: `SMS request dispatched to ${phone}` }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4352,13 +3890,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/notifications/broadcast",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "notifications",
-                "broadcast"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "broadcast"]
             },
             "description": "Admin broadcasts a SYSTEM notification (in-app + socket + FCM push) to ACTIVE, non-deleted users of `targetRole`: `CUSTOMER`, `DRIVER`, `FLEET_MANAGER`, or `ALL` (customers + drivers + fleet managers; admins are never included). Delivery runs in the background in batches, so the response returns immediately with `recipientCount` and `status: \"PROCESSING\"`.\n\n(Role: ADMIN. Path: /notifications/broadcast)\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/notifications/broadcast.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: title: string, message: string, targetRole: string. Requiredness/constraints are enforced by NotificationValidation.broadcast; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4428,12 +3961,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/promotions",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "promotions"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["promotions"]
             },
             "description": "Admin creates a flat or percentage discount promo code with usage caps and date bounds.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/promotions.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: code: string, discountType: string, discountValue: number, maxDiscountCap: number, minRideValue: number, maxGlobalUses: number, validFrom: string, validUntil: string, isActive: boolean. Requiredness/constraints are enforced by PromotionValidation.create; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { promoCode }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4486,13 +4015,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/promotions/validate",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "promotions",
-                "validate"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["promotions", "validate"]
             },
             "description": "Customer checks promo code eligibility against an estimated fare before requesting.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/promotions/validate.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: code: string, estimatedFare: number. Requiredness/constraints are enforced by PromotionValidation.validate; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4536,12 +4060,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/promotions?page=1&limit=20",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "promotions"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["promotions"],
               "query": [
                 {
                   "key": "page",
@@ -4606,13 +4126,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/promotions/{{activePromoId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "promotions",
-                "{{activePromoId}}"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["promotions", "{{activePromoId}}"]
             },
             "description": "Deactivates or re-enables a promo code.\n\n(Role: ADMIN. Path: /promotions/:id)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/promotions/{{activePromoId}}.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: isActive: boolean. Requiredness/constraints are enforced by PromotionValidation.update; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: updated.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4678,12 +4193,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/reviews",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "reviews"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["reviews"]
             },
             "description": "Customer or Driver submits a 1-5 star review and comment for a COMPLETED ride.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/reviews.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: rideId: string, rating: number, comment: string. Requiredness/constraints are enforced by ReviewValidation.create; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { review }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4727,13 +4238,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/reviews/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "reviews",
-                "me"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["reviews", "me"]
             },
             "description": "Returns all reviews and ratings received by the authenticated user.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/reviews/me.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { reviews, total: reviews.length }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4799,13 +4305,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/support/emergency-contacts",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "support",
-                "emergency-contacts"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["support", "emergency-contacts"]
             },
             "description": "Adds an emergency contact for the user (maximum 3 allowed per user).\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/support/emergency-contacts.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: name: string, phoneNumber: string, relation: string. Requiredness/constraints are enforced by SupportValidation.addEmergencyContact; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { contact }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4849,13 +4350,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/support/emergency-contacts",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "support",
-                "emergency-contacts"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["support", "emergency-contacts"]
             },
             "description": "Lists all registered emergency contacts for the user.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/support/emergency-contacts.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { contacts, total: contacts.length }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4915,13 +4411,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/support/tickets",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "support",
-                "tickets"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["support", "tickets"]
             },
             "description": "Creates a support ticket (SAFETY type auto-escalates to CRITICAL priority).\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/support/tickets.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: subject: string, description: string, type: string, rideId: string, priority: string. Requiredness/constraints are enforced by SupportValidation.createTicket; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { ticket }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -4965,13 +4456,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/support/tickets",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "support",
-                "tickets"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["support", "tickets"]
             },
             "description": "Lists all tickets opened by the current user.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/support/tickets.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. Requiredness/constraints are enforced by SupportValidation.listTickets; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { tickets, total: meta.total }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5024,15 +4510,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/support/tickets/{{activeTicketId}}/messages",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "support",
-                "tickets",
-                "{{activeTicketId}}",
-                "messages"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["support", "tickets", "{{activeTicketId}}", "messages"]
             },
             "description": "Adds message to an ongoing support ticket thread (ticket owner or admin).\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/support/tickets/{{activeTicketId}}/messages.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: message: string. Requiredness/constraints are enforced by SupportValidation.addTicketMessage; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { message: savedMessage }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5076,13 +4555,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/support/tickets?status=OPEN&priority=HIGH&page=1&limit=20",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "support",
-                "tickets"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["support", "tickets"],
               "query": [
                 {
                   "key": "status",
@@ -5157,15 +4631,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/support/admin/tickets/{{activeTicketId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "support",
-                "admin",
-                "tickets",
-                "{{activeTicketId}}"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["support", "admin", "tickets", "{{activeTicketId}}"]
             },
             "description": "Admin updates ticket lifecycle state and priority.\n\n(Role: ADMIN. Path: /support/admin/tickets/:id)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/support/admin/tickets/{{activeTicketId}}.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: status: string, priority: string. Requiredness/constraints are enforced by SupportValidation.updateTicket; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5218,15 +4685,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/support/tickets/{{activeTicketId}}/messages",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "support",
-                "tickets",
-                "{{activeTicketId}}",
-                "messages"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["support", "tickets", "{{activeTicketId}}", "messages"]
             },
             "description": "Admin responds in the customer support ticket thread.\n\n(Role: ADMIN. Path: /support/tickets/:id/messages)\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/support/tickets/{{activeTicketId}}/messages.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: message: string. Requiredness/constraints are enforced by SupportValidation.addTicketMessage; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { message: savedMessage }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5276,14 +4736,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/safety/sos/active",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "safety",
-                "sos",
-                "active"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["safety", "sos", "active"]
             },
             "description": "Admin retrieves all unresolved SOS emergency alerts in real-time.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/safety/sos/active.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { alerts, total: alerts.length }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5343,13 +4797,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/safety/sos",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "safety",
-                "sos"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["safety", "sos"]
             },
             "description": "Triggers emergency protocol: creates active alert, broadcasts via WebSocket to admin security desk, and dispatches SMS.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/safety/sos.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER, DRIVER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: rideId: string, lat: number, lng: number. Requiredness/constraints are enforced by SafetyValidation.triggerSos; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5402,15 +4851,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/safety/sos/{{activeAlertId}}/resolve",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "safety",
-                "sos",
-                "{{activeAlertId}}",
-                "resolve"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["safety", "sos", "{{activeAlertId}}", "resolve"]
             },
             "description": "Admin marks alert as RESOLVED or FALSE_ALARM with detailed resolution notes.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/safety/sos/{{activeAlertId}}/resolve.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: id.\n- Query parameters: none.\n- Example body fields/types: status: string, notes: string. Requiredness/constraints are enforced by SafetyValidation.resolveAlert; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: { alert: updatedAlert }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5469,13 +4911,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/users/fcm-token",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "fcm-token"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "fcm-token"]
             },
             "description": "Registers or updates device FCM token for push notifications.\n\nA device token belongs to one account: saving it clears the same token from any other user.\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/users/fcm-token.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: fcmToken: string. Requiredness/constraints are enforced by UserValidation.saveFcmToken; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: result.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5519,13 +4956,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/profile/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "profile",
-                "me"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["profile", "me"]
             },
             "description": "Fetches full customer or driver profile based on authenticated identity.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/profile/me.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: profile.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5578,13 +5010,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/profile/me",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "profile",
-                "me"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["profile", "me"]
             },
             "description": "Updates personal info (home/work addresses for customers; phone/name for drivers).\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/profile/me.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: firstName: string, lastName: string, phone: string, homeAddress: string, workAddress: string, emergencyContactNumber: string. Requiredness/constraints are enforced by (req) =>\n    req.user?.role === 'DRIVER'\n      ? ProfileValidation.updateMyProfile.driver\n      : ProfileValidation.updateMyProfile.customer; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: updatedProfile.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5628,12 +5055,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/users?role=CUSTOMER&status=ACTIVE&page=1&limit=20",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["users"],
               "query": [
                 {
                   "key": "role",
@@ -5708,14 +5131,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/users/{{targetUserId}}/status",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "{{targetUserId}}",
-                "status"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{targetUserId}}", "status"]
             },
             "description": "Admin changes account status to ACTIVE, SUSPENDED, or DEACTIVATED.\n\n(Role: ADMIN. Path: /users/:userId/status)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/users/{{targetUserId}}/status.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: userId.\n- Query parameters: none.\n- Example body fields/types: status: string, reason: string. Requiredness/constraints are enforced by UserValidation.updateUserStatus; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: updated.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5765,12 +5182,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/pricing",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "pricing"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["pricing"]
             },
             "description": "Fetches pricing configuration across all vehicle classes.\n\n(Role: ADMIN. Path: /pricing)\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/pricing.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: rules.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5823,13 +5236,8 @@
             },
             "url": {
               "raw": "{{baseUrl}}/pricing/{{vehicleType}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "pricing",
-                "{{vehicleType}}"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["pricing", "{{vehicleType}}"]
             },
             "description": "Modifies base fares, distance/time rates, surge multipliers, and platform commission.\n\n(Role: ADMIN. Path: /pricing/:vehicleType)\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/pricing/{{vehicleType}}.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: vehicleType.\n- Query parameters: none.\n- Example body fields/types: baseFare: number, perKmRate: number, perMinRate: number, surgeMultiplier: number, adminFeePercentage: number. Requiredness/constraints are enforced by PricingValidation.updateRule; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: updated.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5878,13 +5286,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/finances/ledger?startDate=2026-01-01T00:00:00.000Z&endDate=2026-12-31T23:59:59.000Z",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "finances",
-                "ledger"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["finances", "ledger"],
               "query": [
                 {
                   "key": "startDate",
@@ -5945,13 +5348,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/analytics/dashboard",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "analytics",
-                "dashboard"
-              ]
+              "host": ["{{baseUrl}}"],
+              "path": ["analytics", "dashboard"]
             },
             "description": "Executive dashboard KPI metrics: total rides, active drivers, gross revenue, net commission.\n\n(Role: ADMIN. Path: /analytics/dashboard)\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/analytics/dashboard.\n- Authentication: {{bearer_token_0fml}}; role: ADMIN.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: summary.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
@@ -5995,13 +5393,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/analytics/trends?interval=DAILY&startDate=2026-01-01T00:00:00.000Z&endDate=2026-01-31T23:59:59.000Z",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "analytics",
-                "trends"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["analytics", "trends"],
               "query": [
                 {
                   "key": "interval",
@@ -6060,13 +5453,8 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/analytics/export?reportType=REVENUE",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "analytics",
-                "export"
-              ],
+              "host": ["{{baseUrl}}"],
+              "path": ["analytics", "export"],
               "query": [
                 {
                   "key": "reportType",
@@ -6123,7 +5511,7 @@
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://localhost:3000/api/v1",
+      "value": "http://localhost:5000/api/v1",
       "description": "API base URL including version prefix"
     },
     {
@@ -6238,7 +5626,7 @@
     },
     {
       "key": "serverUrl",
-      "value": "http://localhost:3000",
+      "value": "http://localhost:5000",
       "description": "Backend origin for routes outside /api/v1"
     },
     {
