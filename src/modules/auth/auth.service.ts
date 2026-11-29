@@ -1850,7 +1850,9 @@ const createAdmin = async (
       throw err;
     }
     const errMsg = err instanceof Error ? err.message : String(err);
-    console.error(`[adminAuth] Exception during admin invitation email dispatch: ${redactContacts(errMsg)}`);
+    console.error(
+      `[adminAuth] Exception during admin invitation email dispatch: ${redactContacts(errMsg)}`,
+    );
     await redis.del(redisKey);
     throw new AppError(
       `Failed to deliver invitation email: ${errMsg}`,
@@ -1947,7 +1949,9 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
       throw err;
     }
     const errMsg = err instanceof Error ? err.message : String(err);
-    console.error(`[adminAuth] Exception during admin invitation resend: ${redactContacts(errMsg)}`);
+    console.error(
+      `[adminAuth] Exception during admin invitation resend: ${redactContacts(errMsg)}`,
+    );
     await redis.del(redisKey);
     throw new AppError(
       `Failed to deliver invitation email: ${errMsg}`,

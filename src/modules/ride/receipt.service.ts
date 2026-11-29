@@ -168,7 +168,6 @@ const generateAndSendReceipt = async (rideId: string): Promise<void> => {
       },
       ['EMAIL', 'SMS'],
     );
-
   } catch (err) {
     console.error('[RECEIPT] ❌ Failed to generate/send receipt:', err);
   }

@@ -75,5 +75,4 @@ export async function sendBulkGateSms(phone: string, message: string): Promise<v
     console.error(`[SMS] ❌ BulkGate did not accept the message | ${reason}`);
     throw new SmsDeliveryError();
   }
-
 }

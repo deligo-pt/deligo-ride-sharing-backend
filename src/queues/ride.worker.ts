@@ -11,7 +11,6 @@ import { RIDE_QUEUE_NAME, ScheduledRideJobData, bullmqConnection } from './ride.
 async function processScheduledRide(job: Job<ScheduledRideJobData>): Promise<void> {
   const { rideId } = job.data;
 
-
   const ride = await prisma.ride.findUnique({
     where: { id: rideId },
     select: {
@@ -41,7 +40,6 @@ async function processScheduledRide(job: Job<ScheduledRideJobData>): Promise<voi
       requestedAt: new Date(),
     },
   });
-
 
   const candidateUserIds = await LocationService.findNearbyDrivers(
     ride.pickupLongitude,

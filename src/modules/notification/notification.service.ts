@@ -133,10 +133,8 @@ const sendPush = async (opts: DispatchOptions): Promise<void> => {
       notification: { title: opts.title, body: opts.message },
       data: serializePushData(opts.data),
     });
-
   } catch (err: unknown) {
     if (isInvalidTokenError(err)) {
-
       await prisma.user.updateMany({
         where: { id: opts.userId, fcmToken: token },
         data: { fcmToken: null },
@@ -230,6 +228,7 @@ const sendToUsers = async (
   };
 
   const wantsSocket = channels.includes('WEBSOCKET');
+
   for (let i = 0; i < unique.length; i += BULK_DB_CHUNK) {
     const chunk = unique.slice(i, i + BULK_DB_CHUNK);
     const ids = new Map<string, string>();
@@ -326,7 +325,6 @@ const dispatch = async (
       });
       if (userForSms?.phone) {
         await sendSMS(userForSms.phone, `${opts.title}: ${opts.message}`);
-      } else {
       }
     } catch (err) {
       fail('SMS', err);
@@ -342,7 +340,6 @@ const dispatch = async (
       if (userForEmail?.email) {
         const html = opts.emailHtml ?? `<p>${escapeHtml(opts.message)}</p>`;
         await sendEmail(userForEmail.email, opts.title, html);
-      } else {
       }
     } catch (err) {
       fail('EMAIL', err);

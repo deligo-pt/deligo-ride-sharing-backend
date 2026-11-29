@@ -81,7 +81,6 @@ export function registerSocketHandlers(io: IoServer): void {
     });
 
     socket.on('driver_location_update', (payload: LocationPayload) => {
-
       if (role !== 'DRIVER') {
         socket.emit('error', { message: 'Only drivers may emit driver_location_update.' });
         return;
