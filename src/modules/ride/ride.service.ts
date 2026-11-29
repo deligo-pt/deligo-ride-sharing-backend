@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import prisma from '../../config/db';
 import { LocationService, redis } from '../../utils/redis';
 import { PricingService } from './pricing.service';
+import { PromotionService } from '../promotion/promotion.service';
 import { getMultiStopRouteData } from '../../utils/map.service';
 import { addScheduledRideJob } from '../../queues/ride.queue';
 import type {
@@ -20,7 +21,10 @@ import { NotificationService, logNotificationFailure } from '../notification/not
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
 import type { RequestRideResult, RideChange, RideViewer } from './ride.interface';
+import type { FareBreakdown } from './pricing.interface';
 import {
+  FARE_MATCH_TOLERANCE,
+  FLOAT_COMPARISON_EPSILON,
   NEARBY_DRIVER_RADIUS_KM,
   RIDE_STATUS_NOTICES,
   RIDE_TRANSITIONS,
@@ -120,11 +124,54 @@ const estimateFare = async (userId: string, dto: EstimateFareDto) => {
     dto.promoCode,
     1.0,
     dto.stops,
+    userId,
   );
 
   await redis.set(`fare_estimate:${userId}`, JSON.stringify(estimates), 'EX', 300);
 
   return estimates;
+};
+
+const fareMismatch = (message: string) =>
+  new BadRequestError(message, undefined, 'ESTIMATED_FARE_MISMATCH');
+
+/**
+ * Validates the requested promo (including the per-user limit) and checks that it is the one the
+ * estimate applied, so the quote the customer accepted is the one that gets billed.
+ */
+const resolveRidePromo = async (
+  userId: string,
+  requestedCode: string | undefined,
+  estimate: FareBreakdown,
+) => {
+  const totalBeforeDiscount =
+    Math.round((estimate.grandTotal + estimate.discountAmount) * 100) / 100;
+
+  const validated = requestedCode
+    ? await PromotionService.validatePromoCode(userId, {
+        code: requestedCode,
+        estimatedFare: totalBeforeDiscount,
+      })
+    : null;
+
+  if ((requestedCode ?? null) !== estimate.promoCode) {
+    throw fareMismatch(
+      'The promo code does not match the latest estimate. Send the same promoCode used for the estimate, or request a new estimate.',
+    );
+  }
+
+  if (!validated) return null;
+
+  const { maxGlobalUses } = await prisma.promoCode.findUniqueOrThrow({
+    where: { id: validated.promoCodeId },
+    select: { maxGlobalUses: true },
+  });
+
+  return {
+    promoCodeId: validated.promoCodeId,
+    discountAmount: validated.discountAmount,
+    maxGlobalUses,
+  };
 };
 
 const requestRide = async (userId: string, dto: RequestRideDto): Promise<RequestRideResult> => {
@@ -152,14 +199,36 @@ const requestRide = async (userId: string, dto: RequestRideDto): Promise<Request
 
   const estimateCache = await redis.get(estimateKey);
 
-  const cachedEstimates = JSON.parse(estimateCache ?? 'null') as { subtotal?: number }[] | null;
-  if (dto.estimatedFare !== cachedEstimates?.[0]?.subtotal) {
-    throw new BadRequestError(
+  const cachedEstimates = JSON.parse(estimateCache ?? 'null') as FareBreakdown[] | null;
+  const matchingEstimate = cachedEstimates?.find(
+    (estimate) => estimate.vehicleType === dto.vehicleType,
+  );
+
+  if (
+    !matchingEstimate ||
+    Math.abs(dto.estimatedFare - matchingEstimate.grandTotal) >
+      FARE_MATCH_TOLERANCE + FLOAT_COMPARISON_EPSILON
+  ) {
+    throw fareMismatch(
       'Estimated fare does not match the latest estimate. Please request a new fare estimate.',
-      undefined,
-      'ESTIMATED_FARE_MISMATCH',
     );
   }
+
+  // The cache does not record the route, so surcharges are confirmed against the requested points.
+  const routeZoneSurcharges = await PricingService.findZoneSurcharges(
+    { lat: dto.pickupLat, lng: dto.pickupLng },
+    { lat: dto.dropoffLat, lng: dto.dropoffLng },
+  );
+
+  if (
+    PricingService.sumZoneSurcharges(routeZoneSurcharges) !== matchingEstimate.zoneSurchargeTotal
+  ) {
+    throw fareMismatch(
+      'Zone surcharges for this route differ from the latest estimate. Please request a new fare estimate.',
+    );
+  }
+
+  const promo = await resolveRidePromo(userId, dto.promoCode, matchingEstimate);
 
   const intermediateStops = dto.stops ?? [];
   const coordinates = [
@@ -174,37 +243,53 @@ const requestRide = async (userId: string, dto: RequestRideDto): Promise<Request
 
   const isScheduled = dto.scheduledAt !== undefined;
 
-  const ride = await prisma.ride.create({
-    data: {
-      customerId: customerProfile.id,
-      pickupAddress: dto.pickupAddress,
-      pickupLatitude: dto.pickupLat,
-      pickupLongitude: dto.pickupLng,
-      dropoffAddress: dto.dropoffAddress,
-      dropoffLatitude: dto.dropoffLat,
-      dropoffLongitude: dto.dropoffLng,
-      vehicleType: dto.vehicleType,
-      estimatedFare: dto.estimatedFare,
-      estimatedDistance,
-      estimatedDuration,
-      status: isScheduled ? 'SCHEDULED' : 'REQUESTED',
-      scheduledAt: dto.scheduledAt ?? null,
-      ...(intermediateStops.length > 0 && {
-        stops: {
-          create: intermediateStops.map((elm, idx) => ({
-            address: elm.address,
-            lat: elm.lat,
-            lng: elm.lng,
-            sequence: idx + 1,
-            status: 'PENDING' as const,
-          })),
-        },
-      }),
-    },
-    include: {
-      customerProfile: { select: { userId: true } },
-      stops: true,
-    },
+  const ride = await prisma.$transaction(async (tx) => {
+    const created = await tx.ride.create({
+      data: {
+        customerId: customerProfile.id,
+        pickupAddress: dto.pickupAddress,
+        pickupLatitude: dto.pickupLat,
+        pickupLongitude: dto.pickupLng,
+        dropoffAddress: dto.dropoffAddress,
+        dropoffLatitude: dto.dropoffLat,
+        dropoffLongitude: dto.dropoffLng,
+        vehicleType: dto.vehicleType,
+        estimatedFare: dto.estimatedFare,
+        // Plain objects, so Prisma accepts them as JSON.
+        zoneSurcharges: matchingEstimate.zoneSurcharges.map(({ zoneId, zoneName, amount }) => ({
+          zoneId,
+          zoneName,
+          amount,
+        })),
+        promoCodeId: promo?.promoCodeId ?? null,
+        promoDiscount: promo?.discountAmount ?? 0,
+        estimatedDistance,
+        estimatedDuration,
+        status: isScheduled ? 'SCHEDULED' : 'REQUESTED',
+        scheduledAt: dto.scheduledAt ?? null,
+        ...(intermediateStops.length > 0 && {
+          stops: {
+            create: intermediateStops.map((elm, idx) => ({
+              address: elm.address,
+              lat: elm.lat,
+              lng: elm.lng,
+              sequence: idx + 1,
+              status: 'PENDING' as const,
+            })),
+          },
+        }),
+      },
+      include: {
+        customerProfile: { select: { userId: true } },
+        stops: true,
+      },
+    });
+
+    if (promo) {
+      await PromotionService.redeemPromoForRide(tx, { ...promo, userId, rideId: created.id });
+    }
+
+    return created;
   });
 
   if (dto.scheduledAt) {
@@ -337,7 +422,7 @@ const acceptRide = async (driverUserId: string, rideId: string) => {
 const updateRideStatus = async (driverUserId: string, rideId: string, dto: UpdateRideStatusDto) => {
   const ride = await prisma.ride.findUnique({
     where: { id: rideId },
-    include: { customerProfile: { select: { id: true } } },
+    include: { customerProfile: { select: { id: true } }, promoCode: true },
   });
 
   if (!ride || ride.isDeleted) {
@@ -386,16 +471,27 @@ const updateRideStatus = async (driverUserId: string, rideId: string, dto: Updat
     {
       tolls: dto.tolls,
       waitingTimeMinutes: dto.waitingTimeMinutes,
+      zoneSurcharges: PricingService.parseZoneSurcharges(ride.zoneSurcharges),
+      // `promoCodeId` is only set together with a redemption, in requestRide.
+      redeemedPromo: ride.promoCode,
     },
   );
 
   rideUpdateData.finalFare = fareBreakdown.grandTotal;
+  rideUpdateData.promoDiscount = fareBreakdown.discountAmount;
   rideUpdateData.distanceKm = fareBreakdown.distanceKm;
   rideUpdateData.durationMinutes = fareBreakdown.estimatedDurationMinutes;
 
   const updatedRide = await prisma.$transaction(async (tx) => {
     const result = await tx.ride.updateMany({ where: guard, data: rideUpdateData });
     if (result.count === 0) throw rideStateConflict();
+
+    if (ride.promoCodeId) {
+      await tx.promoUsage.updateMany({
+        where: { rideId },
+        data: { discountApplied: fareBreakdown.discountAmount },
+      });
+    }
 
     await tx.driverProfile.update({
       where: { id: driverProfile.id },
@@ -459,10 +555,13 @@ const cancelRide = async (userId: string, rideId: string, dto: CancelRideDto) =>
         status: 'CANCELLED',
         cancelledAt: new Date(),
         cancellationReason: dto.reason,
+        promoDiscount: 0,
       },
     });
 
     if (result.count === 0) throw rideStateConflict();
+
+    await PromotionService.releaseRidePromo(tx, rideId);
 
     if (ride.driverProfileId) {
       await tx.driverProfile.update({
@@ -712,6 +811,7 @@ const cancelRideByAdmin = async (rideId: string, payload: AdminCancelRideInput) 
         status: 'CANCELLED',
         cancellationReason: `ADMIN_CANCELLED: ${payload.reason}`,
         cancelledAt: new Date(),
+        promoDiscount: 0,
       },
     });
 
@@ -720,6 +820,8 @@ const cancelRideByAdmin = async (rideId: string, payload: AdminCancelRideInput) 
         'The ride was modified by another request. Please refresh and try again.',
       );
     }
+
+    await PromotionService.releaseRidePromo(tx, rideId);
 
     if (ride.driverProfileId) {
       await tx.driverProfile.update({

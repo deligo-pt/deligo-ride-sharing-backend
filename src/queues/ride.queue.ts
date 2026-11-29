@@ -53,7 +53,8 @@ export async function addScheduledRideJob(rideId: string, scheduledAt: Date): Pr
     { rideId },
     {
       delay,
-      jobId: `scheduled-ride:${rideId}`,
+      // BullMQ rejects ":" in custom job IDs.
+      jobId: `scheduled-ride-${rideId}`,
     },
   );
 

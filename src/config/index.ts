@@ -1,4 +1,4 @@
-import { env } from './env';
+import { env, isExplicitDevelopment } from './env';
 
 const DEV_FALLBACK_ORIGINS = ['http://localhost:3000', 'http://localhost:5173'];
 
@@ -17,6 +17,8 @@ export const config = {
   env: env.NODE_ENV,
   isProduction: env.NODE_ENV === 'production',
   isDevelopment: env.NODE_ENV === 'development',
+  /** Gate for development-only shortcuts such as the fixed test sign-in code. */
+  isExplicitDevelopment,
   isTest: env.NODE_ENV === 'test',
   port: env.PORT,
   sameSiteCookie: env.SAMESITE_COOKIE,

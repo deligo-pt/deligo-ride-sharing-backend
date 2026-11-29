@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { config } from '../config';
+import { isDevTestRecipient } from './devTestRecipient';
 
 const BULKGATE_API_URL = 'https://portal.bulkgate.com/api/1.0/simple/transactional';
 
@@ -24,6 +25,11 @@ interface BulkGateErrorResponse {
 }
 
 export async function sendBulkGateSms(phone: string, message: string): Promise<void> {
+  if (isDevTestRecipient(phone)) {
+    console.info(`[SMS SKIPPED – dev test number] → ${phone}`);
+    return;
+  }
+
   const { applicationId, applicationToken } = config.bulkgate;
 
   if (!applicationId || !applicationToken) {

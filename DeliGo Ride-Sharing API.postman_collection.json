@@ -1277,6 +1277,19 @@
                   "    const json = pm.response.json();",
                   "    pm.expect(json.success).to.be.true;",
                   "    pm.expect(json.data).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"Capture the quoted fare for the requested vehicle type\", function () {",
+                  "    // Cleared first, so Request Ride can never reuse values from an earlier estimate.",
+                  "    pm.collectionVariables.unset(\"estimatedFare\");",
+                  "    pm.collectionVariables.unset(\"estimatedPromoCode\");",
+                  "    const estimates = pm.response.json().data || [];",
+                  "    const sent = JSON.parse(pm.variables.replaceIn(pm.request.body.raw));",
+                  "    const vehicleType = sent.vehicleType || pm.collectionVariables.get(\"vehicleType\");",
+                  "    const quote = estimates.find((e) => e.vehicleType === vehicleType);",
+                  "    pm.expect(quote, \"no estimate for vehicle type \" + vehicleType).to.exist;",
+                  "    pm.collectionVariables.set(\"estimatedFare\", quote.grandTotal);",
+                  "    // Empty when no promo was applied; Request Ride treats a blank promoCode as none.",
+                  "    pm.collectionVariables.set(\"estimatedPromoCode\", quote.promoCode || \"\");",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -1316,7 +1329,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["rides", "estimate"]
             },
-            "description": "Calculates fare breakdowns and caches the result for this customer for five minutes. The ride-request endpoint requires estimatedFare to match the first breakdown subtotal; the collection test captures it into {{estimatedFare}}.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/estimate.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number, vehicleType: string, promoCode: string, stops: array. Requiredness/constraints are enforced by RideValidation.estimateFare; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: estimates.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
+            "description": "Calculates fare breakdowns and caches the result for this customer for five minutes. The ride-request endpoint requires estimatedFare to match the grandTotal (within 0.01) of the estimate for the same vehicleType. The collection test captures that grandTotal into {{estimatedFare}}, and the applied promo code (blank if none) into {{estimatedPromoCode}}. A promo is applied only if it is active, the fare meets its minimum and this customer has not used it.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/estimate.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number, vehicleType: string, promoCode: string, stops: array. Requiredness/constraints are enforced by RideValidation.estimateFare; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: estimates.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
           "response": []
         },
@@ -1365,7 +1378,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"pickupLat\": 40.7128,\n  \"pickupLng\": -74.006,\n  \"pickupAddress\": \"123 Main Street, New York, NY\",\n  \"dropoffLat\": 40.7589,\n  \"dropoffLng\": -73.9851,\n  \"dropoffAddress\": \"Times Square, New York, NY\",\n  \"vehicleType\": \"Sedan\",\n  \"estimatedFare\": {{estimatedFare}},\n  \"stops\": [\n    {\n      \"address\": \"Empire State Building, New York, NY\",\n      \"lat\": 40.7484,\n      \"lng\": -73.9857\n    }\n  ]\n}",
+              "raw": "{\n  \"pickupLat\": 40.7128,\n  \"pickupLng\": -74.006,\n  \"pickupAddress\": \"123 Main Street, New York, NY\",\n  \"dropoffLat\": 40.7589,\n  \"dropoffLng\": -73.9851,\n  \"dropoffAddress\": \"Times Square, New York, NY\",\n  \"vehicleType\": \"Sedan\",\n  \"estimatedFare\": {{estimatedFare}},\n  \"promoCode\": \"{{estimatedPromoCode}}\",\n  \"stops\": [\n    {\n      \"address\": \"Empire State Building, New York, NY\",\n      \"lat\": 40.7484,\n      \"lng\": -73.9857\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1377,7 +1390,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["rides", "request"]
             },
-            "description": "Requests an immediate or scheduled ride. First run fare estimate with matching route, vehicle, stops, and promo inputs; this collection captures the first subtotal into {{estimatedFare}}. Optional scheduledAt must be ISO datetime at least 30 minutes in the future.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/request.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: pickupLat: number, pickupLng: number, pickupAddress: string, dropoffLat: number, dropoffLng: number, dropoffAddress: string, vehicleType: string, estimatedFare: number, stops: array. Requiredness/constraints are enforced by RideValidation.requestRide; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { ride: result.ride, scheduled: true, message: `Ride scheduled for ${result.ride.scheduledAt?.toISOString()}. Driver search will begin 30 minutes before pickup.`, dispatchedDriverIds: [], } or { ride: result.ride, scheduled: false, dispatchedDriverIds: result.dispatchedDriverIds, }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
+            "description": "Requests an immediate or scheduled ride. First run Estimate Fare with the same route, vehicle, stops and promo inputs. Its test script captures the grandTotal for the selected vehicleType into {{estimatedFare}} and the applied promo into {{estimatedPromoCode}}. estimatedFare may be 0 when a flat promo covers the whole fare. promoCode must match the one the estimate applied (omit it or send it blank when none was). The promo use is recorded when the ride is requested and returned if the ride is cancelled. Optional scheduledAt must be ISO datetime at least 30 minutes in the future.\n\n### Implementation snapshot\n- Implemented route: POST {{baseUrl}}/rides/request.\n- Authentication: {{bearer_token_0fml}}; role: CUSTOMER.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: pickupLat: number, pickupLng: number, pickupAddress: string, dropoffLat: number, dropoffLng: number, dropoffAddress: string, vehicleType: string, estimatedFare: number, promoCode: string (optional), stops: array. Requiredness/constraints are enforced by RideValidation.requestRide; see existing endpoint-specific description above.\n- Success response: HTTP 201; JSON envelope contains success, statusCode, message, and controller data; data expression: { ride: result.ride, scheduled: true, message: `Ride scheduled for ${result.ride.scheduledAt?.toISOString()}. Driver search will begin 30 minutes before pickup.`, dispatchedDriverIds: [], } or { ride: result.ride, scheduled: false, dispatchedDriverIds: result.dispatchedDriverIds, }.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
           },
           "response": []
         },
@@ -5677,7 +5690,12 @@
     {
       "key": "estimatedFare",
       "value": "",
-      "description": "Estimate subtotal captured from fare estimate; required by ride request"
+      "description": "grandTotal of the estimate for the selected vehicleType, captured by Estimate Fare; required by Request Ride"
+    },
+    {
+      "key": "estimatedPromoCode",
+      "value": "",
+      "description": "Promo code the last estimate applied (blank if none), captured by Estimate Fare"
     },
     {
       "key": "uploadedFileUrl1",

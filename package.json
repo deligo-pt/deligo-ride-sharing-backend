@@ -24,6 +24,7 @@
     "test:google": "ts-node scripts/test-google-auth.ts",
     "test:social": "ts-node scripts/test-social-auth.ts",
     "test:rustfs": "ts-node scripts/test-rustfs.ts",
+    "test:ride": "ts-node scripts/test-ride-billing.ts",
     "test:e2e": "ts-node scripts/test-auth-e2e.ts",
     "test:all": "npm run test:rustfs && npm run test:admin && npm run test:driver && npm run test:google && npm run test:social && npm run test:e2e",
     "test": "npm run test:all"

@@ -134,10 +134,20 @@ npx prisma migrate deploy
 npx prisma generate
 ```
 
-*(Optional)* Seed your local database with dummy users and drivers:
+*(Optional)* Seed your local database with development data: pricing rules, Lisbon surcharge zones, the `WELCOME20` promo code and test accounts (the script prints their logins):
 ```bash
-node prisma/seed_drivers.js
+pnpm run seed:dev
 ```
+
+The seed only creates missing records. It never deletes or updates existing ones, so it is safe to re-run. It refuses to run when `NODE_ENV=production`. If `DATABASE_URL` points anywhere other than `localhost` or `127.0.0.1` (for example a shared Supabase database), it also refuses unless you opt in for that one run:
+```bash
+ALLOW_HOSTED_DB_SEED=true pnpm run seed:dev
+```
+Customers sign in with a one-time code. When `NODE_ENV` is explicitly `development`, the code for any `*@deligo.test` email or `+35191000000X` phone is `123456`, it is printed in the server console, and no email or SMS is sent to those contacts. Never run an internet-reachable server with `NODE_ENV=development` (note that `docker-compose.yml` defaults to it): anyone could sign in to those customer accounts.
+
+`pnpm run test:ride` runs the ride billing end-to-end test. It needs a local database and Redis that have been migrated and seeded.
+
+> ⚠️ The seeded passwords are public in this repository and include a Super Admin. Do not set `ALLOW_HOSTED_DB_SEED` in `.env`, and never seed a database that is reachable by real users.
 
 ### 4. Bootstrapping the Server
 Start the application in development mode with hot-reloading enabled:

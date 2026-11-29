@@ -7,6 +7,7 @@ import { config } from '../../config';
 import { redis } from '../../utils/redis';
 import { sendEmail } from '../../utils/email.service';
 import { sendBulkGateSms } from '../../utils/bulkgate';
+import { isDevTestRecipient } from '../../utils/devTestRecipient';
 import { disconnectSessionSockets, disconnectUserSockets } from '../../sockets/socket.control';
 import { revokeSessionAccessTokens, revokeUserAccessTokens } from '../../utils/revocation';
 import { OAuth2Client } from 'google-auth-library';
@@ -57,6 +58,7 @@ import {
   ACCESS_TOKEN_TTL_SECONDS,
   OTP_TTL_SECONDS,
   MAX_ATTEMPTS,
+  DEV_TEST_OTP,
 } from './auth.constant';
 
 export const googleAuthClient = new OAuth2Client();
@@ -263,13 +265,29 @@ const dispatchOtp = async (
   }
 };
 
+/** A random code, or the fixed development code for a reserved test contact. */
+const createCustomerOtp = (contact: string): { rawOtp: string; isDevOtp: boolean } => {
+  const isDevOtp = isDevTestRecipient(contact);
+
+  return {
+    rawOtp: isDevOtp ? DEV_TEST_OTP : crypto.randomInt(100000, 1000000).toString(),
+    isDevOtp,
+  };
+};
+
+const logDevOtp = (contact: string): void => {
+  console.info(
+    `\n🔑 [DEV OTP] Sign-in code for ${contact}: ${DEV_TEST_OTP}  (development only, no email or SMS sent)\n`,
+  );
+};
+
 const sendWelcomeEmailAsync = (user: {
   email: string | null;
   firstName: string | null;
   referralCode: string;
   preferredLanguage: string | null;
 }): void => {
-  if (!user.email) return;
+  if (!user.email || isDevTestRecipient(user.email)) return;
 
   void sendEmail({
     to: user.email,
@@ -402,7 +420,7 @@ export const requestCustomerAuthOtp = async (
     referrerId = referrer.id;
   }
 
-  const rawOtp = crypto.randomInt(100000, 1000000).toString();
+  const { rawOtp, isDevOtp } = createCustomerOtp(identifier);
   const codeHash = hashSha256(rawOtp);
   const authSessionId = crypto.randomUUID();
   const now = Date.now();
@@ -430,11 +448,15 @@ export const requestCustomerAuthOtp = async (
   const redisKey = `auth:session:${authSessionId}`;
   await redis.set(redisKey, JSON.stringify(sessionData), 'EX', config.otp.signupSessionTtlSeconds);
 
-  try {
-    await dispatchOtp(channel, rawOtp, email ?? null, contactNumber ?? null);
-  } catch (error) {
-    await redis.del(redisKey, `otp:cooldown:${identifier}`);
-    throw error;
+  if (isDevOtp) {
+    logDevOtp(identifier);
+  } else {
+    try {
+      await dispatchOtp(channel, rawOtp, email ?? null, contactNumber ?? null);
+    } catch (error) {
+      await redis.del(redisKey, `otp:cooldown:${identifier}`);
+      throw error;
+    }
   }
 
   return {
@@ -709,7 +731,11 @@ const resendSignupOtp = async (
   }
   await enforceOtpHourlyLimit(identifier);
 
-  const rawOtp = crypto.randomInt(100000, 1000000).toString();
+  // This endpoint also serves driver and fleet signup; only customer sign-in gets the fixed code.
+  const { rawOtp, isDevOtp } =
+    session.payload.role === 'CUSTOMER'
+      ? createCustomerOtp(identifier)
+      : { rawOtp: crypto.randomInt(100000, 1000000).toString(), isDevOtp: false };
   const codeHash = hashSha256(rawOtp);
 
   session.otp = {
@@ -730,12 +756,16 @@ const resendSignupOtp = async (
 
   await redis.del(attemptsKey);
 
-  await dispatchOtp(
-    targetChannel,
-    rawOtp,
-    session.payload.email ?? null,
-    session.payload.contactNumber ?? null,
-  );
+  if (isDevOtp) {
+    logDevOtp(identifier);
+  } else {
+    await dispatchOtp(
+      targetChannel,
+      rawOtp,
+      session.payload.email ?? null,
+      session.payload.contactNumber ?? null,
+    );
+  }
 
   return {
     authSessionId: input.authSessionId,

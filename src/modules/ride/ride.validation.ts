@@ -61,9 +61,16 @@ const RequestRideSchema = z.object({
   vehicleType: z.nativeEnum(VehicleType, {
     error: `vehicleType must be one of: ${Object.values(VehicleType).join(', ')}`,
   }),
+  // Zero is valid: a flat promo can cover the whole fare.
   estimatedFare: z
     .number({ error: 'estimatedFare must be a number' })
-    .positive('estimatedFare must be a positive number'),
+    .nonnegative('estimatedFare cannot be negative'),
+  // Must match the promo the estimate applied. A blank value means no promo.
+  promoCode: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase() || undefined)
+    .optional(),
   stops: z.array(StopSchema).max(5, 'A maximum of 5 intermediate stops is allowed').optional(),
   scheduledAt: z
     .string()

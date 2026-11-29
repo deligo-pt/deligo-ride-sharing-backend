@@ -1,3 +1,10 @@
+import type { PromoCode } from '@prisma/client';
+
+export type PromoDiscountTerms = Pick<
+  PromoCode,
+  'code' | 'discountType' | 'discountValue' | 'maxDiscountCap' | 'minRideValue'
+>;
+
 export interface ZoneSurcharge {
   zoneId: string;
   zoneName: string;

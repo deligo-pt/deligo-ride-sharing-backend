@@ -2,6 +2,7 @@ import { NotificationType, Prisma } from '@prisma/client';
 import admin from '../../utils/firebase';
 import prisma from '../../config/db';
 import { sendBulkGateSms } from '../../utils/bulkgate';
+import { isDevTestRecipient } from '../../utils/devTestRecipient';
 import { Resend } from 'resend';
 import type { RideStatusUpdatedPayload } from '../../sockets/socket.types';
 import type { BroadcastNotificationInput, ListNotificationsQuery } from './notification.validation';
@@ -155,6 +156,11 @@ const sendSMS = async (phone: string, message: string): Promise<void> => {
 };
 
 const sendEmail = async (to: string, subject: string, html: string): Promise<void> => {
+  if (isDevTestRecipient(to)) {
+    console.info(`[EMAIL SKIPPED – dev test address] → ${to} | ${subject}`);
+    return;
+  }
+
   const apiKey = config.resend.apiKey;
   const fromAddr = config.email.fromAddress;
 

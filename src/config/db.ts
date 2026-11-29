@@ -76,5 +76,7 @@ if (!config.isProduction) {
   global.__prisma = prisma;
 }
 
+type TransactionClient = Parameters<Parameters<ExtendedPrismaClient['$transaction']>[0]>[0];
+
 export default prisma;
-export type { ExtendedPrismaClient };
+export type { ExtendedPrismaClient, TransactionClient };

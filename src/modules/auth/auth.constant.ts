@@ -4,6 +4,8 @@ export const EXTERNAL_API_TIMEOUT_MS = 5000;
 export const MAX_OTP_ATTEMPTS = 5;
 export const MAX_OTP_RESENDS = 3;
 export const OTP_RESEND_COOLDOWN_MS = 60_000;
+/** Fixed customer sign-in code for reserved test contacts. Only honoured in development. */
+export const DEV_TEST_OTP = '123456';
 export const INVITE_TOKEN_TTL_SECONDS = 86400;
 
 export const DEFAULT_SESSION_DAYS = 1;

@@ -124,4 +124,11 @@ if (!parsedEnv.success) {
 }
 
 export const env = parsedEnv.data;
+
+/**
+ * True only when NODE_ENV was actually set to "development". `env.NODE_ENV` cannot tell: it
+ * defaults to "development" when unset, which must not unlock development-only sign-in shortcuts.
+ */
+export const isExplicitDevelopment = process.env.NODE_ENV === 'development';
+
 export type Env = typeof env;
