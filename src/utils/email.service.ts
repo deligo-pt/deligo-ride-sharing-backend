@@ -4,6 +4,7 @@ import ejs from 'ejs';
 import path from 'path';
 import fs from 'fs';
 import { config } from '../config';
+import { redactContacts } from './redact';
 
 export interface SendEmailOptions<T = Record<string, unknown>> {
   to: string;
@@ -59,8 +60,7 @@ class EmailService {
         if (error) {
           console.warn('⚠️ [EmailService] SMTP verification warning:', error.message);
         } else {
-          // eslint-disable-next-line no-console
-          console.log('✅ [EmailService] SMTP Transporter ready');
+          console.info('✅ [EmailService] SMTP Transporter ready');
         }
       });
     }
@@ -113,12 +113,17 @@ class EmailService {
       const from = `"${fromName}" <${fromAddress}>`;
 
       if (!config.smtp.user || !config.smtp.pass) {
-        // eslint-disable-next-line no-console
-        console.log(
+        // Template data holds sign-in codes and invite links, so only an explicit development
+        // server may print it. Anywhere else, an unconfigured mailer is a delivery failure.
+        if (!config.isExplicitDevelopment) {
+          console.error(`[EmailService] ❌ SMTP is not configured [template=${options.template}]`);
+          return { success: false, error: 'Email service is not configured' };
+        }
+
+        console.info(
           `[EmailService DEV FALLBACK] → To: ${options.to} | Subject: ${options.subject}`,
         );
-        // eslint-disable-next-line no-console
-        console.log(
+        console.info(
           `[EmailService DEV Content preview]: Template: ${options.template}, Data:`,
           options.data,
         );
@@ -132,13 +137,12 @@ class EmailService {
         html,
       });
 
-      console.info(`[EmailService] ✅ Email sent to ${options.to} (MessageId: ${info.messageId})`);
       return { success: true, messageId: info.messageId };
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       console.error(
-        `[EmailService] ❌ Failed to send email to ${options.to} [template=${options.template}]:`,
-        errorMessage,
+        `[EmailService] ❌ Failed to send email [template=${options.template}]:`,
+        redactContacts(errorMessage),
       );
       return { success: false, error: errorMessage };
     }

@@ -5,6 +5,9 @@ const PLACEHOLDER_SECRET_MARKERS = [
   'your_',
   'change_in_production',
   'changeme',
+  // Also covers the defaults that docker-compose.yml used to commit ("..._change_in_prod_32ch").
+  'change_in_prod',
+  'deligo_dev_',
   'deligo_development',
   'mock_',
 ] as const;
@@ -17,7 +20,8 @@ const looksLikePlaceholder = (value: string): boolean => {
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
 
 const envObject = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  // Unset means production: development behaviour has to be asked for.
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   SAMESITE_COOKIE: z.enum(['lax', 'strict', 'none']).default('lax'),
   PORT: z.coerce.number().positive().default(3000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL must be set'),
@@ -75,7 +79,6 @@ const envObject = z.object({
   META_APP_SECRET: z.string().optional(),
   APPLE_CLIENT_ID: z.string().optional().default(''),
   APPLE_BUNDLE_ID: z.string().optional().default(''),
-  APPLE_DEMO_MODE: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(true),
   ADMIN_FRONTEND_URL: z.string().optional().default('http://localhost:3000/admin'),
 });
 
@@ -85,6 +88,18 @@ const envSchema = envObject.superRefine((data, ctx) => {
   const fail = (path: keyof typeof data, message: string): void => {
     ctx.addIssue({ code: 'custom', path: [path], message });
   };
+
+  // Without these, sign-in codes and admin invitations cannot be delivered.
+  for (const key of [
+    'SMTP_USER',
+    'SMTP_PASS',
+    'BULKGATE_APPLICATION_ID',
+    'BULKGATE_APPLICATION_TOKEN',
+  ] as const) {
+    if (!data[key]?.trim()) {
+      fail(key, `${key} must be set in production`);
+    }
+  }
 
   if (!data.JWT_ACCESS_SECRET) {
     fail('JWT_ACCESS_SECRET', 'JWT_ACCESS_SECRET must be set explicitly in production');
@@ -126,8 +141,8 @@ if (!parsedEnv.success) {
 export const env = parsedEnv.data;
 
 /**
- * True only when NODE_ENV was actually set to "development". `env.NODE_ENV` cannot tell: it
- * defaults to "development" when unset, which must not unlock development-only sign-in shortcuts.
+ * True only when NODE_ENV was actually set to "development". Read from the raw variable so that no
+ * default in the schema above can ever unlock development-only sign-in shortcuts.
  */
 export const isExplicitDevelopment = process.env.NODE_ENV === 'development';
 

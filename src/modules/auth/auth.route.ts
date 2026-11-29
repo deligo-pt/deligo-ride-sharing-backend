@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate, optionalAuthenticate, requireRole } from '../../middlewares/auth';
-import { authRateLimiter } from '../../middlewares/rateLimiter';
+import { authRateLimiter, passwordResetVerifyRateLimiter } from '../../middlewares/rateLimiter';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { AuthController } from './auth.controller';
 import { AuthValidation } from './auth.validation';
@@ -27,7 +27,7 @@ router.post(
   '/customer/resend-otp',
   authRateLimiter,
   validateRequest(AuthValidation.resendOtp),
-  AuthController.resendOtp,
+  AuthController.customerResendOtp,
 );
 
 router.post(
@@ -76,14 +76,14 @@ router.post(
   '/driver/resend-otp',
   authRateLimiter,
   validateRequest(AuthValidation.resendOtp),
-  AuthController.resendOtp,
+  AuthController.driverResendOtp,
 );
 
 router.post(
   '/driver/verify-otp',
   authRateLimiter,
   validateRequest(AuthValidation.verifyOtp),
-  AuthController.verifyOtp,
+  AuthController.driverVerifyOtp,
 );
 
 router.post(
@@ -120,14 +120,14 @@ router.post(
   '/fleet-manager/resend-otp',
   authRateLimiter,
   validateRequest(AuthValidation.resendOtp),
-  AuthController.resendOtp,
+  AuthController.fleetResendOtp,
 );
 
 router.post(
   '/fleet-manager/verify-otp',
   authRateLimiter,
   validateRequest(AuthValidation.verifyOtp),
-  AuthController.verifyOtp,
+  AuthController.fleetVerifyOtp,
 );
 
 router.post(
@@ -192,7 +192,7 @@ router.post(
 
 router.post(
   '/admin/reset-password',
-  authRateLimiter,
+  passwordResetVerifyRateLimiter,
   validateRequest(AuthValidation.resetPassword),
   AuthController.resetPassword,
 );

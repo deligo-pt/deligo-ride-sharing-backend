@@ -20,6 +20,7 @@ import {
   getClientInfo,
   setRefreshTokenCookie,
   tokensForClient,
+  tokensWithoutRefresh,
 } from './auth.util';
 import {
   DEFAULT_SESSION_DAYS,
@@ -28,7 +29,7 @@ import {
 } from './auth.constant';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
-import { ResetPasswordPayload } from './auth.interface';
+import { SignInFlowType, ResetPasswordPayload } from './auth.interface';
 
 export const requestCustomerAuthOtp = catchAsync(async (req: Request, res: Response) => {
   const result = await AuthService.requestCustomerAuthOtp(req.body as CustomerAuthRequestInput);
@@ -52,7 +53,8 @@ export const verifyCustomerAuthOtp = catchAsync(async (req: Request, res: Respon
     clientInfo,
   );
 
-  // If your issueSessionAndTokens sets HTTP-only refresh/access cookies, attach them here if needed
+  setRefreshTokenCookie(res, result.tokens.refreshToken, DEFAULT_SESSION_DAYS);
+
   sendResponse(res, {
     statusCode: result.isNewUser ? 201 : 200,
     success: true,
@@ -61,38 +63,45 @@ export const verifyCustomerAuthOtp = catchAsync(async (req: Request, res: Respon
       : 'Logged in successfully',
     data: {
       user: result.user,
-      tokens: result.tokens,
+      tokens: tokensForClient(req, result.tokens),
       isNewUser: result.isNewUser,
     },
   });
 });
 
-const resendOtp = catchAsync(async (req, res) => {
-  const result = await AuthService.resendSignupOtp(req.body as ResendOtpInput);
+/** Each route states which flow it serves; the service rejects sessions from any other. */
+const resendOtpFor = (flowType: SignInFlowType): ReturnType<typeof catchAsync> =>
+  catchAsync(async (req, res) => {
+    const result = await AuthService.resendSignupOtp(req.body as ResendOtpInput, flowType);
 
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Verification code resent successfully',
-    data: result,
+    sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: 'Verification code resent successfully',
+      data: result,
+    });
   });
-});
 
-const verifyOtp = catchAsync(async (req, res) => {
-  const result = await AuthService.verifySignupOtp(req.body as VerifyOtpInput, getClientInfo(req));
+const verifySignupOtpFor = (flowType: 'DRIVER' | 'FLEET'): ReturnType<typeof catchAsync> =>
+  catchAsync(async (req, res) => {
+    const result = await AuthService.verifySignupOtp(
+      req.body as VerifyOtpInput,
+      getClientInfo(req),
+      flowType,
+    );
 
-  setRefreshTokenCookie(res, result.tokens.refreshToken, 1);
+    setRefreshTokenCookie(res, result.tokens.refreshToken, 1);
 
-  sendResponse(res, {
-    statusCode: 201,
-    success: true,
-    message: 'Account verified and created successfully',
-    data: {
-      user: result.user,
-      tokens: tokensForClient(req, result.tokens),
-    },
+    sendResponse(res, {
+      statusCode: 201,
+      success: true,
+      message: 'Account verified and created successfully',
+      data: {
+        user: result.user,
+        tokens: tokensForClient(req, result.tokens),
+      },
+    });
   });
-});
 
 const googleLogin = catchAsync(async (req, res) => {
   const input = req.body as GoogleLoginInput;
@@ -161,6 +170,9 @@ const refreshToken = catchAsync(async (req, res) => {
   const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
   const body = req.body as RefreshTokenInput;
   const token = body.refreshToken || cookies[REFRESH_COOKIE_NAME];
+  // Decided by where the token came from, never by headers or body flags: a script running in the
+  // page can set those, and must not be able to read a token that only exists in the cookie.
+  const isCookieSession = !body.refreshToken;
 
   const { tokens, rememberMe } = await AuthService.refreshAccessToken(token || '');
 
@@ -175,7 +187,7 @@ const refreshToken = catchAsync(async (req, res) => {
     success: true,
     message: 'Token refreshed successfully',
     data: {
-      tokens: tokensForClient(req, tokens),
+      tokens: isCookieSession ? tokensWithoutRefresh(tokens) : tokensForClient(req, tokens),
     },
   });
 });
@@ -356,8 +368,11 @@ const setAdminPassword = catchAsync(async (req, res) => {
 export const AuthController = {
   requestCustomerAuthOtp,
   verifyCustomerAuthOtp,
-  resendOtp,
-  verifyOtp,
+  customerResendOtp: resendOtpFor('CUSTOMER'),
+  driverResendOtp: resendOtpFor('DRIVER'),
+  fleetResendOtp: resendOtpFor('FLEET'),
+  driverVerifyOtp: verifySignupOtpFor('DRIVER'),
+  fleetVerifyOtp: verifySignupOtpFor('FLEET'),
   googleLogin,
   facebookLogin,
   appleLogin,

@@ -128,7 +128,6 @@ export const config = {
   apple: {
     clientId: env.APPLE_CLIENT_ID,
     bundleId: env.APPLE_BUNDLE_ID,
-    demoMode: env.NODE_ENV !== 'production' && env.APPLE_DEMO_MODE,
     audiences: [env.APPLE_CLIENT_ID, env.APPLE_BUNDLE_ID].filter((id) => id.length > 0),
   },
 

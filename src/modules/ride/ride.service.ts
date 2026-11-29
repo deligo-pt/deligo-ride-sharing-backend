@@ -181,7 +181,9 @@ const requestRide = async (userId: string, dto: RequestRideDto): Promise<Request
   });
 
   if (!customerProfile) {
-    throw new NotFoundError('CustomerProfile for this user. Create a customer profile first.');
+    throw new NotFoundError('Customer profile', {
+      message: 'Customer profile not found for this user. Create a customer profile first.',
+    });
   }
 
   const activeRide = await prisma.ride.findFirst({
@@ -359,7 +361,9 @@ const acceptRide = async (driverUserId: string, rideId: string) => {
     });
 
     if (!driverProfile) {
-      throw new NotFoundError('DriverProfile for this user. Complete driver onboarding first.');
+      throw new NotFoundError('Driver profile', {
+        message: 'Driver profile not found for this user. Complete driver onboarding first.',
+      });
     }
 
     if (

@@ -54,6 +54,7 @@ async function runDriverAuthTests() {
         otp: matchedOtp,
       },
       clientInfo,
+      'DRIVER',
     );
 
     createdUserIds.push(verifyResult.user.id);

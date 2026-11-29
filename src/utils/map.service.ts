@@ -129,7 +129,6 @@ export async function getMultiStopRouteData(coordinates: Coordinate[]): Promise<
     console.warn('[MapService] OSRM failed, falling back to Haversine:', (err as Error).message);
   }
 
-  console.warn('[MapService] Using Haversine fallback for multi-stop route.');
   return haversineFallback(coordinates);
 }
 

@@ -20,6 +20,8 @@ export const MOBILE_PLATFORMS = new Set(['mobile', 'android', 'ios']);
 export const NATIVE_APP_USER_AGENT = /\b(okhttp|dart|cfnetwork|expo|reactnative)\b/i;
 
 export const OTP_TTL_SECONDS = 300; // ৫ মিনিট
+/** Where a password reset session is stored. Shared with the reset rate limiter. */
+export const passwordResetSessionKey = (resetSessionId: string): string =>
+  `pwd_reset:session:${resetSessionId}`;
 export const COOLDOWN_SECONDS = 60; // ৬০ সেকেন্ড
 export const HOURLY_LIMIT = 5;
-export const MAX_ATTEMPTS = 5;

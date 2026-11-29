@@ -7,6 +7,8 @@ export interface JwtPayload {
   sessionId?: string;
   jti?: string;
   iat?: number;
+  /** Issue time in milliseconds, for exact comparison with revocation markers. */
+  iatMs?: number;
   exp?: number;
 }
 

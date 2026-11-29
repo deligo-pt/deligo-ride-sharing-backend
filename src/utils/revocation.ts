@@ -34,7 +34,7 @@ export async function revokeSessionAccessTokens(sessionId: string): Promise<void
 }
 
 export async function isAccessTokenRevoked(
-  payload: Pick<JwtPayload, 'sub' | 'sessionId' | 'iat'>,
+  payload: Pick<JwtPayload, 'sub' | 'sessionId' | 'iat' | 'iatMs'>,
 ): Promise<boolean> {
   const keys = [userKey(payload.sub)];
   if (payload.sessionId) keys.push(sessionKey(payload.sessionId));
@@ -44,8 +44,11 @@ export async function isAccessTokenRevoked(
   if (sessionRevokedAt) return true;
 
   if (userRevokedAt) {
-    if (payload.iat === undefined) return true;
-    return Number(userRevokedAt) >= payload.iat * 1000;
+    // `iat` is in whole seconds, which would also reject a token issued just after the revocation.
+    const issuedAtMs =
+      payload.iatMs ?? (payload.iat === undefined ? undefined : payload.iat * 1000);
+    if (issuedAtMs === undefined) return true;
+    return Number(userRevokedAt) >= issuedAtMs;
   }
 
   return false;

@@ -8,6 +8,12 @@ export type CustomerSignupInput = {
   contactNumber?: string | undefined;
 };
 
+/** The sign-in and signup flows. */
+export type SignInFlowType = 'CUSTOMER' | 'DRIVER' | 'FLEET';
+
+/** Which flow created an OTP session. Only that flow may use it. */
+export type OtpFlowType = SignInFlowType | 'CONTACT_VERIFY';
+
 export interface CustomerSignupRedisSession {
   payload: {
     email?: string;
@@ -26,6 +32,7 @@ export interface CustomerSignupRedisSession {
 }
 
 export interface SignupRedisSession {
+  flowType: SignInFlowType;
   payload: {
     email?: string;
     contactNumber?: string;
@@ -105,5 +112,24 @@ export interface ResetOtpSession {
   otpHash: string;
   channel: 'EMAIL';
   target: string;
-  attempts: number;
+}
+
+/** Where one kind of one-time-code session is kept, for the guess limit and single use. */
+export interface OtpSessionStore {
+  sessionKey: (sessionId: string) => string;
+  /** Counter of guesses, kept apart from the session so that rewriting the session cannot reset it. */
+  attemptsKey: (sessionId: string) => string;
+  /** Must be at least as long as a session lives, or the counter could expire first. */
+  attemptsTtlSeconds: number;
+  lockedMessage: string;
+}
+
+/** The wording a one-time code is delivered with. */
+export interface OtpMessage {
+  /** Email subject. */
+  subject: string;
+  /** Email template name in src/templates/emails. */
+  template: string;
+  language: 'EN' | 'PT';
+  sms: (code: string, expiryMinutes: number) => string;
 }

@@ -1,5 +1,9 @@
 name: deligo
 
+# NODE_ENV defaults to production, which refuses to start without real JWT secrets, SMTP and
+# BulkGate credentials and a non-localhost ADMIN_FRONTEND_URL. For local work, set
+# NODE_ENV=development in .env. Never do that on a server others can reach.
+
 services:
   # ── PostgreSQL ────────────────────────────────────────────────────────
   postgres:
@@ -62,7 +66,7 @@ services:
       - path: .env
         required: false
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
       DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}
     command: ['sh', '-c', 'pnpm --offline exec prisma migrate deploy']
     depends_on:
@@ -82,17 +86,17 @@ services:
       - path: .env
         required: false
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
       PORT: 3000
       ENABLE_WORKER: ${ENABLE_WORKER:-false}
 
       DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
 
-      JWT_SECRET: ${JWT_SECRET:-deligo_dev_jwt_secret_key_change_in_prod_32ch}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-deligo_dev_access_secret_key_change_in_prod_32ch}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-deligo_dev_refresh_secret_key_change_in_prod_32ch}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET must be set}
       JWT_REFRESH_EXPIRES_IN_DEFAULT: ${JWT_REFRESH_EXPIRES_IN_DEFAULT:-1d}
       JWT_REFRESH_EXPIRES_IN_REMEMBER: ${JWT_REFRESH_EXPIRES_IN_REMEMBER:-30d}
       SAMESITE_COOKIE: ${SAMESITE_COOKIE:-lax}
@@ -156,16 +160,16 @@ services:
       - path: .env
         required: false
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
       ENABLE_WORKER: 'true'
 
       DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
 
-      JWT_SECRET: ${JWT_SECRET:-deligo_dev_jwt_secret_key_change_in_prod_32ch}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-deligo_dev_access_secret_key_change_in_prod_32ch}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-deligo_dev_refresh_secret_key_change_in_prod_32ch}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET must be set}
       JWT_REFRESH_EXPIRES_IN_DEFAULT: ${JWT_REFRESH_EXPIRES_IN_DEFAULT:-1d}
       JWT_REFRESH_EXPIRES_IN_REMEMBER: ${JWT_REFRESH_EXPIRES_IN_REMEMBER:-30d}
       SAMESITE_COOKIE: ${SAMESITE_COOKIE:-lax}

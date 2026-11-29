@@ -39,6 +39,13 @@ enum AuthProvider {
   FACEBOOK
 }
 
+/// Why a session stopped being usable. Only replaying a ROTATED token is treated as token theft.
+enum SessionRevocationReason {
+  ROTATED
+  LOGGED_OUT
+  REVOKED
+}
+
 enum PreferredLanguage {
   EN
   PT
@@ -76,6 +83,7 @@ model User {
   previousStatus    UserStatus?
   profilePicture    String?
   preferredLanguage PreferredLanguage? @default(EN)
+  countryCode       String?            @db.VarChar(2)
 
   referralCode String  @unique
   referrerId   String?
@@ -114,17 +122,18 @@ model User {
 }
 
 model Session {
-  id         String   @id @default(uuid())
-  userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tokenHash  String   @unique
-  rememberMe Boolean  @default(false)
-  userAgent  String?
-  ipAddress  String?
-  expiresAt  DateTime
-  isRevoked  Boolean  @default(false)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id            String                   @id @default(uuid())
+  userId        String
+  user          User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash     String                   @unique
+  rememberMe    Boolean                  @default(false)
+  userAgent     String?
+  ipAddress     String?
+  expiresAt     DateTime
+  isRevoked     Boolean                  @default(false)
+  revokedReason SessionRevocationReason?
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
 
   @@index([userId])
   @@index([expiresAt])

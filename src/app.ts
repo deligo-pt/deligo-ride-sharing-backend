@@ -29,7 +29,8 @@ export function createApp(): Application {
         }
       },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      // The platform headers decide how the refresh token is delivered (see auth.util.ts).
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Client-Platform', 'X-Platform'],
       credentials: true,
     }),
   );

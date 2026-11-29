@@ -8,6 +8,41 @@ import { isAccessTokenRevoked } from '../utils/revocation';
 import { JwtPayload } from '../types/auth.types';
 import { UnauthorizedError, ForbiddenError } from '../utils/errors';
 
+/** Drivers and fleet managers stay PENDING_VERIFICATION while they complete onboarding. */
+const ONBOARDING_ROLES: ReadonlySet<UserRole> = new Set(['DRIVER', 'FLEET_MANAGER']);
+
+/**
+ * Reads the account from the database on every request, so that suspending or soft-deleting a user
+ * (even directly in the database) takes effect at once, whether or not Redis heard about it.
+ */
+async function assertAccountUsable({ sub, sessionId }: JwtPayload): Promise<void> {
+  const account = await prisma.user.findUnique({
+    where: { id: sub },
+    select: {
+      role: true,
+      status: true,
+      isDeleted: true,
+      sessions: { where: { id: sessionId ?? '' }, select: { revokedReason: true } },
+    },
+  });
+
+  const isUsable =
+    account !== null &&
+    !account.isDeleted &&
+    (account.status === 'ACTIVE' ||
+      (account.status === 'PENDING_VERIFICATION' && ONBOARDING_ROLES.has(account.role)));
+
+  if (!isUsable) {
+    throw new UnauthorizedError('This account is not active. Please contact customer support.');
+  }
+
+  // Rotated sessions are left to the Redis markers: requests already in flight may still use them.
+  const reason = account.sessions[0]?.revokedReason;
+  if (reason && reason !== 'ROTATED') {
+    throw new UnauthorizedError('Session has been revoked. Please sign in again.');
+  }
+}
+
 export async function verifyAccessToken(token: string): Promise<JwtPayload> {
   const secret = config.jwt.accessSecret;
   let payload: JwtPayload;
@@ -36,6 +71,8 @@ export async function verifyAccessToken(token: string): Promise<JwtPayload> {
   if (await isAccessTokenRevoked(payload)) {
     throw new UnauthorizedError('Session has been revoked. Please sign in again.');
   }
+
+  await assertAccountUsable(payload);
 
   return payload;
 }

@@ -15,7 +15,7 @@ const getEditableProfile = async (userId: string) => {
   });
 
   if (!profile || profile.isDeleted) {
-    throw new NotFoundError('Fleet manager profile not found');
+    throw new NotFoundError('Fleet manager profile');
   }
 
   if (
@@ -34,7 +34,7 @@ const getOnboardingStatus = async (userId: string) => {
   });
 
   if (!profile || profile.isDeleted) {
-    throw new NotFoundError('Fleet manager profile not found');
+    throw new NotFoundError('Fleet manager profile');
   }
 
   const completedSteps = {

@@ -28,7 +28,6 @@ async function bootstrap(): Promise<void> {
 
   // 3. Seed Super Admin
   await seedSuperAdmin(prisma, config);
-  console.info('✅ Seed admin created');
 
   // 4. Create Express app and HTTP server
   const app = createApp();

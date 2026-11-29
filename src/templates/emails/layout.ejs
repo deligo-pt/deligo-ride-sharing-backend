@@ -1,5 +1,6 @@
+<% const isPt = locals.preferredLanguage === 'PT'; %>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<%= isPt ? 'pt-PT' : 'en' %>">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -89,8 +90,8 @@
               <%- body %>
             </div>
             <div class="footer">
-              <p>&copy; <%= new Date().getFullYear() %> Deligo Inc. All rights reserved.</p>
-              <p>This is an automated security message. Please do not reply directly to this email.</p>
+              <p>&copy; <%= new Date().getFullYear() %> Deligo Inc. <%= isPt ? 'Todos os direitos reservados.' : 'All rights reserved.' %></p>
+              <p><%= isPt ? 'Esta é uma mensagem de segurança automática. Não responda diretamente a este e-mail.' : 'This is an automated security message. Please do not reply directly to this email.' %></p>
             </div>
           </div>
         </td>

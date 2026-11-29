@@ -51,6 +51,11 @@ export function redact(value: unknown, depth = 0, seen: WeakSet<object> = new We
   return out;
 }
 
+/** Masks email addresses and phone numbers in free text, such as a provider's error message. */
+export function redactContacts(text: string): string {
+  return text.replace(/[^\s@<>"'(),:;=]+@[^\s@<>"'(),:;=]+|\+\d{7,15}/g, REDACTED);
+}
+
 export function redactUrl(url: string): string {
   const queryStart = url.indexOf('?');
   if (queryStart === -1) return url;

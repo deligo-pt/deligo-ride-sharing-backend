@@ -11,7 +11,6 @@ import { RIDE_QUEUE_NAME, ScheduledRideJobData, bullmqConnection } from './ride.
 async function processScheduledRide(job: Job<ScheduledRideJobData>): Promise<void> {
   const { rideId } = job.data;
 
-  console.info(`[RideWorker] Processing job ${job.id} for ride ${rideId}`);
 
   const ride = await prisma.ride.findUnique({
     where: { id: rideId },
@@ -43,7 +42,6 @@ async function processScheduledRide(job: Job<ScheduledRideJobData>): Promise<voi
     },
   });
 
-  console.info(`[RideWorker] Ride ${rideId} status → REQUESTED`);
 
   const candidateUserIds = await LocationService.findNearbyDrivers(
     ride.pickupLongitude,
@@ -72,10 +70,7 @@ async function processScheduledRide(job: Job<ScheduledRideJobData>): Promise<voi
 
   const dispatchedDriverIds = eligibleDrivers.map((d) => d.userId);
 
-  console.info(
-    `[RideWorker] Ride ${rideId} dispatched to ${dispatchedDriverIds.length} driver(s): ` +
-      `[${dispatchedDriverIds.join(', ')}]`,
-  );
+  console.info(`[RideWorker] Ride ${rideId} dispatched to ${dispatchedDriverIds.length} driver(s)`);
 
   if (dispatchedDriverIds.length > 0) {
     await NotificationService.sendToUsers(dispatchedDriverIds, {

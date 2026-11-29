@@ -17,7 +17,6 @@ const saveFcmToken = async (userId: string, fcmToken: string): Promise<{ message
     }),
   ]);
 
-  console.info(`[FCM] Token saved for userId=${userId}`);
   return { message: 'FCM token saved successfully.' };
 };
 

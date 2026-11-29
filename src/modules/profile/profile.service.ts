@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import prisma from '../../config/db';
 import { BadRequestError, NotFoundError } from '../../utils/errors';
 import { UpdateCustomerProfileInput, UpdateDriverProfileInput } from './profile.validation';
@@ -10,9 +11,14 @@ const getMyProfile = async (userId: string, userRole: string) => {
       id: true,
       email: true,
       phone: true,
+      isEmailVerified: true,
+      isPhoneVerified: true,
       firstName: true,
       lastName: true,
       role: true,
+      profilePicture: true,
+      countryCode: true,
+      preferredLanguage: true,
       customerProfile:
         userRole === 'CUSTOMER'
           ? {
@@ -45,10 +51,13 @@ const getMyProfile = async (userId: string, userRole: string) => {
     throw new NotFoundError('User', { message: 'User not found.', code: 'PROFILE_NOT_FOUND' });
   }
 
-  const { customerProfile, driverProfile, ...userBase } = user as unknown as UserWithProfiles;
+  const { customerProfile, driverProfile, profilePicture, preferredLanguage, ...userBase } =
+    user as unknown as UserWithProfiles;
 
   return {
     ...userBase,
+    avatar: profilePicture,
+    preferredLanguage: preferredLanguage === 'PT' ? 'pt' : 'en',
     profile: customerProfile ?? driverProfile ?? null,
   };
 };
@@ -58,16 +67,20 @@ const updateMyProfile = async (
   userRole: string,
   payload: UpdateCustomerProfileInput | UpdateDriverProfileInput,
 ) => {
-  const { firstName, lastName, phone, ...profileFields } = payload as UpdateCustomerProfileInput &
+  // `phone` is intentionally never read here: see profile.validation.ts.
+  const { firstName, lastName, ...profileFields } = payload as UpdateCustomerProfileInput &
     UpdateDriverProfileInput;
 
-  const userUpdateData: Record<string, string> = {};
+  const userUpdateData: Prisma.UserUpdateInput = {};
   if (firstName) userUpdateData.firstName = firstName;
   if (lastName) userUpdateData.lastName = lastName;
-  if (phone) userUpdateData.phone = phone;
 
   if (userRole === 'CUSTOMER') {
     const { emergencyContactNumber, homeAddress, workAddress } = profileFields;
+    const { avatar, countryCode, preferredLanguage } = payload as UpdateCustomerProfileInput;
+    if (avatar) userUpdateData.profilePicture = avatar;
+    if (countryCode) userUpdateData.countryCode = countryCode;
+    if (preferredLanguage) userUpdateData.preferredLanguage = preferredLanguage;
 
     const [updatedUser] = await prisma.$transaction([
       ...(Object.keys(userUpdateData).length > 0

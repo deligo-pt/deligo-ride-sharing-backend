@@ -118,6 +118,12 @@
                   {
                     "key": "Content-Type",
                     "value": "application/json"
+                  },
+                  {
+                    "key": "x-client-platform",
+                    "value": "mobile",
+                    "description": "Mobile apps receive refreshToken in the JSON body as well as the cookie",
+                    "type": "text"
                   }
                 ],
                 "body": {
@@ -134,7 +140,7 @@
                   "host": ["{{baseUrl}}"],
                   "path": ["auth", "customer", "verify-otp"]
                 },
-                "description": "Public POST /auth/customer/otp/verify। existing customer login; আগের OTP request-এর authSessionId, একই email ও ছয়-সংখ্যার otp দিন। পুরোনো account-এ 200, নতুন account-এ 201। data-তে user, tokens (refreshToken-সহ) ও isNewUser থাকে; এই endpoint cookie সেট করে না।"
+                "description": "Public POST /auth/customer/otp/verify। existing customer login; আগের OTP request-এর authSessionId, একই email ও ছয়-সংখ্যার otp দিন। পুরোনো account-এ 200, নতুন account-এ 201। data-তে user, tokens ও isNewUser থাকে। Refresh token সব সময় HttpOnly cookie-তে সেট হয়; JSON-এ আসে শুধু mobile client-এর জন্য। এই request x-client-platform: mobile header পাঠায়; web client এই header পাঠাবে না।"
               },
               "response": []
             },
@@ -202,6 +208,12 @@
                   {
                     "key": "Content-Type",
                     "value": "application/json"
+                  },
+                  {
+                    "key": "x-client-platform",
+                    "value": "mobile",
+                    "description": "Mobile apps receive refreshToken in the JSON body as well as the cookie",
+                    "type": "text"
                   }
                 ],
                 "body": {
@@ -218,7 +230,7 @@
                   "host": ["{{baseUrl}}"],
                   "path": ["auth", "customer", "verify-otp"]
                 },
-                "description": "Public POST /auth/customer/otp/verify। existing customer login; আগের OTP request-এর authSessionId, একই Portuguese contactNumber ও ছয়-সংখ্যার otp দিন। পুরোনো account-এ 200, নতুন account-এ 201। data-তে user, tokens (refreshToken-সহ) ও isNewUser থাকে; এই endpoint cookie সেট করে না।"
+                "description": "Public POST /auth/customer/otp/verify। existing customer login; আগের OTP request-এর authSessionId, একই Portuguese contactNumber ও ছয়-সংখ্যার otp দিন। পুরোনো account-এ 200, নতুন account-এ 201। data-তে user, tokens ও isNewUser থাকে। Refresh token সব সময় HttpOnly cookie-তে সেট হয়; JSON-এ আসে শুধু mobile client-এর জন্য। এই request x-client-platform: mobile header পাঠায়; web client এই header পাঠাবে না।"
               },
               "response": []
             },
@@ -287,7 +299,7 @@
               "response": []
             }
           ],
-          "description": "Customer email/Portuguese phone OTP: পরিচিত customer login, নতুন customer account তৈরি। OTP request response-এ isNewUser থাকে না; verify response-এ থাকে এবং refreshToken JSON-এ ফেরত আসে।"
+          "description": "Customer email/Portuguese phone OTP: পরিচিত customer login, নতুন customer account তৈরি। OTP request response-এ isNewUser থাকে না; verify response-এ থাকে। Refresh token HttpOnly cookie-তে সেট হয়; JSON-এ আসে শুধু mobile client-এর জন্য (x-client-platform: mobile)।"
         },
         {
           "name": "Driver Auth",
@@ -1116,7 +1128,7 @@
                   "host": ["{{baseUrl}}"],
                   "path": ["auth", "refresh-token"]
                 },
-                "description": "Public POST /auth/refresh-token। Body-তে optional refreshToken, অথবা cookie jar-এর refreshToken cookie ব্যবহার করুন; body token cookie-কে অগ্রাধিকার দেয়। প্রতিবার token rotate হয়। এই request mobile header পাঠায়, তাই নতুন refreshToken JSON-এ এবং cookie-তে ফেরত আসে।"
+                "description": "Public POST /auth/refresh-token। Body-তে optional refreshToken, অথবা cookie jar-এর refreshToken cookie ব্যবহার করুন; body token cookie-কে অগ্রাধিকার দেয়। প্রতিবার token rotate হয়। এই request body-তে refreshToken এবং mobile header পাঠায়, তাই নতুন refreshToken JSON-এ এবং cookie-তে আসে। Body-তে token না থাকলে (শুধু cookie) নতুন token কেবল cookie-তে আসে; কোনো header বা includeRefreshToken দিয়েও JSON-এ পাওয়া যায় না। আগে rotate হওয়া token আবার পাঠালে user-এর সব session বাতিল হয়; logout করা token আবার পাঠালে শুধু 401।"
               },
               "response": []
             },
@@ -4972,7 +4984,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["profile", "me"]
             },
-            "description": "Fetches full customer or driver profile based on authenticated identity.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/profile/me.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: profile.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
+            "description": "Fetches full customer or driver profile based on authenticated identity.\n\n### Implementation snapshot\n- Implemented route: GET {{baseUrl}}/profile/me.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Request body: none.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: none. No request-validation schema is attached.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: profile.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation.\n\nThe response also includes isEmailVerified, isPhoneVerified, avatar, countryCode and preferredLanguage ('en' or 'pt')."
           },
           "response": []
         },
@@ -5014,7 +5026,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"firstName\": \"Jane\",\n  \"lastName\": \"Customer\",\n  \"phone\": \"{{contactNumber}}\",\n  \"homeAddress\": \"123 Main Street, New York, NY\",\n  \"workAddress\": \"456 Business Rd, New York, NY\",\n  \"emergencyContactNumber\": \"{{contactNumber}}\"\n}",
+              "raw": "{\n  \"firstName\": \"Jane\",\n  \"lastName\": \"Customer\",\n  \"homeAddress\": \"123 Main Street, New York, NY\",\n  \"workAddress\": \"456 Business Rd, New York, NY\",\n  \"emergencyContactNumber\": \"{{contactNumber}}\",\n  \"countryCode\": \"PT\",\n  \"preferredLanguage\": \"pt\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5026,7 +5038,211 @@
               "host": ["{{baseUrl}}"],
               "path": ["profile", "me"]
             },
-            "description": "Updates personal info (home/work addresses for customers; phone/name for drivers).\n\n### Implementation snapshot\n- Implemented route: PATCH {{baseUrl}}/profile/me.\n- Authentication: {{bearer_token_0fml}}; any authenticated role unless resource rules apply.\n- Required headers: Authorization: Bearer token required. Content-Type: application/json.\n- Path parameters: none.\n- Query parameters: none.\n- Example body fields/types: firstName: string, lastName: string, phone: string, homeAddress: string, workAddress: string, emergencyContactNumber: string. Requiredness/constraints are enforced by (req) =>\n    req.user?.role === 'DRIVER'\n      ? ProfileValidation.updateMyProfile.driver\n      : ProfileValidation.updateMyProfile.customer; see existing endpoint-specific description above.\n- Success response: HTTP 200; JSON envelope contains success, statusCode, message, and controller data; data expression: updatedProfile.\n- Possible errors: validation (422) and authentication/authorization (401/403) where applicable; route-specific service errors depend on the implementation."
+            "description": "Updates the signed-in user's profile. (Path: PATCH {{baseUrl}}/profile/me; Bearer access token.)\n\nCustomer fields (all optional): firstName, lastName, avatar, countryCode, preferredLanguage, homeAddress, workAddress, emergencyContactNumber.\n- preferredLanguage: 'en' or 'pt' (any case). Default 'en'.\n- countryCode: ISO 3166-1 alpha-2, for example 'PT'.\n- avatar: a URL returned by POST /upload with folder=avatars. See 'Update My Avatar (Customer)'.\n\nDriver fields: firstName, lastName, isAvailable, currentLatitude, currentLongitude.\n\n`phone` is rejected with 422, and `email` is ignored. Customers can add a missing one with the Contact requests, which require an OTP; a verified one cannot be replaced.\n\nSuccess: HTTP 200 with the updated profile. Errors: 422 (validation), 401."
+          },
+          "response": []
+        },
+        {
+          "name": "Update My Avatar (Customer)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"avatar\": \"{{uploadedFileUrl}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/profile/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profile",
+                "me"
+              ]
+            },
+            "description": "First upload the image with POST /upload and folder=avatars, then send the returned URL here. A URL outside our storage's avatars folder is rejected with 422."
+          },
+          "response": []
+        },
+        {
+          "name": "Contact - 1. Request OTP (Email)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    pm.collectionVariables.set('contactAuthSessionId', pm.response.json().data.authSessionId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"EMAIL\",\n  \"email\": \"{{newContactEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/profile/me/contact/request-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profile",
+                "me",
+                "contact",
+                "request-otp"
+              ]
+            },
+            "description": "Customers only (Bearer access token). Adds a MISSING contact: an email while isEmailVerified is false, or a phone while isPhoneVerified is false. A verified contact cannot be replaced. Sends a 6-digit code to the new contact, in the user's preferredLanguage; nothing changes until it is verified. The test script saves data.authSessionId to {{contactAuthSessionId}}.\n\nSuccess: 200 {authSessionId, channel, maskedTarget, expiresIn}. Errors: 409 \"Verified contact cannot be replaced directly\" (you already have a verified contact of this type), 409 (verified on another account), 422 (validation), 429 (60 s cooldown per contact; 5 codes per hour per contact and per account), 502 (the message could not be sent), 403 (not a customer).\n\nWith NODE_ENV=development only, *@deligo.test and +35191000000X receive the code 123456."
+          },
+          "response": []
+        },
+        {
+          "name": "Contact - 1. Request OTP (Phone)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    pm.collectionVariables.set('contactAuthSessionId', pm.response.json().data.authSessionId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"PHONE\",\n  \"phone\": \"{{newContactPhone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/profile/me/contact/request-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profile",
+                "me",
+                "contact",
+                "request-otp"
+              ]
+            },
+            "description": "Customers only (Bearer access token). Adds a MISSING contact: an email while isEmailVerified is false, or a phone while isPhoneVerified is false. A verified contact cannot be replaced. Sends a 6-digit code to the new contact, in the user's preferredLanguage; nothing changes until it is verified. The test script saves data.authSessionId to {{contactAuthSessionId}}.\n\nSuccess: 200 {authSessionId, channel, maskedTarget, expiresIn}. Errors: 409 \"Verified contact cannot be replaced directly\" (you already have a verified contact of this type), 409 (verified on another account), 422 (validation), 429 (60 s cooldown per contact; 5 codes per hour per contact and per account), 502 (the message could not be sent), 403 (not a customer).\n\nWith NODE_ENV=development only, *@deligo.test and +35191000000X receive the code 123456.\n\nPhone numbers must be Portuguese (+351), as for SMS sign-in. They are stored in E.164 form."
+          },
+          "response": []
+        },
+        {
+          "name": "Contact - 2. Verify OTP",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"authSessionId\": \"{{contactAuthSessionId}}\",\n  \"otp\": \"{{otp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/profile/me/contact/verify-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profile",
+                "me",
+                "contact",
+                "verify-otp"
+              ]
+            },
+            "description": "Customers only, using the same account that requested the code.\n\nSuccess: 200 with the updated profile; the contact is saved as verified.\n\nErrors: 400 (wrong or expired code, or OTP_FLOW_MISMATCH), 404 (no such session for this account, including after it was used or locked), 409 (verified on another account in the meantime, or \"Verified contact cannot be replaced directly\" if a contact of this type was verified after the code was requested), 429 (5th wrong code ends the session), 422, 401, 403."
           },
           "response": []
         },
@@ -5522,6 +5738,22 @@
     }
   ],
   "variable": [
+    {
+      "key": "contactAuthSessionId",
+      "value": "",
+      "type": "string",
+      "description": "Saved by the Contact request-otp requests"
+    },
+    {
+      "key": "newContactEmail",
+      "value": "new.contact@deligo.test",
+      "type": "string"
+    },
+    {
+      "key": "newContactPhone",
+      "value": "+351910000009",
+      "type": "string"
+    },
     {
       "key": "baseUrl",
       "value": "http://localhost:5000/api/v1",

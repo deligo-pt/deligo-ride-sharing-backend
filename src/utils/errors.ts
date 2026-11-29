@@ -1,10 +1,17 @@
 import { ZodError } from 'zod';
 
+/** Extra facts a client may act on. Unlike `details`, these are always sent in the response. */
+export interface ErrorMeta {
+  /** How many more times a one-time code may be tried. */
+  attemptsRemaining?: number;
+}
+
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
   public readonly isOperational: boolean;
   public readonly details?: unknown;
+  public meta?: ErrorMeta;
 
   constructor(
     message: string,
@@ -64,6 +71,22 @@ export class ValidationError extends AppError {
 export class RateLimitError extends AppError {
   constructor(message = 'Too many requests, please try again later') {
     super(message, 429, 'RATE_LIMIT_EXCEEDED');
+  }
+}
+
+/** A wrong one-time code, with tries still left. */
+export class InvalidOtpError extends BadRequestError {
+  constructor(attemptsRemaining: number) {
+    super('Invalid verification code');
+    this.meta = { attemptsRemaining };
+  }
+}
+
+/** The last try was used up and the code's session has ended. */
+export class OtpAttemptsExhaustedError extends RateLimitError {
+  constructor(message: string) {
+    super(message);
+    this.meta = { attemptsRemaining: 0 };
   }
 }
 

@@ -9,9 +9,9 @@ const passwordSchema = z
   .regex(/[0-9]/, 'Password must contain at least one number')
   .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character');
 
-const emailSchema = z.string().trim().toLowerCase().email('Invalid email address');
+export const emailSchema = z.string().trim().toLowerCase().email('Invalid email address');
 
-const contactNumberSchema = z
+export const contactNumberSchema = z
   .string()
   .trim()
   .transform((val, ctx) => {
@@ -72,6 +72,7 @@ export type CustomerAuthRequestInput = z.infer<typeof CustomerAuthRequestSchema>
 
 const CustomerAuthVerifySchema = z
   .object({
+    includeRefreshToken: z.boolean().optional(),
     authSessionId: z.string().uuid('Invalid session ID'),
     otp: z
       .string()
@@ -142,7 +143,7 @@ const ForgetPasswordSchema = z.object({
 export type ResetPasswordRequestOtpInput = z.infer<typeof ForgetPasswordSchema>;
 
 const ResetPasswordSchema = z.object({
-  resetSessionId: z.string(),
+  resetSessionId: z.string().uuid('Invalid reset session ID'),
   otp: z.string(),
   password: passwordSchema,
 });
