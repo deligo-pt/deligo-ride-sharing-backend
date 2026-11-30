@@ -1,0 +1,49 @@
+
+enum OperatorStatus {
+    DRAFT
+    SUBMITTED
+    UNDER_REVIEW
+    APPROVED
+    REJECTED
+    SUSPENDED
+    DEACTIVATED
+}
+
+
+model TvdeOperator {
+  id                     String         @id @default(uuid())
+  legalCompanyName       String
+  companyRegistrationNum String         @unique
+  nif                    String         @unique
+  registeredAddress      String
+  contactEmail           String
+  contactPhone           String
+  imtLicenceNumber       String         @unique
+  licenceIssuedAt        DateTime?
+  licenceExpiresAt       DateTime?
+
+  representativeName    String
+  representativeEmail   String
+  representativePhone   String?
+  representativeRole    String?
+
+  status                 OperatorStatus @default(DRAFT)
+  rejectionReason        String?
+  suspensionReason       String?
+  submittedAt            DateTime?
+  reviewedAt             DateTime?
+  reviewedById           String?
+  lastVerifiedAt         DateTime?
+  nextReverificationAt   DateTime?
+
+  reviewedBy User? @relation("TvdeOperatorReviewer", fields: [reviewedById],references: [id], onDelete: Restrict)
+
+  fleetManagers FleetManagerProfile[]
+  vehicles      Vehicle[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, licenceExpiresAt])
+  @@index([status, nextReverificationAt])
+}

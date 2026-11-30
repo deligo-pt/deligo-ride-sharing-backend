@@ -1,0 +1,78 @@
+enum FleetVerificationStatus {
+  PENDING_VERIFICATION
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum FleetSignerType {
+  MYSELF
+  AUTHORIZED_REPRESENTATIVE
+}
+
+
+model FleetManagerProfile {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  businessName      String?
+  legalBusinessName String?
+  licenseNumber     String? @unique
+  nifNumber         String? @unique
+  businessEmail     String?
+  businessPhone     String?
+
+  latitude   Float?
+  longitude  Float?
+  street     String?
+  city       String?
+  district   String?
+  state      String?
+  postalCode String?
+  country    String?
+
+  accountHolderName String?
+  iban              String?
+
+  photoUrl                  String?
+  businessLicenseUrl        String?
+  businessLicenseExpiresAt  DateTime?
+  idProofFrontUrl           String?
+  idProofBackUrl            String?
+  idProofExpiresAt          DateTime?
+  addressProofUrl           String?
+  addressProofExpiresAt     DateTime?
+  activityDocumentUrl       String?
+  activityDocumentExpiresAt DateTime?
+  ibanProofUrl              String?
+  ibanProofExpiresAt        DateTime?
+
+  signerType         FleetSignerType?
+  representativeName String?
+  representativeId   String?
+  signatureUrl       String?
+  termsAcceptedAt    DateTime?
+  privacyAcceptedAt  DateTime?
+
+  verificationStatus         FleetVerificationStatus  @default(PENDING_VERIFICATION)
+  previousVerificationStatus FleetVerificationStatus?
+  submittedAt                DateTime?
+  reviewedAt                 DateTime?
+  reviewedById               String?
+  rejectionReason            String?
+  adminNote                  String?
+
+ tvdeOperatorId String
+tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId],references: [id],onDelete: Restrict)
+
+  isDeleted Boolean   @default(false)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([verificationStatus])
+  @@map("fleet_manager_profiles")
+}

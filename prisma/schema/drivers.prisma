@@ -7,6 +7,8 @@ enum KycStatus {
   SUSPENDED
 }
 
+
+
 enum VehicleApprovalStatus {
   PENDING_REVIEW
   APPROVED
@@ -21,6 +23,7 @@ enum DocumentStatus {
   SUSPENDED
   TEMPORARILY_BLOCKED
 }
+
 
 model DriverProfile {
   id     String @id @default(uuid())
@@ -73,6 +76,9 @@ model Vehicle {
   approvalStatus VehicleApprovalStatus @default(PENDING_REVIEW)
   adminNote      String?
   reviewedAt     DateTime?
+
+  tvdeOperatorId String?
+  tvdeOperator   TvdeOperator? @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict )
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

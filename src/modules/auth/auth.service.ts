@@ -1517,6 +1517,7 @@ const appleLogin = async (
  */
 const rejectRevokedSession = async (
   userId: string,
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
   reason: SessionRevocationReason | null,
   reuseMessage: string,
 ): Promise<never> => {
@@ -1626,6 +1627,7 @@ const refreshAccessToken = async (
         where: { id: session.id },
         select: { revokedReason: true },
       });
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
       return { rotated: false as const, reason: current?.revokedReason ?? null };
     }
 
