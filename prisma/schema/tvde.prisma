@@ -79,7 +79,7 @@ model TvdeOperator {
   reviewedById           String?
   reviewedBy             User?          @relation("TvdeOperatorReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
 
-  Managers          ManagerProfile[]
+  OperatorMembers          OperatorMember[]
   vehicles               Vehicle[]
 
   tvdeOperatorDocuments    TvdeOperatorDocument[]
@@ -104,13 +104,6 @@ model TvdeOperatorDocument {
   version        Int                        @default(1)
   isCurrent      Boolean                    @default(true)
   status         DocumentVerificationStatus @default(SUBMITTED)
-
-
-  storageKey     String
-  fileName       String
-  mimeType       String
-  fileSizeBytes  Int
-  checksumSha256 String
 
 
   issuedAt       DateTime?

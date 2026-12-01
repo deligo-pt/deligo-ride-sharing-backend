@@ -92,7 +92,7 @@ model User {
   driverProfile         DriverProfile?
   adminProfile          AdminProfile?
   tvdeOperatorProfile   TvdeOperator?
-  ManagerProfile   ManagerProfile?
+  OperatorMemberProfile   OperatorMember?
   notificationsReceived Notification[]
   reviewsGiven          Review[]             @relation("ReviewAuthor")
   reviewsReceived       Review[]             @relation("ReviewTarget")

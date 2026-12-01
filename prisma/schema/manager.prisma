@@ -14,58 +14,17 @@ enum ManagerSignerType {
 }
 
 
-model ManagerProfile {
+model OperatorMember {
   id     String @id @default(uuid())
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  businessName      String?
-  legalBusinessName String?
-  licenseNumber     String? @unique
-  nifNumber         String? @unique
-  businessEmail     String?
-  businessPhone     String?
-
-  street     String?
-  city       String?
-  district   String?
-  state      String?
-  postalCode String?
-  country    String?
-
-  accountHolderName String?
-  iban              String?
-
-  photoUrl                  String?
-  businessLicenseUrl        String?
-  businessLicenseExpiresAt  DateTime?
-  idProofFrontUrl           String?
-  idProofBackUrl            String?
-  idProofExpiresAt          DateTime?
-  addressProofUrl           String?
-  addressProofExpiresAt     DateTime?
-  activityDocumentUrl       String?
-  activityDocumentExpiresAt DateTime?
-  ibanProofUrl              String?
-  ibanProofExpiresAt        DateTime?
-
-  signerType         ManagerSignerType?
-  representativeName String?
-  representativeId   String?
-  signatureUrl       String?
-  termsAcceptedAt    DateTime?
-  privacyAcceptedAt  DateTime?
 
   verificationStatus         ManagerVerificationStatus  @default(PENDING_VERIFICATION)
-  previousVerificationStatus ManagerVerificationStatus?
-  submittedAt                DateTime?
-  reviewedAt                 DateTime?
-  reviewedById               String?
-  rejectionReason            String?
-  adminNote                  String?
+  previousVerificationStatus ManagerVerificationStatus?  
 
- tvdeOperatorId String
- tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId],references: [id],onDelete: Restrict)
+  tvdeOperatorId String  @unique
+  tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId],references: [id],onDelete: Restrict)
 
   isDeleted Boolean   @default(false)
   deletedAt DateTime?
@@ -73,5 +32,5 @@ model ManagerProfile {
   updatedAt DateTime  @updatedAt
 
   @@index([verificationStatus])
-  @@map("fleet_manager_profiles")
+  @@map("operator_members")
 }
