@@ -26,8 +26,6 @@ model ManagerProfile {
   businessEmail     String?
   businessPhone     String?
 
-  latitude   Float?
-  longitude  Float?
   street     String?
   city       String?
   district   String?
