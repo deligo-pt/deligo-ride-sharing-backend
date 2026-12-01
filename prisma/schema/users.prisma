@@ -2,7 +2,7 @@ enum UserRole {
   CUSTOMER
   DRIVER
   TVDE_OPERATOR
-  MANAGER
+  MEMBER
   ADMIN
 }
 
