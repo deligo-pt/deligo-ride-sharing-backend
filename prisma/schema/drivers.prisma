@@ -28,10 +28,8 @@ enum DocumentStatus {
 model DriverProfile {
   id     String @id @default(uuid())
   userId String @unique
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
 
-  licenseNumber     String?    @unique
-  licenseExpiresAt  DateTime?
   totalRides        Int        @default(0)
   totalReviews      Int        @default(0)
   averageRating     Float      @default(5.0)
@@ -48,57 +46,23 @@ model DriverProfile {
   deletedAt DateTime?
 
   vehicle  Vehicle?
-  document DriverDocument?
+  document DriverDocument[]
   rides    Ride[]          @relation("DriverRides")
 
   @@map("driver_profiles")
 }
 
-model Vehicle {
-  id              String        @id @default(uuid())
-  driverProfileId String        @unique
-  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
 
-  vehicleClass VehicleClass
-  vehicleType  VehicleType
-  brand        String
-  model        String
-  year         Int
-  color        String
-  licensePlate String       @unique
-  capacity     Int          @default(4)
-
-  registrationExpiryDate DateTime?
-  insuranceExpiryDate    DateTime?
-
-  photoUrls String[] @default([])
-
-  approvalStatus VehicleApprovalStatus @default(PENDING_REVIEW)
-  adminNote      String?
-  reviewedAt     DateTime?
-
-  tvdeOperatorId String?
-  tvdeOperator   TvdeOperator? @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict )
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@map("vehicles")
-}
 
 model DriverDocument {
   id              String        @id @default(uuid())
-  driverProfileId String        @unique
-  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  driverProfileId String?       
+  driverProfile   DriverProfile? @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
 
   drivingLicenseUrl            String?
   drivingLicenseExpiresAt      DateTime?
   nationalIdUrl                String?
   nationalIdExpiresAt          DateTime?
-  vehicleRegistrationUrl       String?
-  vehicleRegistrationExpiresAt DateTime?
-  vehicleInsuranceUrl          String?
-  vehicleInsuranceExpiresAt    DateTime?
   driverSelfieUrl              String?
   proofOfAddressUrl            String?
   proofOfAddressExpiresAt      DateTime?

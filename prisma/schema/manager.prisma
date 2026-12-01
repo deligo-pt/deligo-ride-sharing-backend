@@ -1,4 +1,4 @@
-enum FleetVerificationStatus {
+enum ManagerVerificationStatus {
   PENDING_VERIFICATION
   UNDER_REVIEW
   APPROVED
@@ -7,13 +7,14 @@ enum FleetVerificationStatus {
   DEACTIVATED
 }
 
-enum FleetSignerType {
-  MYSELF
+enum ManagerSignerType {
+  ADMIN
+  TVDE_OPERATOR
   AUTHORIZED_REPRESENTATIVE
 }
 
 
-model FleetManagerProfile {
+model ManagerProfile {
   id     String @id @default(uuid())
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -50,15 +51,15 @@ model FleetManagerProfile {
   ibanProofUrl              String?
   ibanProofExpiresAt        DateTime?
 
-  signerType         FleetSignerType?
+  signerType         ManagerSignerType?
   representativeName String?
   representativeId   String?
   signatureUrl       String?
   termsAcceptedAt    DateTime?
   privacyAcceptedAt  DateTime?
 
-  verificationStatus         FleetVerificationStatus  @default(PENDING_VERIFICATION)
-  previousVerificationStatus FleetVerificationStatus?
+  verificationStatus         ManagerVerificationStatus  @default(PENDING_VERIFICATION)
+  previousVerificationStatus ManagerVerificationStatus?
   submittedAt                DateTime?
   reviewedAt                 DateTime?
   reviewedById               String?
@@ -66,7 +67,7 @@ model FleetManagerProfile {
   adminNote                  String?
 
  tvdeOperatorId String
-tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId],references: [id],onDelete: Restrict)
+ tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId],references: [id],onDelete: Restrict)
 
   isDeleted Boolean   @default(false)
   deletedAt DateTime?
