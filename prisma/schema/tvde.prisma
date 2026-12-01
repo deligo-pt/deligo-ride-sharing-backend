@@ -100,7 +100,14 @@ model TvdeOperatorDocument {
   operatorId     String
   operator       TvdeOperator               @relation(fields: [operatorId], references: [id], onDelete: Restrict)
 
-  type           OperatorDocumentType
+  companyRegistrationCertificateUrl String?
+  nifCertificateUrl                 String?
+  imtLicenceCertificateUrl          String?
+  proofOfRegisteredAddressUrl       String?
+  representativeAuthorityUrl        String?
+  operatorLiabilityInsuranceUrl     String?
+  otherDocumentUrl                  String?
+
   version        Int                        @default(1)
   isCurrent      Boolean                    @default(true)
   status         DocumentVerificationStatus @default(SUBMITTED)
@@ -119,8 +126,8 @@ model TvdeOperatorDocument {
   createdAt      DateTime                   @default(now())
   updatedAt      DateTime                   @updatedAt
 
-  @@unique([operatorId, type, version])
-  @@index([operatorId, type, isCurrent])
+  @@unique([operatorId, version])
+  @@index([operatorId, isCurrent])
   @@index([status, expiresAt])
   @@map("tvde_operator_documents")
 }
