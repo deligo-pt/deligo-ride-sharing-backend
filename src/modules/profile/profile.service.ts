@@ -4,7 +4,16 @@ import { BadRequestError, NotFoundError } from '../../utils/errors';
 import { UpdateCustomerProfileInput, UpdateDriverProfileInput } from './profile.validation';
 import type { UserWithProfiles } from './profile.interface';
 
-const getMyProfile = async (userId: string, userRole: string) => {
+const getMyProfile = async (
+  userId: string,
+  userRole: string,
+): Promise<
+  Omit<UserWithProfiles, 'customerProfile' | 'driverProfile' | 'profilePicture' | 'preferredLanguage'> & {
+    avatar: UserWithProfiles['profilePicture'];
+    preferredLanguage: 'pt' | 'en';
+    profile: UserWithProfiles['customerProfile' | 'driverProfile'] | null;
+  }
+> => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -35,7 +44,6 @@ const getMyProfile = async (userId: string, userRole: string) => {
         userRole === 'DRIVER'
           ? {
               select: {
-                licenseNumber: true,
                 totalRides: true,
                 averageRating: true,
                 isAvailable: true,

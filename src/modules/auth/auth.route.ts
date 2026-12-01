@@ -151,6 +151,36 @@ router.post(
 //   AuthController.resetPassword,
 // );
 
+// TVDE OPERATORS ENDPOINTS
+
+router.post(
+  '/tvde-operator/signup',
+  authRateLimiter,
+  validateRequest(AuthValidation.emailOnlySignup),
+  AuthController.tvdeInitiateSignup,
+);
+
+router.post(
+  '/tvde-operator/resend-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.resendOtp),
+  AuthController.tvdeResendOtp,
+);
+
+router.post(
+  '/tvde-operator/verify-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.verifyOtp),
+  AuthController.tvdeVerifyOtp,
+);
+
+router.post(
+  '/tvde-operator/login',
+  authRateLimiter,
+  validateRequest(AuthValidation.login),
+  AuthController.tvdeLogin,
+);
+
 // ADMIN ENDPOINTS
 
 router.post(

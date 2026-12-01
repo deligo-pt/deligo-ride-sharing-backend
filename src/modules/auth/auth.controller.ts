@@ -82,7 +82,9 @@ const resendOtpFor = (flowType: SignInFlowType): ReturnType<typeof catchAsync> =
     });
   });
 
-const verifySignupOtpFor = (flowType: 'DRIVER' | 'FLEET'): ReturnType<typeof catchAsync> =>
+const verifySignupOtpFor = (
+  flowType: Exclude<SignInFlowType, 'CUSTOMER'>,
+): ReturnType<typeof catchAsync> =>
   catchAsync(async (req, res) => {
     const result = await AuthService.verifySignupOtp(
       req.body as VerifyOtpInput,
@@ -310,6 +312,42 @@ const fleetLogin = catchAsync(async (req, res) => {
   });
 });
 
+const tvdeInitiateSignup = catchAsync(async (req, res) => {
+  const result = await AuthService.initiateSignup(
+    req.body as EmailOnlySignupInput,
+    'TVDE_OPERATOR',
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Verification code sent successfully',
+    data: result,
+  });
+});
+
+const tvdeLogin = catchAsync(async (req, res) => {
+  const input = req.body as LoginInput;
+
+  const result = await AuthService.login(input, getClientInfo(req), ['TVDE_OPERATOR']);
+
+  setRefreshTokenCookie(
+    res,
+    result.tokens.refreshToken,
+    input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Logged in successfully',
+    data: {
+      user: result.user,
+      tokens: tokensForClient(req, result.tokens),
+    },
+  });
+});
+
 const adminLogin = catchAsync(async (req, res) => {
   const input = req.body as LoginInput;
   const result = await AuthService.login(input, getClientInfo(req), ['ADMIN']);
@@ -370,9 +408,11 @@ export const AuthController = {
   verifyCustomerAuthOtp,
   customerResendOtp: resendOtpFor('CUSTOMER'),
   driverResendOtp: resendOtpFor('DRIVER'),
-  fleetResendOtp: resendOtpFor('FLEET'),
+  fleetResendOtp: resendOtpFor('FLEET_MANAGER'),
+  tvdeResendOtp: resendOtpFor('TVDE_OPERATOR'),
   driverVerifyOtp: verifySignupOtpFor('DRIVER'),
-  fleetVerifyOtp: verifySignupOtpFor('FLEET'),
+  fleetVerifyOtp: verifySignupOtpFor('FLEET_MANAGER'),
+  tvdeVerifyOtp: verifySignupOtpFor('TVDE_OPERATOR'),
   googleLogin,
   facebookLogin,
   appleLogin,
@@ -384,6 +424,9 @@ export const AuthController = {
   resetPassword,
   fleetInitiateSignup,
   fleetLogin,
+  // TVDE EXPORTS
+  tvdeInitiateSignup,
+  tvdeLogin,
   adminLogin,
   createAdmin,
   resendAdminInvite,

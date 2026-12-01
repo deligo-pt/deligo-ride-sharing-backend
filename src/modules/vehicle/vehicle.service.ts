@@ -32,6 +32,7 @@ const vehicleSelect = {
   },
 } as const;
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const createVehicle = async (userId: string, payload: CreateVehicleInput) => {
   const driverProfile = await prisma.driverProfile.findUnique({ where: { userId } });
 
@@ -63,19 +64,32 @@ const createVehicle = async (userId: string, payload: CreateVehicleInput) => {
 
   return await prisma.vehicle.create({
     data: {
-      ...payload,
+      vehicleClass: payload.vehicleClass,
+      vehicleType: payload.vehicleType,
+      brand: payload.brand,
+      model: payload.model,
+      year: payload.year,
+      color: payload.color,
+      licensePlate: payload.licensePlate,
+      capacity: payload.capacity,
       registrationExpiryDate: payload.registrationExpiryDate
         ? new Date(payload.registrationExpiryDate)
         : undefined,
       insuranceExpiryDate: payload.insuranceExpiryDate
         ? new Date(payload.insuranceExpiryDate)
         : undefined,
-      driverProfileId: driverProfile.id,
+      driverProfile: {
+        connect: { id: driverProfile.id },
+      },
+      tvdeOperator: {
+        connect: { id: driverProfile.userId },
+      },
     },
     select: vehicleSelect,
   });
 };
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const getMyVehicle = async (userId: string) => {
   const driverProfile = await prisma.driverProfile.findUnique({ where: { userId } });
 
@@ -97,6 +111,7 @@ const getMyVehicle = async (userId: string) => {
   return vehicle;
 };
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const getAllVehicles = async (statusFilter?: string) => {
   return await prisma.vehicle.findMany({
     where: statusFilter
@@ -107,6 +122,7 @@ const getAllVehicles = async (statusFilter?: string) => {
   });
 };
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const updateMyVehicle = async (userId: string, payload: UpdateVehicleInput) => {
   const driverProfile = await prisma.driverProfile.findUnique({ where: { userId } });
 
@@ -154,6 +170,7 @@ const updateMyVehicle = async (userId: string, payload: UpdateVehicleInput) => {
   });
 };
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const addVehiclePhotos = async (userId: string, photoUrls: string[]) => {
   const driverProfile = await prisma.driverProfile.findUnique({ where: { userId } });
 
@@ -192,6 +209,7 @@ const addVehiclePhotos = async (userId: string, photoUrls: string[]) => {
   });
 };
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const reviewVehicle = async (vehicleId: string, payload: ReviewVehicleInput) => {
   const vehicle = await prisma.vehicle.findUnique({
     where: { id: vehicleId },
@@ -228,7 +246,7 @@ const reviewVehicle = async (vehicleId: string, payload: ReviewVehicleInput) => 
   };
   const notice = notices[payload.approvalStatus];
 
-  if (notice) {
+  if (notice && vehicle.driverProfile) {
     void NotificationService.dispatch({
       userId: vehicle.driverProfile.userId,
       type: 'SYSTEM',

@@ -640,7 +640,7 @@ export const verifyCustomerAuthOtp = async (
 
 const initiateSignup = async (
   input: SignupInput,
-  role: 'DRIVER' | 'FLEET_MANAGER' = 'DRIVER',
+  role: 'DRIVER' | 'FLEET_MANAGER' | 'TVDE_OPERATOR' = 'DRIVER',
 ): Promise<{
   authSessionId: string;
   channel: 'EMAIL';
@@ -676,7 +676,7 @@ const initiateSignup = async (
   const expiresAt = now + config.otp.expiresInSeconds * 1000;
 
   const sessionData: SignupRedisSession = {
-    flowType: role === 'FLEET_MANAGER' ? 'FLEET' : 'DRIVER',
+    flowType: role, // was: role === 'FLEET_MANAGER' ? 'FLEET_MANAGER' : 'DRIVER'
     payload: {
       email,
       passwordHash,
@@ -812,7 +812,7 @@ const resendSignupOtp = async (
 const verifySignupOtp = async (
   input: VerifyOtpInput,
   clientInfo: ClientInfo,
-  flowType: 'DRIVER' | 'FLEET',
+  flowType: 'DRIVER' | 'FLEET_MANAGER' | 'TVDE_OPERATOR' = 'DRIVER',
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
   const attempts = await reserveOtpAttempt(input.authSessionId);
 
@@ -836,7 +836,7 @@ const verifySignupOtp = async (
 
   await consumeOtpSession(input.authSessionId, rawData);
 
-  const role = flowType === 'FLEET' ? 'FLEET_MANAGER' : 'DRIVER';
+  const role = flowType;
   const ownReferralCode = await generateUniqueReferralCode();
 
   let createdUser;
@@ -876,6 +876,10 @@ const verifySignupOtp = async (
             isAvailable: false,
           },
         });
+      } else if (role === 'TVDE_OPERATOR') {
+        await tx.tvdeOperator.create({
+          data: { userId: user.id },
+        });
       } else {
         await tx.fleetManagerProfile.create({
           data: {
@@ -911,7 +915,7 @@ const verifySignupOtp = async (
 const login = async (
   input: LoginInput,
   clientInfo: ClientInfo,
-  allowedRoles?: ('DRIVER' | 'ADMIN' | 'FLEET_MANAGER')[],
+  allowedRoles?: ('DRIVER' | 'ADMIN' | 'FLEET_MANAGER' | 'TVDE_OPERATOR')[],
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
   const user = await prisma.user.findFirst({
     where: {
@@ -1797,7 +1801,7 @@ const createAdmin = async (
     await tx.adminProfile.create({
       data: {
         userId: user.id,
-        accessLabel: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SUPPORT',
+        accessLabel: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
       },
     });
 

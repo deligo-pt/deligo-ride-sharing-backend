@@ -1,0 +1,36 @@
+enum VerificationStatus {
+  PENDING_VERIFICATION
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum ManagerSignerType {
+  ADMIN
+  TVDE_OPERATOR
+  AUTHORIZED_REPRESENTATIVE
+}
+
+
+model FleetManagerProfile {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+
+  verificationStatus         VerificationStatus  @default(PENDING_VERIFICATION)
+  previousVerificationStatus VerificationStatus?  
+
+  tvdeOperatorId String?        @unique
+  tvdeOperator   TvdeOperator? @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
+
+  isDeleted Boolean   @default(false)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([verificationStatus])
+  @@map("fleet_manager_profiles")
+}
