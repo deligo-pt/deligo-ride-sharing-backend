@@ -8,8 +8,12 @@ import { isAccessTokenRevoked } from '../utils/revocation';
 import { JwtPayload } from '../types/auth.types';
 import { UnauthorizedError, ForbiddenError } from '../utils/errors';
 
-/** Drivers and fleet managers stay PENDING_VERIFICATION while they complete onboarding. */
-const ONBOARDING_ROLES: ReadonlySet<UserRole> = new Set(['DRIVER', 'FLEET_MANAGER']);
+/** These roles stay PENDING_VERIFICATION while they complete onboarding. */
+const ONBOARDING_ROLES: ReadonlySet<UserRole> = new Set([
+  'DRIVER',
+  'FLEET_MANAGER',
+  'TVDE_OPERATOR',
+]);
 
 /**
  * Reads the account from the database on every request, so that suspending or soft-deleting a user

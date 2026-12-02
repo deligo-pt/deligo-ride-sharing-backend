@@ -29,7 +29,7 @@ import {
 } from './auth.constant';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
-import { SignInFlowType, ResetPasswordPayload } from './auth.interface';
+import { ResetPasswordPayload } from './auth.interface';
 
 export const requestCustomerAuthOtp = catchAsync(async (req: Request, res: Response) => {
   const result = await AuthService.requestCustomerAuthOtp(req.body as CustomerAuthRequestInput);
@@ -38,6 +38,17 @@ export const requestCustomerAuthOtp = catchAsync(async (req: Request, res: Respo
     statusCode: 200,
     success: true,
     message: 'Verification code sent successfully',
+    data: result,
+  });
+});
+
+export const resendCustomerAuthOtp = catchAsync(async (req: Request, res: Response) => {
+  const result = await AuthService.resendCustomerAuthOtp(req.body as ResendOtpInput);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Verification code resent successfully',
     data: result,
   });
 });
@@ -70,9 +81,9 @@ export const verifyCustomerAuthOtp = catchAsync(async (req: Request, res: Respon
 });
 
 /** Each route states which flow it serves; the service rejects sessions from any other. */
-const resendOtpFor = (flowType: SignInFlowType): ReturnType<typeof catchAsync> =>
+const resendOtpFor = (): ReturnType<typeof catchAsync> =>
   catchAsync(async (req, res) => {
-    const result = await AuthService.resendSignupOtp(req.body as ResendOtpInput, flowType);
+    const result = await AuthService.resendSignupOtp(req.body as ResendOtpInput);
 
     sendResponse(res, {
       statusCode: 200,
@@ -82,12 +93,11 @@ const resendOtpFor = (flowType: SignInFlowType): ReturnType<typeof catchAsync> =
     });
   });
 
-const verifySignupOtpFor = (flowType: 'DRIVER' | 'FLEET'): ReturnType<typeof catchAsync> =>
+const verifySignupOtpFor = (): ReturnType<typeof catchAsync> =>
   catchAsync(async (req, res) => {
     const result = await AuthService.verifySignupOtp(
       req.body as VerifyOtpInput,
       getClientInfo(req),
-      flowType,
     );
 
     setRefreshTokenCookie(res, result.tokens.refreshToken, 1);
@@ -226,9 +236,9 @@ const driverInitiateSignup = catchAsync(async (req, res) => {
   });
 });
 
-const driverLogin = catchAsync(async (req, res) => {
+const Login = catchAsync(async (req, res) => {
   const input = req.body as LoginInput;
-  const result = await AuthService.login(input, getClientInfo(req), ['DRIVER']);
+  const result = await AuthService.login(input, getClientInfo(req));
 
   setRefreshTokenCookie(
     res,
@@ -289,45 +299,17 @@ const fleetInitiateSignup = catchAsync(async (req, res) => {
   });
 });
 
-const fleetLogin = catchAsync(async (req, res) => {
-  const input = req.body as LoginInput;
-  const result = await AuthService.login(input, getClientInfo(req), ['FLEET_MANAGER']);
-
-  setRefreshTokenCookie(
-    res,
-    result.tokens.refreshToken,
-    input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+const tvdeInitiateSignup = catchAsync(async (req, res) => {
+  const result = await AuthService.initiateSignup(
+    req.body as EmailOnlySignupInput,
+    'TVDE_OPERATOR',
   );
 
   sendResponse(res, {
     statusCode: 200,
     success: true,
-    message: 'Logged in successfully',
-    data: {
-      user: result.user,
-      tokens: tokensForClient(req, result.tokens),
-    },
-  });
-});
-
-const adminLogin = catchAsync(async (req, res) => {
-  const input = req.body as LoginInput;
-  const result = await AuthService.login(input, getClientInfo(req), ['ADMIN']);
-
-  setRefreshTokenCookie(
-    res,
-    result.tokens.refreshToken,
-    input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
-  );
-
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Logged in successfully',
-    data: {
-      user: result.user,
-      tokens: tokensForClient(req, result.tokens),
-    },
+    message: 'Verification code sent successfully',
+    data: result,
   });
 });
 
@@ -367,24 +349,22 @@ const setAdminPassword = catchAsync(async (req, res) => {
 
 export const AuthController = {
   requestCustomerAuthOtp,
+  resendCustomerAuthOtp,
   verifyCustomerAuthOtp,
-  customerResendOtp: resendOtpFor('CUSTOMER'),
-  driverResendOtp: resendOtpFor('DRIVER'),
-  fleetResendOtp: resendOtpFor('FLEET'),
-  driverVerifyOtp: verifySignupOtpFor('DRIVER'),
-  fleetVerifyOtp: verifySignupOtpFor('FLEET'),
+  resendOtpFor,
+  verifySignupOtpFor,
   googleLogin,
   facebookLogin,
   appleLogin,
   refreshToken,
   logout,
   driverInitiateSignup,
-  driverLogin,
+  Login,
   requestPasswordResetOtp,
   resetPassword,
   fleetInitiateSignup,
-  fleetLogin,
-  adminLogin,
+  // TVDE EXPORTS
+  tvdeInitiateSignup,
   createAdmin,
   resendAdminInvite,
   setAdminPassword,

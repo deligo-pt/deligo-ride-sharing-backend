@@ -1,515 +1,515 @@
-import 'dotenv/config';
-import bcrypt from 'bcrypt';
-import {
-  Prisma,
-  PrismaClient,
-  AccessLabel,
-  DiscountType,
-  DocumentStatus,
-  FleetVerificationStatus,
-  KycStatus,
-  User,
-  UserRole,
-  UserStatus,
-  VehicleApprovalStatus,
-  VehicleClass,
-  VehicleType,
-  ZoneType,
-} from '@prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+// import 'dotenv/config';
+// import bcrypt from 'bcrypt';
+// import {
+//   Prisma,
+//   PrismaClient,
+//   AccessLabel,
+//   DiscountType,
+//   DocumentStatus,
+//   FleetVerificationStatus,
+//   KycStatus,
+//   User,
+//   UserRole,
+//   UserStatus,
+//   VehicleApprovalStatus,
+//   VehicleClass,
+//   VehicleType,
+//   ZoneType,
+// } from '@prisma/client';
+// import { PrismaPg } from '@prisma/adapter-pg';
 
-const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1']);
+// const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1']);
 
-const refuse = (reason: string): never => {
-  console.error(`⛔ Refusing to run the dev seed: ${reason}`);
-  process.exit(1);
-};
+// const refuse = (reason: string): never => {
+//   console.error(`⛔ Refusing to run the dev seed: ${reason}`);
+//   process.exit(1);
+// };
 
-const databaseHosts = (connectionString: string): string[] => {
-  try {
-    const url = new URL(connectionString);
-    const overrides = url.searchParams.getAll('host');
-    return (overrides.length > 0 ? overrides : [url.hostname]).map((host) => host.toLowerCase());
-  } catch {
-    return refuse('DATABASE_URL is not a valid connection URL.');
-  }
-};
+// const databaseHosts = (connectionString: string): string[] => {
+//   try {
+//     const url = new URL(connectionString);
+//     const overrides = url.searchParams.getAll('host');
+//     return (overrides.length > 0 ? overrides : [url.hostname]).map((host) => host.toLowerCase());
+//   } catch {
+//     return refuse('DATABASE_URL is not a valid connection URL.');
+//   }
+// };
 
-const resolveSafeDatabaseUrl = (): string => {
-  if (process.env.NODE_ENV === 'production') {
-    refuse('NODE_ENV is "production".');
-  }
+// const resolveSafeDatabaseUrl = (): string => {
+//   if (process.env.NODE_ENV === 'production') {
+//     refuse('NODE_ENV is "production".');
+//   }
 
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    return refuse('DATABASE_URL is not set.');
-  }
+//   const connectionString = process.env.DATABASE_URL;
+//   if (!connectionString) {
+//     return refuse('DATABASE_URL is not set.');
+//   }
 
-  const remoteHosts = databaseHosts(connectionString).filter((host) => !LOCAL_DB_HOSTS.has(host));
-  if (remoteHosts.length > 0) {
-    const target = remoteHosts.join(', ') || '(no host in URL)';
+//   const remoteHosts = databaseHosts(connectionString).filter((host) => !LOCAL_DB_HOSTS.has(host));
+//   if (remoteHosts.length > 0) {
+//     const target = remoteHosts.join(', ') || '(no host in URL)';
 
-    if (process.env.ALLOW_HOSTED_DB_SEED !== 'true') {
-      refuse(
-        `DATABASE_URL points to a non-local host: ${target}\n` +
-          '   This seed creates accounts whose passwords are public in the repository.\n' +
-          '   If you really mean to seed that database, run:\n' +
-          '   ALLOW_HOSTED_DB_SEED=true pnpm run seed:dev',
-      );
-    }
+//     if (process.env.ALLOW_HOSTED_DB_SEED !== 'true') {
+//       refuse(
+//         `DATABASE_URL points to a non-local host: ${target}\n` +
+//           '   This seed creates accounts whose passwords are public in the repository.\n' +
+//           '   If you really mean to seed that database, run:\n' +
+//           '   ALLOW_HOSTED_DB_SEED=true pnpm run seed:dev',
+//       );
+//     }
 
-    console.warn(`⚠️  ALLOW_HOSTED_DB_SEED=true: seeding the non-local database at ${target}\n`);
-  }
+//     console.warn(`⚠️  ALLOW_HOSTED_DB_SEED=true: seeding the non-local database at ${target}\n`);
+//   }
 
-  return connectionString;
-};
+//   return connectionString;
+// };
 
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: resolveSafeDatabaseUrl() }),
-});
+// const prisma = new PrismaClient({
+//   adapter: new PrismaPg({ connectionString: resolveSafeDatabaseUrl() }),
+// });
 
-const BCRYPT_SALT_ROUNDS = 12;
-const CURRENCY = 'EUR';
-const DOCUMENT_EXPIRY = new Date('2030-12-31');
-const SAMPLE_DOCUMENT_URL = 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800';
-const SAMPLE_SELFIE_URL = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800';
-const LISBON_CENTRE = { lat: 38.7223, lng: -9.1393 };
+// const BCRYPT_SALT_ROUNDS = 12;
+// const CURRENCY = 'EUR';
+// const DOCUMENT_EXPIRY = new Date('2030-12-31');
+// const SAMPLE_DOCUMENT_URL = 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800';
+// const SAMPLE_SELFIE_URL = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800';
+// const LISBON_CENTRE = { lat: 38.7223, lng: -9.1393 };
 
-const KYC_DOCUMENT_FIELDS = {
-  drivingLicenseUrl: SAMPLE_DOCUMENT_URL,
-  drivingLicenseExpiresAt: DOCUMENT_EXPIRY,
-  nationalIdUrl: SAMPLE_DOCUMENT_URL,
-  nationalIdExpiresAt: DOCUMENT_EXPIRY,
-  vehicleRegistrationUrl: SAMPLE_DOCUMENT_URL,
-  vehicleRegistrationExpiresAt: DOCUMENT_EXPIRY,
-  vehicleInsuranceUrl: SAMPLE_DOCUMENT_URL,
-  vehicleInsuranceExpiresAt: DOCUMENT_EXPIRY,
-  driverSelfieUrl: SAMPLE_SELFIE_URL,
-  proofOfAddressUrl: SAMPLE_DOCUMENT_URL,
-  proofOfAddressExpiresAt: DOCUMENT_EXPIRY,
-  taxIdUrl: SAMPLE_DOCUMENT_URL,
-  taxIdExpiresAt: DOCUMENT_EXPIRY,
-};
+// const KYC_DOCUMENT_FIELDS = {
+//   drivingLicenseUrl: SAMPLE_DOCUMENT_URL,
+//   drivingLicenseExpiresAt: DOCUMENT_EXPIRY,
+//   nationalIdUrl: SAMPLE_DOCUMENT_URL,
+//   nationalIdExpiresAt: DOCUMENT_EXPIRY,
+//   vehicleRegistrationUrl: SAMPLE_DOCUMENT_URL,
+//   vehicleRegistrationExpiresAt: DOCUMENT_EXPIRY,
+//   vehicleInsuranceUrl: SAMPLE_DOCUMENT_URL,
+//   vehicleInsuranceExpiresAt: DOCUMENT_EXPIRY,
+//   driverSelfieUrl: SAMPLE_SELFIE_URL,
+//   proofOfAddressUrl: SAMPLE_DOCUMENT_URL,
+//   proofOfAddressExpiresAt: DOCUMENT_EXPIRY,
+//   taxIdUrl: SAMPLE_DOCUMENT_URL,
+//   taxIdExpiresAt: DOCUMENT_EXPIRY,
+// };
 
-const PRICING_RULES: [VehicleType, number, number, number][] = [
-  [VehicleType.Hatchback, 2.0, 1.5, 0.1],
-  [VehicleType.Micro, 1.5, 1.2, 0.08],
-  [VehicleType.Sedan, 3.0, 2.0, 0.15],
-  [VehicleType.SUV, 5.0, 3.0, 0.25],
-  [VehicleType.Motorcycle, 1.0, 0.9, 0.06],
-  [VehicleType.PickupTruck, 4.0, 2.5, 0.2],
-];
+// const PRICING_RULES: [VehicleType, number, number, number][] = [
+//   [VehicleType.Hatchback, 2.0, 1.5, 0.1],
+//   [VehicleType.Micro, 1.5, 1.2, 0.08],
+//   [VehicleType.Sedan, 3.0, 2.0, 0.15],
+//   [VehicleType.SUV, 5.0, 3.0, 0.25],
+//   [VehicleType.Motorcycle, 1.0, 0.9, 0.06],
+//   [VehicleType.PickupTruck, 4.0, 2.5, 0.2],
+// ];
 
-const ZONES: { name: string; surchargeAmount: number; polygon: [number, number][] }[] = [
-  {
-    name: 'Lisbon Airport (LIS)',
-    surchargeAmount: 5.0,
-    polygon: [
-      [38.79, -9.145],
-      [38.79, -9.12],
-      [38.765, -9.12],
-      [38.765, -9.145],
-    ],
-  },
-  {
-    name: 'Oriente Station',
-    surchargeAmount: 2.5,
-    polygon: [
-      [38.77, -9.101],
-      [38.77, -9.097],
-      [38.766, -9.097],
-      [38.766, -9.101],
-    ],
-  },
-];
+// const ZONES: { name: string; surchargeAmount: number; polygon: [number, number][] }[] = [
+//   {
+//     name: 'Lisbon Airport (LIS)',
+//     surchargeAmount: 5.0,
+//     polygon: [
+//       [38.79, -9.145],
+//       [38.79, -9.12],
+//       [38.765, -9.12],
+//       [38.765, -9.145],
+//     ],
+//   },
+//   {
+//     name: 'Oriente Station',
+//     surchargeAmount: 2.5,
+//     polygon: [
+//       [38.77, -9.101],
+//       [38.77, -9.097],
+//       [38.766, -9.097],
+//       [38.766, -9.101],
+//     ],
+//   },
+// ];
 
-const PROMO_CODE = 'WELCOME20';
-const PROMO_VALIDITY_DAYS = 365;
+// const PROMO_CODE = 'WELCOME20';
+// const PROMO_VALIDITY_DAYS = 365;
 
-interface SeedAccount {
-  email: string;
-  password: string;
-  phone: string;
-  referralCode: string;
-  firstName: string;
-  lastName: string;
-  role: UserRole;
-  status: UserStatus;
-  isPhoneVerified?: boolean;
-}
+// interface SeedAccount {
+//   email: string;
+//   password: string;
+//   phone: string;
+//   referralCode: string;
+//   firstName: string;
+//   lastName: string;
+//   role: UserRole;
+//   status: UserStatus;
+//   isPhoneVerified?: boolean;
+// }
 
-const SUPER_ADMIN: SeedAccount = {
-  email: 'superadmin@deligo.test',
-  password: 'SuperAdmin@123',
-  phone: '+15550009001',
-  referralCode: 'DEV-SADMIN',
-  firstName: 'Super',
-  lastName: 'Admin',
-  role: UserRole.ADMIN,
-  status: UserStatus.ACTIVE,
-};
+// const SUPER_ADMIN: SeedAccount = {
+//   email: 'superadmin@deligo.test',
+//   password: 'SuperAdmin@123',
+//   phone: '+15550009001',
+//   referralCode: 'DEV-SADMIN',
+//   firstName: 'Super',
+//   lastName: 'Admin',
+//   role: UserRole.ADMIN,
+//   status: UserStatus.ACTIVE,
+// };
 
-const PENDING_DRIVER: SeedAccount = {
-  email: 'driver.pending@deligo.test',
-  password: 'Driver@123',
-  phone: '+15550009002',
-  referralCode: 'DEV-DRVPND',
-  firstName: 'Pending',
-  lastName: 'Driver',
-  role: UserRole.DRIVER,
-  status: UserStatus.PENDING_VERIFICATION,
-};
+// const PENDING_DRIVER: SeedAccount = {
+//   email: 'driver.pending@deligo.test',
+//   password: 'Driver@123',
+//   phone: '+15550009002',
+//   referralCode: 'DEV-DRVPND',
+//   firstName: 'Pending',
+//   lastName: 'Driver',
+//   role: UserRole.DRIVER,
+//   status: UserStatus.PENDING_VERIFICATION,
+// };
 
-const PENDING_FLEET: SeedAccount = {
-  email: 'fleet.pending@deligo.test',
-  password: 'Fleet@123',
-  phone: '+15550009003',
-  referralCode: 'DEV-FLTPND',
-  firstName: 'Pending',
-  lastName: 'FleetManager',
-  role: UserRole.FLEET_MANAGER,
-  status: UserStatus.PENDING_VERIFICATION,
-};
+// const PENDING_FLEET: SeedAccount = {
+//   email: 'fleet.pending@deligo.test',
+//   password: 'Fleet@123',
+//   phone: '+15550009003',
+//   referralCode: 'DEV-FLTPND',
+//   firstName: 'Pending',
+//   lastName: 'FleetManager',
+//   role: UserRole.FLEET_MANAGER,
+//   status: UserStatus.PENDING_VERIFICATION,
+// };
 
-const READY_DRIVER: SeedAccount = {
-  email: 'driver.ready@deligo.test',
-  password: 'Driver@123',
-  phone: '+351910000001',
-  referralCode: 'DEV-DRVRDY',
-  firstName: 'Ready',
-  lastName: 'Driver',
-  role: UserRole.DRIVER,
-  status: UserStatus.ACTIVE,
-  isPhoneVerified: true,
-};
+// const READY_DRIVER: SeedAccount = {
+//   email: 'driver.ready@deligo.test',
+//   password: 'Driver@123',
+//   phone: '+351910000001',
+//   referralCode: 'DEV-DRVRDY',
+//   firstName: 'Ready',
+//   lastName: 'Driver',
+//   role: UserRole.DRIVER,
+//   status: UserStatus.ACTIVE,
+//   isPhoneVerified: true,
+// };
 
-const TEST_CUSTOMER: SeedAccount = {
-  email: 'customer@deligo.test',
-  password: 'Customer@123',
-  phone: '+351910000002',
-  referralCode: 'DEV-CUSTMR',
-  firstName: 'Test',
-  lastName: 'Customer',
-  role: UserRole.CUSTOMER,
-  status: UserStatus.ACTIVE,
-  isPhoneVerified: true,
-};
+// const TEST_CUSTOMER: SeedAccount = {
+//   email: 'customer@deligo.test',
+//   password: 'Customer@123',
+//   phone: '+351910000002',
+//   referralCode: 'DEV-CUSTMR',
+//   firstName: 'Test',
+//   lastName: 'Customer',
+//   role: UserRole.CUSTOMER,
+//   status: UserStatus.ACTIVE,
+//   isPhoneVerified: true,
+// };
 
-const report = (label: string, created: boolean): void => {
-  console.log(`   ${created ? '➕ created ' : '✔️  kept    '} ${label}`);
-};
+// const report = (label: string, created: boolean): void => {
+//   console.log(`   ${created ? '➕ created ' : '✔️  kept    '} ${label}`);
+// };
 
-const seedPricingRules = async (): Promise<void> => {
-  console.log('💰 Pricing rules');
-  for (const [vehicleType, baseFare, perKmRate, perMinRate] of PRICING_RULES) {
-    const existing = await prisma.pricingRule.findUnique({ where: { vehicleType } });
-    await prisma.pricingRule.upsert({
-      where: { vehicleType },
-      update: {},
-      create: {
-        vehicleType,
-        baseFare,
-        perKmRate,
-        perMinRate,
-        surgeMultiplier: 1.0,
-        adminFeePercentage: 20.0,
-      },
-    });
-    report(vehicleType, !existing);
-  }
-};
+// const seedPricingRules = async (): Promise<void> => {
+//   console.log('💰 Pricing rules');
+//   for (const [vehicleType, baseFare, perKmRate, perMinRate] of PRICING_RULES) {
+//     const existing = await prisma.pricingRule.findUnique({ where: { vehicleType } });
+//     await prisma.pricingRule.upsert({
+//       where: { vehicleType },
+//       update: {},
+//       create: {
+//         vehicleType,
+//         baseFare,
+//         perKmRate,
+//         perMinRate,
+//         surgeMultiplier: 1.0,
+//         adminFeePercentage: 20.0,
+//       },
+//     });
+//     report(vehicleType, !existing);
+//   }
+// };
 
-const seedZones = async (): Promise<void> => {
-  console.log('🌍 Surcharge zones');
-  for (const zone of ZONES) {
-    const existing = await prisma.zone.findFirst({ where: { name: zone.name } });
-    if (!existing) {
-      await prisma.zone.create({ data: { ...zone, type: ZoneType.SURCHARGE, isActive: true } });
-    }
-    report(`${zone.name} (+${zone.surchargeAmount.toFixed(2)} ${CURRENCY})`, !existing);
-  }
-};
+// const seedZones = async (): Promise<void> => {
+//   console.log('🌍 Surcharge zones');
+//   for (const zone of ZONES) {
+//     const existing = await prisma.zone.findFirst({ where: { name: zone.name } });
+//     if (!existing) {
+//       await prisma.zone.create({ data: { ...zone, type: ZoneType.SURCHARGE, isActive: true } });
+//     }
+//     report(`${zone.name} (+${zone.surchargeAmount.toFixed(2)} ${CURRENCY})`, !existing);
+//   }
+// };
 
-const seedPromoCode = async (): Promise<void> => {
-  console.log('🎟️  Promo code');
-  const existing = await prisma.promoCode.findUnique({ where: { code: PROMO_CODE } });
-  const validFrom = new Date();
-  const validUntil = new Date(validFrom.getTime() + PROMO_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+// const seedPromoCode = async (): Promise<void> => {
+//   console.log('🎟️  Promo code');
+//   const existing = await prisma.promoCode.findUnique({ where: { code: PROMO_CODE } });
+//   const validFrom = new Date();
+//   const validUntil = new Date(validFrom.getTime() + PROMO_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
 
-  await prisma.promoCode.upsert({
-    where: { code: PROMO_CODE },
-    update: {},
-    create: {
-      code: PROMO_CODE,
-      discountType: DiscountType.PERCENTAGE,
-      discountValue: 20,
-      maxDiscountCap: 5,
-      minRideValue: 0,
-      maxGlobalUses: 1000,
-      validFrom,
-      validUntil,
-      isActive: true,
-    },
-  });
-  report(`${PROMO_CODE} (20% off, up to 5.00 ${CURRENCY})`, !existing);
-};
+//   await prisma.promoCode.upsert({
+//     where: { code: PROMO_CODE },
+//     update: {},
+//     create: {
+//       code: PROMO_CODE,
+//       discountType: DiscountType.PERCENTAGE,
+//       discountValue: 20,
+//       maxDiscountCap: 5,
+//       minRideValue: 0,
+//       maxGlobalUses: 1000,
+//       validFrom,
+//       validUntil,
+//       isActive: true,
+//     },
+//   });
+//   report(`${PROMO_CODE} (20% off, up to 5.00 ${CURRENCY})`, !existing);
+// };
 
-class SeedConflict extends Error {}
+// class SeedConflict extends Error {}
 
-type Tx = Prisma.TransactionClient;
+// type Tx = Prisma.TransactionClient;
 
-const ensureUser = async (tx: Tx, account: SeedAccount, passwordHash: string): Promise<User> => {
-  let user = await tx.user.findUnique({ where: { email: account.email } });
+// const ensureUser = async (tx: Tx, account: SeedAccount, passwordHash: string): Promise<User> => {
+//   let user = await tx.user.findUnique({ where: { email: account.email } });
 
-  if (user && (user.role !== account.role || user.isDeleted)) {
-    throw new SeedConflict(
-      `${account.email} already exists as ${user.isDeleted ? 'a deleted user' : user.role}.`,
-    );
-  }
+//   if (user && (user.role !== account.role || user.isDeleted)) {
+//     throw new SeedConflict(
+//       `${account.email} already exists as ${user.isDeleted ? 'a deleted user' : user.role}.`,
+//     );
+//   }
 
-  if (!user) {
-    const holder = await tx.user.findFirst({
-      where: { OR: [{ phone: account.phone }, { referralCode: account.referralCode }] },
-      select: { id: true },
-    });
-    if (holder) {
-      throw new SeedConflict(
-        `phone ${account.phone} or referral code ${account.referralCode} belongs to user ${holder.id}.`,
-      );
-    }
+//   if (!user) {
+//     const holder = await tx.user.findFirst({
+//       where: { OR: [{ phone: account.phone }, { referralCode: account.referralCode }] },
+//       select: { id: true },
+//     });
+//     if (holder) {
+//       throw new SeedConflict(
+//         `phone ${account.phone} or referral code ${account.referralCode} belongs to user ${holder.id}.`,
+//       );
+//     }
 
-    user = await tx.user.create({
-      data: {
-        email: account.email,
-        phone: account.phone,
-        firstName: account.firstName,
-        lastName: account.lastName,
-        role: account.role,
-        status: account.status,
-        isEmailVerified: true,
-        isPhoneVerified: account.isPhoneVerified ?? false,
-        referralCode: account.referralCode,
-      },
-    });
-  }
+//     user = await tx.user.create({
+//       data: {
+//         email: account.email,
+//         phone: account.phone,
+//         firstName: account.firstName,
+//         lastName: account.lastName,
+//         role: account.role,
+//         status: account.status,
+//         isEmailVerified: true,
+//         isPhoneVerified: account.isPhoneVerified ?? false,
+//         referralCode: account.referralCode,
+//       },
+//     });
+//   }
 
-  await tx.account.upsert({
-    where: {
-      provider_providerAccountId: { provider: 'CREDENTIALS', providerAccountId: user.id },
-    },
-    update: {},
-    create: {
-      userId: user.id,
-      provider: 'CREDENTIALS',
-      providerAccountId: user.id,
-      email: account.email,
-      passwordHash,
-    },
-  });
+//   await tx.account.upsert({
+//     where: {
+//       provider_providerAccountId: { provider: 'CREDENTIALS', providerAccountId: user.id },
+//     },
+//     update: {},
+//     create: {
+//       userId: user.id,
+//       provider: 'CREDENTIALS',
+//       providerAccountId: user.id,
+//       email: account.email,
+//       passwordHash,
+//     },
+//   });
 
-  return user;
-};
+//   return user;
+// };
 
-const ensureWallet = async (tx: Tx, userId: string, balance: number): Promise<void> => {
-  await tx.wallet.upsert({
-    where: { userId },
-    update: {},
-    create: { userId, balance, currency: CURRENCY },
-  });
-};
+// const ensureWallet = async (tx: Tx, userId: string, balance: number): Promise<void> => {
+//   await tx.wallet.upsert({
+//     where: { userId },
+//     update: {},
+//     create: { userId, balance, currency: CURRENCY },
+//   });
+// };
 
-const skippedAccounts: string[] = [];
+// const skippedAccounts: string[] = [];
 
-const seedAccount = async (
-  account: SeedAccount,
-  createRelated: (tx: Tx, user: User) => Promise<void>,
-): Promise<void> => {
-  const existed = await prisma.user.findUnique({
-    where: { email: account.email },
-    select: { id: true },
-  });
-  const passwordHash = await bcrypt.hash(account.password, BCRYPT_SALT_ROUNDS);
+// const seedAccount = async (
+//   account: SeedAccount,
+//   createRelated: (tx: Tx, user: User) => Promise<void>,
+// ): Promise<void> => {
+//   const existed = await prisma.user.findUnique({
+//     where: { email: account.email },
+//     select: { id: true },
+//   });
+//   const passwordHash = await bcrypt.hash(account.password, BCRYPT_SALT_ROUNDS);
 
-  try {
-    await prisma.$transaction(
-      async (tx) => {
-        const user = await ensureUser(tx, account, passwordHash);
-        await createRelated(tx, user);
-      },
-      { maxWait: 10_000, timeout: 30_000 },
-    );
-    report(account.email, !existed);
-  } catch (err) {
-    const isUniqueClash =
-      err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-    if (!(err instanceof SeedConflict) && !isUniqueClash) throw err;
+//   try {
+//     await prisma.$transaction(
+//       async (tx) => {
+//         const user = await ensureUser(tx, account, passwordHash);
+//         await createRelated(tx, user);
+//       },
+//       { maxWait: 10_000, timeout: 30_000 },
+//     );
+//     report(account.email, !existed);
+//   } catch (err) {
+//     const isUniqueClash =
+//       err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+//     if (!(err instanceof SeedConflict) && !isUniqueClash) throw err;
 
-    skippedAccounts.push(account.email);
-    console.warn(
-      `   ⚠️  skipped  ${account.email}: ${
-        err instanceof SeedConflict
-          ? err.message
-          : 'a unique value (licence plate, licence or tax number) is already in use.'
-      } Nothing was changed for this account.`,
-    );
-  }
-};
+//     skippedAccounts.push(account.email);
+//     console.warn(
+//       `   ⚠️  skipped  ${account.email}: ${
+//         err instanceof SeedConflict
+//           ? err.message
+//           : 'a unique value (licence plate, licence or tax number) is already in use.'
+//       } Nothing was changed for this account.`,
+//     );
+//   }
+// };
 
-const seedAccounts = async (): Promise<void> => {
-  console.log('👤 Accounts');
+// const seedAccounts = async (): Promise<void> => {
+//   console.log('👤 Accounts');
 
-  await seedAccount(SUPER_ADMIN, async (tx, user) => {
-    await tx.adminProfile.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: { userId: user.id, accessLabel: AccessLabel.SUPER_ADMIN, assignedRegion: 'Global' },
-    });
-  });
+//   await seedAccount(SUPER_ADMIN, async (tx, user) => {
+//     await tx.adminProfile.upsert({
+//       where: { userId: user.id },
+//       update: {},
+//       create: { userId: user.id, accessLabel: AccessLabel.SUPER_ADMIN, assignedRegion: 'Global' },
+//     });
+//   });
 
-  await seedAccount(PENDING_DRIVER, async (tx, user) => {
-    const profile = await tx.driverProfile.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: {
-        userId: user.id,
-        kycStatus: KycStatus.UNDER_REVIEW,
-        licenseNumber: 'DL-DEV-999999',
-        licenseExpiresAt: DOCUMENT_EXPIRY,
-        isAvailable: false,
-      },
-    });
-    await tx.driverDocument.upsert({
-      where: { driverProfileId: profile.id },
-      update: {},
-      create: {
-        driverProfileId: profile.id,
-        verificationStatus: DocumentStatus.PENDING,
-        ...KYC_DOCUMENT_FIELDS,
-      },
-    });
-  });
+//   await seedAccount(PENDING_DRIVER, async (tx, user) => {
+//     const profile = await tx.driverProfile.upsert({
+//       where: { userId: user.id },
+//       update: {},
+//       create: {
+//         userId: user.id,
+//         kycStatus: KycStatus.UNDER_REVIEW,
+//         licenseNumber: 'DL-DEV-999999',
+//         licenseExpiresAt: DOCUMENT_EXPIRY,
+//         isAvailable: false,
+//       },
+//     });
+//     await tx.driverDocument.upsert({
+//       where: { driverProfileId: profile.id },
+//       update: {},
+//       create: {
+//         driverProfileId: profile.id,
+//         verificationStatus: DocumentStatus.PENDING,
+//         ...KYC_DOCUMENT_FIELDS,
+//       },
+//     });
+//   });
 
-  await seedAccount(PENDING_FLEET, async (tx, user) => {
-    await tx.fleetManagerProfile.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: {
-        userId: user.id,
-        businessName: 'Deligo Urban Fleet Solutions',
-        legalBusinessName: 'Deligo Urban Fleet Solutions Lda',
-        licenseNumber: 'FLT-DEV-888888',
-        nifNumber: 'NIF-DEV-777777',
-        businessEmail: PENDING_FLEET.email,
-        businessPhone: '+15550005555',
-        verificationStatus: FleetVerificationStatus.UNDER_REVIEW,
-        submittedAt: new Date(),
-        businessLicenseUrl: SAMPLE_DOCUMENT_URL,
-        idProofFrontUrl: SAMPLE_DOCUMENT_URL,
-        addressProofUrl: SAMPLE_DOCUMENT_URL,
-        activityDocumentUrl: SAMPLE_DOCUMENT_URL,
-        ibanProofUrl: SAMPLE_DOCUMENT_URL,
-      },
-    });
-  });
+//   await seedAccount(PENDING_FLEET, async (tx, user) => {
+//     await tx.fleetManagerProfile.upsert({
+//       where: { userId: user.id },
+//       update: {},
+//       create: {
+//         userId: user.id,
+//         businessName: 'Deligo Urban Fleet Solutions',
+//         legalBusinessName: 'Deligo Urban Fleet Solutions Lda',
+//         licenseNumber: 'FLT-DEV-888888',
+//         nifNumber: 'NIF-DEV-777777',
+//         businessEmail: PENDING_FLEET.email,
+//         businessPhone: '+15550005555',
+//         verificationStatus: FleetVerificationStatus.UNDER_REVIEW,
+//         submittedAt: new Date(),
+//         businessLicenseUrl: SAMPLE_DOCUMENT_URL,
+//         idProofFrontUrl: SAMPLE_DOCUMENT_URL,
+//         addressProofUrl: SAMPLE_DOCUMENT_URL,
+//         activityDocumentUrl: SAMPLE_DOCUMENT_URL,
+//         ibanProofUrl: SAMPLE_DOCUMENT_URL,
+//       },
+//     });
+//   });
 
-  await seedAccount(READY_DRIVER, async (tx, user) => {
-    const profile = await tx.driverProfile.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: {
-        userId: user.id,
-        kycStatus: KycStatus.APPROVED,
-        licenseNumber: 'DL-DEV-100001',
-        licenseExpiresAt: DOCUMENT_EXPIRY,
-        isAvailable: true,
-        currentLatitude: LISBON_CENTRE.lat,
-        currentLongitude: LISBON_CENTRE.lng,
-      },
-    });
-    await tx.driverDocument.upsert({
-      where: { driverProfileId: profile.id },
-      update: {},
-      create: {
-        driverProfileId: profile.id,
-        verificationStatus: DocumentStatus.APPROVED,
-        reviewedAt: new Date(),
-        ...KYC_DOCUMENT_FIELDS,
-      },
-    });
-    await tx.vehicle.upsert({
-      where: { driverProfileId: profile.id },
-      update: {},
-      create: {
-        driverProfileId: profile.id,
-        vehicleType: VehicleType.Sedan,
-        vehicleClass: VehicleClass.COMFORT,
-        brand: 'Toyota',
-        model: 'Corolla',
-        year: 2022,
-        color: 'White',
-        licensePlate: 'AA-12-BB',
-        capacity: 4,
-        registrationExpiryDate: DOCUMENT_EXPIRY,
-        insuranceExpiryDate: DOCUMENT_EXPIRY,
-        approvalStatus: VehicleApprovalStatus.APPROVED,
-        reviewedAt: new Date(),
-      },
-    });
-    await ensureWallet(tx, user.id, 0);
-  });
+//   await seedAccount(READY_DRIVER, async (tx, user) => {
+//     const profile = await tx.driverProfile.upsert({
+//       where: { userId: user.id },
+//       update: {},
+//       create: {
+//         userId: user.id,
+//         kycStatus: KycStatus.APPROVED,
+//         licenseNumber: 'DL-DEV-100001',
+//         licenseExpiresAt: DOCUMENT_EXPIRY,
+//         isAvailable: true,
+//         currentLatitude: LISBON_CENTRE.lat,
+//         currentLongitude: LISBON_CENTRE.lng,
+//       },
+//     });
+//     await tx.driverDocument.upsert({
+//       where: { driverProfileId: profile.id },
+//       update: {},
+//       create: {
+//         driverProfileId: profile.id,
+//         verificationStatus: DocumentStatus.APPROVED,
+//         reviewedAt: new Date(),
+//         ...KYC_DOCUMENT_FIELDS,
+//       },
+//     });
+//     await tx.vehicle.upsert({
+//       where: { driverProfileId: profile.id },
+//       update: {},
+//       create: {
+//         driverProfileId: profile.id,
+//         vehicleType: VehicleType.Sedan,
+//         vehicleClass: VehicleClass.COMFORT,
+//         brand: 'Toyota',
+//         model: 'Corolla',
+//         year: 2022,
+//         color: 'White',
+//         licensePlate: 'AA-12-BB',
+//         capacity: 4,
+//         registrationExpiryDate: DOCUMENT_EXPIRY,
+//         insuranceExpiryDate: DOCUMENT_EXPIRY,
+//         approvalStatus: VehicleApprovalStatus.APPROVED,
+//         reviewedAt: new Date(),
+//       },
+//     });
+//     await ensureWallet(tx, user.id, 0);
+//   });
 
-  await seedAccount(TEST_CUSTOMER, async (tx, user) => {
-    await tx.customerProfile.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: {
-        userId: user.id,
-        homeAddress: 'Rua Augusta 100, 1100-053 Lisboa',
-        workAddress: 'Avenida da Liberdade 200, 1250-147 Lisboa',
-        emergencyContactNumber: '+351910000099',
-      },
-    });
-    await ensureWallet(tx, user.id, 100);
-  });
-};
+//   await seedAccount(TEST_CUSTOMER, async (tx, user) => {
+//     await tx.customerProfile.upsert({
+//       where: { userId: user.id },
+//       update: {},
+//       create: {
+//         userId: user.id,
+//         homeAddress: 'Rua Augusta 100, 1100-053 Lisboa',
+//         workAddress: 'Avenida da Liberdade 200, 1250-147 Lisboa',
+//         emergencyContactNumber: '+351910000099',
+//       },
+//     });
+//     await ensureWallet(tx, user.id, 100);
+//   });
+// };
 
-const printSummary = (): void => {
-  console.log('\n═════════════════════════════════════════════════════════════════');
-  console.log('  DEV LOGINS (passwords apply only to accounts this seed created)');
-  console.log('═════════════════════════════════════════════════════════════════');
-  for (const account of [SUPER_ADMIN, READY_DRIVER, PENDING_DRIVER, PENDING_FLEET, TEST_CUSTOMER]) {
-    console.log(`  ${account.email.padEnd(28)} ${account.password.padEnd(16)} ${account.role}`);
-  }
-  console.log('─────────────────────────────────────────────────────────────────');
-  console.log('  • Customers sign in with a one-time code (/auth/customer/request-otp);');
-  console.log('    the API has no password login for them.');
-  console.log('    With NODE_ENV=development the code for @deligo.test emails and');
-  console.log('    +35191000000X phones is 123456, and no email or SMS is sent.');
-  console.log('  • Before requesting a ride, send the ready driver’s location with');
-  console.log('    PATCH /api/v1/rides/location (it is not stored by this seed).');
-  console.log('═════════════════════════════════════════════════════════════════\n');
-};
+// const printSummary = (): void => {
+//   console.log('\n═════════════════════════════════════════════════════════════════');
+//   console.log('  DEV LOGINS (passwords apply only to accounts this seed created)');
+//   console.log('═════════════════════════════════════════════════════════════════');
+//   for (const account of [SUPER_ADMIN, READY_DRIVER, PENDING_DRIVER, PENDING_FLEET, TEST_CUSTOMER]) {
+//     console.log(`  ${account.email.padEnd(28)} ${account.password.padEnd(16)} ${account.role}`);
+//   }
+//   console.log('─────────────────────────────────────────────────────────────────');
+//   console.log('  • Customers sign in with a one-time code (/auth/customer/request-otp);');
+//   console.log('    the API has no password login for them.');
+//   console.log('    With NODE_ENV=development the code for @deligo.test emails and');
+//   console.log('    +35191000000X phones is 123456, and no email or SMS is sent.');
+//   console.log('  • Before requesting a ride, send the ready driver’s location with');
+//   console.log('    PATCH /api/v1/rides/location (it is not stored by this seed).');
+//   console.log('═════════════════════════════════════════════════════════════════\n');
+// };
 
-async function main(): Promise<void> {
-  console.log('🌱 Starting the non-destructive development seed...\n');
+// async function main(): Promise<void> {
+//   console.log('🌱 Starting the non-destructive development seed...\n');
 
-  await seedPricingRules();
-  await seedZones();
-  await seedPromoCode();
-  await seedAccounts();
-  printSummary();
+//   await seedPricingRules();
+//   await seedZones();
+//   await seedPromoCode();
+//   await seedAccounts();
+//   printSummary();
 
-  if (skippedAccounts.length > 0) {
-    console.error(`❌ Finished with skipped accounts: ${skippedAccounts.join(', ')}`);
-    process.exitCode = 1;
-  }
-}
+//   if (skippedAccounts.length > 0) {
+//     console.error(`❌ Finished with skipped accounts: ${skippedAccounts.join(', ')}`);
+//     process.exitCode = 1;
+//   }
+// }
 
-main()
-  .catch((err) => {
-    console.error('❌ Error during dev seeding:', err);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+// main()
+//   .catch((err) => {
+//     console.error('❌ Error during dev seeding:', err);
+//     process.exitCode = 1;
+//   })
+//   .finally(async () => {
+//     await prisma.$disconnect();
+//   });

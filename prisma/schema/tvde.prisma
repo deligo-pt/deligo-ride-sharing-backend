@@ -53,18 +53,18 @@ model TvdeOperator {
 
   totalVehicales         Int            @default(0)
 
-  legalCompanyName       String
-  companyRegistrationNum String         @unique
-  nif                    String         @unique
-  registeredAddress      String
-  contactEmail           String
-  contactPhone           String
-  imtLicenceNumber       String         @unique
+  legalCompanyName       String?
+  companyRegistrationNum String?         @unique
+  nif                    String?         @unique
+  registeredAddress      String?
+  contactEmail           String?
+  contactPhone           String?
+  imtLicenceNumber       String?         @unique
   licenceIssuedAt        DateTime?
   licenceExpiresAt       DateTime?
 
-  representativeName     String
-  representativeEmail    String
+  representativeName     String?
+  representativeEmail    String?
   representativePhone    String?
   representativeRole     String?
 
@@ -79,7 +79,7 @@ model TvdeOperator {
   reviewedById           String?
   reviewedBy             User?          @relation("TvdeOperatorReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
 
-  OperatorMembers          OperatorMember[]
+  FleetManagerProfiles FleetManagerProfile[]
   vehicles               Vehicle[]
 
   tvdeOperatorDocuments    TvdeOperatorDocument[]

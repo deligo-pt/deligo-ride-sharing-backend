@@ -47,7 +47,7 @@ import type {
   GooglePayload,
   ResetPasswordPayload,
   ResetOtpSession,
-  SignInFlowType,
+  // SignInFlowType,
 } from './auth.interface';
 import {
   DUMMY_HASH,
@@ -478,6 +478,96 @@ export const requestCustomerAuthOtp = async (
   };
 };
 
+export const resendCustomerAuthOtp = async (
+  input: ResendOtpInput,
+): Promise<{
+  authSessionId: string;
+  channel: 'EMAIL' | 'PHONE';
+  maskedTarget: string;
+  expiresIn: number;
+}> => {
+  const redisKey = otpSessionKey(input.authSessionId);
+  const rawData = await redis.get(redisKey);
+
+  if (!rawData) {
+    throw otpSessionNotFound(SIGNUP_SESSION_NOT_FOUND);
+  }
+
+  const session = JSON.parse(rawData) as CustomerAuthRedisSession;
+  assertOtpFlow(session, 'CUSTOMER');
+
+  if (
+    (input.email !== undefined && input.email !== session.payload.email) ||
+    (input.contactNumber !== undefined &&
+      input.contactNumber !== session.payload.contactNumber)
+  ) {
+    throw new BadRequestError('The provided contact does not match this verification session');
+  }
+
+  const now = Date.now();
+  const elapsed = now - session.lastSentAt;
+
+  if (elapsed < OTP_RESEND_COOLDOWN_MS) {
+    const remainingSeconds = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000);
+    throw new RateLimitError(`Please wait ${remainingSeconds} seconds before requesting a new OTP`);
+  }
+
+  if (session.resendCount >= MAX_OTP_RESENDS) {
+    throw new RateLimitError(
+      'Maximum OTP resend limit reached for this session. Please request a new code.',
+    );
+  }
+
+  const identifier = session.payload.email ?? session.payload.contactNumber;
+  if (!identifier) {
+    throw new BadRequestError('Verification session is missing a contact');
+  }
+  await enforceOtpHourlyLimit(identifier);
+
+  const { rawOtp, isDevOtp } = createCustomerOtp(identifier);
+  session.otp = {
+    codeHash: hashSha256(rawOtp),
+    channel: session.otp.channel,
+    expiresAt: now + config.otp.expiresInSeconds * 1000,
+  };
+  session.resendCount += 1;
+  session.lastSentAt = now;
+
+  const ttl = await redis.ttl(redisKey);
+  const stored = await redis.set(
+    redisKey,
+    JSON.stringify(session),
+    'EX',
+    ttl > 0 ? ttl : config.otp.signupSessionTtlSeconds,
+    'XX',
+  );
+  if (!stored) {
+    throw otpSessionNotFound(SIGNUP_SESSION_NOT_FOUND);
+  }
+
+  if (isDevOtp) {
+    logDevOtp(identifier);
+  } else {
+    await dispatchOtp(
+      session.otp.channel,
+      rawOtp,
+      session.payload.email ?? null,
+      session.payload.contactNumber ?? null,
+    );
+  }
+
+  return {
+    authSessionId: input.authSessionId,
+    channel: session.otp.channel,
+    maskedTarget: maskTarget(
+      session.otp.channel,
+      session.payload.email,
+      session.payload.contactNumber,
+    ),
+    expiresIn: config.otp.expiresInSeconds,
+  };
+};
+
 export const verifyCustomerAuthOtp = async (
   input: CustomerAuthVerifyInput,
   clientInfo: ClientInfo,
@@ -640,7 +730,7 @@ export const verifyCustomerAuthOtp = async (
 
 const initiateSignup = async (
   input: SignupInput,
-  role: 'DRIVER' | 'FLEET_MANAGER' = 'DRIVER',
+  role: 'DRIVER' | 'FLEET_MANAGER' | 'TVDE_OPERATOR' = 'DRIVER',
 ): Promise<{
   authSessionId: string;
   channel: 'EMAIL';
@@ -676,7 +766,7 @@ const initiateSignup = async (
   const expiresAt = now + config.otp.expiresInSeconds * 1000;
 
   const sessionData: SignupRedisSession = {
-    flowType: role === 'FLEET_MANAGER' ? 'FLEET' : 'DRIVER',
+    // flowType: role,
     payload: {
       email,
       passwordHash,
@@ -722,7 +812,7 @@ const assertSessionContact = (
 
 const resendSignupOtp = async (
   input: ResendOtpInput,
-  flowType: SignInFlowType,
+  // flowType: SignInFlowType,
 ): Promise<{
   authSessionId: string;
   channel: 'EMAIL' | 'PHONE';
@@ -737,7 +827,7 @@ const resendSignupOtp = async (
   }
 
   const session = JSON.parse(rawData) as SignupRedisSession;
-  assertOtpFlow(session, flowType);
+  // assertOtpFlow(session, flowType);
   assertSessionContact(session, input);
   const targetChannel = session.otp.channel;
 
@@ -762,10 +852,10 @@ const resendSignupOtp = async (
   await enforceOtpHourlyLimit(identifier);
 
   // This service also serves driver and fleet signup; only customer sign-in gets the fixed code.
-  const { rawOtp, isDevOtp } =
-    session.flowType === 'CUSTOMER'
-      ? createCustomerOtp(identifier)
-      : { rawOtp: crypto.randomInt(100000, 1000000).toString(), isDevOtp: false };
+  const { rawOtp, isDevOtp } = {
+    rawOtp: crypto.randomInt(100000, 1000000).toString(),
+    isDevOtp: false,
+  };
   const codeHash = hashSha256(rawOtp);
 
   session.otp = {
@@ -812,7 +902,6 @@ const resendSignupOtp = async (
 const verifySignupOtp = async (
   input: VerifyOtpInput,
   clientInfo: ClientInfo,
-  flowType: 'DRIVER' | 'FLEET',
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
   const attempts = await reserveOtpAttempt(input.authSessionId);
 
@@ -823,7 +912,7 @@ const verifySignupOtp = async (
   }
 
   const session = JSON.parse(rawData) as SignupRedisSession;
-  assertOtpFlow(session, flowType);
+  // assertOtpFlow(session, flowType);
   assertSessionContact(session, input);
 
   if (Date.now() > session.otp.expiresAt) {
@@ -836,7 +925,7 @@ const verifySignupOtp = async (
 
   await consumeOtpSession(input.authSessionId, rawData);
 
-  const role = flowType === 'FLEET' ? 'FLEET_MANAGER' : 'DRIVER';
+  const role = session.payload.role;
   const ownReferralCode = await generateUniqueReferralCode();
 
   let createdUser;
@@ -876,6 +965,10 @@ const verifySignupOtp = async (
             isAvailable: false,
           },
         });
+      } else if (role === 'TVDE_OPERATOR') {
+        await tx.tvdeOperator.create({
+          data: { userId: user.id },
+        });
       } else {
         await tx.fleetManagerProfile.create({
           data: {
@@ -911,7 +1004,7 @@ const verifySignupOtp = async (
 const login = async (
   input: LoginInput,
   clientInfo: ClientInfo,
-  allowedRoles?: ('DRIVER' | 'ADMIN' | 'FLEET_MANAGER')[],
+  allowedRoles?: ('DRIVER' | 'ADMIN' | 'FLEET_MANAGER' | 'TVDE_OPERATOR')[],
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
   const user = await prisma.user.findFirst({
     where: {
@@ -1799,7 +1892,7 @@ const createAdmin = async (
     await tx.adminProfile.create({
       data: {
         userId: user.id,
-        accessLabel: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SUPPORT',
+        accessLabel: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
       },
     });
 
@@ -2031,6 +2124,7 @@ export const AuthService = {
   generateUniqueReferralCode,
   verifyGoogleIdToken,
   requestCustomerAuthOtp,
+  resendCustomerAuthOtp,
   verifyCustomerAuthOtp,
   initiateSignup,
   resendSignupOtp,

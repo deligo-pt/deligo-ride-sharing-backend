@@ -3,8 +3,8 @@ import { authRouter } from '../modules/auth/auth.route';
 import { userRouter } from '../modules/user/user.route';
 import { profileRouter } from '../modules/profile/profile.route';
 import { driverRouter } from '../modules/driver/driver.route';
-import { fleetRouter } from '../modules/fleet/fleet.route';
-import { kycRouter } from '../modules/kyc/kyc.route';
+// import { fleetRouter } from '../modules/fleet/fleet.route';
+// import { kycRouter } from '../modules/kyc/kyc.route';
 import { vehicleRouter } from '../modules/vehicle/vehicle.route';
 import { rideRouter } from '../modules/ride/ride.route';
 import { promotionRouter } from '../modules/promotion/promotion.route';
@@ -16,6 +16,7 @@ import { analyticsRouter } from '../modules/analytics/analytics.route';
 import { financeRouter } from '../modules/finance/finance.route';
 import { pricingRouter } from '../modules/pricing/pricing.route';
 import { uploadRouter } from '../modules/upload/upload.route';
+import { tvdeDocumentRouter } from '../modules/kyc/tvde-document-route';
 
 interface ModuleRoute {
   path: string;
@@ -28,8 +29,8 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/users', route: userRouter },
   { path: '/profile', route: profileRouter },
   { path: '/drivers', route: driverRouter },
-  { path: '/fleet', route: fleetRouter },
-  { path: '/kyc', route: kycRouter },
+  // { path: '/fleet', route: fleetRouter },
+  { path: '/kyc/tvde-operator', route: tvdeDocumentRouter },
   { path: '/vehicles', route: vehicleRouter },
   { path: '/rides', route: rideRouter },
   { path: '/promotions', route: promotionRouter },

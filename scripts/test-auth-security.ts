@@ -30,7 +30,7 @@ import { AuthService, googleAuthClient } from '../src/modules/auth/auth.service'
 import { verifyAccessToken } from '../src/middlewares/auth';
 import { ContactService } from '../src/modules/profile/contact.service';
 import { RideService } from '../src/modules/ride/ride.service';
-import { FleetService } from '../src/modules/fleet/fleet.service';
+// import { FleetService } from '../src/modules/fleet/fleet.service';
 import { sendBulkGateSms } from '../src/utils/bulkgate';
 import { sendEmail, emailService } from '../src/utils/email.service';
 
@@ -132,9 +132,9 @@ const signIn = async (contact: Contact): Promise<any> => {
   return data;
 };
 
-/** Driver and fleet codes are random, so replace the stored hash with a known one. */
+/** Signup codes are random, so replace the stored hash with a known one. */
 const startSignup = async (
-  kind: 'driver' | 'fleet-manager',
+  kind: 'driver' | 'fleet-manager' | 'tvde-operator',
   email: string,
 ): Promise<{ authSessionId: string; email: string }> => {
   const data = ok(
@@ -149,7 +149,7 @@ const startSignup = async (
 };
 
 const verifySignup = (
-  kind: 'driver' | 'fleet-manager',
+  kind: 'driver' | 'fleet-manager' | 'tvde-operator',
   session: { authSessionId: string; email: string },
   otp = GOOD_OTP,
 ): Promise<ApiResult> => post(`/auth/${kind}/verify-otp`, { ...session, otp });
@@ -809,6 +809,7 @@ async function accountStatusTests(): Promise<void> {
   for (const [kind, route] of [
     ['driver', '/kyc/status'],
     ['fleet-manager', '/fleet/onboarding/status'],
+    ['tvde-operator', '/kyc/tvde-operator/documents'],
   ] as const) {
     await test(`a pending ${kind} can still onboard, until suspended`, async () => {
       const data = ok(
@@ -1365,7 +1366,8 @@ async function otpAttemptTests(): Promise<void> {
 
   for (const [kind, flow] of [
     ['driver', 'DRIVER'],
-    ['fleet-manager', 'FLEET'],
+    ['fleet-manager', 'FLEET_MANAGER'],
+    ['tvde-operator', 'TVDE_OPERATOR'],
   ] as const) {
     const signupBurst = async (
       codes: string[],
@@ -1573,23 +1575,31 @@ async function flowTests(): Promise<void> {
     assert.ok(await hasCustomerRecords(data.user.id));
   });
 
-  for (const [kind, other, role] of [
-    ['driver', 'fleet-manager', 'DRIVER'],
-    ['fleet-manager', 'driver', 'FLEET_MANAGER'],
+  for (const [kind, others, role] of [
+    ['driver', ['fleet-manager', 'tvde-operator'], 'DRIVER'],
+    ['fleet-manager', ['driver', 'tvde-operator'], 'FLEET_MANAGER'],
+    ['tvde-operator', ['driver', 'fleet-manager'], 'TVDE_OPERATOR'],
   ] as const) {
-    await test(`a ${kind} session is refused by customer and ${other} verification`, async () => {
+    await test(`a ${kind} session is refused by customer and other verification flows`, async () => {
       const session = await startSignup(kind, newEmail(`flow-${kind}`));
       mismatch(await verifyOtp(session.authSessionId, { email: session.email }), 'customer verify');
-      mismatch(await verifySignup(other, session), `${other} verify`);
+      for (const other of others) {
+        mismatch(await verifySignup(other, session), `${other} verify`);
+      }
       assert.equal(await prisma.user.count({ where: { email: session.email } }), 0);
 
       const data = ok(await verifySignup(kind, session), `${kind} verify`);
       assert.equal(data.user.role, role);
-      const profiles =
-        role === 'DRIVER'
-          ? await prisma.driverProfile.count({ where: { userId: data.user.id } })
-          : await prisma.fleetManagerProfile.count({ where: { userId: data.user.id } });
-      assert.equal(profiles, 1);
+      if (role === 'DRIVER') {
+        assert.equal(await prisma.driverProfile.count({ where: { userId: data.user.id } }), 1);
+      } else if (role === 'TVDE_OPERATOR') {
+        assert.equal(await prisma.tvdeOperator.count({ where: { userId: data.user.id } }), 1);
+      } else {
+        const profile = await prisma.fleetManagerProfile.findUniqueOrThrow({
+          where: { userId: data.user.id },
+        });
+        assert.equal(profile.tvdeOperatorId, null);
+      }
     });
   }
 
@@ -2015,10 +2025,7 @@ async function passwordResetTests(): Promise<void> {
         'Driver profile not found for this user. Complete driver onboarding first.',
       ],
       [() => FleetService.getOnboardingStatus(nobody), 'Fleet manager profile not found'],
-      [
-        () => FleetService.updateBankDetails(nobody, {} as never),
-        'Fleet manager profile not found',
-      ],
+      [() => FleetService.updateBankDetails(nobody, {}), 'Fleet manager profile not found'],
     ] as const) {
       await assert.rejects(work, { message, statusCode: 404 });
     }

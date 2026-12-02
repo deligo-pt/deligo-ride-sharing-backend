@@ -9,7 +9,7 @@ export type CustomerSignupInput = {
 };
 
 /** The sign-in and signup flows. */
-export type SignInFlowType = 'CUSTOMER' | 'DRIVER' | 'FLEET';
+export type SignInFlowType = 'CUSTOMER' | 'DRIVER' | 'FLEET_MANAGER' | 'TVDE_OPERATOR';
 
 /** Which flow created an OTP session. Only that flow may use it. */
 export type OtpFlowType = SignInFlowType | 'CONTACT_VERIFY';
@@ -20,7 +20,7 @@ export interface CustomerSignupRedisSession {
     contactNumber?: string;
     referralCode: string | null;
     referrerId: string | null;
-    role: 'CUSTOMER' | 'DRIVER' | 'FLEET_MANAGER';
+    role: 'CUSTOMER' | 'DRIVER' | 'FLEET_MANAGER' | 'TVDE_OPERATOR';
   };
   otp: {
     codeHash: string;
@@ -32,14 +32,14 @@ export interface CustomerSignupRedisSession {
 }
 
 export interface SignupRedisSession {
-  flowType: SignInFlowType;
+  // flowType: SignInFlowType;
   payload: {
     email?: string;
     contactNumber?: string;
     passwordHash: string;
     referralCode: string | null;
     referrerId: string | null;
-    role: 'CUSTOMER' | 'DRIVER' | 'FLEET_MANAGER';
+    role: 'CUSTOMER' | 'DRIVER' | 'FLEET_MANAGER' | 'TVDE_OPERATOR';
   };
   otp: {
     codeHash: string;

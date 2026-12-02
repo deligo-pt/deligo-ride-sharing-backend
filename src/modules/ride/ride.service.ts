@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/explicit-function-return-type */
 import { Prisma, RideStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import prisma from '../../config/db';
@@ -104,7 +105,7 @@ const findNearbyDrivers = async (dto: SearchRideDto) => {
     where: {
       userId: { in: candidateIds },
       isAvailable: true,
-      document: { verificationStatus: 'APPROVED' },
+      document: { some: { verificationStatus: 'APPROVED' } },
       vehicle: { approvalStatus: 'APPROVED' },
     },
     include: {

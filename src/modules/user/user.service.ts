@@ -20,6 +20,7 @@ const saveFcmToken = async (userId: string, fcmToken: string): Promise<{ message
   return { message: 'FCM token saved successfully.' };
 };
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const listUsers = async (query: ListUsersQuery) => {
   const { role, status, page, limit } = query;
   const skip = (page - 1) * limit;
@@ -49,7 +50,6 @@ const listUsers = async (query: ListUsersQuery) => {
             ? {
                 select: {
                   id: true,
-                  licenseNumber: true,
                   kycStatus: true,
                   isAvailable: true,
                   averageRating: true,
@@ -93,6 +93,7 @@ const updateUserStatus = async (
   actor: { id: string },
   userId: string,
   payload: UpdateUserStatusInput,
+  // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 ) => {
   if (actor.id === userId) {
     throw new ForbiddenError('You cannot change your own account status.');

@@ -2,7 +2,7 @@ enum UserRole {
   CUSTOMER
   DRIVER
   TVDE_OPERATOR
-  MEMBER
+  FLEET_MANAGER
   ADMIN
 }
 
@@ -92,7 +92,7 @@ model User {
   driverProfile         DriverProfile?
   adminProfile          AdminProfile?
   tvdeOperatorProfile   TvdeOperator?
-  OperatorMemberProfile   OperatorMember?
+  FleetManagerProfile   FleetManagerProfile?
   notificationsReceived Notification[]
   reviewsGiven          Review[]             @relation("ReviewAuthor")
   reviewsReceived       Review[]             @relation("ReviewTarget")
