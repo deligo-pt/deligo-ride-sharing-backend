@@ -1,0 +1,169 @@
+
+enum OperatorStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum OperatorDocumentType {
+  COMPANY_REGISTRATION_CERTIFICATE
+  NIF_CERTIFICATE
+  IMT_LICENCE_CERTIFICATE
+  PROOF_OF_REGISTERED_ADDRESS
+  REPRESENTATIVE_AUTHORITY
+  OPERATOR_LIABILITY_INSURANCE 
+  OTHER
+}
+
+
+enum DocumentVerificationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+  RESUBMISSION_REQUIRED
+  EXPIRED
+  SUPERSEDED
+}
+
+enum VehicleClass {
+  ECONOMY
+  COMFORT
+  PREMIUM
+}
+
+enum VehicleType {
+  SUV
+  Sedan
+  Hatchback
+  Micro
+  Motorcycle
+  PickupTruck
+}
+
+
+model TvdeOperator {
+  id                     String         @id @default(uuid())
+  userId                 String         @unique
+  user                   User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  totalVehicales         Int            @default(0)
+
+  legalCompanyName       String
+  companyRegistrationNum String         @unique
+  nif                    String         @unique
+  registeredAddress      String
+  contactEmail           String
+  contactPhone           String
+  imtLicenceNumber       String         @unique
+  licenceIssuedAt        DateTime?
+  licenceExpiresAt       DateTime?
+
+  representativeName     String
+  representativeEmail    String
+  representativePhone    String?
+  representativeRole     String?
+
+  status                 OperatorStatus @default(DRAFT)
+  rejectionReason        String?
+  suspensionReason       String?
+  submittedAt            DateTime?
+  reviewedAt             DateTime?
+  lastVerifiedAt         DateTime?
+  nextReverificationAt   DateTime?
+
+  reviewedById           String?
+  reviewedBy             User?          @relation("TvdeOperatorReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  OperatorMembers          OperatorMember[]
+  vehicles               Vehicle[]
+
+  tvdeOperatorDocuments    TvdeOperatorDocument[]
+
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  @@index([status, licenceExpiresAt])
+  @@index([status, nextReverificationAt])
+
+  @@map("tvde_operators")
+}
+
+
+
+model TvdeOperatorDocument {
+  id             String                     @id @default(uuid())
+  operatorId     String
+  operator       TvdeOperator               @relation(fields: [operatorId], references: [id], onDelete: Restrict)
+
+  companyRegistrationCertificateUrl String?
+  nifCertificateUrl                 String?
+  imtLicenceCertificateUrl          String?
+  proofOfRegisteredAddressUrl       String?
+  representativeAuthorityUrl        String?
+  operatorLiabilityInsuranceUrl     String?
+  otherDocumentUrl                  String?
+
+  version        Int                        @default(1)
+  isCurrent      Boolean                    @default(true)
+  status         DocumentVerificationStatus @default(SUBMITTED)
+
+
+  issuedAt       DateTime?
+  expiresAt      DateTime?
+
+  uploadedById   String
+  submittedAt    DateTime                   @default(now())
+  reviewedById   String?
+  reviewedBy     User?                      @relation("TvdeOperatorDocumentReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt     DateTime?
+  rejectionReason String?
+
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+
+  @@unique([operatorId, version])
+  @@index([operatorId, isCurrent])
+  @@index([status, expiresAt])
+  @@map("tvde_operator_documents")
+}
+
+
+
+
+
+model Vehicle {
+  id              String        @id @default(uuid())
+
+  tvdeOperatorId String @unique
+  tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict )
+  driverProfileId String?        @unique
+  driverProfile   DriverProfile? @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  vehicleClass VehicleClass
+  vehicleType  VehicleType
+  brand        String
+  model        String
+  year         Int
+  color        String
+  licensePlate String       @unique
+  capacity     Int          @default(4)
+
+  registrationExpiryDate DateTime?
+  insuranceExpiryDate    DateTime?
+
+  photoUrls String[] @default([])
+
+  approvalStatus VehicleApprovalStatus @default(PENDING_REVIEW)
+  adminNote      String?
+  reviewedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("vehicles")
+}
