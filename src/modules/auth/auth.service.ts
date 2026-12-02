@@ -81,14 +81,12 @@ const {
 
 const SIGNUP_SESSION_NOT_FOUND = 'Signup session expired or not found. Please restart signup.';
 
-/** The message is passed whole: as a resource name, NotFoundError would append "not found". */
 const otpSessionNotFound = (message: string): NotFoundError =>
   new NotFoundError('Verification session', { message });
 
 export const googleAuthClient = new OAuth2Client();
 const APPLE_JWKS = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
 
-/** Every signed-in customer needs these rows. ON CONFLICT DO NOTHING keeps parallel logins safe. */
 const ensureCustomerRecords = async (userId: string): Promise<void> => {
   await prisma.$transaction([
     prisma.customerProfile.createMany({ data: [{ userId }], skipDuplicates: true }),
@@ -99,18 +97,10 @@ const ensureCustomerRecords = async (userId: string): Promise<void> => {
   ]);
 };
 
-/**
- * Serialises session changes per user. Without it, a rotation running at the same moment as a global
- * revocation could insert a new session that the revocation never sees.
- */
 const lockUserSessions = async (tx: TransactionClient, userId: string): Promise<void> => {
   await tx.$queryRaw`SELECT 1 FROM "users" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 };
 
-/**
- * Includes sessions that were already rotated: once everything is revoked, replaying an old token
- * must not sign the user out again.
- */
 const revokeSessionRows = async (tx: TransactionClient, userId: string): Promise<void> => {
   await tx.session.updateMany({
     where: { userId, OR: [{ isRevoked: false }, { revokedReason: 'ROTATED' }] },
@@ -118,7 +108,6 @@ const revokeSessionRows = async (tx: TransactionClient, userId: string): Promise
   });
 };
 
-/** The parts of a global revocation that live outside the database. Call after it has committed. */
 const endUserAccess = async (userId: string): Promise<void> => {
   try {
     await revokeUserAccessTokens(userId);
@@ -129,12 +118,6 @@ const endUserAccess = async (userId: string): Promise<void> => {
   disconnectUserSockets(userId);
 };
 
-/**
- * The first proof of who owns an account's email. Whoever set the account up before never proved it
- * (for example a social login with an unverified email), so every way they had back in is removed:
- * linked sign-in methods, sessions, push token and phone number. Returns false, changing nothing, if
- * the email was already verified. The caller must call `endUserAccess` after the commit.
- */
 const claimUnverifiedEmail = async (
   tx: TransactionClient,
   userId: string,
@@ -237,10 +220,8 @@ const issueSessionAndTokens = async (
   },
   rememberMe: boolean,
   clientInfo: ClientInfo,
-  /** Re-checks, under the session lock, that the sign-in method used is still allowed. */
   assertStillAllowed?: (tx: TransactionClient) => Promise<void>,
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
-  // The single place every login goes through, so no customer path can skip it.
   if (user.role === 'CUSTOMER') {
     await ensureCustomerRecords(user.id);
   }
@@ -399,14 +380,12 @@ export const requestCustomerAuthOtp = async (
   expiresIn: number;
 }> => {
   const email = input.email?.trim().toLowerCase();
-  // Normalized before it becomes part of any lookup or Redis key.
   const contactNumber = input.contactNumber
     ? (normalizePortuguesePhone(input.contactNumber) ?? input.contactNumber.trim())
     : undefined;
   const channel: 'EMAIL' | 'PHONE' = email ? 'EMAIL' : 'PHONE';
   const identifier = (email ?? contactNumber)!;
 
-  // A phone number only identifies an account once ownership of it has been proven.
   const existingUser = await prisma.user.findFirst({
     where: email
       ? { email, isDeleted: false }
@@ -427,7 +406,6 @@ export const requestCustomerAuthOtp = async (
     referrerId = referrer.id;
   }
 
-  // After every check on the input, so that a mistyped referral code starts no cooldown.
   await enforceOtpRateLimit(identifier);
 
   const { rawOtp, isDevOtp } = createCustomerOtp(identifier);
@@ -496,7 +474,6 @@ export const verifyCustomerAuthOtp = async (
   const session = JSON.parse(rawData) as CustomerAuthRedisSession;
   assertOtpFlow(session, 'CUSTOMER');
 
-  // Contact match check
   if (session.otp.channel === 'EMAIL' && session.payload.email !== input.email) {
     throw new BadRequestError('Email does not match the verification session');
   }
@@ -515,7 +492,6 @@ export const verifyCustomerAuthOtp = async (
 
   await consumeOtpSession(input.authSessionId, rawData);
 
-  // FLOW 1: EXISTING USER -> LOGIN
   if (session.flow === 'LOGIN' && session.userId) {
     const existingUser = await prisma.user.findUnique({
       where: { id: session.userId },
@@ -529,7 +505,6 @@ export const verifyCustomerAuthOtp = async (
       throw new ForbiddenError('This account is not registered as a customer.');
     }
 
-    // Re-checked at verification time: the account must still own the contact the code went to.
     const stillOwnsContact =
       session.otp.channel === 'PHONE'
         ? existingUser.isPhoneVerified && existingUser.phone === session.payload.contactNumber
@@ -548,7 +523,6 @@ export const verifyCustomerAuthOtp = async (
       }
     }
 
-    // Only what this code proved: spreading the earlier row would undo what a claim removed.
     const updatedUser = await prisma.user.update({
       where: { id: existingUser.id },
       data: session.otp.channel === 'EMAIL' ? { isEmailVerified: true } : { isPhoneVerified: true },
@@ -558,15 +532,12 @@ export const verifyCustomerAuthOtp = async (
     return { ...authResult, isNewUser: false };
   }
 
-  // FLOW 2: NEW USER -> REGISTER + LOGIN
   const ownReferralCode = await generateUniqueReferralCode();
 
   let createdUser;
   let releasedPhoneFromUserId: string | undefined;
   try {
     createdUser = await prisma.$transaction(async (tx) => {
-      // The code just proved who holds this number, so drop any unverified claim to it. The other
-      // account is otherwise left untouched. A verified holder still causes the unique conflict.
       if (session.otp.channel === 'PHONE' && session.payload.contactNumber) {
         const claim = { phone: session.payload.contactNumber, isPhoneVerified: false };
         const holder = await tx.user.findFirst({ where: claim, select: { id: true } });
@@ -706,7 +677,6 @@ const initiateSignup = async (
   };
 };
 
-/** A client-supplied email / contactNumber (optional) must belong to the signup session. */
 const assertSessionContact = (
   session: SignupRedisSession,
   provided: { email?: string; contactNumber?: string },
@@ -761,7 +731,6 @@ const resendSignupOtp = async (
   }
   await enforceOtpHourlyLimit(identifier);
 
-  // This service also serves driver and fleet signup; only customer sign-in gets the fixed code.
   const { rawOtp, isDevOtp } =
     session.flowType === 'CUSTOMER'
       ? createCustomerOtp(identifier)
@@ -776,8 +745,6 @@ const resendSignupOtp = async (
   session.resendCount += 1;
   session.lastSentAt = now;
 
-  // XX: never bring back a session that was used or locked while this request was running.
-  // The failed-attempt counter is deliberately kept, so resending does not grant new guesses.
   const ttl = await redis.ttl(redisKey);
   const stored = await redis.set(
     redisKey,
@@ -1026,7 +993,6 @@ const resetPassword = async (input: {
   password: string;
 }): Promise<{ message: string }> => {
   const { resetSessionId } = input;
-  // Before the code is looked at, so that parallel requests each use up a guess of their own.
   const attempts = await reserveOtpAttempt(resetSessionId, PASSWORD_RESET_STORE);
 
   const rawSession = await redis.get(passwordResetSessionKey(resetSessionId));
@@ -1041,7 +1007,6 @@ const resetPassword = async (input: {
     return rejectWrongOtp(resetSessionId, attempts, PASSWORD_RESET_STORE);
   }
 
-  // Used up before anything changes: of several correct submissions, only one sets a password.
   await consumeOtpSession(resetSessionId, rawSession, PASSWORD_RESET_STORE);
 
   const user = await prisma.user.findUnique({ where: { id: session.userId } });
@@ -1084,7 +1049,6 @@ const handleSocialAuth = async (
   const rememberMe = options.rememberMe ?? true;
   const link = { provider: profile.provider, providerAccountId: profile.providerAccountId };
 
-  // The link may be removed (see claimUnverifiedEmail) while this sign-in is still in progress.
   const signInThroughLink = (
     user: Parameters<typeof issueSessionAndTokens>[0],
   ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> =>
@@ -1127,7 +1091,6 @@ const handleSocialAuth = async (
       throw new ForbiddenError('Your account has been deactivated.');
     }
 
-    // A link created while the email was unverified can itself be the first proof of ownership.
     if (
       user.role === 'CUSTOMER' &&
       !user.isEmailVerified &&
@@ -1171,7 +1134,6 @@ const handleSocialAuth = async (
       }
 
       const { updatedUser, claimed } = await prisma.$transaction(async (tx) => {
-        // First, so that links made without proof are gone before the verified one is added.
         const claimed = await claimUnverifiedEmail(tx, existingUserByEmail.id);
 
         await tx.account.upsert({
@@ -1219,7 +1181,6 @@ const handleSocialAuth = async (
     }
   }
 
-  // An unverified email never gives access to the account that already uses it.
   if (profile.email && !profile.isEmailVerified) {
     const emailOwner = await prisma.user.findUnique({
       where: { email: profile.email },
@@ -1511,10 +1472,6 @@ const appleLogin = async (
   );
 };
 
-/**
- * Only a token that was already exchanged for a new one points to theft. A logged-out or revoked
- * token is simply refused, leaving the user's other devices signed in.
- */
 const rejectRevokedSession = async (
   userId: string,
   reason: SessionRevocationReason | null,
@@ -1572,7 +1529,6 @@ const refreshAccessToken = async (
     throw new UnauthorizedError('Invalid refresh token signature');
   }
 
-  // Also repairs customers whose long-lived session means they rarely sign in again.
   if (session.user.role === 'CUSTOMER') {
     await ensureCustomerRecords(session.userId);
   }
@@ -1614,14 +1570,12 @@ const refreshAccessToken = async (
   const rotation = await prisma.$transaction(async (tx) => {
     await lockUserSessions(tx, session.userId);
 
-    // Only the first of several callers using one token matches.
     const revoked = await tx.session.updateMany({
       where: { id: session.id, isRevoked: false },
       data: { isRevoked: true, revokedReason: 'ROTATED' },
     });
 
     if (revoked.count === 0) {
-      // Something ended the session after it was read above; what did decides what happens next.
       const current = await tx.session.findUnique({
         where: { id: session.id },
         select: { revokedReason: true },
@@ -1646,7 +1600,6 @@ const refreshAccessToken = async (
   });
 
   if (!rotation.rotated) {
-    // Outside the transaction on purpose: throwing inside it would roll the revocation back.
     return rejectRevokedSession(
       session.userId,
       rotation.reason,
@@ -1673,12 +1626,10 @@ const revokeAllUserSessions = async (userId: string): Promise<void> => {
   await endUserAccess(userId);
 };
 
-/** The login session a refresh token belongs to, or null if this server never issued the token. */
 const findRefreshTokenSession = async (
   refreshToken: string,
 ): Promise<{ id: string; userId: string } | null> => {
   try {
-    // An expired token may still be used to log out.
     jwt.verify(refreshToken, config.jwt.refreshSecret, { ignoreExpiration: true });
   } catch {
     return null;
@@ -1691,23 +1642,18 @@ const findRefreshTokenSession = async (
 };
 
 const logoutUser = async (options: {
-  /** From a verified access token, when the request carried one. */
   sessionId?: string;
   jti?: string;
   exp?: number;
   userId?: string;
   refreshToken?: string;
-  /** This device's FCM token: clears only that token. */
   fcmToken?: string;
-  /** Default true. false keeps the user's push token (e.g. "sign out of this browser only"). */
   clearFcmToken?: boolean;
 }): Promise<{ message: string }> => {
   const tokenSession = options.refreshToken
     ? await findRefreshTokenSession(options.refreshToken)
     : null;
 
-  // The two credentials can name different sessions: an access token from before the last refresh
-  // belongs to the previous one. Both end, so neither can leave the other signed in.
   const sessionIds = [
     ...new Set([options.sessionId, tokenSession?.id].filter((id): id is string => Boolean(id))),
   ];
@@ -1716,7 +1662,6 @@ const logoutUser = async (options: {
   );
 
   if (sessionIds.length > 0) {
-    // Live sessions only: relabelling a ROTATED one would hide later reuse of its token.
     await prisma.session.updateMany({
       where: { id: { in: sessionIds }, isRevoked: false },
       data: { isRevoked: true, revokedReason: 'LOGGED_OUT' },
@@ -1901,8 +1846,6 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
 
   const roleLabel = adminUser.adminProfile?.accessLabel === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN';
 
-  // Optional: remove previous invite keys for this userId if you index/scan them,
-  // or issue a fresh token in Redis with full TTL:
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSha256(rawToken);
   const redisKey = `admin:invite:${tokenHash}`;

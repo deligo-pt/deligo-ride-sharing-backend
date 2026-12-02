@@ -108,8 +108,6 @@ function resolveError(err: unknown): ResolvedError {
   }
 
   if (err instanceof Prisma.PrismaClientValidationError) {
-    // The full message repeats the query arguments, so outside development only its last line,
-    // which names the problem, is logged.
     console.error(
       '[Prisma Validation Error]',
       config.isExplicitDevelopment ? err.message : err.message.trim().split('\n').pop(),
@@ -133,7 +131,6 @@ function resolveError(err: unknown): ResolvedError {
     }
   }
 
-  // Log the stack, not the object: HTTP client errors carry request headers and bodies.
   console.error('[Unhandled Error]', err instanceof Error ? err.stack : err);
   return {
     statusCode: 500,

@@ -25,7 +25,6 @@ export interface RateLimitOptions {
   name: string;
   windowSeconds: number;
   max: number;
-  /** What the request is counted against. Entries that are missing or empty are skipped. */
   keys?: (req: Request) => RateLimitKeys | Promise<RateLimitKeys>;
   maxFor?: (index: number) => number;
   skip?: (req: Request) => boolean;
@@ -109,8 +108,6 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
   };
 }
 
-// The limiter runs before validation, so it must normalize contacts exactly as validation does.
-// Otherwise spellings such as "+351912345678 ext. 7" would each get a fresh per-contact allowance.
 const bodyString = (req: Request, field: string): string | undefined => {
   const body = req.body as Record<string, unknown> | undefined;
   const value = body?.[field];
@@ -137,7 +134,6 @@ export const authRateLimiter: RequestHandler = createRateLimiter({
   message: 'Too many attempts. Please try again in a few minutes.',
 });
 
-/** For signed-in contact verification. Also bounds how fast numbers and emails can be probed. */
 export const contactRateLimiter: RequestHandler = createRateLimiter({
   name: 'contact',
   windowSeconds: 15 * 60,
@@ -147,19 +143,11 @@ export const contactRateLimiter: RequestHandler = createRateLimiter({
   message: 'Too many attempts. Please try again in a few minutes.',
 });
 
-/**
- * Only the server knows which account a reset session belongs to. A contact sent by the client could
- * be left out or varied, so it is read from the session.
- */
 const passwordResetContact = async (resetSessionId: string): Promise<string | undefined> => {
   const raw = await redis.get(passwordResetSessionKey(resetSessionId));
   return raw ? (JSON.parse(raw) as ResetOtpSession).target : undefined;
 };
 
-/**
- * For checking password reset codes: per IP address, per reset session, and per account across all
- * of its reset sessions. The five-guess limit per session is enforced separately, in the service.
- */
 export const passwordResetVerifyRateLimiter: RequestHandler = createRateLimiter({
   name: 'pwd-reset-verify',
   windowSeconds: 15 * 60,

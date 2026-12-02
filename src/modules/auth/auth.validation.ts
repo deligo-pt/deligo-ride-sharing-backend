@@ -38,7 +38,6 @@ function addContactIssue(
   ctx.addIssue({ code: 'custom', message, path: [path] });
 }
 
-/** XOR: exactly one of email / contactNumber. */
 function requireExactlyOneContact(data: ContactFields, ctx: z.RefinementCtx): void {
   if (data.email && data.contactNumber) {
     addContactIssue(ctx, 'Provide either email or contactNumber, not both', 'contactNumber');
@@ -150,9 +149,7 @@ const ResetPasswordSchema = z.object({
 
 const LogoutSchema = z.object({
   refreshToken: z.string().optional(),
-  /** This device's FCM token: when sent, only that token is cleared (precise device logout). */
   fcmToken: z.string().min(1).optional(),
-  /** Default true: the user's push token is cleared on logout. Send false to keep receiving pushes. */
   clearFcmToken: z.boolean().optional(),
 });
 

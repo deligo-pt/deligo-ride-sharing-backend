@@ -1,7 +1,3 @@
-/**
- * One-time-code primitives shared by sign-in, signup, password reset and contact verification:
- * the Redis session store, the guess limit, single use, send limits and delivery.
- */
 import crypto from 'crypto';
 import { config } from '../../config';
 import { redis } from '../../utils/redis';
@@ -28,7 +24,6 @@ import {
 const otpSessionKey = (authSessionId: string): string => `auth:session:${authSessionId}`;
 const otpAttemptsKey = (authSessionId: string): string => `auth:otp:attempts:${authSessionId}`;
 
-/** Sign-in, signup and contact verification sessions. */
 const SIGN_IN_STORE: OtpSessionStore = {
   sessionKey: otpSessionKey,
   attemptsKey: otpAttemptsKey,
@@ -36,7 +31,6 @@ const SIGN_IN_STORE: OtpSessionStore = {
   lockedMessage: 'Too many invalid attempts. Session terminated for security.',
 };
 
-/** Kept under their own keys, so no sign-in route can read or use a reset session. */
 const PASSWORD_RESET_STORE: OtpSessionStore = {
   sessionKey: passwordResetSessionKey,
   attemptsKey: (resetSessionId) => `pwd_reset:attempts:${resetSessionId}`,
@@ -44,7 +38,6 @@ const PASSWORD_RESET_STORE: OtpSessionStore = {
   lockedMessage: 'Too many invalid attempts. Password reset session terminated.',
 };
 
-// The TTL is applied whenever it is missing, so a counter can never become permanent.
 const RESERVE_OTP_ATTEMPT_LUA = `
 local count = redis.call('INCR', KEYS[1])
 if redis.call('TTL', KEYS[1]) < 0 then
@@ -53,7 +46,6 @@ end
 return count
 `;
 
-// Deletes the session only if it is still exactly what was verified.
 const CONSUME_OTP_SESSION_LUA = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then
   return redis.call('DEL', KEYS[1])
@@ -61,10 +53,6 @@ end
 return 0
 `;
 
-/**
- * Claims one of the session's guesses BEFORE the code is looked at, so parallel requests cannot all
- * be checked against the same unused counter. Nothing resets the counter; it expires by itself.
- */
 const reserveOtpAttempt = async (
   sessionId: string,
   store: OtpSessionStore = SIGN_IN_STORE,
@@ -108,7 +96,6 @@ const rejectWrongOtp = async (
   throw new InvalidOtpError(MAX_OTP_ATTEMPTS - attempts);
 };
 
-/** Single use: of any number of parallel correct submissions, at most one gets past this. */
 const consumeOtpSession = async (
   sessionId: string,
   verifiedData: string,
@@ -126,7 +113,6 @@ const consumeOtpSession = async (
   }
 };
 
-/** Fails closed: a session without a flow type is rejected too. */
 const assertOtpFlow = (session: { flowType?: OtpFlowType }, expected: OtpFlowType): void => {
   if (session.flowType !== expected) {
     throw new BadRequestError(
@@ -169,11 +155,6 @@ const enforceOtpHourlyLimit = async (identifier: string): Promise<void> => {
   }
 };
 
-/**
- * The cooldown for a contact, then the hourly limits: the requesting account's if given, and the
- * contact's. A request refused by the cooldown counts toward neither. The cooldown is claimed in one
- * step, so of several simultaneous requests only one gets past it.
- */
 const enforceOtpRateLimit = async (
   identifier: string,
   accountIdentifier?: string,
@@ -193,7 +174,6 @@ const enforceOtpRateLimit = async (
   }
 };
 
-/** Used for sign-in, signup and password reset codes. */
 const ACCOUNT_OTP_MESSAGE: OtpMessage = {
   subject: 'Deligo Verification Code',
   template: 'otp-verification',
@@ -247,7 +227,6 @@ const dispatchOtp = async (
   }
 };
 
-/** A random code, or the fixed development code for a reserved test contact. */
 const createCustomerOtp = (contact: string): { rawOtp: string; isDevOtp: boolean } => {
   const isDevOtp = isDevTestRecipient(contact);
 

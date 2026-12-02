@@ -69,7 +69,6 @@ export const verifyCustomerAuthOtp = catchAsync(async (req: Request, res: Respon
   });
 });
 
-/** Each route states which flow it serves; the service rejects sessions from any other. */
 const resendOtpFor = (flowType: SignInFlowType): ReturnType<typeof catchAsync> =>
   catchAsync(async (req, res) => {
     const result = await AuthService.resendSignupOtp(req.body as ResendOtpInput, flowType);
@@ -170,8 +169,6 @@ const refreshToken = catchAsync(async (req, res) => {
   const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
   const body = req.body as RefreshTokenInput;
   const token = body.refreshToken || cookies[REFRESH_COOKIE_NAME];
-  // Decided by where the token came from, never by headers or body flags: a script running in the
-  // page can set those, and must not be able to read a token that only exists in the cookie.
   const isCookieSession = !body.refreshToken;
 
   const { tokens, rememberMe } = await AuthService.refreshAccessToken(token || '');
