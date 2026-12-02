@@ -27,7 +27,7 @@ router.post(
   '/customer/resend-otp',
   authRateLimiter,
   validateRequest(AuthValidation.resendOtp),
-  AuthController.customerResendOtp,
+  AuthController.resendCustomerAuthOtp,
 );
 
 router.post(
@@ -54,15 +54,6 @@ router.post(
   AuthController.refreshToken,
 );
 
-// UNIVERSAL
-
-router.post(
-  '/logout',
-  optionalAuthenticate,
-  validateRequest(AuthValidation.logout),
-  AuthController.logout,
-);
-
 // DRIVER ENDPOINTS
 
 router.post(
@@ -70,27 +61,6 @@ router.post(
   authRateLimiter,
   validateRequest(AuthValidation.emailOnlySignup),
   AuthController.driverInitiateSignup,
-);
-
-router.post(
-  '/driver/resend-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.resendOtp),
-  AuthController.driverResendOtp,
-);
-
-router.post(
-  '/driver/verify-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.verifyOtp),
-  AuthController.driverVerifyOtp,
-);
-
-router.post(
-  '/driver/login',
-  authRateLimiter,
-  validateRequest(AuthValidation.login),
-  AuthController.driverLogin,
 );
 
 // router.post(
@@ -116,27 +86,6 @@ router.post(
   AuthController.fleetInitiateSignup,
 );
 
-router.post(
-  '/fleet-manager/resend-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.resendOtp),
-  AuthController.fleetResendOtp,
-);
-
-router.post(
-  '/fleet-manager/verify-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.verifyOtp),
-  AuthController.fleetVerifyOtp,
-);
-
-router.post(
-  '/fleet-manager/login',
-  authRateLimiter,
-  validateRequest(AuthValidation.login),
-  AuthController.fleetLogin,
-);
-
 // router.post(
 //   '/fleet-manager/forget-password',
 //   authRateLimiter,
@@ -160,35 +109,7 @@ router.post(
   AuthController.tvdeInitiateSignup,
 );
 
-router.post(
-  '/tvde-operator/resend-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.resendOtp),
-  AuthController.tvdeResendOtp,
-);
-
-router.post(
-  '/tvde-operator/verify-otp',
-  authRateLimiter,
-  validateRequest(AuthValidation.verifyOtp),
-  AuthController.tvdeVerifyOtp,
-);
-
-router.post(
-  '/tvde-operator/login',
-  authRateLimiter,
-  validateRequest(AuthValidation.login),
-  AuthController.tvdeLogin,
-);
-
 // ADMIN ENDPOINTS
-
-router.post(
-  '/admin/login',
-  authRateLimiter,
-  validateRequest(AuthValidation.login),
-  AuthController.adminLogin,
-);
 
 router.post(
   '/admin/create',
@@ -225,6 +146,31 @@ router.post(
   passwordResetVerifyRateLimiter,
   validateRequest(AuthValidation.resetPassword),
   AuthController.resetPassword,
+);
+
+// UNIVERSAL
+
+router.post(
+  '/resend-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.resendOtp),
+  AuthController.resendOtpFor(),
+);
+
+router.post(
+  '/verify-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.verifyOtp),
+  AuthController.verifySignupOtpFor(),
+);
+
+router.post('/login', authRateLimiter, validateRequest(AuthValidation.login), AuthController.Login);
+
+router.post(
+  '/logout',
+  optionalAuthenticate,
+  validateRequest(AuthValidation.logout),
+  AuthController.logout,
 );
 
 export const authRouter = router;

@@ -32,7 +32,7 @@ export interface CustomerSignupRedisSession {
 }
 
 export interface SignupRedisSession {
-  flowType: SignInFlowType;
+  // flowType: SignInFlowType;
   payload: {
     email?: string;
     contactNumber?: string;
