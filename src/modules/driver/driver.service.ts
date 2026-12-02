@@ -1,13 +1,12 @@
 import prisma from '../../config/db';
 import type { TripHistoryQuery } from './driver.validation';
 import { NotFoundError } from '../../utils/errors';
+import { activeAssignmentArgs, withCurrentVehicle } from '../vehicle/vehicle.util';
 
 const documentSelect = {
   id: true,
   drivingLicenseUrl: true,
   nationalIdUrl: true,
-  vehicleRegistrationUrl: true,
-  vehicleInsuranceUrl: true,
   driverSelfieUrl: true,
   proofOfAddressUrl: true,
   taxIdUrl: true,
@@ -34,7 +33,7 @@ const getDriverDashboard = async (userId: string) => {
           fcmToken: true,
         },
       },
-      vehicle: true,
+      vehicleAssignments: { ...activeAssignmentArgs, select: { vehicle: true } },
       document: {
         select: documentSelect,
       },
@@ -45,7 +44,7 @@ const getDriverDashboard = async (userId: string) => {
     throw new NotFoundError('Driver profile');
   }
 
-  return profile;
+  return withCurrentVehicle(profile);
 };
 
 const getDriverTripHistory = async (userId: string, query: TripHistoryQuery) => {

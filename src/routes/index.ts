@@ -3,7 +3,8 @@ import { authRouter } from '../modules/auth/auth.route';
 import { userRouter } from '../modules/user/user.route';
 import { profileRouter } from '../modules/profile/profile.route';
 import { driverRouter } from '../modules/driver/driver.route';
-import { fleetRouter } from '../modules/fleet/fleet.route';
+import { operatorRouter } from '../modules/operator/operator.route';
+import { legacyFleetRouter } from '../modules/operator/operator.legacy';
 import { kycRouter } from '../modules/kyc/kyc.route';
 import { vehicleRouter } from '../modules/vehicle/vehicle.route';
 import { rideRouter } from '../modules/ride/ride.route';
@@ -28,7 +29,9 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/users', route: userRouter },
   { path: '/profile', route: profileRouter },
   { path: '/drivers', route: driverRouter },
-  { path: '/fleet', route: fleetRouter },
+  { path: '/operator', route: operatorRouter },
+  // Deprecated alias of /operator (old name of the Operator onboarding routes).
+  { path: '/fleet', route: legacyFleetRouter },
   { path: '/kyc', route: kycRouter },
   { path: '/vehicles', route: vehicleRouter },
   { path: '/rides', route: rideRouter },

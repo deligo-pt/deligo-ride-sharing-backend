@@ -7,52 +7,62 @@ import { redis } from '../utils/redis';
 import { isAccessTokenRevoked } from '../utils/revocation';
 import { JwtPayload } from '../types/auth.types';
 import { UnauthorizedError, ForbiddenError } from '../utils/errors';
+import { roleSatisfies } from '../utils/roles';
+import { getAccountBlock } from '../utils/accountStatus';
 
-const ONBOARDING_ROLES: ReadonlySet<UserRole> = new Set(['DRIVER', 'FLEET_MANAGER']);
+/**
+ * The database is the authority on who the caller is, not the token: the account must still be
+ * usable, still hold the role the token claims, and the token's session must still be live.
+ */
+async function assertAccountUsable({ sub, sessionId, role }: JwtPayload): Promise<void> {
+  if (!sessionId) {
+    // Every token this server issues carries the session it belongs to.
+    throw new UnauthorizedError('Invalid or expired token');
+  }
 
-async function assertAccountUsable({ sub, sessionId }: JwtPayload): Promise<void> {
   const account = await prisma.user.findUnique({
     where: { id: sub },
     select: {
       role: true,
       status: true,
       isDeleted: true,
-      sessions: { where: { id: sessionId ?? '' }, select: { revokedReason: true } },
+      sessions: {
+        where: { id: sessionId },
+        select: { isRevoked: true, revokedReason: true, expiresAt: true },
+      },
     },
   });
 
-  const isUsable =
-    account !== null &&
-    !account.isDeleted &&
-    (account.status === 'ACTIVE' ||
-      (account.status === 'PENDING_VERIFICATION' && ONBOARDING_ROLES.has(account.role)));
-
-  if (!isUsable) {
+  if (getAccountBlock(account)) {
     throw new UnauthorizedError('This account is not active. Please contact customer support.');
   }
+  // `account` is non-null here: getAccountBlock(null) is 'DELETED'.
+  const user = account!;
 
-  const reason = account.sessions[0]?.revokedReason;
-  if (reason && reason !== 'ROTATED') {
+  if (user.role !== role) {
+    throw new UnauthorizedError('Your access has changed. Please sign in again.');
+  }
+
+  const session = user.sessions[0];
+  if (
+    !session ||
+    session.expiresAt.getTime() <= Date.now() ||
+    // A ROTATED session is replaced by its successor, but its access tokens stay valid until they
+    // expire so that two in-flight requests do not fail each other. Anything else is a revocation.
+    (session.isRevoked && session.revokedReason !== 'ROTATED')
+  ) {
     throw new UnauthorizedError('Session has been revoked. Please sign in again.');
   }
 }
 
 export async function verifyAccessToken(token: string): Promise<JwtPayload> {
-  const secret = config.jwt.accessSecret;
   let payload: JwtPayload;
 
   try {
-    payload = jwt.verify(token, secret) as JwtPayload;
+    // One secret, one algorithm. There is no fallback to any older secret.
+    payload = jwt.verify(token, config.jwt.accessSecret, { algorithms: ['HS256'] }) as JwtPayload;
   } catch {
-    if (config.jwt.secret !== secret) {
-      try {
-        payload = jwt.verify(token, config.jwt.secret) as JwtPayload;
-      } catch {
-        throw new UnauthorizedError('Invalid or expired token');
-      }
-    } else {
-      throw new UnauthorizedError('Invalid or expired token');
-    }
+    throw new UnauthorizedError('Invalid or expired token');
   }
 
   if (payload.jti) {
@@ -115,7 +125,7 @@ export function authorize(...allowedRoles: UserRole[]) {
       throw new UnauthorizedError('Authentication required');
     }
 
-    if (!allowedRoles.includes(req.user.role as UserRole)) {
+    if (!roleSatisfies(req.user.role, allowedRoles)) {
       throw new ForbiddenError(`Access denied. Required roles: ${allowedRoles.join(', ')}`);
     }
 
@@ -123,33 +133,9 @@ export function authorize(...allowedRoles: UserRole[]) {
   };
 }
 
-export function requireRole(...allowedRoles: string[]) {
-  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-    try {
-      if (!req.user) {
-        throw new UnauthorizedError('Authentication required');
-      }
-
-      let effectiveRole = req.user.role;
-      if (effectiveRole === 'ADMIN' && allowedRoles.includes('SUPER_ADMIN')) {
-        const adminProfile = await prisma.adminProfile.findUnique({
-          where: { userId: req.user.id },
-        });
-        if (adminProfile?.accessLabel === 'SUPER_ADMIN') {
-          effectiveRole = 'SUPER_ADMIN';
-        }
-      }
-
-      if (!allowedRoles.includes(effectiveRole) && !allowedRoles.includes(req.user.role)) {
-        throw new ForbiddenError(`Access denied. Required roles: ${allowedRoles.join(', ')}`);
-      }
-
-      req.user.role = effectiveRole;
-      next();
-    } catch (err) {
-      next(err);
-    }
-  };
+/** Like `authorize`, for routes that name roles as plain strings (SUPER_ADMIN is a real role). */
+export function requireRole(...allowedRoles: UserRole[]): ReturnType<typeof authorize> {
+  return authorize(...allowedRoles);
 }
 
 export async function optionalAuthenticate(

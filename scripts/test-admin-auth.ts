@@ -31,7 +31,7 @@ async function runAdminAuthTests() {
         email: superAdminEmail,
         firstName: 'Super',
         lastName: 'Admin',
-        role: 'ADMIN',
+        role: 'SUPER_ADMIN',
         status: 'ACTIVE',
         isEmailVerified: true,
         referralCode: `SA${testId.toUpperCase()}1`,
@@ -42,7 +42,7 @@ async function runAdminAuthTests() {
     await prisma.adminProfile.create({
       data: {
         userId: superAdminUser.id,
-        accessLabel: 'SUPER_ADMIN',
+        accessLabel: null,
       },
     });
 
@@ -316,12 +316,12 @@ async function runAdminAuthTests() {
       where: { id: createdSuperAdminId },
       include: { adminProfile: true },
     });
-    if (dbSuperAdmin?.adminProfile?.accessLabel !== 'SUPER_ADMIN') {
+    if (dbSuperAdmin?.role !== 'SUPER_ADMIN' || dbSuperAdmin.adminProfile?.accessLabel !== null) {
       throw new Error(
-        `Expected accessLabel SUPER_ADMIN, got ${dbSuperAdmin?.adminProfile?.accessLabel}`,
+        `Expected role SUPER_ADMIN with no access label, got ${dbSuperAdmin?.role} / ${dbSuperAdmin?.adminProfile?.accessLabel}`,
       );
     }
-    console.log('✅ Super Admin created new SUPER_ADMIN with accessLabel=SUPER_ADMIN');
+    console.log('✅ Super Admin created new SUPER_ADMIN (role SUPER_ADMIN, no access label)');
 
     console.log('\n--- Test 4: One-Time Set-Password Invite Flow ---');
 

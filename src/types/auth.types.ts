@@ -7,7 +7,6 @@ export interface JwtPayload {
   sessionId?: string;
   jti?: string;
   iat?: number;
-  /** Issue time in milliseconds, for exact comparison with revocation markers. */
   iatMs?: number;
   exp?: number;
 }
@@ -25,6 +24,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthenticatedUser;
+      /** Set by requireActiveFleetMember: the Operator the signed-in Fleet Manager acts for. */
+      operatorId?: string;
     }
   }
 }

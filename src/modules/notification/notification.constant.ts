@@ -11,4 +11,4 @@ export const DEFAULT_CHANNELS: (typeof NOTIFICATION_CHANNELS)[number][] = [
 export const BULK_DB_CHUNK = 1000;
 export const FCM_BATCH_SIZE = 500;
 
-export const BROADCAST_ROLES: UserRole[] = ['CUSTOMER', 'DRIVER', 'FLEET_MANAGER'];
+export const BROADCAST_ROLES: UserRole[] = ['CUSTOMER', 'DRIVER', 'TVDE_OPERATOR', 'FLEET_MANAGER'];

@@ -32,13 +32,7 @@ const getFinancialLedger = async (query: GetLedgerQuery) => {
     where,
     select: {
       finalFare: true,
-      driverProfile: {
-        select: {
-          vehicle: {
-            select: { vehicleType: true },
-          },
-        },
-      },
+      vehicleType: true,
     },
   });
 
@@ -50,8 +44,8 @@ const getFinancialLedger = async (query: GetLedgerQuery) => {
 
   for (const ride of rides) {
     const fare = ride.finalFare ? Number(ride.finalFare) : 0;
-    const vType = ride.driverProfile?.vehicle?.vehicleType;
-    const feePercent = vType ? (feeMap.get(vType) ?? 20.0) : 20.0; // Default 20%
+    // The ride's own vehicle type: a driver's vehicle can change, a completed ride's type cannot.
+    const feePercent = feeMap.get(ride.vehicleType) ?? 20.0; // Default 20%
 
     const commission = fare * (feePercent / 100);
     platformCommission += commission;

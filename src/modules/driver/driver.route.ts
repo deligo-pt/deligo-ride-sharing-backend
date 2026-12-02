@@ -8,6 +8,8 @@ const router: Router = Router();
 
 router.get('/me', authenticate, authorize('DRIVER'), DriverController.getMyDashboard);
 
+router.get('/me/eligibility', authenticate, authorize('DRIVER'), DriverController.getMyEligibility);
+
 router.get(
   '/me/history',
   authenticate,

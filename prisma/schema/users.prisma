@@ -2,8 +2,9 @@ enum UserRole {
   CUSTOMER
   DRIVER
   TVDE_OPERATOR
-  MEMBER
+  FLEET_MANAGER
   ADMIN
+  SUPER_ADMIN
 }
 
 enum UserStatus {
@@ -13,9 +14,10 @@ enum UserStatus {
   DEACTIVATED
 }
 
+/// Scope label of an ADMIN. SUPER_ADMIN is a UserRole, so a SUPER_ADMIN has no label.
 enum AccessLabel {
-  SUPER_ADMIN
-  ADMIN
+  SUPPORT
+  REGIONAL
 }
 
 enum AuthProvider {
@@ -92,7 +94,16 @@ model User {
   driverProfile         DriverProfile?
   adminProfile          AdminProfile?
   tvdeOperatorProfile   TvdeOperator?
-  OperatorMemberProfile   OperatorMember?
+  operatorMemberships   OperatorMember[]       @relation("OperatorMemberUser")
+  legacyFleetManagerProfile LegacyFleetManagerProfile?
+  operatorMembersInvited OperatorMember[]      @relation("OperatorMemberInviter")
+  operatorMembersRemoved OperatorMember[]      @relation("OperatorMemberRemover")
+  driverAssociationsRequested DriverOperatorAssociation[] @relation("AssociationRequester")
+  driverAssociationsApproved  DriverOperatorAssociation[] @relation("AssociationApprover")
+  driverAssociationsSuspended DriverOperatorAssociation[] @relation("AssociationSuspender")
+  driverAssociationsTerminated DriverOperatorAssociation[] @relation("AssociationTerminator")
+  vehicleAssignmentsMade      DriverVehicleAssignment[]   @relation("AssignmentAssigner")
+  vehicleAssignmentsEnded     DriverVehicleAssignment[]   @relation("AssignmentTerminator")
   notificationsReceived Notification[]
   reviewsGiven          Review[]             @relation("ReviewAuthor")
   reviewsReceived       Review[]             @relation("ReviewTarget")
@@ -153,7 +164,7 @@ model CustomerProfile {
 model AdminProfile {
   id             String      @id @default(uuid())
   userId         String      @unique
-  accessLabel    AccessLabel @default(ADMIN)
+  accessLabel    AccessLabel? @default(SUPPORT)
   assignedRegion String?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt

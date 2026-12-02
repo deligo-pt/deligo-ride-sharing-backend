@@ -15,18 +15,6 @@ export const REQUIRED_KYC_DOCUMENTS: RequiredDocument[] = [
     requiresExpiry: false,
   },
   {
-    type: 'VEHICLE_REGISTRATION',
-    label: 'Vehicle Registration Certificate',
-    description: 'Official certificate proving the vehicle is registered in your name.',
-    requiresExpiry: true,
-  },
-  {
-    type: 'VEHICLE_INSURANCE',
-    label: 'Vehicle Insurance Certificate',
-    description: 'Current and valid vehicle insurance policy document.',
-    requiresExpiry: true,
-  },
-  {
     type: 'DRIVER_SELFIE',
     label: 'Driver Selfie Verification',
     description: "A clear, recent photo of the driver's face (no sunglasses or hats).",

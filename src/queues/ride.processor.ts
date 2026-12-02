@@ -1,0 +1,237 @@
+import { Prisma } from '@prisma/client';
+import type { VehicleType } from '@prisma/client';
+import prisma from '../config/db';
+import { LocationService } from '../utils/redis';
+import {
+  NotificationService,
+  logNotificationFailure,
+} from '../modules/notification/notification.service';
+import { NEARBY_DRIVER_RADIUS_KM } from '../modules/ride/ride.constant';
+import { EligibilityService } from '../modules/driver/eligibility.service';
+import { PromotionService } from '../modules/promotion/promotion.service';
+import { config } from '../config';
+import { addBusyRetryJob, type ScheduledRideJobData } from './ride.queue';
+
+/** What the processor needs from a BullMQ job (so it can be run without a queue). */
+export interface ScheduledRideJob {
+  data: ScheduledRideJobData;
+  /** How many earlier attempts of THIS job failed. 0 on the first run. */
+  attemptsMade: number;
+}
+
+export type ScheduledRideOutcome =
+  | 'DISPATCHED'
+  | 'REDISPATCHED'
+  | 'SKIPPED_NOT_FOUND'
+  | 'SKIPPED_NOT_SCHEDULED'
+  /** The customer has another open ride: dispatch was deferred to a later attempt. */
+  | 'RETRY_SCHEDULED'
+  /** The pickup window passed or the retries ran out: the ride was cancelled, never dispatched. */
+  | 'EXPIRED';
+
+/** Seams for tests; production uses the defaults. */
+export interface ScheduledRideDeps {
+  now: () => Date;
+  scheduleBusyRetry: (rideId: string, busyRetry: number, delayMs: number) => Promise<void>;
+}
+
+const defaultDeps: ScheduledRideDeps = {
+  now: () => new Date(),
+  scheduleBusyRetry: addBusyRetryJob,
+};
+
+export type ScheduledRideExpiryReason =
+  'DISPATCH_WINDOW_PASSED' | 'CUSTOMER_BUSY_RETRIES_EXHAUSTED';
+
+const EXPIRY_TEXT: Record<ScheduledRideExpiryReason, { reason: string; message: string }> = {
+  DISPATCH_WINDOW_PASSED: {
+    reason: 'SCHEDULED_DISPATCH_EXPIRED: the pickup time passed before a driver search could start',
+    message:
+      'We could not start looking for a driver in time, so your scheduled ride was cancelled. You were not charged.',
+  },
+  CUSTOMER_BUSY_RETRIES_EXHAUSTED: {
+    reason:
+      'SCHEDULED_DISPATCH_EXPIRED: another ride of the customer was still open at pickup time',
+    message:
+      'Your scheduled ride could not start because you still had another ride open, so it was cancelled. You were not charged.',
+  },
+};
+
+/**
+ * Terminal handling: guarded `SCHEDULED -> CANCELLED` (only one run can win it), the promo code is
+ * released, and the customer is told once, by the run that actually cancelled.
+ */
+const expireScheduledRide = async (
+  ride: { id: string; customerUserId: string },
+  why: ScheduledRideExpiryReason,
+  now: Date,
+): Promise<ScheduledRideOutcome> => {
+  const cancelled = await prisma.$transaction(async (tx) => {
+    const claim = await tx.ride.updateMany({
+      where: { id: ride.id, status: 'SCHEDULED', isDeleted: false },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: now,
+        cancellationReason: EXPIRY_TEXT[why].reason,
+        promoDiscount: 0,
+      },
+    });
+    if (claim.count === 0) return false;
+    await PromotionService.releaseRidePromo(tx, ride.id);
+    return true;
+  });
+
+  if (!cancelled) return 'SKIPPED_NOT_SCHEDULED';
+
+  console.warn(
+    `[RideWorker] Scheduled ride ${ride.id} expired (${why}); cancelled, not dispatched.`,
+  );
+  NotificationService.emitRideStatus({
+    rideId: ride.id,
+    status: 'CANCELLED',
+    updatedBy: 'SYSTEM',
+    reason: EXPIRY_TEXT[why].reason,
+  });
+  void NotificationService.dispatch({
+    userId: ride.customerUserId,
+    type: 'RIDE_CANCELLED',
+    title: 'Scheduled ride cancelled',
+    message: EXPIRY_TEXT[why].message,
+    data: { rideId: ride.id },
+  }).catch(logNotificationFailure('scheduled-ride-expired'));
+  return 'EXPIRED';
+};
+
+const dispatchToEligibleDrivers = async (ride: {
+  id: string;
+  pickupLatitude: number;
+  pickupLongitude: number;
+  pickupAddress: string;
+  vehicleType: VehicleType;
+}): Promise<void> => {
+  const candidateUserIds = await LocationService.findNearbyDrivers(
+    ride.pickupLongitude,
+    ride.pickupLatitude,
+    NEARBY_DRIVER_RADIUS_KM,
+  );
+
+  if (candidateUserIds.length === 0) {
+    console.warn(
+      `[RideWorker] No drivers in Redis geo-set near ride ${ride.id}. Dispatch queued but no candidates found.`,
+    );
+    return;
+  }
+
+  // Redis only proposes; eligibility is decided from the database.
+  const dispatchedDriverIds = await EligibilityService.filterEligible(
+    candidateUserIds,
+    'SCHEDULED_DISPATCH',
+    { vehicleType: ride.vehicleType },
+  );
+
+  console.info(
+    `[RideWorker] Ride ${ride.id} dispatched to ${dispatchedDriverIds.length} driver(s)`,
+  );
+
+  if (dispatchedDriverIds.length > 0) {
+    await NotificationService.sendToUsers(dispatchedDriverIds, {
+      type: 'RIDE_REQUEST',
+      title: 'New ride request',
+      message: `Pickup: ${ride.pickupAddress}`,
+      data: { rideId: ride.id, vehicleType: ride.vehicleType, pickupAddress: ride.pickupAddress },
+    }).catch(logNotificationFailure('scheduled-ride-request'));
+  }
+};
+
+/**
+ * Dispatches a SCHEDULED ride. Safe to run twice (duplicate delivery, stalled-job recovery, manual
+ * re-add): every state change is a guarded update on the status the run expects, so a ride that
+ * has already moved on (REQUESTED, ACCEPTED, IN_PROGRESS, CANCELLED, ...) is never touched, and
+ * drivers are only notified by the run that made the transition.
+ *
+ * Customer busy: the ride stays SCHEDULED and the next attempt is queued (bounded by the retry
+ * limit and by the pickup window, config.scheduledRides). When the window has passed or the
+ * retries are used up, the ride is cancelled and the customer told: it is never dispatched late.
+ *
+ * A retry after a FAILED attempt (attemptsMade > 0) may notify again for a ride that is still
+ * REQUESTED without a driver, because the failure may have happened before anyone was notified.
+ */
+export async function processScheduledRide(
+  job: ScheduledRideJob,
+  deps: ScheduledRideDeps = defaultDeps,
+): Promise<ScheduledRideOutcome> {
+  const { rideId } = job.data;
+
+  const ride = await prisma.ride.findUnique({
+    where: { id: rideId },
+    select: {
+      id: true,
+      status: true,
+      driverProfileId: true,
+      scheduledAt: true,
+      pickupLatitude: true,
+      pickupLongitude: true,
+      vehicleType: true,
+      pickupAddress: true,
+      customerProfile: { select: { userId: true } },
+    },
+  });
+
+  if (!ride) {
+    console.warn(`[RideWorker] Ride ${rideId} not found. Skipping.`);
+    return 'SKIPPED_NOT_FOUND';
+  }
+
+  if (ride.status !== 'SCHEDULED') {
+    if (job.attemptsMade > 0 && ride.status === 'REQUESTED' && ride.driverProfileId === null) {
+      await dispatchToEligibleDrivers(ride);
+      return 'REDISPATCHED';
+    }
+    console.info(
+      `[RideWorker] Ride ${rideId} is ${ride.status}, not SCHEDULED. Skipping (duplicate or already handled).`,
+    );
+    return 'SKIPPED_NOT_SCHEDULED';
+  }
+
+  const now = deps.now();
+  const { dispatchGraceMs, busyRetryDelayMs, maxBusyRetries } = config.scheduledRides;
+  const deadline = ride.scheduledAt ? ride.scheduledAt.getTime() + dispatchGraceMs : null;
+  const expiring = { id: ride.id, customerUserId: ride.customerProfile.userId };
+
+  if (deadline !== null && now.getTime() > deadline) {
+    return expireScheduledRide(expiring, 'DISPATCH_WINDOW_PASSED', now);
+  }
+
+  let activated: Prisma.BatchPayload;
+  try {
+    activated = await prisma.ride.updateMany({
+      where: { id: rideId, status: 'SCHEDULED', isDeleted: false },
+      data: { status: 'REQUESTED', requestedAt: now },
+    });
+  } catch (err) {
+    // rides_customerId_active_key: the customer already has a ride in progress or waiting.
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+
+    const nextRetry = (job.data.busyRetry ?? 0) + 1;
+    const nextAt = now.getTime() + busyRetryDelayMs;
+    if (nextRetry > maxBusyRetries || (deadline !== null && nextAt > deadline)) {
+      return expireScheduledRide(expiring, 'CUSTOMER_BUSY_RETRIES_EXHAUSTED', now);
+    }
+
+    // Idempotent: the job ID is fixed per (ride, retry number). If this throws, the queue's own
+    // attempts re-run this job and arrive here again; the ride is still SCHEDULED.
+    await deps.scheduleBusyRetry(rideId, nextRetry, busyRetryDelayMs);
+    console.info(
+      `[RideWorker] Ride ${rideId}: customer has another open ride. Retry ${nextRetry}/${maxBusyRetries} queued.`,
+    );
+    return 'RETRY_SCHEDULED';
+  }
+
+  if (activated.count === 1) {
+    await dispatchToEligibleDrivers(ride);
+    return 'DISPATCHED';
+  }
+
+  // Lost the race: another run or a cancellation changed the ride between our read and our write.
+  return 'SKIPPED_NOT_SCHEDULED';
+}

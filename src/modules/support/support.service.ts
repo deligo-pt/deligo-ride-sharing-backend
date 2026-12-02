@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { isAdminRole } from '../../utils/roles';
 import prisma from '../../config/db';
 import type {
   AddTicketMessageDto,
@@ -59,7 +60,7 @@ const createTicket = async (userId: string, dto: CreateTicketDto) => {
 
 const listTickets = async (viewer: { id: string; role: string }, query: ListTicketsQuery) => {
   const { status, priority, page, limit } = query;
-  const isAdmin = viewer.role === 'ADMIN';
+  const isAdmin = isAdminRole(viewer.role);
 
   const where: Prisma.SupportTicketWhereInput = {
     ...(!isAdmin && { userId: viewer.id }),
@@ -93,7 +94,7 @@ const addTicketMessage = async (
   ticketId: string,
   dto: AddTicketMessageDto,
 ) => {
-  const isAdmin = actor.role === 'ADMIN';
+  const isAdmin = isAdminRole(actor.role);
 
   const ticket = await prisma.supportTicket.findUnique({
     where: { id: ticketId },

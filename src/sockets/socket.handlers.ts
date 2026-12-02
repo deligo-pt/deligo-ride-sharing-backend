@@ -1,6 +1,7 @@
 import type { Server } from 'socket.io';
 import prisma from '../config/db';
 import { sessionRoom, userRoom } from './socket.control';
+import { isAdminRole } from '../utils/roles';
 import type {
   AuthenticatedSocket,
   ClientToServerEvents,
@@ -26,7 +27,7 @@ export function registerSocketHandlers(io: IoServer): void {
 
     void socket.join(sessionRoom(sessionId));
 
-    if (role === 'ADMIN') {
+    if (isAdminRole(role)) {
       void socket.join('admin_security_desk');
     }
 
@@ -59,7 +60,7 @@ export function registerSocketHandlers(io: IoServer): void {
         const isParticipant =
           ride?.customerProfile.userId === userId || ride?.driverProfile?.userId === userId;
 
-        if (!ride || (!isParticipant && role !== 'ADMIN')) {
+        if (!ride || (!isParticipant && !isAdminRole(role))) {
           socket.emit('error', { message: 'Ride not found or you are not a participant.' });
           return;
         }

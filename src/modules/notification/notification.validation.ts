@@ -24,7 +24,7 @@ export type TestSmsDto = z.infer<typeof TestSmsBodySchema>;
 const BroadcastNotificationSchema = z.object({
   title: z.string().min(1).max(100),
   message: z.string().min(1).max(500),
-  targetRole: z.enum(['CUSTOMER', 'DRIVER', 'FLEET_MANAGER', 'ALL']),
+  targetRole: z.enum(['CUSTOMER', 'DRIVER', 'TVDE_OPERATOR', 'FLEET_MANAGER', 'ALL']),
 });
 export type BroadcastNotificationInput = z.infer<typeof BroadcastNotificationSchema>;
 

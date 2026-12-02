@@ -3,6 +3,7 @@ import prisma from '../../config/db';
 import { BadRequestError, NotFoundError } from '../../utils/errors';
 import { UpdateCustomerProfileInput, UpdateDriverProfileInput } from './profile.validation';
 import type { UserWithProfiles } from './profile.interface';
+import { EligibilityService } from '../driver/eligibility.service';
 
 const getMyProfile = async (userId: string, userRole: string) => {
   const user = await prisma.user.findUnique({
@@ -98,13 +99,20 @@ const updateMyProfile = async (
   if (userRole === 'DRIVER') {
     const { isAvailable, currentLatitude, currentLongitude } = profileFields;
 
+    // Going online is not a plain field update: the driver must be eligible. Going offline is
+    // always allowed and never touches a ride in progress. Checked before anything is written, so
+    // a refused request changes nothing.
+    if (isAvailable !== undefined) {
+      await EligibilityService.setAvailability(userId, isAvailable);
+    }
+
     const [updatedUser] = await prisma.$transaction([
       ...(Object.keys(userUpdateData).length > 0
         ? [prisma.user.update({ where: { id: userId }, data: userUpdateData })]
         : []),
       prisma.driverProfile.update({
         where: { userId },
-        data: { isAvailable, currentLatitude, currentLongitude },
+        data: { currentLatitude, currentLongitude },
       }),
     ]);
 

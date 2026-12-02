@@ -4,6 +4,8 @@ import { normalizePortuguesePhone, PORTUGUESE_PHONE_MESSAGE } from '../../utils/
 const passwordSchema = z
   .string()
   .min(8, 'Password must be at least 8 characters')
+  // bcrypt only reads the first 72 bytes; refusing more avoids a password that is silently shortened.
+  .max(72, 'Password must be at most 72 characters')
   .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
   .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
   .regex(/[0-9]/, 'Password must contain at least one number')
@@ -147,6 +149,17 @@ const ResetPasswordSchema = z.object({
   password: passwordSchema,
 });
 
+const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newPassword: passwordSchema,
+});
+
+export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
+
+const SessionIdParamSchema = z.object({
+  sessionId: z.string().uuid('Invalid session ID'),
+});
+
 const LogoutSchema = z.object({
   refreshToken: z.string().optional(),
   fcmToken: z.string().min(1).optional(),
@@ -227,6 +240,8 @@ export const AuthValidation = {
   login: { body: LoginSchema },
   ForgetPassword: { body: ForgetPasswordSchema },
   resetPassword: { body: ResetPasswordSchema },
+  changePassword: { body: ChangePasswordSchema },
+  sessionIdParam: { params: SessionIdParamSchema },
   googleLogin: { body: GoogleLoginSchema },
   facebookLogin: { body: FacebookLoginSchema },
   appleLogin: { body: AppleLoginSchema },

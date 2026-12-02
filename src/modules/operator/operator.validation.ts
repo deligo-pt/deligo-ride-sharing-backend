@@ -1,12 +1,13 @@
 import { z } from 'zod';
+import { storedFileUrlSchema } from '../upload/upload.validation';
 
 const businessDetailsSchema = z.object({
-  businessName: z.string().trim().min(1, 'Business name is required'),
-  legalBusinessName: z.string().trim().optional(),
-  licenseNumber: z.string().trim().min(1, 'License number is required'),
-  nifNumber: z.string().trim().min(1, 'NIF number is required'),
-  businessEmail: z.string().trim().email('Invalid business email').optional().or(z.literal('')),
-  businessPhone: z.string().trim().optional(),
+  tradingName: z.string().trim().min(1, 'Trading name is required'),
+  legalCompanyName: z.string().trim().optional(),
+  imtLicenceNumber: z.string().trim().min(1, 'IMT licence number is required'),
+  nif: z.string().trim().min(1, 'NIF is required'),
+  contactEmail: z.string().trim().email('Invalid contact email').optional().or(z.literal('')),
+  contactPhone: z.string().trim().optional(),
 });
 
 export type BusinessDetailsInput = z.infer<typeof businessDetailsSchema>;
@@ -45,13 +46,13 @@ export type BankDetailsInput = z.infer<typeof bankDetailsSchema>;
 
 const documentsSchema = z
   .object({
-    photoUrl: z.string().url('Invalid photo URL').optional(),
-    businessLicenseUrl: z.string().url('Invalid business license URL').optional(),
-    idProofFrontUrl: z.string().url('Invalid ID proof front URL').optional(),
-    idProofBackUrl: z.string().url('Invalid ID proof back URL').optional(),
-    addressProofUrl: z.string().url('Invalid address proof URL').optional(),
-    activityDocumentUrl: z.string().url('Invalid activity document URL').optional(),
-    ibanProofUrl: z.string().url('Invalid IBAN proof URL').optional(),
+    photoUrl: storedFileUrlSchema().optional(),
+    imtLicenceCertificateUrl: storedFileUrlSchema().optional(),
+    representativeIdFrontUrl: storedFileUrlSchema().optional(),
+    representativeIdBackUrl: storedFileUrlSchema().optional(),
+    proofOfRegisteredAddressUrl: storedFileUrlSchema().optional(),
+    companyRegistrationCertificateUrl: storedFileUrlSchema().optional(),
+    ibanProofUrl: storedFileUrlSchema().optional(),
   })
   .refine((data) => Object.values(data).some((val) => val !== undefined && val !== ''), {
     message: 'At least one document URL must be provided',
@@ -63,8 +64,8 @@ const submitOnboardingSchema = z
   .object({
     signerType: z.enum(['MYSELF', 'AUTHORIZED_REPRESENTATIVE']),
     representativeName: z.string().trim().optional(),
-    representativeId: z.string().trim().optional(),
-    signatureUrl: z.string().url('Invalid signature URL'),
+    representativeIdNumber: z.string().trim().optional(),
+    signatureUrl: storedFileUrlSchema(),
     termsAccepted: z.literal(true, {
       message: 'You must accept the terms and conditions',
     }),
@@ -87,7 +88,7 @@ const submitOnboardingSchema = z
 
 export type SubmitOnboardingInput = z.infer<typeof submitOnboardingSchema>;
 
-export const FleetValidation = {
+export const OperatorValidation = {
   businessDetails: { body: businessDetailsSchema },
   locationDetails: { body: locationDetailsSchema },
   bankDetails: { body: bankDetailsSchema },

@@ -1,9 +1,13 @@
+import type { UserStatus } from '@prisma/client';
 import prisma from '../../config/db';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import { ONBOARDING_ROLES } from '../../utils/accountStatus';
 import { buildPaginationMeta } from '../../types/api.types';
 import { AuthService } from '../auth/auth.service';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import type { ListUsersQuery, UpdateUserStatusInput } from './user.validation';
+import { activeAssignmentArgs, flattenCurrentVehicle } from '../vehicle/vehicle.util';
+import { isAdminRole } from '../../utils/roles';
 
 const saveFcmToken = async (userId: string, fcmToken: string): Promise<{ message: string }> => {
   await prisma.$transaction([
@@ -54,14 +58,19 @@ const listUsers = async (query: ListUsersQuery) => {
                   isAvailable: true,
                   averageRating: true,
                   totalRides: true,
-                  vehicle: {
+                  vehicleAssignments: {
+                    ...activeAssignmentArgs,
                     select: {
-                      brand: true,
-                      model: true,
-                      licensePlate: true,
-                      vehicleType: true,
-                      vehicleClass: true,
-                      approvalStatus: true,
+                      vehicle: {
+                        select: {
+                          brand: true,
+                          model: true,
+                          licensePlate: true,
+                          vehicleType: true,
+                          vehicleClass: true,
+                          approvalStatus: true,
+                        },
+                      },
                     },
                   },
                 },
@@ -84,10 +93,16 @@ const listUsers = async (query: ListUsersQuery) => {
   ]);
 
   return {
-    users,
+    users: users.map(({ driverProfile, ...user }) => ({
+      ...user,
+      driverProfile: driverProfile ? flattenCurrentVehicle(driverProfile) : driverProfile,
+    })),
     meta: buildPaginationMeta(total, page, limit),
   };
 };
+
+/** Serialises every change that could leave the system without an active SUPER_ADMIN. */
+const SUPER_ADMIN_LOCK = 'deligo:super-admin-status';
 
 const updateUserStatus = async (
   actor: { id: string },
@@ -98,38 +113,90 @@ const updateUserStatus = async (
     throw new ForbiddenError('You cannot change your own account status.');
   }
 
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+  const updated = await prisma.$transaction(async (tx) => {
+    // Ordered locks (the shared super-admin lock, then the target's row) so concurrent changes
+    // queue up instead of each seeing the other's old state.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${SUPER_ADMIN_LOCK}))`;
+    await AuthService.lockUserSessions(tx, userId);
 
-  if (!user) {
-    throw new NotFoundError('User');
-  }
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundError('User');
+    }
 
-  if (user.role === 'ADMIN') {
-    const actorProfile = await prisma.adminProfile.findUnique({
-      where: { userId: actor.id },
-      select: { accessLabel: true },
+    // Who is acting is read from the database, not from the token.
+    const actorUser = await tx.user.findUnique({
+      where: { id: actor.id },
+      select: { role: true, status: true, isDeleted: true },
     });
+    if (!actorUser || actorUser.isDeleted || actorUser.status !== 'ACTIVE') {
+      throw new ForbiddenError('Your account may not perform this action.');
+    }
 
-    if (actorProfile?.accessLabel !== 'SUPER_ADMIN') {
+    if (isAdminRole(user.role) && actorUser.role !== 'SUPER_ADMIN') {
       throw new ForbiddenError(
         "Only a SUPER_ADMIN can change another administrator's account status.",
       );
     }
-  }
 
-  if (user.status === payload.status) {
-    throw new BadRequestError(`User is already ${payload.status}.`);
-  }
+    if (user.status === payload.status) {
+      throw new BadRequestError(`User is already ${payload.status}.`);
+    }
 
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: { status: payload.status },
-    select: {
-      id: true,
-      email: true,
-      role: true,
-      status: true,
-    },
+    if (user.role === 'SUPER_ADMIN' && payload.status !== 'ACTIVE') {
+      const otherActive = await tx.user.count({
+        where: { role: 'SUPER_ADMIN', status: 'ACTIVE', isDeleted: false, id: { not: userId } },
+      });
+      if (otherActive === 0) {
+        throw new ForbiddenError(
+          'This is the last active SUPER_ADMIN. Appoint another SUPER_ADMIN before suspending or deactivating this one.',
+        );
+      }
+    }
+
+    const leaving = payload.status !== 'ACTIVE';
+    const wasBarred = user.status === 'SUSPENDED' || user.status === 'DEACTIVATED';
+    let nextStatus: UserStatus = payload.status;
+
+    if (payload.status === 'ACTIVE') {
+      // This action lifts a suspension or deactivation. Approving a new account is a review
+      // decision (KYC / invitation), never a side effect of a status edit.
+      if (!wasBarred) {
+        throw new BadRequestError(
+          'Only a suspended or deactivated account can be reactivated here. Accounts waiting for verification are approved through KYC review.',
+        );
+      }
+      // An onboarding account goes back to where it was, not past its review.
+      nextStatus = ONBOARDING_ROLES.has(user.role)
+        ? (user.previousStatus ?? 'PENDING_VERIFICATION')
+        : 'ACTIVE';
+    }
+
+    const result = await tx.user.update({
+      where: { id: userId },
+      data: {
+        status: nextStatus,
+        // Remember the standing to restore; forget it once restored.
+        previousStatus: leaving ? (wasBarred ? user.previousStatus : user.status) : null,
+      },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        status: true,
+      },
+    });
+
+    if (leaving && user.role === 'DRIVER') {
+      // The driver stops receiving rides. A ride already in progress is deliberately left alone:
+      // it ends normally, and only future eligibility is lost.
+      await tx.driverProfile.updateMany({
+        where: { userId },
+        data: { isAvailable: false, resumeOnlineAfterRide: false },
+      });
+    }
+
+    return result;
   });
 
   if (payload.status !== 'ACTIVE') {

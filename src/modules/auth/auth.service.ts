@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import { Prisma, type SessionRevocationReason } from '@prisma/client';
+import { Prisma, type SessionRevocationReason, type UserRole } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { config } from '../../config';
 import { redis } from '../../utils/redis';
@@ -24,6 +24,13 @@ import {
   AppError,
 } from '../../utils/errors';
 import { redactContacts } from '../../utils/redact';
+import { isAdminRole } from '../../utils/roles';
+import {
+  assertAccountMaySignIn,
+  mayRecoverPassword,
+  portalForRole,
+  type Portal,
+} from '../../utils/accountStatus';
 import {
   LoginInput,
   ResendOtpInput,
@@ -47,6 +54,8 @@ import type {
   GooglePayload,
   ResetPasswordPayload,
   ResetOtpSession,
+  RecoveryScope,
+  SessionSummary,
   SignInFlowType,
 } from './auth.interface';
 import {
@@ -61,6 +70,8 @@ import {
   OTP_TTL_SECONDS,
   MAX_OTP_ATTEMPTS,
   passwordResetSessionKey,
+  passwordResetLatestKey,
+  RECOVERY_SCOPE_ROLES,
 } from './auth.constant';
 
 const {
@@ -73,6 +84,9 @@ const {
   maskTarget,
   enforceOtpHourlyLimit,
   enforceOtpRateLimit,
+  releaseOtpSend,
+  refundOtpHourlyLimit,
+  resendOtpAtomically,
   createCustomerOtp,
   logDevOtp,
   dispatchOtp,
@@ -261,10 +275,19 @@ const issueSessionAndTokens = async (
   const tokenHash = hashSha256(refreshToken);
 
   await prisma.$transaction(async (tx) => {
-    if (assertStillAllowed) {
-      await lockUserSessions(tx, user.id);
-      await assertStillAllowed(tx);
+    // The same row lock that suspension, password change and "log out everywhere" take. Whatever
+    // was decided about this account before the lock is decided again under it, so a login that
+    // raced with one of those cannot end up with a live session.
+    await lockUserSessions(tx, user.id);
+    const standing = await tx.user.findUnique({
+      where: { id: user.id },
+      select: { role: true, status: true, isDeleted: true },
+    });
+    assertAccountMaySignIn(standing);
+    if (standing?.role !== user.role) {
+      throw new UnauthorizedError('Your access has changed. Please sign in again.');
     }
+    if (assertStillAllowed) await assertStillAllowed(tx);
 
     await tx.session.create({
       data: {
@@ -308,7 +331,10 @@ const sendWelcomeEmailAsync = (user: {
       preferredLanguage: user.preferredLanguage,
     },
   }).catch((err: unknown) => {
-    console.error('[AuthService] Failed to send welcome email:', err);
+    console.error(
+      '[AuthService] Failed to send welcome email:',
+      redactContacts(err instanceof Error ? err.message : String(err)),
+    );
   });
 };
 
@@ -611,7 +637,7 @@ export const verifyCustomerAuthOtp = async (
 
 const initiateSignup = async (
   input: SignupInput,
-  role: 'DRIVER' | 'FLEET_MANAGER' = 'DRIVER',
+  role: 'DRIVER' | 'TVDE_OPERATOR' = 'DRIVER',
 ): Promise<{
   authSessionId: string;
   channel: 'EMAIL';
@@ -625,6 +651,10 @@ const initiateSignup = async (
   if (existing) {
     throw new ConflictError('A user with this email address already exists');
   }
+
+  // The same cooldown and hourly quota every other flow uses for this address, so signup cannot be
+  // used to send an unlimited number of codes to it.
+  await enforceOtpRateLimit(email);
 
   let referrerId: string | null = null;
   if (input.referralCode) {
@@ -647,7 +677,7 @@ const initiateSignup = async (
   const expiresAt = now + config.otp.expiresInSeconds * 1000;
 
   const sessionData: SignupRedisSession = {
-    flowType: role === 'FLEET_MANAGER' ? 'FLEET' : 'DRIVER',
+    flowType: role === 'TVDE_OPERATOR' ? 'OPERATOR' : 'DRIVER',
     payload: {
       email,
       passwordHash,
@@ -667,7 +697,14 @@ const initiateSignup = async (
   const redisKey = otpSessionKey(authSessionId);
   await redis.set(redisKey, JSON.stringify(sessionData), 'EX', config.otp.signupSessionTtlSeconds);
 
-  await dispatchOtp(channel, rawOtp, email ?? null);
+  try {
+    await dispatchOtp(channel, rawOtp, email ?? null);
+  } catch (error) {
+    // Nothing was delivered: drop the session (it holds the password hash) and give the quota back.
+    await redis.del(redisKey);
+    await releaseOtpSend(email).catch(() => undefined);
+    throw error;
+  }
 
   return {
     authSessionId,
@@ -711,50 +748,46 @@ const resendSignupOtp = async (
   assertSessionContact(session, input);
   const targetChannel = session.otp.channel;
 
-  const now = Date.now();
-  const elapsed = now - session.lastSentAt;
-
-  if (elapsed < OTP_RESEND_COOLDOWN_MS) {
-    const remainingSeconds = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000);
-    throw new RateLimitError(`Please wait ${remainingSeconds} seconds before requesting a new OTP`);
-  }
-
-  if (session.resendCount >= MAX_OTP_RESENDS) {
-    throw new RateLimitError(
-      'Maximum OTP resend limit reached for this session. Please restart registration.',
-    );
-  }
-
   const identifier = session.payload.email ?? session.payload.contactNumber;
   if (!identifier) {
     throw new BadRequestError('Signup session is missing a contact');
   }
+
+  // Spend the shared hourly quota first; give it back if the session refuses the resend, so a
+  // refused attempt does not eat into the allowance.
   await enforceOtpHourlyLimit(identifier);
 
   const { rawOtp, isDevOtp } =
     session.flowType === 'CUSTOMER'
       ? createCustomerOtp(identifier)
       : { rawOtp: crypto.randomInt(100000, 1000000).toString(), isDevOtp: false };
-  const codeHash = hashSha256(rawOtp);
 
-  session.otp = {
-    codeHash,
-    channel: targetChannel,
-    expiresAt: now + config.otp.expiresInSeconds * 1000,
-  };
-  session.resendCount += 1;
-  session.lastSentAt = now;
-
-  const ttl = await redis.ttl(redisKey);
-  const stored = await redis.set(
-    redisKey,
-    JSON.stringify(session),
-    'EX',
-    ttl > 0 ? ttl : config.otp.signupSessionTtlSeconds,
-    'XX',
+  // Cooldown, resend count and the replacement of the code are one atomic step in Redis. Two
+  // simultaneous resends cannot both pass, and only the winner's code is ever stored.
+  const outcome = await resendOtpAtomically(
+    input.authSessionId,
+    {
+      codeHash: hashSha256(rawOtp),
+      expiresAt: Date.now() + config.otp.expiresInSeconds * 1000,
+    },
+    {
+      cooldownMs: OTP_RESEND_COOLDOWN_MS,
+      maxResends: MAX_OTP_RESENDS,
+      fallbackTtlSeconds: config.otp.signupSessionTtlSeconds,
+    },
   );
-  if (!stored) {
-    throw otpSessionNotFound(SIGNUP_SESSION_NOT_FOUND);
+
+  if (outcome.status !== 'RESENT') {
+    await refundOtpHourlyLimit(identifier).catch(() => undefined);
+    if (outcome.status === 'NO_SESSION') throw otpSessionNotFound(SIGNUP_SESSION_NOT_FOUND);
+    if (outcome.status === 'COOLING_DOWN') {
+      throw new RateLimitError(
+        `Please wait ${outcome.secondsLeft} seconds before requesting a new OTP`,
+      );
+    }
+    throw new RateLimitError(
+      'Maximum OTP resend limit reached for this session. Please restart registration.',
+    );
   }
 
   if (isDevOtp) {
@@ -779,7 +812,7 @@ const resendSignupOtp = async (
 const verifySignupOtp = async (
   input: VerifyOtpInput,
   clientInfo: ClientInfo,
-  flowType: 'DRIVER' | 'FLEET',
+  flowType: 'DRIVER' | 'OPERATOR',
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
   const attempts = await reserveOtpAttempt(input.authSessionId);
 
@@ -803,7 +836,7 @@ const verifySignupOtp = async (
 
   await consumeOtpSession(input.authSessionId, rawData);
 
-  const role = flowType === 'FLEET' ? 'FLEET_MANAGER' : 'DRIVER';
+  const role = flowType === 'OPERATOR' ? 'TVDE_OPERATOR' : 'DRIVER';
   const ownReferralCode = await generateUniqueReferralCode();
 
   let createdUser;
@@ -844,10 +877,10 @@ const verifySignupOtp = async (
           },
         });
       } else {
-        await tx.fleetManagerProfile.create({
+        await tx.tvdeOperator.create({
           data: {
             userId: user.id,
-            verificationStatus: 'PENDING_VERIFICATION',
+            status: 'DRAFT',
           },
         });
       }
@@ -878,7 +911,7 @@ const verifySignupOtp = async (
 const login = async (
   input: LoginInput,
   clientInfo: ClientInfo,
-  allowedRoles?: ('DRIVER' | 'ADMIN' | 'FLEET_MANAGER')[],
+  allowedRoles?: ('DRIVER' | 'ADMIN' | 'SUPER_ADMIN' | 'TVDE_OPERATOR' | 'FLEET_MANAGER')[],
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
   const user = await prisma.user.findFirst({
     where: {
@@ -913,95 +946,140 @@ const login = async (
     throw new ForbiddenError('This account is not authorized to sign in to this app.');
   }
 
-  if (user.status === 'SUSPENDED') {
-    throw new ForbiddenError('Your account has been suspended. Please contact customer support.');
-  }
-  if (user.status === 'DEACTIVATED') {
-    throw new ForbiddenError('Your account has been deactivated.');
-  }
+  assertAccountMaySignIn(user);
 
-  return issueSessionAndTokens(user, Boolean(input.rememberMe), clientInfo);
+  const verifiedHash = credentialsAccount.passwordHash;
+  return issueSessionAndTokens(user, Boolean(input.rememberMe), clientInfo, async (tx) => {
+    // A password reset or change that committed after the check above has revoked every session
+    // and replaced the password; this login must not create a new one from the old password.
+    const current = await tx.account.findUnique({
+      where: { id: credentialsAccount.id },
+      select: { passwordHash: true, isDeleted: true },
+    });
+    if (!current || current.isDeleted || current.passwordHash !== verifiedHash) {
+      throw new UnauthorizedError('Invalid credentials');
+    }
+  });
 };
 
-const GENERIC_RESPONSE = {
-  message: 'If an account exists with this email, an OTP has been sent. Please check your email.',
-  expiresIn: OTP_TTL_SECONDS,
-};
+const GENERIC_RESET_MESSAGE =
+  'If an account exists with this email, an OTP has been sent. Please check your email.';
 
-export const requestPasswordResetOtp = async (
-  input: ResetPasswordPayload,
-): Promise<{
+type PasswordResetStarted = {
   resetSessionId: string;
   channel: 'EMAIL';
   maskedTarget: string;
   expiresIn: number;
-  maxAttempts?: number;
+  maxAttempts: number;
   message: string;
-}> => {
+};
+
+/**
+ * Starts a password reset for the roles of one recovery scope.
+ *
+ * The response is identical whether or not a reset really started, so it cannot be used to find
+ * out which addresses have accounts: same fields, same status, same masking of the caller's own
+ * input, and the code is delivered in the background so the response time does not depend on it.
+ * A reset starts only for an existing account of a role in `scope`, in good standing, that has a
+ * password. Everything else (unknown address, a customer, a suspended account, a social-only
+ * account) gets the same answer and no code. Customers sign in with a code and have no password.
+ * A failed delivery is logged and the caller can ask again after the cooldown; it is not reported
+ * to the caller because that would reveal that the account exists.
+ */
+export const requestPasswordResetOtp = async (
+  input: ResetPasswordPayload,
+  scope: RecoveryScope,
+): Promise<PasswordResetStarted> => {
   const normalizedEmail = input.email?.trim().toLowerCase();
   const channel = 'EMAIL';
 
+  // Counted for every address, existing or not, so the limits themselves reveal nothing.
   await enforceOtpRateLimit(normalizedEmail);
 
-  const existingUser = await prisma.user.findFirst({
-    where: { email: normalizedEmail },
-    select: { id: true, status: true, role: true },
-  });
-
-  if (!existingUser || existingUser.role === 'CUSTOMER' || existingUser.status !== 'ACTIVE') {
-    return {
-      resetSessionId: crypto.randomUUID(),
-      channel,
-      maskedTarget: maskTarget(channel, normalizedEmail),
-      ...GENERIC_RESPONSE,
-    };
-  }
-
-  const otp = crypto.randomInt(100000, 999999).toString();
-  const resetSessionId = crypto.randomUUID();
-  const sessionKey = passwordResetSessionKey(resetSessionId);
-
-  const sessionData: ResetOtpSession = {
-    userId: existingUser.id,
-    otpHash: crypto.createHash('sha256').update(otp).digest('hex'),
-    channel,
-    target: normalizedEmail,
-  };
-
-  await redis.set(sessionKey, JSON.stringify(sessionData), 'EX', OTP_TTL_SECONDS);
-
-  try {
-    await dispatchOtp(channel, otp, normalizedEmail);
-  } catch (error) {
-    await redis.del(sessionKey, `otp:cooldown:${normalizedEmail}`);
-    throw error;
-  }
-
-  return {
+  const response = (resetSessionId: string): PasswordResetStarted => ({
     resetSessionId,
     channel,
     maskedTarget: maskTarget(channel, normalizedEmail),
     expiresIn: OTP_TTL_SECONDS,
     maxAttempts: MAX_OTP_ATTEMPTS,
-    message: GENERIC_RESPONSE.message,
+    message: GENERIC_RESET_MESSAGE,
+  });
+
+  const candidate = await prisma.user.findFirst({
+    where: { email: normalizedEmail, isDeleted: false },
+    select: {
+      id: true,
+      role: true,
+      status: true,
+      isDeleted: true,
+      account: {
+        where: { provider: 'CREDENTIALS', isDeleted: false },
+        select: { passwordHash: true },
+      },
+    },
+  });
+
+  const eligible =
+    candidate !== null &&
+    (RECOVERY_SCOPE_ROLES[scope] as readonly string[]).includes(candidate.role) &&
+    mayRecoverPassword(candidate) &&
+    candidate.account.some((a) => Boolean(a.passwordHash));
+
+  if (!eligible) {
+    // A throwaway id: finishing it fails exactly like an expired session.
+    console.info(`[AUTH] Password reset requested for no eligible account (scope=${scope}).`);
+    return response(crypto.randomUUID());
+  }
+
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const resetSessionId = crypto.randomUUID();
+  const sessionKey = passwordResetSessionKey(resetSessionId);
+
+  const sessionData: ResetOtpSession = {
+    userId: candidate.id,
+    otpHash: hashSha256(otp),
+    channel,
+    target: normalizedEmail,
+    scope,
   };
+
+  await redis.set(sessionKey, JSON.stringify(sessionData), 'EX', OTP_TTL_SECONDS);
+
+  // One live reset per account: a new request retires the previous session and its code.
+  const previous = await redis.set(
+    passwordResetLatestKey(candidate.id),
+    resetSessionId,
+    'EX',
+    OTP_TTL_SECONDS,
+    'GET',
+  );
+  if (previous && previous !== resetSessionId) {
+    await redis.del(passwordResetSessionKey(previous));
+  }
+
+  void dispatchOtp(channel, otp, normalizedEmail).catch(async () => {
+    console.error(`[AUTH] Password reset code could not be delivered (user=${candidate.id}).`);
+    await redis.del(sessionKey).catch(() => undefined);
+    await releaseOtpSend(normalizedEmail).catch(() => undefined);
+  });
+
+  return response(resetSessionId);
 };
 
-const resetPassword = async (input: {
-  resetSessionId: string;
-  otp: string;
-  password: string;
-}): Promise<{ message: string }> => {
+const resetPassword = async (
+  input: { resetSessionId: string; otp: string; password: string },
+  scope: RecoveryScope,
+): Promise<{ message: string }> => {
   const { resetSessionId } = input;
   const attempts = await reserveOtpAttempt(resetSessionId, PASSWORD_RESET_STORE);
 
   const rawSession = await redis.get(passwordResetSessionKey(resetSessionId));
 
-  if (!rawSession) {
+  // A session started on another route family looks exactly like a missing one.
+  const session = rawSession ? (JSON.parse(rawSession) as ResetOtpSession) : null;
+  if (!rawSession || !session || session.scope !== scope) {
     throw new BadRequestError('Invalid or expired password reset session');
   }
-
-  const session = JSON.parse(rawSession) as ResetOtpSession;
 
   if (!isOtpMatch(input.otp, session.otpHash)) {
     return rejectWrongOtp(resetSessionId, attempts, PASSWORD_RESET_STORE);
@@ -1009,36 +1087,97 @@ const resetPassword = async (input: {
 
   await consumeOtpSession(resetSessionId, rawSession, PASSWORD_RESET_STORE);
 
-  const user = await prisma.user.findUnique({ where: { id: session.userId } });
-  if (!user || user.isDeleted || user.email !== session.target) {
-    throw new BadRequestError('Password reset account is no longer available');
-  }
-
   const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
-  await prisma.account.upsert({
-    where: {
-      provider_providerAccountId: {
+
+  await prisma.$transaction(async (tx) => {
+    // The same lock logins, suspensions and "log out everywhere" take.
+    await lockUserSessions(tx, session.userId);
+
+    const user = await tx.user.findUnique({
+      where: { id: session.userId },
+      select: { id: true, email: true, role: true, status: true, isDeleted: true },
+    });
+    if (
+      !user ||
+      user.email !== session.target ||
+      !(RECOVERY_SCOPE_ROLES[scope] as readonly string[]).includes(user.role) ||
+      !mayRecoverPassword(user)
+    ) {
+      throw new BadRequestError('Password reset account is no longer available');
+    }
+
+    // Only an existing password is replaced: a reset never gives a social-only account a password.
+    const updated = await tx.account.updateMany({
+      where: {
+        userId: user.id,
         provider: 'CREDENTIALS',
-        providerAccountId: user.id,
+        isDeleted: false,
+        passwordHash: { not: null },
       },
-    },
-    create: {
-      userId: user.id,
-      provider: 'CREDENTIALS',
-      providerAccountId: user.id,
-      email: user.email,
-      passwordHash,
-    },
-    update: {
-      passwordHash,
-      isDeleted: false,
-      deletedAt: null,
-    },
+      data: { passwordHash },
+    });
+    if (updated.count === 0) {
+      throw new BadRequestError('Password reset account is no longer available');
+    }
+
+    await revokeSessionRows(tx, user.id);
   });
 
-  await revokeAllUserSessions(user.id);
+  await redis.del(passwordResetLatestKey(session.userId)).catch(() => undefined);
+  await endUserAccess(session.userId);
 
   return { message: 'Password reset successfully. You can now log in.' };
+};
+
+/**
+ * Changes the password of the signed-in user and signs them out everywhere, this device included.
+ * The current password is required, and guessing it is limited per user by the route's limiter.
+ */
+const changePassword = async (
+  userId: string,
+  input: { currentPassword: string; newPassword: string },
+): Promise<{ message: string }> => {
+  const account = await prisma.account.findFirst({
+    where: { userId, provider: 'CREDENTIALS', isDeleted: false, user: { isDeleted: false } },
+    select: { id: true, passwordHash: true },
+  });
+
+  if (!account?.passwordHash) {
+    // Customers (and social-only accounts) have no password to change.
+    await bcrypt.compare(input.currentPassword, DUMMY_HASH);
+    throw new BadRequestError(
+      'This account has no password. It signs in with a verification code or a social account.',
+      undefined,
+      'NO_PASSWORD',
+    );
+  }
+
+  if (!(await bcrypt.compare(input.currentPassword, account.passwordHash))) {
+    throw new UnauthorizedError('Current password is incorrect');
+  }
+  if (input.currentPassword === input.newPassword) {
+    throw new BadRequestError('The new password must be different from the current one');
+  }
+
+  const passwordHash = await bcrypt.hash(input.newPassword, config.bcrypt.saltRounds);
+  const verifiedHash = account.passwordHash;
+
+  await prisma.$transaction(async (tx) => {
+    await lockUserSessions(tx, userId);
+    // Two simultaneous changes: only the one that still sees the password it verified wins.
+    const changed = await tx.account.updateMany({
+      where: { id: account.id, passwordHash: verifiedHash },
+      data: { passwordHash },
+    });
+    if (changed.count === 0) {
+      throw new ConflictError('Your password was changed by another request. Please try again.');
+    }
+    await revokeSessionRows(tx, userId);
+  });
+
+  await endUserAccess(userId);
+
+  return { message: 'Password changed. Please sign in again on every device.' };
 };
 
 const handleSocialAuth = async (
@@ -1084,12 +1223,10 @@ const handleSocialAuth = async (
       );
     }
 
-    if (user.status === 'SUSPENDED') {
-      throw new ForbiddenError('Your account has been suspended. Please contact customer support.');
+    if (user.role !== 'CUSTOMER') {
+      throw new ForbiddenError('Social login is not allowed for this account.');
     }
-    if (user.status === 'DEACTIVATED') {
-      throw new ForbiddenError('Your account has been deactivated.');
-    }
+    assertAccountMaySignIn(user);
 
     if (
       user.role === 'CUSTOMER' &&
@@ -1492,7 +1629,9 @@ const rejectRevokedSession = async (
 
 const refreshAccessToken = async (
   refreshToken: string,
-): Promise<{ tokens: AuthTokens; rememberMe: boolean }> => {
+  /** Set when the token came from a portal cookie: the token must belong to that portal's roles. */
+  expectedPortal?: Portal,
+): Promise<{ tokens: AuthTokens; rememberMe: boolean; role: UserRole }> => {
   if (!refreshToken) {
     throw new UnauthorizedError('Refresh token is required');
   }
@@ -1520,14 +1659,24 @@ const refreshAccessToken = async (
     throw new UnauthorizedError('Refresh token has expired. Please sign in again.');
   }
 
-  if (session.user.status !== 'ACTIVE' || session.user.isDeleted) {
-    throw new ForbiddenError('User account is suspended or inactive');
-  }
+  // The same policy as signing in, so a refresh cannot outlive a suspension or work for an
+  // account that was never allowed a session.
+  assertAccountMaySignIn(session.user);
 
   try {
-    jwt.verify(refreshToken, config.jwt.refreshSecret);
+    const claims = jwt.verify(refreshToken, config.jwt.refreshSecret, {
+      algorithms: ['HS256'],
+    }) as { sub?: string; sessionId?: string };
+    if (claims.sub !== session.userId || claims.sessionId !== session.id) {
+      throw new Error('token does not belong to this session');
+    }
   } catch {
     throw new UnauthorizedError('Invalid refresh token signature');
+  }
+
+  // A token from the customer portal's cookie is never turned into an admin or driver session.
+  if (expectedPortal && portalForRole(session.user.role) !== expectedPortal) {
+    throw new UnauthorizedError('Invalid refresh token');
   }
 
   if (session.user.role === 'CUSTOMER') {
@@ -1571,6 +1720,17 @@ const refreshAccessToken = async (
   const rotation = await prisma.$transaction(async (tx) => {
     await lockUserSessions(tx, session.userId);
 
+    // Decided again under the lock: a suspension, role change or deletion that committed since the
+    // check above must stop this rotation, and rolls it back.
+    const standing = await tx.user.findUnique({
+      where: { id: session.userId },
+      select: { role: true, status: true, isDeleted: true },
+    });
+    assertAccountMaySignIn(standing);
+    if (standing?.role !== session.user.role) {
+      throw new UnauthorizedError('Your access has changed. Please sign in again.');
+    }
+
     const revoked = await tx.session.updateMany({
       where: { id: session.id, isRevoked: false },
       data: { isRevoked: true, revokedReason: 'ROTATED' },
@@ -1611,6 +1771,7 @@ const refreshAccessToken = async (
 
   return {
     rememberMe: session.rememberMe,
+    role: session.user.role,
     tokens: {
       accessToken: newAccessToken,
       refreshToken: newRefreshToken,
@@ -1701,6 +1862,72 @@ const logoutUser = async (options: {
   return { message: 'Successfully logged out' };
 };
 
+/** The signed-in user's live sessions. Tokens and token hashes are never part of the answer. */
+const listSessions = async (
+  userId: string,
+  currentSessionId: string | undefined,
+): Promise<SessionSummary[]> => {
+  const rows = await prisma.session.findMany({
+    where: { userId, isRevoked: false, expiresAt: { gt: new Date() } },
+    select: {
+      id: true,
+      userAgent: true,
+      ipAddress: true,
+      rememberMe: true,
+      createdAt: true,
+      expiresAt: true,
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  return rows.map((row) => ({ ...row, isCurrent: row.id === currentSessionId }));
+};
+
+/**
+ * Revokes one of the user's own sessions. Ownership is part of the query itself, so a session id
+ * that belongs to someone else matches nothing and is indistinguishable from one that does not exist.
+ */
+const revokeOwnSession = async (
+  userId: string,
+  sessionId: string,
+): Promise<{ message: string }> => {
+  const revoked = await prisma.$transaction(async (tx) => {
+    await lockUserSessions(tx, userId);
+    return tx.session.updateMany({
+      where: { id: sessionId, userId, isRevoked: false, expiresAt: { gt: new Date() } },
+      data: { isRevoked: true, revokedReason: 'REVOKED' },
+    });
+  });
+
+  if (revoked.count === 0) {
+    throw new NotFoundError('Session');
+  }
+
+  // The database row is what the access-token check consults on every request, so a failure to
+  // write this Redis marker only costs speed: the revocation is already enforced.
+  try {
+    await revokeSessionAccessTokens(sessionId);
+  } catch (err) {
+    console.error(`[AUTH] Failed to write revoked:session marker for ${sessionId}:`, err);
+  }
+  disconnectSessionSockets(sessionId);
+
+  return { message: 'Session revoked' };
+};
+
+/** Signs the user out of every device: all sessions, all access tokens, all refresh tokens. */
+const logoutAllSessions = async (userId: string): Promise<{ message: string }> => {
+  await revokeAllUserSessions(userId);
+
+  try {
+    await prisma.user.updateMany({ where: { id: userId }, data: { fcmToken: null } });
+  } catch (err) {
+    console.error(`[AUTH] Failed to clear fcmToken on logout-all for ${userId}:`, err);
+  }
+
+  return { message: 'Signed out of all devices' };
+};
+
 const createAdmin = async (
   input: CreateAdminInput,
   creator: { id: string; role: string },
@@ -1708,12 +1935,10 @@ const createAdmin = async (
   if (input.role === 'SUPER_ADMIN') {
     const creatorUser = await prisma.user.findUnique({
       where: { id: creator.id },
-      include: { adminProfile: true },
+      select: { role: true },
     });
 
-    const isSuperAdmin = creatorUser?.adminProfile?.accessLabel === 'SUPER_ADMIN';
-
-    if (!isSuperAdmin) {
+    if (creatorUser?.role !== 'SUPER_ADMIN') {
       throw new ForbiddenError('Only a SUPER_ADMIN can create another SUPER_ADMIN');
     }
   }
@@ -1733,7 +1958,7 @@ const createAdmin = async (
         firstName: input.firstName,
         lastName: input.lastName,
         email: input.email,
-        role: 'ADMIN',
+        role: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
         status: 'PENDING_VERIFICATION',
         isEmailVerified: false,
         referralCode,
@@ -1744,7 +1969,8 @@ const createAdmin = async (
     await tx.adminProfile.create({
       data: {
         userId: user.id,
-        accessLabel: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SUPPORT',
+        // SUPER_ADMIN is a role, so it carries no access label.
+        accessLabel: input.role === 'SUPER_ADMIN' ? null : 'SUPPORT',
       },
     });
 
@@ -1786,7 +2012,7 @@ const createAdmin = async (
       if (config.isProduction) {
         await redis.del(redisKey);
         throw new AppError(
-          `Failed to deliver invitation email: ${emailResult.error || 'Unknown email service error'}`,
+          'Failed to deliver the invitation email. Please try again shortly.',
           500,
           'EMAIL_DELIVERY_FAILED',
         );
@@ -1802,7 +2028,7 @@ const createAdmin = async (
     );
     await redis.del(redisKey);
     throw new AppError(
-      `Failed to deliver invitation email: ${errMsg}`,
+      'Failed to deliver the invitation email. Please try again shortly.',
       500,
       'EMAIL_DELIVERY_FAILED',
     );
@@ -1833,7 +2059,7 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
     },
   });
 
-  if (!adminUser || adminUser.role !== 'ADMIN') {
+  if (!adminUser || (adminUser.role !== 'ADMIN' && adminUser.role !== 'SUPER_ADMIN')) {
     throw new NotFoundError('Admin account', {
       message: 'Pending admin account not found for this email',
     });
@@ -1846,7 +2072,7 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
     throw new BadRequestError('Password is already set or this admin account is already active');
   }
 
-  const roleLabel = adminUser.adminProfile?.accessLabel === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN';
+  const roleLabel = adminUser.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN';
 
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSha256(rawToken);
@@ -1883,7 +2109,7 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
       if (config.isProduction) {
         await redis.del(redisKey);
         throw new AppError(
-          `Failed to deliver invitation email: ${emailResult.error || 'Unknown email service error'}`,
+          'Failed to deliver the invitation email. Please try again shortly.',
           500,
           'EMAIL_DELIVERY_FAILED',
         );
@@ -1899,7 +2125,7 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
     );
     await redis.del(redisKey);
     throw new AppError(
-      `Failed to deliver invitation email: ${errMsg}`,
+      'Failed to deliver the invitation email. Please try again shortly.',
       500,
       'EMAIL_DELIVERY_FAILED',
     );
@@ -1913,7 +2139,8 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
 const setAdminPassword = async (input: SetAdminPasswordInput): Promise<{ message: string }> => {
   const tokenHash = hashSha256(input.token.trim());
   const redisKey = `admin:invite:${tokenHash}`;
-  const rawData = await redis.get(redisKey);
+  // Read and removed in one step: an invitation link works once, even if used twice at once.
+  const rawData = await redis.getdel(redisKey);
 
   if (!rawData) {
     throw new BadRequestError('Invalid or expired invitation link');
@@ -1929,16 +2156,26 @@ const setAdminPassword = async (input: SetAdminPasswordInput): Promise<{ message
     throw new BadRequestError('Admin user account not found or has been deleted');
   }
 
+  // An invitation can only activate an account that is still waiting for it. It must never lift
+  // a suspension or deactivation that was applied after the invitation was sent.
+  if (user.status !== 'PENDING_VERIFICATION' || !isAdminRole(user.role)) {
+    throw new BadRequestError('Invalid or expired invitation link');
+  }
+
   const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
 
   await prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: user.id },
+    await lockUserSessions(tx, user.id);
+    const activated = await tx.user.updateMany({
+      where: { id: user.id, status: 'PENDING_VERIFICATION', isDeleted: false },
       data: {
         status: 'ACTIVE',
         isEmailVerified: true,
       },
     });
+    if (activated.count === 0) {
+      throw new BadRequestError('Invalid or expired invitation link');
+    }
 
     await tx.account.upsert({
       where: {
@@ -1962,7 +2199,6 @@ const setAdminPassword = async (input: SetAdminPasswordInput): Promise<{ message
     });
   });
 
-  await redis.del(redisKey);
   await revokeAllUserSessions(user.id);
 
   return { message: 'Password set successfully. You can now log in.' };
@@ -1981,6 +2217,10 @@ export const AuthService = {
   login,
   requestPasswordResetOtp,
   resetPassword,
+  changePassword,
+  listSessions,
+  revokeOwnSession,
+  logoutAllSessions,
   handleSocialAuth,
   googleLogin,
   facebookLogin,

@@ -1,16 +1,16 @@
-import { FleetService } from './fleet.service';
+import { OperatorService } from './operator.service';
 import {
   BankDetailsInput,
   BusinessDetailsInput,
   DocumentsInput,
   LocationDetailsInput,
   SubmitOnboardingInput,
-} from './fleet.validation';
+} from './operator.validation';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 
 const getOnboardingStatus = catchAsync(async (req, res) => {
-  const result = await FleetService.getOnboardingStatus(req.user!.id);
+  const result = await OperatorService.getOnboardingStatus(req.user!.id);
   sendResponse(res, {
     statusCode: 200,
     success: true,
@@ -20,7 +20,7 @@ const getOnboardingStatus = catchAsync(async (req, res) => {
 });
 
 const updateBusinessDetails = catchAsync(async (req, res) => {
-  const result = await FleetService.updateBusinessDetails(
+  const result = await OperatorService.updateBusinessDetails(
     req.user!.id,
     req.body as BusinessDetailsInput,
   );
@@ -32,9 +32,9 @@ const updateBusinessDetails = catchAsync(async (req, res) => {
   });
 });
 
-/** PATCH /api/v1/fleet/onboarding/location — Step 4 */
+/** PATCH /api/v1/operator/onboarding/location — Step 4 */
 const updateLocationDetails = catchAsync(async (req, res) => {
-  const result = await FleetService.updateLocationDetails(
+  const result = await OperatorService.updateLocationDetails(
     req.user!.id,
     req.body as LocationDetailsInput,
   );
@@ -46,9 +46,12 @@ const updateLocationDetails = catchAsync(async (req, res) => {
   });
 });
 
-/** PATCH /api/v1/fleet/onboarding/bank — Step 5 */
+/** PATCH /api/v1/operator/onboarding/bank — Step 5 */
 const updateBankDetails = catchAsync(async (req, res) => {
-  const result = await FleetService.updateBankDetails(req.user!.id, req.body as BankDetailsInput);
+  const result = await OperatorService.updateBankDetails(
+    req.user!.id,
+    req.body as BankDetailsInput,
+  );
   sendResponse(res, {
     statusCode: 200,
     success: true,
@@ -57,9 +60,9 @@ const updateBankDetails = catchAsync(async (req, res) => {
   });
 });
 
-/** PATCH /api/v1/fleet/onboarding/documents — Step 6 */
+/** PATCH /api/v1/operator/onboarding/documents — Step 6 */
 const updateDocuments = catchAsync(async (req, res) => {
-  const result = await FleetService.updateDocuments(req.user!.id, req.body as DocumentsInput);
+  const result = await OperatorService.updateDocuments(req.user!.id, req.body as DocumentsInput);
   sendResponse(res, {
     statusCode: 200,
     success: true,
@@ -68,9 +71,9 @@ const updateDocuments = catchAsync(async (req, res) => {
   });
 });
 
-/** POST /api/v1/fleet/onboarding/submit — Step 7: accept terms, sign, submit for review */
+/** POST /api/v1/operator/onboarding/submit — Step 7: accept terms, sign, submit for review */
 const submitOnboarding = catchAsync(async (req, res) => {
-  const result = await FleetService.submitOnboarding(
+  const result = await OperatorService.submitOnboarding(
     req.user!.id,
     req.body as SubmitOnboardingInput,
   );
@@ -82,7 +85,7 @@ const submitOnboarding = catchAsync(async (req, res) => {
   });
 });
 
-export const FleetController = {
+export const OperatorController = {
   getOnboardingStatus,
   updateBusinessDetails,
   updateLocationDetails,

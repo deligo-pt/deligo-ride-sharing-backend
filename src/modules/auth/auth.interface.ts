@@ -8,7 +8,7 @@ export type CustomerSignupInput = {
   contactNumber?: string | undefined;
 };
 
-export type SignInFlowType = 'CUSTOMER' | 'DRIVER' | 'FLEET';
+export type SignInFlowType = 'CUSTOMER' | 'DRIVER' | 'OPERATOR';
 
 export type OtpFlowType = SignInFlowType | 'CONTACT_VERIFY';
 
@@ -18,7 +18,7 @@ export interface CustomerSignupRedisSession {
     contactNumber?: string;
     referralCode: string | null;
     referrerId: string | null;
-    role: 'CUSTOMER' | 'DRIVER' | 'FLEET_MANAGER';
+    role: 'CUSTOMER' | 'DRIVER' | 'TVDE_OPERATOR';
   };
   otp: {
     codeHash: string;
@@ -37,7 +37,7 @@ export interface SignupRedisSession {
     passwordHash: string;
     referralCode: string | null;
     referrerId: string | null;
-    role: 'CUSTOMER' | 'DRIVER' | 'FLEET_MANAGER';
+    role: 'CUSTOMER' | 'DRIVER' | 'TVDE_OPERATOR';
   };
   otp: {
     codeHash: string;
@@ -105,11 +105,26 @@ export interface ResetPasswordPayload {
   email: string;
 }
 
+export type RecoveryScope = 'DRIVER' | 'OPERATOR' | 'FLEET_MANAGER' | 'ADMIN';
+
 export interface ResetOtpSession {
   userId: string;
   otpHash: string;
   channel: 'EMAIL';
   target: string;
+  /** The route family that started this reset. Another family cannot finish it. */
+  scope?: RecoveryScope;
+}
+
+export interface SessionSummary {
+  id: string;
+  isCurrent: boolean;
+  userAgent: string | null;
+  ipAddress: string | null;
+  rememberMe: boolean;
+  /** When this token generation was issued: it is renewed each time the session is refreshed. */
+  createdAt: Date;
+  expiresAt: Date;
 }
 
 export interface OtpSessionStore {

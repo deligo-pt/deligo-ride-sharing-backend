@@ -1,7 +1,10 @@
 import type { Request, Response } from 'express';
+import type { UserRole } from '@prisma/client';
+import { markDeprecated } from '../../middlewares/deprecated';
 import { AuthService } from './auth.service';
 import {
   AppleLoginInput,
+  ChangePasswordInput,
   CreateAdminInput,
   CustomerAuthRequestInput,
   CustomerAuthVerifyInput,
@@ -16,20 +19,18 @@ import {
   VerifyOtpInput,
 } from './auth.validation';
 import {
+  clearPortalRefreshCookie,
   clearRefreshTokenCookie,
+  readRefreshCookie,
   getClientInfo,
   setRefreshTokenCookie,
   tokensForClient,
   tokensWithoutRefresh,
 } from './auth.util';
-import {
-  DEFAULT_SESSION_DAYS,
-  REFRESH_COOKIE_NAME,
-  REMEMBER_ME_SESSION_DAYS,
-} from './auth.constant';
+import { DEFAULT_SESSION_DAYS, REMEMBER_ME_SESSION_DAYS } from './auth.constant';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
-import { SignInFlowType, ResetPasswordPayload } from './auth.interface';
+import { SignInFlowType, ResetPasswordPayload, RecoveryScope } from './auth.interface';
 
 export const requestCustomerAuthOtp = catchAsync(async (req: Request, res: Response) => {
   const result = await AuthService.requestCustomerAuthOtp(req.body as CustomerAuthRequestInput);
@@ -53,7 +54,7 @@ export const verifyCustomerAuthOtp = catchAsync(async (req: Request, res: Respon
     clientInfo,
   );
 
-  setRefreshTokenCookie(res, result.tokens.refreshToken, DEFAULT_SESSION_DAYS);
+  setRefreshTokenCookie(res, result.tokens.refreshToken, DEFAULT_SESSION_DAYS, result.user.role);
 
   sendResponse(res, {
     statusCode: result.isNewUser ? 201 : 200,
@@ -81,7 +82,7 @@ const resendOtpFor = (flowType: SignInFlowType): ReturnType<typeof catchAsync> =
     });
   });
 
-const verifySignupOtpFor = (flowType: 'DRIVER' | 'FLEET'): ReturnType<typeof catchAsync> =>
+const verifySignupOtpFor = (flowType: 'DRIVER' | 'OPERATOR'): ReturnType<typeof catchAsync> =>
   catchAsync(async (req, res) => {
     const result = await AuthService.verifySignupOtp(
       req.body as VerifyOtpInput,
@@ -89,7 +90,7 @@ const verifySignupOtpFor = (flowType: 'DRIVER' | 'FLEET'): ReturnType<typeof cat
       flowType,
     );
 
-    setRefreshTokenCookie(res, result.tokens.refreshToken, 1);
+    setRefreshTokenCookie(res, result.tokens.refreshToken, 1, result.user.role);
 
     sendResponse(res, {
       statusCode: 201,
@@ -110,6 +111,7 @@ const googleLogin = catchAsync(async (req, res) => {
     res,
     result.tokens.refreshToken,
     input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+    result.user.role,
   );
 
   sendResponse(res, {
@@ -131,6 +133,7 @@ const facebookLogin = catchAsync(async (req, res) => {
     res,
     result.tokens.refreshToken,
     input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+    result.user.role,
   );
 
   sendResponse(res, {
@@ -152,6 +155,7 @@ const appleLogin = catchAsync(async (req, res) => {
     res,
     result.tokens.refreshToken,
     input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+    result.user.role,
   );
 
   sendResponse(res, {
@@ -166,17 +170,21 @@ const appleLogin = catchAsync(async (req, res) => {
 });
 
 const refreshToken = catchAsync(async (req, res) => {
-  const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
   const body = req.body as RefreshTokenInput;
-  const token = body.refreshToken || cookies[REFRESH_COOKIE_NAME];
+  const fromCookie = body.refreshToken ? undefined : readRefreshCookie(req);
+  const token = body.refreshToken || fromCookie?.token;
   const isCookieSession = !body.refreshToken;
 
-  const { tokens, rememberMe } = await AuthService.refreshAccessToken(token || '');
+  const { tokens, rememberMe, role } = await AuthService.refreshAccessToken(
+    token || '',
+    fromCookie?.portal,
+  );
 
   setRefreshTokenCookie(
     res,
     tokens.refreshToken,
     rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+    role,
   );
 
   sendResponse(res, {
@@ -190,24 +198,76 @@ const refreshToken = catchAsync(async (req, res) => {
 });
 
 const logout = catchAsync(async (req, res) => {
-  const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
   const body = req.body as LogoutInput;
+  const fromCookie = body.refreshToken ? undefined : readRefreshCookie(req);
 
   const result = await AuthService.logoutUser({
     sessionId: req.user?.sessionId,
     jti: req.user?.jti,
     userId: req.user?.id,
-    refreshToken: body.refreshToken || cookies[REFRESH_COOKIE_NAME],
+    refreshToken: body.refreshToken || fromCookie?.token,
     fcmToken: body.fcmToken,
     clearFcmToken: body.clearFcmToken,
   });
 
-  clearRefreshTokenCookie(res);
+  if (req.user) clearRefreshTokenCookie(res, req.user.role);
+  else if (fromCookie?.portal) clearPortalRefreshCookie(res, fromCookie.portal);
+  else clearRefreshTokenCookie(res);
 
   sendResponse(res, {
     statusCode: 200,
     success: true,
     message: 'Logged out successfully',
+    data: result,
+  });
+});
+
+const listSessions = catchAsync(async (req, res) => {
+  const sessions = await AuthService.listSessions(req.user!.id, req.user!.sessionId);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Sessions retrieved successfully',
+    data: { sessions },
+  });
+});
+
+const revokeSession = catchAsync(async (req, res) => {
+  const { sessionId } = req.params as { sessionId: string };
+  const result = await AuthService.revokeOwnSession(req.user!.id, sessionId);
+
+  // Revoking the session this very request belongs to is a logout: drop its cookie too.
+  if (sessionId === req.user!.sessionId) clearRefreshTokenCookie(res, req.user!.role);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Session revoked successfully',
+    data: result,
+  });
+});
+
+const logoutAll = catchAsync(async (req, res) => {
+  const result = await AuthService.logoutAllSessions(req.user!.id);
+  clearRefreshTokenCookie(res, req.user!.role);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Signed out of all devices',
+    data: result,
+  });
+});
+
+const changePassword = catchAsync(async (req, res) => {
+  const result = await AuthService.changePassword(req.user!.id, req.body as ChangePasswordInput);
+  clearRefreshTokenCookie(res, req.user!.role);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Password changed successfully',
     data: result,
   });
 });
@@ -231,6 +291,7 @@ const driverLogin = catchAsync(async (req, res) => {
     res,
     result.tokens.refreshToken,
     input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+    result.user.role,
   );
 
   sendResponse(res, {
@@ -244,38 +305,42 @@ const driverLogin = catchAsync(async (req, res) => {
   });
 });
 
-const requestPasswordResetOtp = catchAsync(async (req, res) => {
-  const result = await AuthService.requestPasswordResetOtp(req.body as ResetPasswordPayload);
+const requestPasswordResetFor = (scope: RecoveryScope): ReturnType<typeof catchAsync> =>
+  catchAsync(async (req, res) => {
+    const result = await AuthService.requestPasswordResetOtp(
+      req.body as ResetPasswordPayload,
+      scope,
+    );
 
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Password reset code sent successfully',
-    data: {
-      result,
-    },
+    sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: 'Password reset code sent successfully',
+      data: {
+        result,
+      },
+    });
   });
-});
 
-const resetPassword = catchAsync(async (req, res) => {
-  const result = await AuthService.resetPassword(
-    req.body as { resetSessionId: string; otp: string; password: string },
-  );
+const resetPasswordFor = (scope: RecoveryScope): ReturnType<typeof catchAsync> =>
+  catchAsync(async (req, res) => {
+    const result = await AuthService.resetPassword(
+      req.body as { resetSessionId: string; otp: string; password: string },
+      scope,
+    );
 
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Password reset successfully',
-    data: {
-      result,
-    },
+    sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: 'Password reset successfully',
+      data: result,
+    });
   });
-});
 
-const fleetInitiateSignup = catchAsync(async (req, res) => {
+const operatorInitiateSignup = catchAsync(async (req, res) => {
   const result = await AuthService.initiateSignup(
     req.body as EmailOnlySignupInput,
-    'FLEET_MANAGER',
+    'TVDE_OPERATOR',
   );
 
   sendResponse(res, {
@@ -286,35 +351,55 @@ const fleetInitiateSignup = catchAsync(async (req, res) => {
   });
 });
 
-const fleetLogin = catchAsync(async (req, res) => {
-  const input = req.body as LoginInput;
-  const result = await AuthService.login(input, getClientInfo(req), ['FLEET_MANAGER']);
+const loginAs = (
+  roles: Parameters<typeof AuthService.login>[2],
+  deprecation?: { forRole: UserRole; successor: string },
+): ReturnType<typeof catchAsync> =>
+  catchAsync(async (req, res) => {
+    const input = req.body as LoginInput;
+    const result = await AuthService.login(input, getClientInfo(req), roles);
 
-  setRefreshTokenCookie(
-    res,
-    result.tokens.refreshToken,
-    input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
-  );
+    if (deprecation && result.user.role === deprecation.forRole) {
+      markDeprecated(res, deprecation.successor);
+    }
 
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Logged in successfully',
-    data: {
-      user: result.user,
-      tokens: tokensForClient(req, result.tokens),
-    },
+    setRefreshTokenCookie(
+      res,
+      result.tokens.refreshToken,
+      input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+      result.user.role,
+    );
+
+    sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: 'Logged in successfully',
+      data: {
+        user: result.user,
+        tokens: tokensForClient(req, result.tokens),
+      },
+    });
   });
+
+const operatorLogin = loginAs(['TVDE_OPERATOR']);
+
+// Fleet Managers are appointed by an Operator, so there is no self-service signup for them.
+// This path also still serves Operators, which is what "fleet manager" used to mean (deprecated):
+// they should use /auth/operator/login.
+const fleetManagerLogin = loginAs(['FLEET_MANAGER', 'TVDE_OPERATOR'], {
+  forRole: 'TVDE_OPERATOR',
+  successor: '/api/v1/auth/operator/login',
 });
 
 const adminLogin = catchAsync(async (req, res) => {
   const input = req.body as LoginInput;
-  const result = await AuthService.login(input, getClientInfo(req), ['ADMIN']);
+  const result = await AuthService.login(input, getClientInfo(req), ['ADMIN', 'SUPER_ADMIN']);
 
   setRefreshTokenCookie(
     res,
     result.tokens.refreshToken,
     input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+    result.user.role,
   );
 
   sendResponse(res, {
@@ -367,9 +452,9 @@ export const AuthController = {
   verifyCustomerAuthOtp,
   customerResendOtp: resendOtpFor('CUSTOMER'),
   driverResendOtp: resendOtpFor('DRIVER'),
-  fleetResendOtp: resendOtpFor('FLEET'),
+  operatorResendOtp: resendOtpFor('OPERATOR'),
   driverVerifyOtp: verifySignupOtpFor('DRIVER'),
-  fleetVerifyOtp: verifySignupOtpFor('FLEET'),
+  operatorVerifyOtp: verifySignupOtpFor('OPERATOR'),
   googleLogin,
   facebookLogin,
   appleLogin,
@@ -377,10 +462,21 @@ export const AuthController = {
   logout,
   driverInitiateSignup,
   driverLogin,
-  requestPasswordResetOtp,
-  resetPassword,
-  fleetInitiateSignup,
-  fleetLogin,
+  requestAdminPasswordReset: requestPasswordResetFor('ADMIN'),
+  resetAdminPassword: resetPasswordFor('ADMIN'),
+  requestDriverPasswordReset: requestPasswordResetFor('DRIVER'),
+  resetDriverPassword: resetPasswordFor('DRIVER'),
+  requestOperatorPasswordReset: requestPasswordResetFor('OPERATOR'),
+  resetOperatorPassword: resetPasswordFor('OPERATOR'),
+  requestFleetManagerPasswordReset: requestPasswordResetFor('FLEET_MANAGER'),
+  resetFleetManagerPassword: resetPasswordFor('FLEET_MANAGER'),
+  changePassword,
+  listSessions,
+  revokeSession,
+  logoutAll,
+  operatorInitiateSignup,
+  operatorLogin,
+  fleetManagerLogin,
   adminLogin,
   createAdmin,
   resendAdminInvite,

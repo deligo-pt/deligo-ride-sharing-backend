@@ -8,6 +8,8 @@ const DISPATCH_LEAD_TIME_MS = 30 * 60 * 1000;
 
 export interface ScheduledRideJobData {
   rideId: string;
+  /** How many times dispatch was already deferred because the customer had another open ride. */
+  busyRetry?: number;
 }
 
 export function parseBullMQConnection(redisUrl: string = config.redis.url): ConnectionOptions {
@@ -62,5 +64,22 @@ export async function addScheduledRideJob(rideId: string, scheduledAt: Date): Pr
     `[RideQueue] Scheduled job for ride ${rideId}. ` +
       `Fires in ${Math.round(delay / 1000)}s ` +
       `(${delay === 0 ? 'immediate' : new Date(Date.now() + delay).toISOString()})`,
+  );
+}
+
+/**
+ * Schedules the next attempt for a ride whose customer still has another open ride. The job ID is
+ * fixed per (ride, retry number), so scheduling the same retry twice (a re-run of the job that
+ * scheduled it) adds nothing.
+ */
+export async function addBusyRetryJob(
+  rideId: string,
+  busyRetry: number,
+  delayMs: number,
+): Promise<void> {
+  await rideQueue.add(
+    'dispatch-scheduled-ride',
+    { rideId, busyRetry },
+    { delay: delayMs, jobId: `scheduled-ride-${rideId}-busy-${busyRetry}` },
   );
 }

@@ -1,0 +1,37 @@
+/// What caused a driver's eligibility to be evaluated and recorded.
+enum EligibilityTrigger {
+  AVAILABILITY_REQUEST
+  DISPATCH_DISCOVERY
+  SCHEDULED_DISPATCH
+  RIDE_ACCEPTANCE
+  RIDE_CLOSED
+  MANUAL_CHECK
+}
+
+/// Append-only log of CHANGES in a driver's standing eligibility. A row is written only when the
+/// state or the set of reason codes differs from the previous row, so repeated checks with the
+/// same outcome add nothing. Only machine-readable reason codes are stored, never document
+/// contents or file URLs. Context-dependent reasons (an active ride, a vehicle type that does not
+/// fit one particular request) are not part of standing eligibility and are never recorded.
+model DriverEligibilityHistory {
+  id String @id @default(uuid())
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  /// 1, 2, 3... per driver. The unique (driverProfileId, seq) index makes two concurrent writers
+  /// of the same transition collide instead of both inserting it.
+  seq Int
+
+  /// null for the first row of a driver.
+  previousEligible Boolean?
+  eligible         Boolean
+  reasonCodes      String[]
+  trigger          EligibilityTrigger
+
+  createdAt DateTime @default(now())
+
+  @@unique([driverProfileId, seq])
+  @@index([driverProfileId, createdAt])
+  @@map("driver_eligibility_history")
+}

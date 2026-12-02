@@ -1,5 +1,6 @@
 import prisma from '../../config/db';
 import { Prisma } from '@prisma/client';
+import type { OperatorDocumentType } from '@prisma/client';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import {
   BankDetailsInput,
@@ -7,96 +8,123 @@ import {
   DocumentsInput,
   LocationDetailsInput,
   SubmitOnboardingInput,
-} from './fleet.validation';
+} from './operator.validation';
+import {
+  EDITABLE_OPERATOR_STATUSES,
+  ONBOARDING_DOCUMENT_FIELDS,
+  ONBOARDING_DOCUMENT_FIELD_NAMES,
+  REQUIRED_ONBOARDING_DOCUMENT_TYPES,
+} from './operator.constant';
 
-const getEditableProfile = async (userId: string) => {
-  const profile = await prisma.fleetManagerProfile.findUnique({
-    where: { userId },
-  });
+/** Current (latest, non-superseded) documents are what onboarding and review look at. */
+export const currentDocumentsInclude = {
+  where: { isCurrent: true },
+  orderBy: { type: 'asc' },
+} as const satisfies Prisma.TvdeOperator$documentsArgs;
 
-  if (!profile || profile.isDeleted) {
-    throw new NotFoundError('Fleet manager profile');
+const operatorNotFound = (): NotFoundError => new NotFoundError('Operator profile');
+
+const getEditableOperator = async (userId: string) => {
+  const operator = await prisma.tvdeOperator.findUnique({ where: { userId } });
+
+  if (!operator) {
+    throw operatorNotFound();
   }
 
-  if (
-    profile.verificationStatus !== 'PENDING_VERIFICATION' &&
-    profile.verificationStatus !== 'REJECTED'
-  ) {
+  if (!(EDITABLE_OPERATOR_STATUSES as readonly string[]).includes(operator.status)) {
     throw new ForbiddenError('Onboarding profile cannot be modified in its current status');
   }
 
-  return profile;
+  return operator;
+};
+
+/**
+ * A Vehicle may only be created under (attached to) an APPROVED Operator. Every code path that
+ * sets `Vehicle.tvdeOperatorId` on a new vehicle has to call this first.
+ */
+const assertApprovedForVehicles = async (operatorId: string): Promise<void> => {
+  const operator = await prisma.tvdeOperator.findUnique({
+    where: { id: operatorId },
+    select: { status: true },
+  });
+
+  if (!operator) {
+    throw operatorNotFound();
+  }
+
+  if (operator.status !== 'APPROVED') {
+    throw new ForbiddenError('Vehicles can only be added to an approved Operator.');
+  }
 };
 
 const getOnboardingStatus = async (userId: string) => {
-  const profile = await prisma.fleetManagerProfile.findUnique({
+  const operator = await prisma.tvdeOperator.findUnique({
     where: { userId },
+    include: { documents: currentDocumentsInclude },
   });
 
-  if (!profile || profile.isDeleted) {
-    throw new NotFoundError('Fleet manager profile');
+  if (!operator) {
+    throw operatorNotFound();
   }
 
+  const documentTypes = new Set<OperatorDocumentType>(operator.documents.map((d) => d.type));
+
   const completedSteps = {
-    business: Boolean(profile.businessName && profile.licenseNumber && profile.nifNumber),
+    business: Boolean(operator.tradingName && operator.imtLicenceNumber && operator.nif),
     location: Boolean(
-      profile.latitude !== null &&
-      profile.longitude !== null &&
-      profile.street &&
-      profile.postalCode &&
-      profile.country,
+      operator.latitude !== null &&
+      operator.longitude !== null &&
+      operator.street &&
+      operator.postalCode &&
+      operator.country,
     ),
-    bank: Boolean(profile.accountHolderName && profile.iban),
+    bank: Boolean(operator.accountHolderName && operator.iban),
     documents: Boolean(
-      profile.photoUrl &&
-      profile.businessLicenseUrl &&
-      profile.idProofFrontUrl &&
-      profile.idProofBackUrl &&
-      profile.addressProofUrl &&
-      profile.activityDocumentUrl &&
-      profile.ibanProofUrl,
+      operator.photoUrl && REQUIRED_ONBOARDING_DOCUMENT_TYPES.every((t) => documentTypes.has(t)),
     ),
     submitted: Boolean(
-      profile.submittedAt &&
-      (profile.verificationStatus === 'UNDER_REVIEW' || profile.verificationStatus === 'APPROVED'),
+      operator.submittedAt &&
+      (operator.status === 'SUBMITTED' ||
+        operator.status === 'UNDER_REVIEW' ||
+        operator.status === 'APPROVED'),
     ),
   };
 
   return {
-    profile,
+    operator,
     completedSteps,
   };
 };
 
 const updateBusinessDetails = async (userId: string, input: BusinessDetailsInput) => {
-  const profile = await getEditableProfile(userId);
+  const operator = await getEditableOperator(userId);
 
   try {
-    return await prisma.fleetManagerProfile.update({
-      where: { id: profile.id },
+    return await prisma.tvdeOperator.update({
+      where: { id: operator.id },
       data: {
-        businessName: input.businessName,
-        legalBusinessName: input.legalBusinessName || null,
-        licenseNumber: input.licenseNumber,
-        nifNumber: input.nifNumber,
-        businessEmail: input.businessEmail || null,
-        businessPhone: input.businessPhone || null,
+        tradingName: input.tradingName,
+        legalCompanyName: input.legalCompanyName || null,
+        imtLicenceNumber: input.imtLicenceNumber,
+        nif: input.nif,
+        contactEmail: input.contactEmail || null,
+        contactPhone: input.contactPhone || null,
       },
     });
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      const target = (err.meta?.target as string[])?.join(', ') || 'licenseNumber or nifNumber';
-      throw new ConflictError(`A fleet profile with this ${target} already exists`);
+      const target = (err.meta?.target as string[])?.join(', ') || 'imtLicenceNumber or nif';
+      throw new ConflictError(`An operator with this ${target} already exists`);
     }
     throw err;
   }
 };
 
 const updateLocationDetails = async (userId: string, input: LocationDetailsInput) => {
-  const profile = await getEditableProfile(userId);
+  const operator = await getEditableOperator(userId);
 
-  return await prisma.fleetManagerProfile.update({
-    where: { id: profile.id },
+  return await prisma.tvdeOperator.update({
+    where: { id: operator.id },
     data: {
       latitude: input.latitude,
       longitude: input.longitude,
@@ -111,10 +139,10 @@ const updateLocationDetails = async (userId: string, input: LocationDetailsInput
 };
 
 const updateBankDetails = async (userId: string, input: BankDetailsInput) => {
-  const profile = await getEditableProfile(userId);
+  const operator = await getEditableOperator(userId);
 
-  return await prisma.fleetManagerProfile.update({
-    where: { id: profile.id },
+  return await prisma.tvdeOperator.update({
+    where: { id: operator.id },
     data: {
       accountHolderName: input.accountHolderName,
       iban: input.iban,
@@ -122,48 +150,82 @@ const updateBankDetails = async (userId: string, input: BankDetailsInput) => {
   });
 };
 
+/**
+ * Stores each provided document as a new version of its type. The previous current version is
+ * kept as history (SUPERSEDED), so nothing the Operator uploaded is lost.
+ */
 const updateDocuments = async (userId: string, input: DocumentsInput) => {
-  const profile = await getEditableProfile(userId);
+  const operator = await getEditableOperator(userId);
 
-  const dataToUpdate: Prisma.FleetManagerProfileUpdateInput = {};
-  if (input.photoUrl !== undefined) dataToUpdate.photoUrl = input.photoUrl;
-  if (input.businessLicenseUrl !== undefined)
-    dataToUpdate.businessLicenseUrl = input.businessLicenseUrl;
-  if (input.idProofFrontUrl !== undefined) dataToUpdate.idProofFrontUrl = input.idProofFrontUrl;
-  if (input.idProofBackUrl !== undefined) dataToUpdate.idProofBackUrl = input.idProofBackUrl;
-  if (input.addressProofUrl !== undefined) dataToUpdate.addressProofUrl = input.addressProofUrl;
-  if (input.activityDocumentUrl !== undefined)
-    dataToUpdate.activityDocumentUrl = input.activityDocumentUrl;
-  if (input.ibanProofUrl !== undefined) dataToUpdate.ibanProofUrl = input.ibanProofUrl;
+  return await prisma.$transaction(async (tx) => {
+    if (input.photoUrl !== undefined) {
+      await tx.tvdeOperator.update({
+        where: { id: operator.id },
+        data: { photoUrl: input.photoUrl },
+      });
+    }
 
-  return await prisma.fleetManagerProfile.update({
-    where: { id: profile.id },
-    data: dataToUpdate,
+    for (const field of ONBOARDING_DOCUMENT_FIELD_NAMES) {
+      const fileUrl = input[field];
+      if (fileUrl === undefined) continue;
+
+      const type = ONBOARDING_DOCUMENT_FIELDS[field];
+      const latest = await tx.tvdeOperatorDocument.findFirst({
+        where: { operatorId: operator.id, type },
+        orderBy: { version: 'desc' },
+        select: { version: true, isCurrent: true, fileUrl: true },
+      });
+
+      if (latest?.isCurrent && latest.fileUrl === fileUrl) continue;
+
+      await tx.tvdeOperatorDocument.updateMany({
+        where: { operatorId: operator.id, type, isCurrent: true },
+        data: { isCurrent: false, status: 'SUPERSEDED' },
+      });
+
+      await tx.tvdeOperatorDocument.create({
+        data: {
+          operatorId: operator.id,
+          type,
+          fileUrl,
+          version: (latest?.version ?? 0) + 1,
+          uploadedById: userId,
+        },
+      });
+    }
+
+    return tx.tvdeOperator.findUniqueOrThrow({
+      where: { id: operator.id },
+      include: { documents: currentDocumentsInclude },
+    });
   });
 };
 
 const submitOnboarding = async (userId: string, input: SubmitOnboardingInput) => {
-  const profile = await getEditableProfile(userId);
+  const operator = await getEditableOperator(userId);
+
+  const documents = await prisma.tvdeOperatorDocument.findMany({
+    where: { operatorId: operator.id, isCurrent: true },
+    select: { type: true },
+  });
+  const documentTypes = new Set<OperatorDocumentType>(documents.map((d) => d.type));
 
   const missingFields: string[] = [];
-  if (!profile.businessName) missingFields.push('businessName');
-  if (!profile.licenseNumber) missingFields.push('licenseNumber');
-  if (!profile.nifNumber) missingFields.push('nifNumber');
-  if (profile.latitude === null || profile.latitude === undefined) missingFields.push('latitude');
-  if (profile.longitude === null || profile.longitude === undefined)
+  if (!operator.tradingName) missingFields.push('tradingName');
+  if (!operator.imtLicenceNumber) missingFields.push('imtLicenceNumber');
+  if (!operator.nif) missingFields.push('nif');
+  if (operator.latitude === null || operator.latitude === undefined) missingFields.push('latitude');
+  if (operator.longitude === null || operator.longitude === undefined)
     missingFields.push('longitude');
-  if (!profile.street) missingFields.push('street');
-  if (!profile.postalCode) missingFields.push('postalCode');
-  if (!profile.country) missingFields.push('country');
-  if (!profile.accountHolderName) missingFields.push('accountHolderName');
-  if (!profile.iban) missingFields.push('iban');
-  if (!profile.photoUrl) missingFields.push('photoUrl');
-  if (!profile.businessLicenseUrl) missingFields.push('businessLicenseUrl');
-  if (!profile.idProofFrontUrl) missingFields.push('idProofFrontUrl');
-  if (!profile.idProofBackUrl) missingFields.push('idProofBackUrl');
-  if (!profile.addressProofUrl) missingFields.push('addressProofUrl');
-  if (!profile.activityDocumentUrl) missingFields.push('activityDocumentUrl');
-  if (!profile.ibanProofUrl) missingFields.push('ibanProofUrl');
+  if (!operator.street) missingFields.push('street');
+  if (!operator.postalCode) missingFields.push('postalCode');
+  if (!operator.country) missingFields.push('country');
+  if (!operator.accountHolderName) missingFields.push('accountHolderName');
+  if (!operator.iban) missingFields.push('iban');
+  if (!operator.photoUrl) missingFields.push('photoUrl');
+  for (const field of ONBOARDING_DOCUMENT_FIELD_NAMES) {
+    if (!documentTypes.has(ONBOARDING_DOCUMENT_FIELDS[field])) missingFields.push(field);
+  }
 
   if (missingFields.length > 0) {
     throw new BadRequestError(
@@ -171,26 +233,45 @@ const submitOnboarding = async (userId: string, input: SubmitOnboardingInput) =>
     );
   }
 
-  return await prisma.fleetManagerProfile.update({
-    where: { id: profile.id },
-    data: {
-      signerType: input.signerType,
-      representativeName:
-        input.signerType === 'AUTHORIZED_REPRESENTATIVE' ? input.representativeName || null : null,
-      representativeId:
-        input.signerType === 'AUTHORIZED_REPRESENTATIVE' ? input.representativeId || null : null,
-      signatureUrl: input.signatureUrl,
-      termsAcceptedAt: new Date(),
-      privacyAcceptedAt: new Date(),
-      submittedAt: new Date(),
-      verificationStatus: 'UNDER_REVIEW',
-      rejectionReason: null,
-    },
+  const isRepresentative = input.signerType === 'AUTHORIZED_REPRESENTATIVE';
+  const now = new Date();
+
+  return await prisma.$transaction(async (tx) => {
+    // Documents that were rejected earlier go back into review together with the resubmission.
+    await tx.tvdeOperatorDocument.updateMany({
+      where: {
+        operatorId: operator.id,
+        isCurrent: true,
+        status: { in: ['REJECTED', 'RESUBMISSION_REQUIRED'] },
+      },
+      data: {
+        status: 'SUBMITTED',
+        reviewedAt: null,
+        reviewedById: null,
+        rejectionReason: null,
+      },
+    });
+
+    return tx.tvdeOperator.update({
+      where: { id: operator.id },
+      data: {
+        signerType: input.signerType,
+        representativeName: isRepresentative ? input.representativeName || null : null,
+        representativeIdNumber: isRepresentative ? input.representativeIdNumber || null : null,
+        signatureUrl: input.signatureUrl,
+        termsAcceptedAt: now,
+        privacyAcceptedAt: now,
+        submittedAt: now,
+        status: 'SUBMITTED',
+        rejectionReason: null,
+      },
+    });
   });
 };
 
-export const FleetService = {
-  getEditableProfile,
+export const OperatorService = {
+  getEditableOperator,
+  assertApprovedForVehicles,
   getOnboardingStatus,
   updateBusinessDetails,
   updateLocationDetails,

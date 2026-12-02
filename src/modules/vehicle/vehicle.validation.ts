@@ -25,7 +25,9 @@ const createVehicleSchema = z.object({
     color: z.string().min(1, 'Vehicle color is required'),
     licensePlate: z.string().min(1, 'License plate number is required'),
     capacity: z.number().int().positive().optional(),
+    registrationDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
     registrationExpiryDate: isoDate,
+    insuranceDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
     insuranceExpiryDate: isoDate,
   }),
 });

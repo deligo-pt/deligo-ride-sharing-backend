@@ -19,6 +19,13 @@ const looksLikePlaceholder = (value: string): boolean => {
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
 
+/** "true" turns it on; unset, empty or anything else leaves it off. */
+const boolOptIn = z.preprocess(
+  (val) =>
+    typeof val === 'string' && val.trim() !== '' ? val.trim().toLowerCase() === 'true' : undefined,
+  z.boolean().optional(),
+);
+
 const envObject = z.object({
   // Unset means production: development behaviour has to be asked for.
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
@@ -31,6 +38,7 @@ const envObject = z.object({
   SUPER_ADMIN_LAST_NAME: z.string().optional(),
   SUPER_ADMIN_PHONE: z.string().optional(),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  /** @deprecated No longer used: the legacy access-token lifetime. Kept so existing .env files load. */
   JWT_EXPIRES_IN: z.string().default('7d'),
   JWT_ACCESS_SECRET: z.string().min(32).optional(),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
@@ -65,6 +73,36 @@ const envObject = z.object({
   FIREBASE_SERVICE_ACCOUNT_PATH: z.string().default('./firebase-service-account.json'),
   RESEND_API_KEY: z.string().optional(),
   MAPBOX_ACCESS_TOKEN: z.string().optional(),
+  /**
+   * LOCAL TESTING ONLY. Skips the Operator rules of driver eligibility (an active association with
+   * an approved Operator, and a vehicle owned by that Operator) so a developer can try the ride
+   * flow without setting an Operator up. It is never implied by NODE_ENV: eligibility is strict in
+   * every environment unless this is explicitly set to "true", and the app refuses to start with
+   * it set when NODE_ENV is not "development" or "test".
+   */
+  LOCAL_TEST_BYPASS_OPERATOR_RULES: boolOptIn,
+  /**
+   * Whether a vehicle with no registration/insurance document on file is not dispatchable.
+   * Expiry dates that are on file are always enforced. Off by default: which vehicle documents
+   * are legally required is a pending compliance decision.
+   */
+  REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH: boolOptIn,
+  /**
+   * Whether a vehicle document on file WITHOUT an expiry date blocks dispatch. Off by default
+   * (the API treats these dates as optional); the gap is reported as an eligibility warning.
+   */
+  REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH: boolOptIn,
+  /**
+   * Whether an Operator without a licence expiry date (`licenceExpiresAt`) is not dispatchable.
+   * Off by default: nothing collects that date yet. An expiry date that IS set is always enforced.
+   */
+  REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH: boolOptIn,
+  /** A scheduled ride may still be dispatched this long after its pickup time, never later. */
+  SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
+  /** Wait between attempts while the customer still has another open ride. */
+  SCHEDULED_RIDE_BUSY_RETRY_SECONDS: z.coerce.number().int().min(1).max(3600).default(120),
+  /** Upper bound on those attempts, whatever the window. */
+  SCHEDULED_RIDE_MAX_BUSY_RETRIES: z.coerce.number().int().min(0).max(100).default(30),
   ENABLE_WORKER: z
     .preprocess((val) => String(val).toLowerCase() !== 'false', z.boolean())
     .default(true),
@@ -83,6 +121,16 @@ const envObject = z.object({
 });
 
 const envSchema = envObject.superRefine((data, ctx) => {
+  // A test-only switch must never be enabled where real rides could be dispatched.
+  if (data.LOCAL_TEST_BYPASS_OPERATOR_RULES && data.NODE_ENV === 'production') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['LOCAL_TEST_BYPASS_OPERATOR_RULES'],
+      message:
+        'LOCAL_TEST_BYPASS_OPERATOR_RULES is for local testing and must not be set in production',
+    });
+  }
+
   if (data.NODE_ENV !== 'production') return;
 
   const fail = (path: keyof typeof data, message: string): void => {
@@ -109,6 +157,11 @@ const envSchema = envObject.superRefine((data, ctx) => {
     if (value && looksLikePlaceholder(value)) {
       fail(key, `${key} looks like a placeholder/dev value; generate a real random secret`);
     }
+  }
+
+  // An access token must never double as a refresh token, or the other way round.
+  if (data.JWT_ACCESS_SECRET && data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET) {
+    fail('JWT_REFRESH_SECRET', 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET');
   }
 
   // for (const key of ['APPLE_CLIENT_ID', 'APPLE_BUNDLE_ID'] as const) {
@@ -139,6 +192,18 @@ if (!parsedEnv.success) {
 }
 
 export const env = parsedEnv.data;
+
+if (process.env.REQUIRE_OPERATOR_FOR_DISPATCH !== undefined) {
+  console.warn(
+    '⚠️  REQUIRE_OPERATOR_FOR_DISPATCH is no longer supported and is ignored: Operator rules are always on. ' +
+      'For local testing only, use LOCAL_TEST_BYPASS_OPERATOR_RULES=true.',
+  );
+}
+if (env.LOCAL_TEST_BYPASS_OPERATOR_RULES) {
+  console.warn(
+    '⚠️  LOCAL_TEST_BYPASS_OPERATOR_RULES is ON: Operator eligibility rules are skipped. Local testing only.',
+  );
+}
 
 /**
  * True only when NODE_ENV was actually set to "development". Read from the raw variable so that no

@@ -11,7 +11,13 @@ export const DEFAULT_SESSION_DAYS = 1;
 export const REMEMBER_ME_SESSION_DAYS = 30;
 export const ACCESS_TOKEN_TTL_SECONDS = 900;
 
+/**
+ * The pre-portal cookie. It is still read (so existing browser sessions keep working until they
+ * next refresh) and is cleared whenever a portal cookie is set, but it is no longer written.
+ */
 export const REFRESH_COOKIE_NAME = 'refreshToken';
+export const PORTAL_COOKIE_PREFIX = 'rt_';
+export const PORTAL_HEADER = 'x-auth-portal';
 export const REFRESH_COOKIE_PATH = '/api/v1/auth';
 
 export const MOBILE_PLATFORMS = new Set(['mobile', 'android', 'ios']);
@@ -21,5 +27,15 @@ export const NATIVE_APP_USER_AGENT = /\b(okhttp|dart|cfnetwork|expo|reactnative)
 export const OTP_TTL_SECONDS = 300;
 export const passwordResetSessionKey = (resetSessionId: string): string =>
   `pwd_reset:session:${resetSessionId}`;
+/** The newest password-reset session of an account; creating another one retires the previous. */
+export const passwordResetLatestKey = (userId: string): string => `pwd_reset:latest:${userId}`;
 export const COOLDOWN_SECONDS = 60;
 export const HOURLY_LIMIT = 5;
+
+/** Which roles each recovery route may reset. A reset session only works on the route family that issued it. */
+export const RECOVERY_SCOPE_ROLES = {
+  DRIVER: ['DRIVER'],
+  OPERATOR: ['TVDE_OPERATOR'],
+  FLEET_MANAGER: ['FLEET_MANAGER'],
+  ADMIN: ['ADMIN', 'SUPER_ADMIN'],
+} as const satisfies Record<string, readonly string[]>;

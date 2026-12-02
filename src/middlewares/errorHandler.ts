@@ -4,6 +4,7 @@ import { MulterError } from 'multer';
 import { Prisma } from '@prisma/client';
 import { AppError, type ErrorMeta } from '../utils/errors';
 import { ErrorSource, errorResponse } from '../types/api.types';
+import { redactContacts } from '../utils/redact';
 import { config } from '../config';
 import { persistErrorLog, shouldPersistError } from '../utils/errorLogger';
 
@@ -103,14 +104,16 @@ function resolveError(err: unknown): ResolvedError {
           code: 'INVALID_RELATION',
         };
       default:
-        console.error(`[Prisma Error ${err.code}]`, err.message);
+        console.error(`[Prisma Error ${err.code}]`, redactContacts(err.message));
     }
   }
 
   if (err instanceof Prisma.PrismaClientValidationError) {
     console.error(
       '[Prisma Validation Error]',
-      config.isExplicitDevelopment ? err.message : err.message.trim().split('\n').pop(),
+      redactContacts(
+        (config.isExplicitDevelopment ? err.message : err.message.trim().split('\n').pop()) ?? '',
+      ),
     );
     return {
       statusCode: 400,
@@ -131,7 +134,10 @@ function resolveError(err: unknown): ResolvedError {
     }
   }
 
-  console.error('[Unhandled Error]', err instanceof Error ? err.stack : err);
+  console.error(
+    '[Unhandled Error]',
+    redactContacts(err instanceof Error ? (err.stack ?? err.message) : String(err)),
+  );
   return {
     statusCode: 500,
     message: 'An unexpected internal server error occurred',

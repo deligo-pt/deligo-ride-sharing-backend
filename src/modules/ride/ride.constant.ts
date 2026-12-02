@@ -31,6 +31,26 @@ export const RIDE_TRANSITIONS: Record<RideStatus, readonly RideStatus[]> = {
   CANCELLED: [],
 };
 
+/**
+ * A driver is "on a ride" in these statuses (the ride has a driver and is not finished). Mirrored
+ * by the partial unique index rides_driverProfileId_active_key.
+ */
+export const ACTIVE_DRIVER_RIDE_STATUSES = [
+  'ACCEPTED',
+  'DRIVER_ARRIVED',
+  'IN_PROGRESS',
+  'EMERGENCY',
+] as const satisfies readonly RideStatus[];
+
+/**
+ * A customer has an open ride in these statuses (SCHEDULED rides do not count until they are
+ * dispatched). Mirrored by the partial unique index rides_customerId_active_key.
+ */
+export const ACTIVE_CUSTOMER_RIDE_STATUSES = [
+  'REQUESTED',
+  ...ACTIVE_DRIVER_RIDE_STATUSES,
+] as const satisfies readonly RideStatus[];
+
 export const STATUS_TIMESTAMP_MAP = {
   DRIVER_ARRIVED: 'arrivedAt',
   IN_PROGRESS: 'startedAt',

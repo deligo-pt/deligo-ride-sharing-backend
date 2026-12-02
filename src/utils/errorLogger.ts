@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
 import prisma from '../config/db';
-import { redact, redactUrl } from './redact';
+import { redactContacts, redactForLog, redactUrl } from './redact';
 
 export function shouldPersistError(statusCode: number): boolean {
   return statusCode >= 500;
@@ -23,7 +23,7 @@ function toJson(value: unknown): Prisma.InputJsonValue | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value === 'object' && Object.keys(value).length === 0) return undefined;
 
-  const cleaned = redact(value);
+  const cleaned = redactForLog(value);
   const serialised = JSON.stringify(cleaned);
   if (serialised.length > MAX_PAYLOAD_CHARS) {
     return { _truncated: true, _originalChars: serialised.length };
@@ -32,7 +32,7 @@ function toJson(value: unknown): Prisma.InputJsonValue | undefined {
 }
 
 const clip = (text: string | undefined, max: number): string | undefined =>
-  text === undefined ? undefined : text.slice(0, max);
+  text === undefined ? undefined : redactContacts(text).slice(0, max);
 
 export function persistErrorLog(req: Request, input: ErrorLogInput): void {
   try {

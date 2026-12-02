@@ -1,4 +1,6 @@
 import { DriverService } from './driver.service';
+import { EligibilityService } from './eligibility.service';
+import prisma from '../../config/db';
 import { TripHistoryQuery } from './driver.validation';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
@@ -11,6 +13,25 @@ const getMyDashboard = catchAsync(async (req, res) => {
     success: true,
     message: 'Driver dashboard retrieved successfully',
     data: { profile },
+  });
+});
+
+const getMyEligibility = catchAsync(async (req, res) => {
+  const result = await EligibilityService.evaluateOne(prisma, req.user!.id);
+  await EligibilityService.observe([result], 'MANUAL_CHECK');
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: result.eligible
+      ? 'Driver is eligible for dispatch'
+      : 'Driver is not eligible for dispatch',
+    data: {
+      eligible: result.eligible,
+      qualified: result.qualified,
+      isAvailable: result.isAvailable,
+      reasons: result.reasons.map(({ code, message }) => ({ code, message })),
+    },
   });
 });
 
@@ -30,5 +51,6 @@ const getTripHistory = catchAsync(async (req, res) => {
 
 export const DriverController = {
   getMyDashboard,
+  getMyEligibility,
   getTripHistory,
 };

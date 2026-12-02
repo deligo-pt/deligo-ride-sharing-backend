@@ -7,11 +7,12 @@
 ![Prisma](https://img.shields.io/badge/Prisma-ORM-teal?style=flat-square&logo=prisma)
 ![Zod](https://img.shields.io/badge/Zod-Validation-darkblue?style=flat-square)
 
-The core backend microservice for the **Deligo Ride-Sharing** platform. Built for high scalability and rapid iteration, this service handles the ride-booking engine, vehicle registration, driver compliance (KYC), and user profiling. 
+The core backend microservice for the **Deligo Ride-Sharing** platform. Built for high scalability and rapid iteration, this service handles the ride-booking engine, vehicle registration, driver compliance (KYC), and user profiling.
 
 ---
 
 ## 📑 Table of Contents
+
 - [System Architecture](#-system-architecture)
 - [API Contract](#-api-contract)
 - [Authentication](#-authentication)
@@ -25,6 +26,7 @@ The core backend microservice for the **Deligo Ride-Sharing** platform. Built fo
 We strictly adhere to a **Domain-Driven, Layered Architecture**. This ensures a clear separation of concerns, making the codebase predictable, testable, and highly scalable.
 
 ### Module Structure
+
 Each feature is encapsulated in its own module inside `src/modules/`, one folder per singular domain name. Files follow `<module>.<layer>.ts`:
 
 ```text
@@ -57,6 +59,7 @@ All module routers are registered in one place, `src/routes/index.ts`, which `sr
 To ensure seamless frontend and mobile integration, all API endpoints must adhere to a strict, predictable JSON response format.
 
 **✅ Success Response (2XX):** built with `sendResponse` (`src/utils/sendResponse.ts`)
+
 ```json
 {
   "success": true,
@@ -66,9 +69,11 @@ To ensure seamless frontend and mobile integration, all API endpoints must adher
   "data": { "id": "uuid-1234", "status": "ACCEPTED" }
 }
 ```
+
 `meta` is only present on paginated lists.
 
 **❌ Error Response (4XX / 5XX):** produced only by the global `errorHandler`
+
 ```json
 {
   "success": false,
@@ -78,6 +83,7 @@ To ensure seamless frontend and mobile integration, all API endpoints must adher
   "errorSources": [{ "path": "body.licensePlate", "message": "Invalid license plate format." }]
 }
 ```
+
 `errorSources` is always an array (non-field errors get one entry with an empty `path`). Some errors add `meta` with facts the client can act on, such as `{ "attemptsRemaining": 4 }` after a wrong one-time code. `stack` appears only when `NODE_ENV=development`.
 
 Server errors (5xx) are also persisted, redacted and non-blocking, to the `error_logs` table (`ErrorLog` model). Passwords, tokens, OTPs, secrets, `authorization`/`cookie` values and sensitive query-string params are replaced with `[REDACTED]` first (`src/utils/redact.ts`). Which statuses are stored is controlled by `shouldPersistError()` in `src/utils/errorLogger.ts`.
@@ -88,50 +94,108 @@ Server errors (5xx) are also persisted, redacted and non-blocking, to the `error
 
 > 📘 **Building the customer app (Web or Mobile)?** Read [Customer Authentication, Profile & Contact Verification](docs/customer-auth.md).
 
-Sign-in is handled **by this service** (`src/modules/auth/`). It verifies one-time codes and social provider tokens, checks passwords (hashed with `bcrypt`), and issues its own JWTs. The endpoint reference, including driver, fleet manager and admin sign-in, is in [docs/Auth.md](docs/Auth.md) (written in Bengali).
+Sign-in is handled **by this service** (`src/modules/auth/`). It verifies one-time codes and social provider tokens, checks passwords (hashed with `bcrypt`), and issues its own JWTs. The endpoint reference, including driver, operator, fleet manager and admin sign-in, is in [docs/Auth.md](docs/Auth.md) (written in Bengali).
 
-| Who | How they sign in |
-| :--- | :--- |
-| Customer | Phone or email one-time code, Google, Facebook or Apple (no password) |
-| Driver, Fleet Manager | Email and password; sign-up is confirmed with an email code |
-| Admin | Invitation by email, then email and password |
+| Who                   | How they sign in                                                                 |
+| :-------------------- | :------------------------------------------------------------------------------- |
+| Customer              | Phone or email one-time code, Google, Facebook or Apple (no password)            |
+| Driver, TVDE Operator | Email and password; sign-up is confirmed with an email code                      |
+| Fleet Manager         | Email and password; the account is created when an Operator appoints the manager |
+| Admin, Super Admin    | Invitation by email, then email and password                                     |
 
 Signing in returns a short-lived access token (15 minutes by default) and a refresh token (1 or 30 days). The refresh token is set as an `HttpOnly` cookie; mobile clients also receive it in the response body. Each refresh replaces the refresh token, and reusing an old one revokes all of that user's sessions.
 
 Protected routes need this header:
 
-| Header | Description | Example Value |
-| :--- | :--- | :--- |
+| Header          | Description                                | Example Value                       |
+| :-------------- | :----------------------------------------- | :---------------------------------- |
 | `Authorization` | Bearer access token issued by this service | `Bearer eyJhbGciOiJIUzI1NiIsInR...` |
 
 The authentication middleware (`src/middlewares/auth.ts`) verifies the token, checks that it hasn't been revoked, and reads the account's current status from the database on every request.
 
 ### Role-Based Access Control (RBAC)
-Each user has one role, which routes check with `authorize` or `requireRole`:
+
+Each user has exactly one of six roles, which routes check with `authorize` or `requireRole`:
+
 - `CUSTOMER`: Can book rides and view their own history.
 - `DRIVER`: Can accept rides, update coordinates, and manage KYC documents.
-- `FLEET_MANAGER`: Manages a fleet.
-- `ADMIN`: Has elevated access to review KYC documents, suspend users, and view global analytics. `SUPER_ADMIN` is not a separate role but an access level on an admin account.
+- `TVDE_OPERATOR`: The user behind an Operator (the licensed business). Completes Operator onboarding under `/operator/onboarding/*`.
+- `FLEET_MANAGER`: Appointed by an Operator and acting for it (see `OperatorMember`). Has no self-service signup.
+- `ADMIN`: Has elevated access to review KYC documents, suspend users, and view global analytics. An optional access label (`SUPPORT`, `REGIONAL`) narrows the scope.
+- `SUPER_ADMIN`: Everything an `ADMIN` can do (it satisfies every `ADMIN` route), plus creating other super admins and changing administrators' status.
+
+### Operators, Drivers and Vehicles
+
+These are separate entities with separate lifecycles (`prisma/schema/tvde.prisma`, `manager.prisma`, `assignments.prisma`):
+
+| Entity                      | Notes                                                                                                                                                      |
+| :-------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TvdeOperator`              | The business. Linked one-to-one to its `TVDE_OPERATOR` user. Documents are versioned per type in `TvdeOperatorDocument`.                                   |
+| `OperatorMember`            | A Fleet Manager's membership of an Operator (`PENDING`, `ACTIVE`, `SUSPENDED`, `REMOVED`). An Operator has many; a user has one live membership at a time. |
+| `Vehicle`                   | Owned by an Operator (an Operator has many). Independent of any driver.                                                                                    |
+| `DriverOperatorAssociation` | Driver ↔ Operator: request, driver consent, operator approval, `ACTIVE`, `SUSPENDED`, `TERMINATED`, history kept. A driver has one live association.       |
+| `DriverVehicleAssignment`   | Driver ↔ Vehicle with history. One `ACTIVE` vehicle per driver and one `ACTIVE` driver per vehicle, enforced by the database.                              |
+
+Roles alone are not enough for operator-scoped routes: `requireActiveFleetMember` and `requireApprovedOperator` (`src/middlewares/operator.ts`) also check membership and Operator status.
+
+### Deprecated routes (temporary aliases)
+
+Sprint 1 renamed the old "fleet manager" onboarding to **Operator** onboarding. The old routes still work, forward to the same code, and answer with `Deprecation: true` and a `Link: <new route>; rel="successor-version"` header. Remove them once clients have moved.
+
+| Deprecated route                                                                        | Use instead                      | Differences                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| :-------------------------------------------------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /auth/fleet-manager/signup`                                                       | `POST /auth/operator/signup`     | None. Creates a `TVDE_OPERATOR` (not a `FLEET_MANAGER`).                                                                                                                                                                                                                                                                                                                                                                                  |
+| `POST /auth/fleet-manager/resend-otp`                                                   | `POST /auth/operator/resend-otp` | None. A signup started on one path can be finished on the other.                                                                                                                                                                                                                                                                                                                                                                          |
+| `POST /auth/fleet-manager/verify-otp`                                                   | `POST /auth/operator/verify-otp` | `data.user.role` is now `TVDE_OPERATOR`.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `POST /auth/fleet-manager/login`                                                        | `POST /auth/operator/login`      | Still accepts Operators (flagged deprecated). It is also the login of appointed `FLEET_MANAGER` accounts, which is **not** deprecated.                                                                                                                                                                                                                                                                                                    |
+| `/fleet/onboarding/*` (`status`, `business`, `location`, `bank`, `documents`, `submit`) | `/operator/onboarding/*`         | Same auth (`TVDE_OPERATOR`). The old field names and response shape are kept: `businessName`, `legalBusinessName`, `licenseNumber`, `nifNumber`, `businessEmail`, `businessPhone`, `businessLicenseUrl`, `idProofFrontUrl`, `idProofBackUrl`, `addressProofUrl`, `activityDocumentUrl`, `representativeId`, and `profile` with `verificationStatus` (`PENDING_VERIFICATION`, `UNDER_REVIEW`, ...). Validation errors name the new fields. |
+
+The aliases are implemented in `src/modules/operator/operator.legacy.ts` and `src/middlewares/deprecated.ts`, and covered by `pnpm run test:aliases`.
+
+### Driver eligibility (one rule set)
+
+`src/modules/driver/eligibility.service.ts` is the single definition of "may this driver be offered or accept a ride right now?". It returns `{ eligible, qualified, reasons: [{ code, message }] }` with stable reason codes (`VEHICLE_NOT_APPROVED`, `OPERATOR_SUSPENDED`, `DRIVER_DOCUMENT_EXPIRED`, `DRIVER_HAS_ACTIVE_RIDE`, ...), and it is used by: switching online (`PATCH /profile/me`), nearby search, ride request dispatch, scheduled dispatch and ride acceptance. Redis only proposes candidates; the database decides. Registration, account activation, KYC approval, a vehicle record or an assignment are each necessary and none is sufficient.
+
+It checks: user active and a driver; profile not deleted/suspended/blocked; KYC approved; the five KYC documents on file, approved and not expired; an `ACTIVE` association with an `APPROVED`, not suspended Operator; an `ACTIVE` vehicle assignment (no conflicting assignments); the vehicle `APPROVED`, owned by that Operator, registration/insurance not expired, and matching the ride's vehicle type; and no ride already in progress. The Operator rules (association, Operator status and licence expiry, vehicle ownership) apply in **every** environment, `NODE_ENV=development` included. The only way to skip them is the explicit, test-only `LOCAL_TEST_BYPASS_OPERATOR_RULES=true`, which the app refuses to start with in production (and with an unset `NODE_ENV`, which counts as production); the old `REQUIRE_OPERATOR_FOR_DISPATCH` is ignored. `npm run seed:dev` creates an approved dev Operator and an eligible driver, so the ride flow works locally without the bypass.
+
+**Expiry policy** (`DOCUMENT_EXPIRY_POLICY` in the service). Mandatory: the driving licence date (the product already requires it), a missing date blocks (`DRIVER_DOCUMENT_EXPIRY_MISSING`). Optional, enforced when set: national ID, proof of address, tax ID. Not applicable: selfie. Unresolved, needs Portugal-qualified compliance review: vehicle registration/insurance dates and the Operator licence date (`OPERATOR_LICENCE_EXPIRED` when set and past; a missing date is a _warning_ in the eligibility result and blocks only with `REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH` / `REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH`; `REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH` also requires the vehicle documents themselves). Renewing a date is picked up by the next evaluation.
+
+**Going back online.** A driver is put back online after a ride only if they were online when they took it, did not switch themselves offline during it, and are still eligible. Otherwise they stay offline until they ask to go online, which runs the eligibility check again.
+
+**Scheduled rides.** If the customer still has another open ride when dispatch starts, the ride stays `SCHEDULED` and the next attempt is queued (`SCHEDULED_RIDE_BUSY_RETRY_SECONDS`, at most `SCHEDULED_RIDE_MAX_BUSY_RETRIES`). A ride is never dispatched later than `SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES` after its pickup time: when that window passes or the retries run out it is cancelled (promo code released) and the customer is notified once.
+
+Eligibility only governs _new_ dispatch: revoking it never cancels a ride in progress, and a driver whose eligibility was revoked mid-ride finishes the ride and then stays offline. Changes in standing eligibility are recorded in `driver_eligibility_history` (reason codes only, no document contents; a row is written only when the outcome changes). `GET /drivers/me/eligibility` lets a driver see their own result.
+
+Active rides are limited by the database: partial unique indexes allow one `ACCEPTED`/`DRIVER_ARRIVED`/`IN_PROGRESS`/`EMERGENCY` ride per driver and one open ride (`REQUESTED` plus those) per customer. `SCHEDULED` rides do not count until dispatched. The scheduled-ride worker only ever performs a guarded `SCHEDULED -> REQUESTED` update, so a duplicate or retried job cannot reset a ride that has moved on.
+
+See `npm run test:driver-eligibility` and `npm run test:vehicle-eligibility` (strict by default; run either with `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` for the lenient variant) and `npm run test:eligibility-config`.
 
 ---
 
 ## 🚀 Getting Started
 
 ### 1. Prerequisites
+
 Ensure you have the following installed on your machine:
+
 - **Node.js** (v18.x or higher)
 - **PostgreSQL** (v14.x or higher)
 - **RustFS** (S3-compatible object storage for KYC documents & vehicle photos; `docker compose up` starts one locally)
 
 ### 2. Environment Configuration
+
 Clone the repository and set up your local environment variables:
+
 ```bash
 cp .env.example .env
 ```
+
 Be sure to populate the `.env` file with your local `DATABASE_URL` and external storage API credentials.
 
 ### 3. Installation & Database Sync
+
 Install dependencies and align your local database with the Prisma schema:
+
 ```bash
 # Install Node modules
 npm install
@@ -143,15 +207,18 @@ npx prisma migrate deploy
 npx prisma generate
 ```
 
-*(Optional)* Seed your local database with development data: pricing rules, Lisbon surcharge zones, the `WELCOME20` promo code and test accounts (the script prints their logins):
+_(Optional)_ Seed your local database with development data: pricing rules, Lisbon surcharge zones, the `WELCOME20` promo code and test accounts (the script prints their logins):
+
 ```bash
 pnpm run seed:dev
 ```
 
 The seed only creates missing records. It never deletes or updates existing ones, so it is safe to re-run. It refuses to run when `NODE_ENV=production`. If `DATABASE_URL` points anywhere other than `localhost` or `127.0.0.1` (for example a shared Supabase database), it also refuses unless you opt in for that one run:
+
 ```bash
 ALLOW_HOSTED_DB_SEED=true pnpm run seed:dev
 ```
+
 Customers sign in with a one-time code. When `NODE_ENV` is explicitly `development`, the code for any `*@deligo.test` email or `+35191000000X` phone is `123456`, it is printed in the server console, and no email or SMS is sent to those contacts. Never run an internet-reachable server with `NODE_ENV=development`: anyone could sign in to those customer accounts.
 
 `pnpm run test:ride` runs the ride billing end-to-end test, and `pnpm run test:auth-security` runs the authentication security regression tests. Both need a local database and Redis that have been migrated and seeded.
@@ -163,12 +230,15 @@ Customers sign in with a one-time code. When `NODE_ENV` is explicitly `developme
 > ⚠️ The seeded passwords are public in this repository and include a Super Admin. Do not set `ALLOW_HOSTED_DB_SEED` in `.env`, and never seed a database that is reachable by real users.
 
 ### 4. Bootstrapping the Server
+
 Start the application in development mode with hot-reloading enabled:
+
 ```bash
 npm run dev
 ```
 
 To visualize and directly interact with your local database, launch Prisma Studio:
+
 ```bash
 npx prisma studio
 ```

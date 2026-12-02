@@ -93,7 +93,7 @@ const UserIdParamSchema = z.object({
 export type UserIdParam = z.infer<typeof UserIdParamSchema>;
 
 const PendingKycQuerySchema = z.object({
-  role: z.enum(['DRIVER', 'FLEET_MANAGER']).optional(),
+  role: z.enum(['DRIVER', 'TVDE_OPERATOR']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

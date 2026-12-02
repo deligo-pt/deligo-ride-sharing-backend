@@ -28,6 +28,11 @@ enum RideStopStatus {
   COMPLETED
 }
 
+/// Active-ride invariants live in partial unique indexes in the migration, which Prisma cannot
+/// express (see src/modules/ride/ride.constant.ts for the status sets they mirror):
+///  - a driver has at most one ride in ACCEPTED, DRIVER_ARRIVED, IN_PROGRESS or EMERGENCY;
+///  - a customer has at most one ride in REQUESTED, ACCEPTED, DRIVER_ARRIVED, IN_PROGRESS or
+///    EMERGENCY (SCHEDULED rides do not count until they are dispatched).
 model Ride {
   id              String          @id @default(uuid())
   customerId      String

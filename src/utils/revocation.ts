@@ -17,12 +17,8 @@ export function durationToSeconds(value: string): number | null {
 }
 
 export function maxAccessTokenTtlSeconds(): number {
-  const lifetimes = [durationToSeconds(config.jwt.accessExpiresIn)];
-  if (config.jwt.accessSecret !== config.jwt.secret) {
-    lifetimes.push(durationToSeconds(config.jwt.expiresIn));
-  }
-  const max = Math.max(...lifetimes.filter((n): n is number => n !== null), 0);
-  return (max || FALLBACK_TTL_SECONDS) + TTL_SLACK_SECONDS;
+  const lifetime = durationToSeconds(config.jwt.accessExpiresIn);
+  return (lifetime || FALLBACK_TTL_SECONDS) + TTL_SLACK_SECONDS;
 }
 
 export async function revokeUserAccessTokens(userId: string): Promise<void> {

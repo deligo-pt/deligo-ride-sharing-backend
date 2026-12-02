@@ -1,56 +1,56 @@
 import { Router } from 'express';
 import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
-import { FleetController } from './fleet.controller';
-import { FleetValidation } from './fleet.validation';
+import { OperatorController } from './operator.controller';
+import { OperatorValidation } from './operator.validation';
 
 const router: Router = Router();
 
 router.get(
   '/onboarding/status',
   authenticate,
-  authorize('FLEET_MANAGER'),
-  FleetController.getOnboardingStatus,
+  authorize('TVDE_OPERATOR'),
+  OperatorController.getOnboardingStatus,
 );
 
 router.patch(
   '/onboarding/business',
   authenticate,
-  authorize('FLEET_MANAGER'),
-  validateRequest(FleetValidation.businessDetails),
-  FleetController.updateBusinessDetails,
+  authorize('TVDE_OPERATOR'),
+  validateRequest(OperatorValidation.businessDetails),
+  OperatorController.updateBusinessDetails,
 );
 
 router.patch(
   '/onboarding/location',
   authenticate,
-  authorize('FLEET_MANAGER'),
-  validateRequest(FleetValidation.locationDetails),
-  FleetController.updateLocationDetails,
+  authorize('TVDE_OPERATOR'),
+  validateRequest(OperatorValidation.locationDetails),
+  OperatorController.updateLocationDetails,
 );
 
 router.patch(
   '/onboarding/bank',
   authenticate,
-  authorize('FLEET_MANAGER'),
-  validateRequest(FleetValidation.bankDetails),
-  FleetController.updateBankDetails,
+  authorize('TVDE_OPERATOR'),
+  validateRequest(OperatorValidation.bankDetails),
+  OperatorController.updateBankDetails,
 );
 
 router.patch(
   '/onboarding/documents',
   authenticate,
-  authorize('FLEET_MANAGER'),
-  validateRequest(FleetValidation.documents),
-  FleetController.updateDocuments,
+  authorize('TVDE_OPERATOR'),
+  validateRequest(OperatorValidation.documents),
+  OperatorController.updateDocuments,
 );
 
 router.post(
   '/onboarding/submit',
   authenticate,
-  authorize('FLEET_MANAGER'),
-  validateRequest(FleetValidation.submit),
-  FleetController.submitOnboarding,
+  authorize('TVDE_OPERATOR'),
+  validateRequest(OperatorValidation.submit),
+  OperatorController.submitOnboarding,
 );
 
-export const fleetRouter = router;
+export const operatorRouter = router;

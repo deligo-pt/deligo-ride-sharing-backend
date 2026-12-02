@@ -1,6 +1,7 @@
 export const ALLOWED_UPLOAD_FOLDERS = [
   'kyc-documents',
   'vehicle-photos',
+  'vehicle-documents',
   'avatars',
   'fleet-documents',
   'support-attachments',

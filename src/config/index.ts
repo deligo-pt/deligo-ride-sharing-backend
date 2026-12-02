@@ -43,9 +43,23 @@ export const config = {
     embedded: env.ENABLE_WORKER,
   },
 
+  /** Driver eligibility policy. Strict unless a local test explicitly opts out (see env.ts). */
+  dispatch: {
+    requireApprovedOperator: env.LOCAL_TEST_BYPASS_OPERATOR_RULES !== true,
+    requireVehicleDocuments: env.REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH ?? false,
+    requireVehicleDocumentExpiry: env.REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH ?? false,
+    requireOperatorLicenceExpiry: env.REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH ?? false,
+  },
+
+  scheduledRides: {
+    dispatchGraceMs: env.SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES * 60_000,
+    busyRetryDelayMs: env.SCHEDULED_RIDE_BUSY_RETRY_SECONDS * 1_000,
+    maxBusyRetries: env.SCHEDULED_RIDE_MAX_BUSY_RETRIES,
+  },
+
   jwt: {
-    secret: env.JWT_SECRET,
-    expiresIn: env.JWT_EXPIRES_IN,
+    // Access tokens are signed and verified with this one secret only. JWT_SECRET is a development
+    // convenience fallback for it; it is never accepted as a second verification key.
     accessSecret: env.JWT_ACCESS_SECRET || env.JWT_SECRET,
     accessExpiresIn: env.JWT_ACCESS_EXPIRES_IN,
     refreshSecret: env.JWT_REFRESH_SECRET,

@@ -26,7 +26,13 @@
     "test:rustfs": "ts-node scripts/test-rustfs.ts",
     "test:ride": "ts-node scripts/test-ride-billing.ts",
     "test:auth-security": "ts-node scripts/test-auth-security.ts",
+    "test:auth-hardening": "ts-node scripts/test-auth-hardening.ts",
     "test:e2e": "ts-node scripts/test-auth-e2e.ts",
+    "test:aliases": "ts-node scripts/test-legacy-aliases.ts",
+    "test:driver-eligibility": "ts-node scripts/test-driver-eligibility.ts",
+    "test:eligibility-config": "ts-node scripts/test-eligibility-config.ts",
+    "test:vehicle-eligibility": "ts-node scripts/test-vehicle-eligibility.ts",
+    "preview:fleet-managers": "ts-node scripts/preview-fleet-manager-mapping.ts",
     "test:all": "npm run test:rustfs && npm run test:admin && npm run test:driver && npm run test:google && npm run test:social && npm run test:e2e",
     "test": "npm run test:all"
   },

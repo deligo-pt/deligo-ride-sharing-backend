@@ -30,6 +30,12 @@ if (problems.length > 0) {
 process.env.BULKGATE_APPLICATION_ID = 'local-test-placeholder';
 process.env.BULKGATE_APPLICATION_TOKEN = 'local-test-placeholder';
 
+// A developer's .env may hold real SMTP credentials. Blanking them (dotenv never overrides a
+// variable that is already set) keeps every test off the real mail server: e-mail then takes the
+// development fallback, which only logs. Tests that need a configured mailer set it themselves.
+process.env.SMTP_USER = '';
+process.env.SMTP_PASS = '';
+
 // Keep the run offline and deterministic: routing falls back to straight-line distance,
 // and any outgoing POST (the BulkGate SMS API) is counted and blocked.
 export const network = { blockedPosts: 0 };

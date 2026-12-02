@@ -1,0 +1,105 @@
+enum DriverOperatorAssociationStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+  TERMINATED
+}
+
+enum AssociationInitiator {
+  DRIVER
+  OPERATOR
+}
+
+enum DriverVehicleAssignmentStatus {
+  PENDING
+  ACTIVE
+  TERMINATED
+}
+
+/// The relationship between a Driver and an Operator, with its own lifecycle:
+/// request (by either side) -> consent of the other side -> ACTIVE -> SUSPENDED / TERMINATED.
+/// It becomes ACTIVE only when both driverConsentAt and operatorApprovedAt are set. Closed rows
+/// (REJECTED, TERMINATED) are kept as history.
+///
+/// Invariants enforced by partial unique indexes in the migration, which Prisma cannot express:
+///  - a Driver has at most one ACTIVE or SUSPENDED association at a time;
+///  - a Driver has at most one PENDING request per Operator.
+model DriverOperatorAssociation {
+  id String @id @default(uuid())
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  tvdeOperatorId  String
+  tvdeOperator    TvdeOperator  @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
+
+  status      DriverOperatorAssociationStatus @default(PENDING)
+  initiatedBy AssociationInitiator
+
+  requestedById String?
+  requestedBy   User?    @relation("AssociationRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedAt   DateTime @default(now())
+
+  driverConsentAt     DateTime?
+  operatorApprovedAt  DateTime?
+  operatorApprovedById String?
+  operatorApprovedBy  User?     @relation("AssociationApprover", fields: [operatorApprovedById], references: [id], onDelete: SetNull)
+
+  activatedAt      DateTime?
+  suspendedAt      DateTime?
+  suspendedById    String?
+  suspendedBy      User?     @relation("AssociationSuspender", fields: [suspendedById], references: [id], onDelete: SetNull)
+  suspensionReason String?
+
+  rejectedAt      DateTime?
+  rejectionReason String?
+
+  terminatedAt      DateTime?
+  terminatedById    String?
+  terminatedBy      User?     @relation("AssociationTerminator", fields: [terminatedById], references: [id], onDelete: SetNull)
+  terminationReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([driverProfileId, status])
+  @@index([tvdeOperatorId, status])
+  @@map("driver_operator_associations")
+}
+
+/// Which Driver drives which Vehicle, with history. A Vehicle and a Driver outlive their
+/// assignments, and TERMINATED rows are kept.
+///
+/// Invariants enforced by partial unique indexes in the migration, which Prisma cannot express:
+///  - a Driver has at most one ACTIVE assignment;
+///  - a Vehicle has at most one ACTIVE assignment (one Driver at a time).
+/// The service layer additionally requires the Driver's ACTIVE association and the Vehicle to
+/// belong to the same Operator.
+model DriverVehicleAssignment {
+  id String @id @default(uuid())
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  vehicleId       String
+  vehicle         Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  status DriverVehicleAssignmentStatus @default(PENDING)
+
+  assignedById String?
+  assignedBy   User?    @relation("AssignmentAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  assignedAt   DateTime @default(now())
+
+  activatedAt DateTime?
+
+  terminatedAt      DateTime?
+  terminatedById    String?
+  terminatedBy      User?     @relation("AssignmentTerminator", fields: [terminatedById], references: [id], onDelete: SetNull)
+  terminationReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([driverProfileId, status])
+  @@index([vehicleId, status])
+  @@map("driver_vehicle_assignments")
+}

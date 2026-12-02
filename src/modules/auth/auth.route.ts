@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import { authenticate, optionalAuthenticate, requireRole } from '../../middlewares/auth';
-import { authRateLimiter, passwordResetVerifyRateLimiter } from '../../middlewares/rateLimiter';
+import { deprecatedRoute } from '../../middlewares/deprecated';
+import {
+  accountSecurityRateLimiter,
+  authRateLimiter,
+  passwordResetVerifyRateLimiter,
+  refreshRateLimiter,
+} from '../../middlewares/rateLimiter';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { AuthController } from './auth.controller';
 import { AuthValidation } from './auth.validation';
@@ -50,6 +56,7 @@ router.post(
 );
 router.post(
   '/refresh-token',
+  refreshRateLimiter,
   validateRequest(AuthValidation.refreshToken),
   AuthController.refreshToken,
 );
@@ -61,6 +68,28 @@ router.post(
   optionalAuthenticate,
   validateRequest(AuthValidation.logout),
   AuthController.logout,
+);
+
+// SESSION AND PASSWORD MANAGEMENT (any signed-in role)
+
+router.get('/sessions', authenticate, AuthController.listSessions);
+
+router.delete(
+  '/sessions/:sessionId',
+  authenticate,
+  accountSecurityRateLimiter,
+  validateRequest(AuthValidation.sessionIdParam),
+  AuthController.revokeSession,
+);
+
+router.post('/logout-all', authenticate, accountSecurityRateLimiter, AuthController.logoutAll);
+
+router.post(
+  '/change-password',
+  authenticate,
+  accountSecurityRateLimiter,
+  validateRequest(AuthValidation.changePassword),
+  AuthController.changePassword,
 );
 
 // DRIVER ENDPOINTS
@@ -93,63 +122,116 @@ router.post(
   AuthController.driverLogin,
 );
 
-// router.post(
-//   '/driver/forget-password',
-//   authRateLimiter,
-//   validateRequest(AuthValidation.ForgetPassword),
-//   AuthController.requestPasswordResetOtp,
-// );
+router.post(
+  '/driver/forget-password',
+  authRateLimiter,
+  validateRequest(AuthValidation.ForgetPassword),
+  AuthController.requestDriverPasswordReset,
+);
 
-// router.post(
-//   '/driver/reset-password',
-//   authRateLimiter,
-//   validateRequest(AuthValidation.resetPassword),
-//   AuthController.resetPassword,
-// );
+router.post(
+  '/driver/reset-password',
+  passwordResetVerifyRateLimiter,
+  validateRequest(AuthValidation.resetPassword),
+  AuthController.resetDriverPassword,
+);
 
-// FLEET MANAGER ENDPOINTS
+// OPERATOR ENDPOINTS (a TVDE_OPERATOR signs up, then completes onboarding under /operator)
+
+router.post(
+  '/operator/signup',
+  authRateLimiter,
+  validateRequest(AuthValidation.emailOnlySignup),
+  AuthController.operatorInitiateSignup,
+);
+
+router.post(
+  '/operator/resend-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.resendOtp),
+  AuthController.operatorResendOtp,
+);
+
+router.post(
+  '/operator/verify-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.verifyOtp),
+  AuthController.operatorVerifyOtp,
+);
+
+router.post(
+  '/operator/login',
+  authRateLimiter,
+  validateRequest(AuthValidation.login),
+  AuthController.operatorLogin,
+);
+
+// DEPRECATED aliases: "fleet manager" signup was Operator signup. Same controllers, rate limiter and
+// validation as the /operator/* routes above; only the Deprecation header is added.
+const operatorAlias = (name: string): ReturnType<typeof deprecatedRoute> =>
+  deprecatedRoute(`/api/v1/auth/operator/${name}`);
 
 router.post(
   '/fleet-manager/signup',
+  operatorAlias('signup'),
   authRateLimiter,
   validateRequest(AuthValidation.emailOnlySignup),
-  AuthController.fleetInitiateSignup,
+  AuthController.operatorInitiateSignup,
 );
 
 router.post(
   '/fleet-manager/resend-otp',
+  operatorAlias('resend-otp'),
   authRateLimiter,
   validateRequest(AuthValidation.resendOtp),
-  AuthController.fleetResendOtp,
+  AuthController.operatorResendOtp,
 );
 
 router.post(
   '/fleet-manager/verify-otp',
+  operatorAlias('verify-otp'),
   authRateLimiter,
   validateRequest(AuthValidation.verifyOtp),
-  AuthController.fleetVerifyOtp,
+  AuthController.operatorVerifyOtp,
 );
+
+// FLEET MANAGER ENDPOINTS (accounts are created when an Operator appoints the manager)
+// The login also accepts Operators for now (deprecated, answered with a Deprecation header).
 
 router.post(
   '/fleet-manager/login',
   authRateLimiter,
   validateRequest(AuthValidation.login),
-  AuthController.fleetLogin,
+  AuthController.fleetManagerLogin,
 );
 
-// router.post(
-//   '/fleet-manager/forget-password',
-//   authRateLimiter,
-//   validateRequest(AuthValidation.ForgetPassword),
-//   AuthController.requestPasswordResetOtp,
-// );
+router.post(
+  '/fleet-manager/forget-password',
+  authRateLimiter,
+  validateRequest(AuthValidation.ForgetPassword),
+  AuthController.requestFleetManagerPasswordReset,
+);
 
-// router.post(
-//   '/fleet-manager/reset-password',
-//   authRateLimiter,
-//   validateRequest(AuthValidation.resetPassword),
-//   AuthController.resetPassword,
-// );
+router.post(
+  '/fleet-manager/reset-password',
+  passwordResetVerifyRateLimiter,
+  validateRequest(AuthValidation.resetPassword),
+  AuthController.resetFleetManagerPassword,
+);
+
+router.post(
+  '/operator/forget-password',
+  authRateLimiter,
+  validateRequest(AuthValidation.ForgetPassword),
+  AuthController.requestOperatorPasswordReset,
+);
+
+router.post(
+  '/operator/reset-password',
+  passwordResetVerifyRateLimiter,
+  validateRequest(AuthValidation.resetPassword),
+  AuthController.resetOperatorPassword,
+);
 
 // ADMIN ENDPOINTS
 
@@ -187,14 +269,14 @@ router.post(
   '/admin/forget-password',
   authRateLimiter,
   validateRequest(AuthValidation.ForgetPassword),
-  AuthController.requestPasswordResetOtp,
+  AuthController.requestAdminPasswordReset,
 );
 
 router.post(
   '/admin/reset-password',
   passwordResetVerifyRateLimiter,
   validateRequest(AuthValidation.resetPassword),
-  AuthController.resetPassword,
+  AuthController.resetAdminPassword,
 );
 
 export const authRouter = router;

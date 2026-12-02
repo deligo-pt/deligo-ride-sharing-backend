@@ -30,7 +30,7 @@ import { AuthService, googleAuthClient } from '../src/modules/auth/auth.service'
 import { verifyAccessToken } from '../src/middlewares/auth';
 import { ContactService } from '../src/modules/profile/contact.service';
 import { RideService } from '../src/modules/ride/ride.service';
-import { FleetService } from '../src/modules/fleet/fleet.service';
+import { OperatorService } from '../src/modules/operator/operator.service';
 import { sendBulkGateSms } from '../src/utils/bulkgate';
 import { sendEmail, emailService } from '../src/utils/email.service';
 
@@ -132,9 +132,9 @@ const signIn = async (contact: Contact): Promise<any> => {
   return data;
 };
 
-/** Driver and fleet codes are random, so replace the stored hash with a known one. */
+/** Driver and operator codes are random, so replace the stored hash with a known one. */
 const startSignup = async (
-  kind: 'driver' | 'fleet-manager',
+  kind: 'driver' | 'operator',
   email: string,
 ): Promise<{ authSessionId: string; email: string }> => {
   const data = ok(
@@ -149,7 +149,7 @@ const startSignup = async (
 };
 
 const verifySignup = (
-  kind: 'driver' | 'fleet-manager',
+  kind: 'driver' | 'operator',
   session: { authSessionId: string; email: string },
   otp = GOOD_OTP,
 ): Promise<ApiResult> => post(`/auth/${kind}/verify-otp`, { ...session, otp });
@@ -497,13 +497,15 @@ async function preRegistrationTests(): Promise<void> {
 
 // ---------------------------------------------------------------------------- H3, H4
 
-const cookieValue = (result: ApiResult): string => {
-  const cookie = result.setCookies.find((c) => c.startsWith('refreshToken='));
-  assert.ok(cookie, 'no refreshToken cookie was set');
+/** The refresh cookie of one portal. The pre-portal `refreshToken` cookie is only ever cleared. */
+const cookieValue = (result: ApiResult, portal = 'customer'): string => {
+  const name = `rt_${portal}=`;
+  const cookie = result.setCookies.find((c) => c.startsWith(name));
+  assert.ok(cookie, `no ${name} cookie was set`);
   for (const attribute of [/;\s*HttpOnly/i, /;\s*Path=\/api\/v1\/auth/i, /;\s*SameSite=Lax/i]) {
     assert.match(cookie, attribute);
   }
-  return decodeURIComponent(cookie.slice('refreshToken='.length).split(';')[0]);
+  return decodeURIComponent(cookie.slice(name.length).split(';')[0]);
 };
 
 async function cookieTests(): Promise<void> {
@@ -559,7 +561,7 @@ async function cookieTests(): Promise<void> {
     for (const [label, options] of attempts) {
       const result = await call('POST', '/auth/refresh-token', {
         ...options,
-        headers: { ...options?.headers, cookie: `refreshToken=${cookie}` },
+        headers: { ...options?.headers, cookie: `rt_customer=${cookie}` },
       });
       expectStatus(result, 200, label);
       assert.ok(!('refreshToken' in result.body.data.tokens), `${label}: token in JSON`);
@@ -661,7 +663,7 @@ async function revocationReasonTests(): Promise<void> {
           : {
               body: {},
               platform: null,
-              headers: { cookie: `refreshToken=${next.refreshToken}` },
+              headers: { cookie: `rt_customer=${next.refreshToken}` },
             }),
       });
       ok(result, 'logout');
@@ -808,7 +810,7 @@ async function accountStatusTests(): Promise<void> {
 
   for (const [kind, route] of [
     ['driver', '/kyc/status'],
-    ['fleet-manager', '/fleet/onboarding/status'],
+    ['operator', '/operator/onboarding/status'],
   ] as const) {
     await test(`a pending ${kind} can still onboard, until suspended`, async () => {
       const data = ok(
@@ -1365,7 +1367,7 @@ async function otpAttemptTests(): Promise<void> {
 
   for (const [kind, flow] of [
     ['driver', 'DRIVER'],
-    ['fleet-manager', 'FLEET'],
+    ['operator', 'OPERATOR'],
   ] as const) {
     const signupBurst = async (
       codes: string[],
@@ -1414,20 +1416,13 @@ async function otpAttemptTests(): Promise<void> {
     expectStatus(await verifyOtp(authSessionId, { email }, BAD_OTP), 429, 'guess 5');
   });
 
-  await test('resend cannot bring back a session that ended while it was running', async () => {
+  await test('resend cannot bring back a session that has ended', async () => {
     const { authSessionId } = await newSession();
     await skipResendCooldown(authSessionId);
-    const originalTtl = redis.ttl.bind(redis);
-    // The session disappears (used or locked) between resend reading it and writing it back.
-    redis.ttl = async (key: string) => {
-      await redis.del(key);
-      return originalTtl(key);
-    };
-    try {
-      expectStatus(await post('/auth/customer/resend-otp', { authSessionId }), 404, 'resend');
-    } finally {
-      redis.ttl = originalTtl;
-    }
+    // The cooldown, the resend count and the write are one atomic step in Redis, so the session
+    // cannot vanish half-way through; one that is already gone stays gone.
+    await redis.del(`auth:session:${authSessionId}`);
+    expectStatus(await post('/auth/customer/resend-otp', { authSessionId }), 404, 'resend');
     assert.equal(await redis.exists(`auth:session:${authSessionId}`), 0);
   });
 
@@ -1559,11 +1554,11 @@ async function flowTests(): Promise<void> {
     assert.equal(result.body.code, 'OTP_FLOW_MISMATCH', label);
   };
 
-  await test('a customer session is refused by driver and fleet verification', async () => {
+  await test('a customer session is refused by driver and operator verification', async () => {
     const email = newEmail('flow-customer');
     const session = { authSessionId: await requestOtp({ email }), email };
     mismatch(await verifySignup('driver', session), 'driver verify');
-    mismatch(await verifySignup('fleet-manager', session), 'fleet verify');
+    mismatch(await verifySignup('operator', session), 'operator verify');
     assert.equal(await prisma.user.count({ where: { email } }), 0);
 
     const data = ok(await verifyOtp(session.authSessionId, { email }), 'customer verify');
@@ -1574,8 +1569,8 @@ async function flowTests(): Promise<void> {
   });
 
   for (const [kind, other, role] of [
-    ['driver', 'fleet-manager', 'DRIVER'],
-    ['fleet-manager', 'driver', 'FLEET_MANAGER'],
+    ['driver', 'operator', 'DRIVER'],
+    ['operator', 'driver', 'TVDE_OPERATOR'],
   ] as const) {
     await test(`a ${kind} session is refused by customer and ${other} verification`, async () => {
       const session = await startSignup(kind, newEmail(`flow-${kind}`));
@@ -1588,7 +1583,7 @@ async function flowTests(): Promise<void> {
       const profiles =
         role === 'DRIVER'
           ? await prisma.driverProfile.count({ where: { userId: data.user.id } })
-          : await prisma.fleetManagerProfile.count({ where: { userId: data.user.id } });
+          : await prisma.tvdeOperator.count({ where: { userId: data.user.id } });
       assert.equal(profiles, 1);
     });
   }
@@ -1606,8 +1601,8 @@ async function flowTests(): Promise<void> {
       'driver on customer',
     );
     mismatch(
-      await post('/auth/fleet-manager/resend-otp', { authSessionId: driverSession.authSessionId }),
-      'driver on fleet',
+      await post('/auth/operator/resend-otp', { authSessionId: driverSession.authSessionId }),
+      'driver on operator',
     );
   });
 
@@ -1746,7 +1741,7 @@ async function otpErrorTests(): Promise<void> {
     const resetSessionId = crypto.randomUUID();
     await redis.set(
       `pwd_reset:session:${resetSessionId}`,
-      JSON.stringify({ userId: customer.id, otpHash: sha256(GOOD_OTP) }),
+      JSON.stringify({ userId: customer.id, otpHash: sha256(GOOD_OTP), scope: 'ADMIN' }),
       'EX',
       60,
     );
@@ -1816,7 +1811,24 @@ const TERMINATED = /Password reset session terminated/;
 
 type StaffRole = 'ADMIN' | 'DRIVER' | 'FLEET_MANAGER';
 
-const newStaff = async (role: StaffRole): Promise<{ id: string; email: string }> => {
+/** Each role resets on its own route family; a reset session only works on the family that made it. */
+const RESET_SCOPE: Record<StaffRole, 'ADMIN' | 'DRIVER' | 'FLEET_MANAGER'> = {
+  ADMIN: 'ADMIN',
+  DRIVER: 'DRIVER',
+  FLEET_MANAGER: 'FLEET_MANAGER',
+};
+const RESET_ROUTES: Record<StaffRole, string> = {
+  ADMIN: '/auth/admin/reset-password',
+  DRIVER: '/auth/driver/reset-password',
+  FLEET_MANAGER: '/auth/fleet-manager/reset-password',
+};
+const scopeByEmail = new Map<string, StaffRole>();
+const scopeBySession = new Map<string, StaffRole>();
+const INITIAL_PASSWORD_HASH = '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBPj4J/HS.iK8.';
+
+const newStaff = async (
+  role: StaffRole,
+): Promise<{ id: string; email: string; role: StaffRole }> => {
   const email = newEmail(`reset-${role.toLowerCase()}`);
   const user = await prisma.user.create({
     data: {
@@ -1825,16 +1837,31 @@ const newStaff = async (role: StaffRole): Promise<{ id: string; email: string }>
       status: 'ACTIVE',
       isEmailVerified: true,
       referralCode: `T${RUN}${++emailCounter}`,
+      // A reset replaces an existing password: an account without one has nothing to recover.
+      account: {
+        create: {
+          provider: 'CREDENTIALS',
+          providerAccountId: crypto.randomUUID(),
+          email,
+          passwordHash: INITIAL_PASSWORD_HASH,
+        },
+      },
     },
   });
   createdUserIds.add(user.id);
-  return { id: user.id, email };
+  scopeByEmail.set(email, role);
+  return { id: user.id, email, role };
 };
 
 /** The real request, with the random code's hash then replaced by a known one. */
 const startReset = async (email: string): Promise<string> => {
   await resetOtpLimits(email);
-  const { resetSessionId } = await AuthService.requestPasswordResetOtp({ email });
+  const role = scopeByEmail.get(email) ?? 'ADMIN';
+  const { resetSessionId } = await AuthService.requestPasswordResetOtp(
+    { email },
+    RESET_SCOPE[role],
+  );
+  scopeBySession.set(resetSessionId, role);
   const key = `pwd_reset:session:${resetSessionId}`;
   const stored = await redis.get(key);
   assert.ok(stored, 'no reset session was created');
@@ -1856,12 +1883,17 @@ const resetBurst = (
   codes: string[],
 ): Promise<PromiseSettledResult<unknown>[]> =>
   Promise.allSettled(
-    codes.map((otp) => AuthService.resetPassword({ resetSessionId, otp, password: NEW_PASSWORD })),
+    codes.map((otp) =>
+      AuthService.resetPassword(
+        { resetSessionId, otp, password: NEW_PASSWORD },
+        RESET_SCOPE[scopeBySession.get(resetSessionId) ?? 'ADMIN'],
+      ),
+    ),
   );
 
 /** One reset attempt over HTTP from a chosen address, keeping the rate limit counters. */
 const resetFrom = (ip: string, resetSessionId: string, otp = BAD_OTP): Promise<ApiResult> =>
-  call('POST', RESET_ROUTE, {
+  call('POST', RESET_ROUTES[scopeBySession.get(resetSessionId) ?? 'ADMIN'], {
     body: { resetSessionId, otp, password: NEW_PASSWORD },
     keepRateLimits: true,
     platform: null,
@@ -1887,7 +1919,11 @@ async function passwordResetTests(): Promise<void> {
       // The right code, once the guesses are used up.
       const [late] = await resetBurst(resetSessionId, [GOOD_OTP]);
       assert.match(messagesOf([late])[0], TERMINATED);
-      assert.equal(await passwordHashOf(staff.id), null, 'the password was changed');
+      assert.equal(
+        await passwordHashOf(staff.id),
+        INITIAL_PASSWORD_HASH,
+        'the password was changed',
+      );
     });
   }
 
@@ -1898,7 +1934,7 @@ async function passwordResetTests(): Promise<void> {
     codes[79] = GOOD_OTP;
     const results = await resetBurst(resetSessionId, codes);
     assert.ok(!messagesOf(results).includes('SUCCESS'), 'the late correct guess was accepted');
-    assert.equal(await passwordHashOf(staff.id), null);
+    assert.equal(await passwordHashOf(staff.id), INITIAL_PASSWORD_HASH);
   });
 
   await test('5 parallel correct reset codes: the code is used exactly once', async () => {
@@ -1936,7 +1972,7 @@ async function passwordResetTests(): Promise<void> {
     const limited = results.filter((r) => LIMITED.test(r.body.message ?? '')).length;
     assert.equal(limited, 90, 'the per-session limit should let only 10 through');
     assert.ok(results.every((r) => r.status === 400 || r.status === 429));
-    assert.equal(await passwordHashOf(staff.id), null);
+    assert.equal(await passwordHashOf(staff.id), INITIAL_PASSWORD_HASH);
   });
 
   await test('one reset session is limited to 10 requests, whatever the address', async () => {
@@ -1952,29 +1988,38 @@ async function passwordResetTests(): Promise<void> {
     assert.match(blocked.body.message ?? '', LIMITED);
   });
 
-  await test('new reset sessions do not give one account a new request allowance', async () => {
+  await test('one address gets 10 reset attempts per account, and cannot lock the owner out', async () => {
     const victim = await newStaff('ADMIN');
     const bystander = await newStaff('ADMIN');
     await clearRateLimits();
-    let address = 0;
-    const guess = (resetSessionId: string, otp?: string): Promise<ApiResult> =>
-      resetFrom(`203.0.113.${++address}`, resetSessionId, otp);
+    const attacker = '203.0.113.9';
 
-    // Ten requests spread so that no session or address reaches a limit of its own.
+    // Ten requests from one address, spread over sessions so that no session limit is reached.
     let resetSessionId = '';
     for (const guesses of [4, 4, 2]) {
       resetSessionId = await startReset(victim.email);
-      for (let i = 0; i < guesses; i++) expectStatus(await guess(resetSessionId), 400, 'guess');
+      for (let i = 0; i < guesses; i++) {
+        expectStatus(await resetFrom(attacker, resetSessionId), 400, 'guess');
+      }
     }
 
-    const blocked = await guess(resetSessionId, GOOD_OTP);
-    expectStatus(blocked, 429, '11th request for this account');
+    const blocked = await resetFrom(attacker, resetSessionId, GOOD_OTP);
+    expectStatus(blocked, 429, '11th request from this address for this account');
     assert.match(blocked.body.message ?? '', LIMITED);
-    const fresh = await guess(await startReset(victim.email), GOOD_OTP);
-    assert.match(fresh.body.message ?? '', LIMITED, 'a new session got through');
-    assert.equal(await passwordHashOf(victim.id), null);
+    const fresh = await resetFrom(attacker, await startReset(victim.email), GOOD_OTP);
+    assert.match(fresh.body.message ?? '', LIMITED, 'a new session got this address through');
+    assert.equal(await passwordHashOf(victim.id), INITIAL_PASSWORD_HASH);
 
-    expectStatus(await guess(await startReset(bystander.email)), 400, 'another account');
+    // The attacker spent only their own allowance: the owner, elsewhere, can still reset.
+    const owner = await resetFrom('198.51.100.77', await startReset(victim.email), GOOD_OTP);
+    expectStatus(owner, 200, 'the account owner from another address');
+    assert.notEqual(await passwordHashOf(victim.id), INITIAL_PASSWORD_HASH);
+
+    expectStatus(
+      await resetFrom(attacker, await startReset(bystander.email)),
+      400,
+      'another account from the same address',
+    );
   });
 
   await test('one address is limited to 20 reset requests across sessions', async () => {
@@ -2014,11 +2059,8 @@ async function passwordResetTests(): Promise<void> {
         () => RideService.acceptRide(nobody, nobody),
         'Driver profile not found for this user. Complete driver onboarding first.',
       ],
-      [() => FleetService.getOnboardingStatus(nobody), 'Fleet manager profile not found'],
-      [
-        () => FleetService.updateBankDetails(nobody, {} as never),
-        'Fleet manager profile not found',
-      ],
+      [() => OperatorService.getOnboardingStatus(nobody), 'Operator profile not found'],
+      [() => OperatorService.updateBankDetails(nobody, {} as never), 'Operator profile not found'],
     ] as const) {
       await assert.rejects(work, { message, statusCode: 404 });
     }
@@ -2831,6 +2873,9 @@ async function cleanup(): Promise<void> {
       await prisma.ride.deleteMany({ where: { customerId: user.customerProfile.id } });
     }
     await prisma.emergencyAlert.deleteMany({ where: { initiatorId: user.id } });
+    // An Operator restricts deletion of its user (it owns vehicles), so it goes first.
+    await prisma.tvdeOperatorDocument.deleteMany({ where: { operator: { userId: user.id } } });
+    await prisma.tvdeOperator.deleteMany({ where: { userId: user.id } });
     await prisma.user.delete({ where: { id: user.id } });
   }
   await clearRateLimits();

@@ -49,11 +49,8 @@ export const seedSuperAdmin = async (
     const status = await prisma.$transaction(async (tx) => {
       const existingSuperAdmin = await tx.user.findFirst({
         where: {
-          role: 'ADMIN',
+          role: 'SUPER_ADMIN',
           isDeleted: false,
-          adminProfile: {
-            is: { accessLabel: 'SUPER_ADMIN' },
-          },
         },
         select: { id: true },
       });
@@ -86,7 +83,7 @@ export const seedSuperAdmin = async (
           phone,
           firstName,
           lastName,
-          role: 'ADMIN',
+          role: 'SUPER_ADMIN',
           status: 'ACTIVE',
           isEmailVerified: true,
           isDeleted: false,
@@ -98,7 +95,7 @@ export const seedSuperAdmin = async (
       await tx.adminProfile.create({
         data: {
           userId: user.id,
-          accessLabel: 'SUPER_ADMIN',
+          accessLabel: null,
         },
       });
 

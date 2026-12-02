@@ -3,10 +3,10 @@ import bcrypt from 'bcrypt';
 import {
   Prisma,
   PrismaClient,
-  AccessLabel,
   DiscountType,
   DocumentStatus,
-  FleetVerificationStatus,
+  OperatorDocumentType,
+  OperatorStatus,
   KycStatus,
   User,
   UserRole,
@@ -80,10 +80,6 @@ const KYC_DOCUMENT_FIELDS = {
   drivingLicenseExpiresAt: DOCUMENT_EXPIRY,
   nationalIdUrl: SAMPLE_DOCUMENT_URL,
   nationalIdExpiresAt: DOCUMENT_EXPIRY,
-  vehicleRegistrationUrl: SAMPLE_DOCUMENT_URL,
-  vehicleRegistrationExpiresAt: DOCUMENT_EXPIRY,
-  vehicleInsuranceUrl: SAMPLE_DOCUMENT_URL,
-  vehicleInsuranceExpiresAt: DOCUMENT_EXPIRY,
   driverSelfieUrl: SAMPLE_SELFIE_URL,
   proofOfAddressUrl: SAMPLE_DOCUMENT_URL,
   proofOfAddressExpiresAt: DOCUMENT_EXPIRY,
@@ -145,7 +141,7 @@ const SUPER_ADMIN: SeedAccount = {
   referralCode: 'DEV-SADMIN',
   firstName: 'Super',
   lastName: 'Admin',
-  role: UserRole.ADMIN,
+  role: UserRole.SUPER_ADMIN,
   status: UserStatus.ACTIVE,
 };
 
@@ -160,14 +156,27 @@ const PENDING_DRIVER: SeedAccount = {
   status: UserStatus.PENDING_VERIFICATION,
 };
 
-const PENDING_FLEET: SeedAccount = {
+// The email predates Operators (it was a "fleet manager" onboarding for a business); it is kept so
+// that re-running the seed after the Sprint 1 migration finds the same, converted, account.
+const APPROVED_OPERATOR: SeedAccount = {
+  email: 'operator.approved@deligo.test',
+  password: 'Operator@123',
+  phone: '+15550009005',
+  referralCode: 'DEV-OPAPPR',
+  firstName: 'Approved',
+  lastName: 'Operator',
+  role: UserRole.TVDE_OPERATOR,
+  status: UserStatus.ACTIVE,
+};
+
+const PENDING_OPERATOR: SeedAccount = {
   email: 'fleet.pending@deligo.test',
   password: 'Fleet@123',
   phone: '+15550009003',
   referralCode: 'DEV-FLTPND',
   firstName: 'Pending',
-  lastName: 'FleetManager',
-  role: UserRole.FLEET_MANAGER,
+  lastName: 'Operator',
+  role: UserRole.TVDE_OPERATOR,
   status: UserStatus.PENDING_VERIFICATION,
 };
 
@@ -362,7 +371,7 @@ const seedAccounts = async (): Promise<void> => {
     await tx.adminProfile.upsert({
       where: { userId: user.id },
       update: {},
-      create: { userId: user.id, accessLabel: AccessLabel.SUPER_ADMIN, assignedRegion: 'Global' },
+      create: { userId: user.id, accessLabel: null, assignedRegion: 'Global' },
     });
   });
 
@@ -389,30 +398,71 @@ const seedAccounts = async (): Promise<void> => {
     });
   });
 
-  await seedAccount(PENDING_FLEET, async (tx, user) => {
-    await tx.fleetManagerProfile.upsert({
+  await seedAccount(PENDING_OPERATOR, async (tx, user) => {
+    const operator = await tx.tvdeOperator.upsert({
       where: { userId: user.id },
       update: {},
       create: {
         userId: user.id,
-        businessName: 'Deligo Urban Fleet Solutions',
-        legalBusinessName: 'Deligo Urban Fleet Solutions Lda',
-        licenseNumber: 'FLT-DEV-888888',
-        nifNumber: 'NIF-DEV-777777',
-        businessEmail: PENDING_FLEET.email,
-        businessPhone: '+15550005555',
-        verificationStatus: FleetVerificationStatus.UNDER_REVIEW,
+        tradingName: 'Deligo Urban Fleet Solutions',
+        legalCompanyName: 'Deligo Urban Fleet Solutions Lda',
+        imtLicenceNumber: 'FLT-DEV-888888',
+        nif: 'NIF-DEV-777777',
+        contactEmail: PENDING_OPERATOR.email,
+        contactPhone: '+15550005555',
+        status: OperatorStatus.UNDER_REVIEW,
         submittedAt: new Date(),
-        businessLicenseUrl: SAMPLE_DOCUMENT_URL,
-        idProofFrontUrl: SAMPLE_DOCUMENT_URL,
-        addressProofUrl: SAMPLE_DOCUMENT_URL,
-        activityDocumentUrl: SAMPLE_DOCUMENT_URL,
-        ibanProofUrl: SAMPLE_DOCUMENT_URL,
+      },
+    });
+
+    for (const type of [
+      OperatorDocumentType.IMT_LICENCE_CERTIFICATE,
+      OperatorDocumentType.REPRESENTATIVE_ID_FRONT,
+      OperatorDocumentType.PROOF_OF_REGISTERED_ADDRESS,
+      OperatorDocumentType.COMPANY_REGISTRATION_CERTIFICATE,
+      OperatorDocumentType.IBAN_PROOF,
+    ]) {
+      await tx.tvdeOperatorDocument.upsert({
+        where: { operatorId_type_version: { operatorId: operator.id, type, version: 1 } },
+        update: {},
+        create: {
+          operatorId: operator.id,
+          type,
+          fileUrl: SAMPLE_DOCUMENT_URL,
+          uploadedById: user.id,
+          status: 'UNDER_REVIEW',
+        },
+      });
+    }
+  });
+
+  // Driver eligibility needs an approved Operator in every environment (there is no development
+  // shortcut), so the ready driver below belongs to this one.
+  await seedAccount(APPROVED_OPERATOR, async (tx, user) => {
+    await tx.tvdeOperator.upsert({
+      where: { userId: user.id },
+      update: {},
+      create: {
+        userId: user.id,
+        tradingName: 'Deligo Dev Operator',
+        legalCompanyName: 'Deligo Dev Operator Lda',
+        imtLicenceNumber: 'IMT-DEV-100000',
+        nif: 'NIF-DEV-100000',
+        licenceExpiresAt: DOCUMENT_EXPIRY,
+        contactEmail: APPROVED_OPERATOR.email,
+        status: OperatorStatus.APPROVED,
+        submittedAt: new Date(),
+        reviewedAt: new Date(),
       },
     });
   });
 
   await seedAccount(READY_DRIVER, async (tx, user) => {
+    const operator = await tx.tvdeOperator.findFirst({
+      where: { user: { email: APPROVED_OPERATOR.email } },
+      select: { id: true },
+    });
+    if (!operator) throw new SeedConflict('the approved dev Operator was not seeded.');
     const profile = await tx.driverProfile.upsert({
       where: { userId: user.id },
       update: {},
@@ -436,11 +486,11 @@ const seedAccounts = async (): Promise<void> => {
         ...KYC_DOCUMENT_FIELDS,
       },
     });
-    await tx.vehicle.upsert({
-      where: { driverProfileId: profile.id },
+    const vehicle = await tx.vehicle.upsert({
+      where: { licensePlate: 'AA-12-BB' },
       update: {},
       create: {
-        driverProfileId: profile.id,
+        tvdeOperatorId: operator.id,
         vehicleType: VehicleType.Sedan,
         vehicleClass: VehicleClass.COMFORT,
         brand: 'Toyota',
@@ -455,6 +505,40 @@ const seedAccounts = async (): Promise<void> => {
         reviewedAt: new Date(),
       },
     });
+    const association = await tx.driverOperatorAssociation.findFirst({
+      where: { driverProfileId: profile.id, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!association) {
+      await tx.driverOperatorAssociation.create({
+        data: {
+          driverProfileId: profile.id,
+          tvdeOperatorId: operator.id,
+          status: 'ACTIVE',
+          initiatedBy: 'OPERATOR',
+          requestedById: user.id,
+          driverConsentAt: new Date(),
+          operatorApprovedAt: new Date(),
+          activatedAt: new Date(),
+        },
+      });
+    }
+    // The vehicle and the driver's use of it are separate records.
+    const assignment = await tx.driverVehicleAssignment.findFirst({
+      where: { driverProfileId: profile.id, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!assignment) {
+      await tx.driverVehicleAssignment.create({
+        data: {
+          driverProfileId: profile.id,
+          vehicleId: vehicle.id,
+          status: 'ACTIVE',
+          assignedById: user.id,
+          activatedAt: new Date(),
+        },
+      });
+    }
     await ensureWallet(tx, user.id, 0);
   });
 
@@ -477,7 +561,14 @@ const printSummary = (): void => {
   console.log('\n═════════════════════════════════════════════════════════════════');
   console.log('  DEV LOGINS (passwords apply only to accounts this seed created)');
   console.log('═════════════════════════════════════════════════════════════════');
-  for (const account of [SUPER_ADMIN, READY_DRIVER, PENDING_DRIVER, PENDING_FLEET, TEST_CUSTOMER]) {
+  for (const account of [
+    SUPER_ADMIN,
+    READY_DRIVER,
+    PENDING_DRIVER,
+    APPROVED_OPERATOR,
+    PENDING_OPERATOR,
+    TEST_CUSTOMER,
+  ]) {
     console.log(`  ${account.email.padEnd(28)} ${account.password.padEnd(16)} ${account.role}`);
   }
   console.log('─────────────────────────────────────────────────────────────────');

@@ -6,34 +6,39 @@
 
 ## Endpoint তালিকা
 
-| Method ও path | ব্যবহারকারী | Authentication | কাজ |
-|---|---|---|---|
-| `POST /auth/customer/request-otp` | Customer | Public | Email বা Portuguese phone-এ OTP পাঠায়; পরিচিত account হলে login, নতুন হলে signup |
-| `POST /auth/customer/verify-otp` | Customer | Public | OTP যাচাই করে login করায় বা account তৈরি করে |
-| `POST /auth/customer/resend-otp` | Customer | Public | একই session-এ নতুন OTP পাঠায় |
-| `POST /auth/google` | Customer | Public | Google login/signup |
-| `POST /auth/facebook` | Customer | Public | Facebook login/signup |
-| `POST /auth/apple` | Customer | Public | Apple login/signup |
-| `POST /auth/driver/signup` | Driver | Public | Email ও password দিয়ে signup শুরু |
-| `POST /auth/driver/resend-otp` | Driver | Public | Driver signup OTP পুনরায় পাঠায় |
-| `POST /auth/driver/verify-otp` | Driver | Public | OTP যাচাই করে driver account তৈরি করে |
-| `POST /auth/driver/login` | Driver | Public | Password login |
-| `POST /auth/fleet-manager/signup` | Fleet Manager | Public | Email ও password দিয়ে signup শুরু |
-| `POST /auth/fleet-manager/resend-otp` | Fleet Manager | Public | Signup OTP পুনরায় পাঠায় |
-| `POST /auth/fleet-manager/verify-otp` | Fleet Manager | Public | OTP যাচাই করে fleet manager account তৈরি করে |
-| `POST /auth/fleet-manager/login` | Fleet Manager | Public | Password login |
-| `POST /auth/admin/login` | Admin | Public | Password login; SUPER_ADMIN access label-সহ Admin-ও |
-| `POST /auth/admin/create` | `ADMIN`, `SUPER_ADMIN` | Bearer access token | নতুন Admin-কে invitation পাঠায় |
-| `POST /auth/admin/resend-invite` | আমন্ত্রিত Admin | Public | Invitation email আবার পাঠায় |
-| `POST /auth/admin/set-password` | আমন্ত্রিত Admin | Public; invitation token body-তে | Password সেট ও account activate করে |
-| `POST /auth/admin/forget-password` | নিচের section দেখুন | Public | Password reset OTP পাঠায় |
-| `POST /auth/admin/reset-password` | নিচের section দেখুন | Public; reset session ও OTP body-তে | নতুন password সেট করে |
-| `POST /auth/refresh-token` | যেকোনো session | Refresh cookie অথবা body token | Refresh token rotate করে নতুন access token দেয় |
-| `POST /auth/logout` | যেকোনো session | Refresh token এবং/অথবা Bearer | Session revoke করে এবং refresh cookie মুছে দেয় |
-| `POST /profile/me/contact/request-otp` | Customer | Bearer | বাদ পড়া (unverified) email/phone-এ OTP পাঠায় |
-| `POST /profile/me/contact/verify-otp` | Customer | Bearer | OTP যাচাই করে email/phone যোগ করে |
+| Method ও path                                                      | ব্যবহারকারী                | Authentication                      | কাজ                                                                                                |
+| ------------------------------------------------------------------ | ------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `POST /auth/customer/request-otp`                                  | Customer                  | Public                              | Email বা Portuguese phone-এ OTP পাঠায়; পরিচিত account হলে login, নতুন হলে signup                    |
+| `POST /auth/customer/verify-otp`                                   | Customer                  | Public                              | OTP যাচাই করে login করায় বা account তৈরি করে                                                       |
+| `POST /auth/customer/resend-otp`                                   | Customer                  | Public                              | একই session-এ নতুন OTP পাঠায়                                                                        |
+| `POST /auth/google`                                                | Customer                  | Public                              | Google login/signup                                                                                |
+| `POST /auth/facebook`                                              | Customer                  | Public                              | Facebook login/signup                                                                              |
+| `POST /auth/apple`                                                 | Customer                  | Public                              | Apple login/signup                                                                                 |
+| `POST /auth/driver/signup`                                         | Driver                    | Public                              | Email ও password দিয়ে signup শুরু                                                                    |
+| `POST /auth/driver/resend-otp`                                     | Driver                    | Public                              | Driver signup OTP পুনরায় পাঠায়                                                                      |
+| `POST /auth/driver/verify-otp`                                     | Driver                    | Public                              | OTP যাচাই করে driver account তৈরি করে                                                              |
+| `POST /auth/driver/login`                                          | Driver                    | Public                              | Password login                                                                                     |
+| `POST /auth/operator/signup`                                       | TVDE Operator             | Public                              | Email ও password দিয়ে signup শুরু (আগে `/auth/fleet-manager/signup`)                                 |
+| `POST /auth/operator/resend-otp`                                   | TVDE Operator             | Public                              | Signup OTP পুনরায় পাঠায়                                                                             |
+| `POST /auth/operator/verify-otp`                                   | TVDE Operator             | Public                              | OTP যাচাই করে operator account ও খালি (`DRAFT`) Operator তৈরি করে                                  |
+| `POST /auth/operator/login`                                        | TVDE Operator             | Public                              | Password login                                                                                     |
+| `POST /auth/fleet-manager/login`                                   | Fleet Manager             | Public                              | Password login। Fleet Manager-এর self-service signup নেই: Operator তাঁকে নিয়োগ দিলে account তৈরি হয় |
+| `POST /auth/admin/login`                                           | Admin, Super Admin        | Public                              | Password login (`ADMIN` ও `SUPER_ADMIN` role)                                                      |
+| `POST /auth/admin/create`                                          | `ADMIN`, `SUPER_ADMIN`    | Bearer access token                 | নতুন Admin-কে invitation পাঠায়                                                                      |
+| `POST /auth/admin/resend-invite`                                   | আমন্ত্রিত Admin             | Public                              | Invitation email আবার পাঠায়                                                                        |
+| `POST /auth/admin/set-password`                                    | আমন্ত্রিত Admin             | Public; invitation token body-তে    | Password সেট ও account activate করে                                                                |
+| `POST /auth/{driver,operator,fleet-manager,admin}/forget-password` | ওই role                   | Public                              | Password reset OTP পাঠায় (নিচে "Password recovery")                                                |
+| `POST /auth/{driver,operator,fleet-manager,admin}/reset-password`  | ওই role                   | Public; reset session ও OTP body-তে | নতুন password সেট করে ও সব session বাতিল করে                                                        |
+| `POST /auth/change-password`                                       | যেকোনো password-ধারী role | Bearer access token                 | Current password দিয়ে password বদলায়; সব session বাতিল                                             |
+| `GET /auth/sessions`                                               | যেকোনো role               | Bearer access token                 | নিজের active session-এর তালিকা                                                                     |
+| `DELETE /auth/sessions/:sessionId`                                 | যেকোনো role               | Bearer access token                 | নিজের একটি session বাতিল                                                                           |
+| `POST /auth/logout-all`                                            | যেকোনো role               | Bearer access token                 | সব device-এ logout                                                                                 |
+| `POST /auth/refresh-token`                                         | যেকোনো session            | Refresh cookie অথবা body token      | Refresh token rotate করে নতুন access token দেয়                                                      |
+| `POST /auth/logout`                                                | যেকোনো session            | Refresh token এবং/অথবা Bearer       | Session revoke করে এবং refresh cookie মুছে দেয়                                                      |
+| `POST /profile/me/contact/request-otp`                             | Customer                  | Bearer                              | বাদ পড়া (unverified) email/phone-এ OTP পাঠায়                                                       |
+| `POST /profile/me/contact/verify-otp`                              | Customer                  | Bearer                              | OTP যাচাই করে email/phone যোগ করে                                                                  |
 
-**গুরুত্বপূর্ণ:** `POST /auth/login` নামে কোনো route নেই, এবং customer-এর কোনো password login নেই। Customer, driver ও fleet manager-এর OTP route আলাদা; এক flow-এর `authSessionId` অন্য flow-এর route-এ চলে না। Driver ও fleet manager-এর forgot/reset password route code-এ comment করা আছে।
+**গুরুত্বপূর্ণ:** `POST /auth/login` নামে কোনো route নেই, এবং customer-এর কোনো password login নেই। Customer, driver ও fleet manager-এর OTP route আলাদা; এক flow-এর `authSessionId` অন্য flow-এর route-এ চলে না। Customer-এর password নেই, তাই তার recovery route-ও নেই (OTP দিয়ে login)। Driver, Operator, Fleet Manager ও Admin-এর প্রত্যেকের নিজস্ব forgot/reset route আছে।
 
 ## Request ও response-এর সাধারণ নিয়ম
 
@@ -136,12 +141,12 @@ Token delivery অন্য login endpoint-গুলোর মতোই: refresh
 
 Response `200`-এ একই `authSessionId`; আগের code আর চলে না।
 
-## Driver ও Fleet Manager signup
+## Driver ও Operator signup
 
 ### Signup শুরু
 
 - `POST /api/v1/auth/driver/signup`
-- `POST /api/v1/auth/fleet-manager/signup`
+- `POST /api/v1/auth/operator/signup`
 
 ```json
 {
@@ -156,7 +161,7 @@ Response `200`-এ একই `authSessionId`; আগের code আর চলে
 ### Signup OTP resend
 
 - `POST /api/v1/auth/driver/resend-otp`
-- `POST /api/v1/auth/fleet-manager/resend-otp`
+- `POST /api/v1/auth/operator/resend-otp`
 
 ```json
 { "authSessionId": "00000000-0000-4000-8000-000000000000" }
@@ -167,7 +172,7 @@ Response `200`-এ একই `authSessionId`; আগের code আর চলে
 ### Signup OTP verify
 
 - `POST /api/v1/auth/driver/verify-otp`
-- `POST /api/v1/auth/fleet-manager/verify-otp`
+- `POST /api/v1/auth/operator/verify-otp`
 
 ```json
 {
@@ -184,11 +189,12 @@ Driver ও fleet manager-এর code সব environment-এই random; `123456` 
 
 ## Password login
 
-| Role | Path | গ্রহণযোগ্য account role |
-|---|---|---|
-| Driver | `/api/v1/auth/driver/login` | `DRIVER` |
-| Fleet Manager | `/api/v1/auth/fleet-manager/login` | `FLEET_MANAGER` |
-| Admin | `/api/v1/auth/admin/login` | `ADMIN` (SUPER_ADMIN access label-সহ Admin-ও) |
+| Role          | Path                               | গ্রহণযোগ্য account role  |
+| ------------- | ---------------------------------- | ---------------------- |
+| Driver        | `/api/v1/auth/driver/login`        | `DRIVER`               |
+| TVDE Operator | `/api/v1/auth/operator/login`      | `TVDE_OPERATOR`        |
+| Fleet Manager | `/api/v1/auth/fleet-manager/login` | `FLEET_MANAGER`        |
+| Admin         | `/api/v1/auth/admin/login`         | `ADMIN`, `SUPER_ADMIN` |
 
 ```json
 {
@@ -201,23 +207,23 @@ Driver ও fleet manager-এর code সব environment-এই random; `123456` 
 
 শুধু email দিয়ে login হয়; phone দিয়ে নয়। `rememberMe` default `false`; `true` হলে refresh session 30 দিনের। `includeRefreshToken` optional mobile signal।
 
-সফল response `200`; `data.user` এবং `data.tokens` থাকে। ভুল credentials-এ `401 Invalid credentials`; সঠিক credentials হলেও অন্য role হলে `403`। Suspended বা deactivated account `403` পায়। `PENDING_VERIFICATION` driver ও fleet manager login করতে পারেন (onboarding-এর জন্য), কিন্তু **এই অবস্থায় refresh `403` দেয়**; তাই access token-এর মেয়াদ (15 মিনিট) শেষ হলে আবার login করতে হয়।
+সফল response `200`; `data.user` এবং `data.tokens` থাকে। ভুল credentials-এ `401 Invalid credentials`; সঠিক credentials হলেও অন্য role হলে `403`। Suspended বা deactivated account `403` পায়। `PENDING_VERIFICATION` অবস্থায় শুধু `DRIVER` ও `TVDE_OPERATOR` login ও refresh করতে পারেন (onboarding শেষ করার জন্য); অন্য role-এ `403`। Login, OTP verify, social login ও refresh সবই একই status নিয়ম মানে (নিচে "Account status" দেখুন)। Password-এর সর্বোচ্চ দৈর্ঘ্য ৭২ অক্ষর (bcrypt-এর সীমা; এর বেশি হলে password চুপচাপ ছোট হয়ে যেত)।
 
 ## Social login (Customer)
 
 সব endpoint public `POST`; successful response `200` এবং `data.user`, `data.tokens` দেয়। Body-তে `rememberMe` default `true`, `preferredLanguage` (`EN`/`PT`, default `EN`), `referralCode` ও `includeRefreshToken` optional।
 
-| Path | আবশ্যক body field | Provider token |
-|---|---|---|
-| `/api/v1/auth/google` | `idToken` | Google ID token; configured audience ও verified email পরীক্ষা হয় |
-| `/api/v1/auth/facebook` | `accessToken` | Facebook user access token; server Facebook API দিয়ে যাচাই করে |
-| `/api/v1/auth/apple` | `idToken` | Apple identity token; optional `user: { "firstName": "...", "lastName": "..." }` |
+| Path                    | আবশ্যক body field | Provider token                                                                   |
+| ----------------------- | ---------------- | -------------------------------------------------------------------------------- |
+| `/api/v1/auth/google`   | `idToken`        | Google ID token; configured audience ও verified email পরীক্ষা হয়                  |
+| `/api/v1/auth/facebook` | `accessToken`    | Facebook user access token; server Facebook API দিয়ে যাচাই করে                   |
+| `/api/v1/auth/apple`    | `idToken`        | Apple identity token; optional `user: { "firstName": "...", "lastName": "..." }` |
 
 Linked provider account থাকলে সেটি দিয়ে login হয়। Verified provider email দিয়ে বিদ্যমান account link করা কেবল customer account-এর ক্ষেত্রে অনুমোদিত; অন্য role বা অযোগ্য account-এ `403`। Unverified provider email অন্য account-এ থাকলে `409`। Invalid provider token সাধারণত `401`; invalid referral code `400`। Facebook profile email-কে service verified বলে ধরে না।
 
 ## Access/refresh token, cookie ও platform
 
-Access token-এর default lifetime 15 মিনিট। Refresh session default 1 দিন; `rememberMe: true` হলে 30 দিন। Login, social login, signup verify এবং refresh endpoint refresh token-কে `refreshToken` নামের `httpOnly` cookie-তেও সেট করে; cookie path `/api/v1/auth`। `Secure` production-এ, অথবা `SAMESITE_COOKIE=none` হলে চালু। Cookie-তে JavaScript access পায় না।
+Access token-এর default lifetime 15 মিনিট। Refresh session default 1 দিন; `rememberMe: true` হলে 30 দিন। Login, social login, signup verify এবং refresh endpoint refresh token-কে `httpOnly` cookie-তেও সেট করে; cookie path `/api/v1/auth`। **Cookie-র নাম portal অনুযায়ী আলাদা**: `rt_customer`, `rt_driver`, `rt_operator` (`TVDE_OPERATOR` ও `FLEET_MANAGER`), `rt_admin` (`ADMIN` ও `SUPER_ADMIN`)। এক host-এ একাধিক portal থাকলে এক portal-এর login অন্যটির session মুছে ফেলে না। পুরনো shared `refreshToken` cookie আর লেখা হয় না; নতুন cookie সেট হলে সেটি মুছে ফেলা হয়, তবে refresh/logout এখনও পুরনো cookie পড়ে (migration-এর জন্য)। `Secure` production-এ, অথবা `SAMESITE_COOKIE=none` হলে চালু। Cookie-তে JavaScript access পায় না।
 
 সব token-returning endpoint (customer OTP verify সহ):
 
@@ -227,7 +233,9 @@ Access token-এর default lifetime 15 মিনিট। Refresh session defau
 - Browser request-এ mobile header দেবেন না। Mobile app JSON-এ পাওয়া refresh token Keychain/SecureStore-এ রাখবে।
 - Web client সব auth request `credentials: 'include'` দিয়ে পাঠাবে, আর তার origin `CORS_ORIGIN`-এ থাকতে হবে। CORS-এ `X-Client-Platform` ও `X-Platform` header অনুমোদিত।
 
-`POST /api/v1/auth/refresh-token`-এ body optional। Server প্রথমে body `refreshToken`, না থাকলে `refreshToken` cookie নেয়। Body token থাকলে cookie-র চেয়ে সেটি অগ্রাধিকার পায়।
+`POST /api/v1/auth/refresh-token`-এ body optional। Server প্রথমে body `refreshToken`, না থাকলে portal cookie নেয়। Body token থাকলে cookie-র চেয়ে সেটি অগ্রাধিকার পায়।
+
+**কোন cookie:** একাধিক portal-এ একসাথে login থাকলে client `X-Auth-Portal: customer|driver|operator|admin` header পাঠিয়ে বেছে নেবে। Header ছাড়া ঠিক একটি portal cookie থাকলে সেটিই ব্যবহার হয়; একাধিক থাকলে `400 AMBIGUOUS_PORTAL` (অনুমান করা হয় না)। Portal cookie থেকে আসা token সেই portal-এর role-এর হতে হবে: customer-এর refresh token `rt_admin`-এ বসালেও admin/driver session হয় না (`401`)। CORS-এ `X-Auth-Portal` header অনুমোদিত করতে হবে।
 
 ```json
 { "refreshToken": "{{refreshToken}}" }
@@ -240,7 +248,13 @@ Refresh token প্রতিবার rotate হয়। Response `200`।
 - আগে rotate হওয়া token আবার পাঠালে user-এর সব session বাতিল হয় (একই সময়ে দুটি request হলেও), তাই client একবারে একটিই refresh request পাঠাবে।
 - Logout করা বা বাতিল করা session-এর token পাঠালে শুধু `401`; অন্য device login অবস্থায় থাকে।
 
-প্রতিটি protected request-এ database থেকে account status যাচাই হয়। Suspended, deactivated বা soft-deleted account সঙ্গে সঙ্গে `401` পায়। `PENDING_VERIFICATION` অবস্থায় শুধু Driver ও Fleet Manager (onboarding-এর জন্য) access পায়।
+প্রতিটি protected request-এ database থেকে যাচাই হয়:
+
+- Access token শুধু `JWT_ACCESS_SECRET` ও `HS256` দিয়ে যাচাই হয়। আর কোনো secret (পুরনো `JWT_SECRET`) বা algorithm গৃহীত হয় না; refresh secret-এ sign করা token access token হিসেবে চলে না।
+- Token-এ `sessionId` থাকতে হবে এবং ওই session-টি থাকতে, মেয়াদের মধ্যে ও বাতিল না হতে হবে। (Rotate হওয়া session-এর access token মেয়াদ শেষ পর্যন্ত চলে, যাতে একসাথে চলা দুটি request একে অপরকে ব্যর্থ না করে।)
+- **Role token থেকে নয়, database থেকে আসে।** Token-এর role database-এর role-এর সঙ্গে না মিললে (যেমন role বদলানো হয়েছে) `401`, নতুন করে login করতে হয়।
+- Suspended, deactivated বা soft-deleted account সঙ্গে সঙ্গে `401` পায়। `PENDING_VERIFICATION` অবস্থায় শুধু `DRIVER` ও `TVDE_OPERATOR` (onboarding-এর জন্য) access পায়।
+- Revocation-এর সত্যিকারের উৎস PostgreSQL-এর `sessions` table। Redis-এর `revoked:*` marker শুধু দ্রুত পথ; Redis-এ marker লেখা ব্যর্থ হলে বা মুছে গেলেও বাতিল token প্রত্যাখ্যাত হয়।
 
 কারও email প্রথমবার প্রমাণিত হলে (email OTP, অথবা verified Google/Apple), আর account-টি আগে unverified social login দিয়ে তৈরি হয়ে থাকলে, আগের সব sign-in link, session, push token ও phone number মুছে যায়। যে email অন্য account-এ আছে, unverified social login দিয়ে সেটি ব্যবহার করলে `409`।
 
@@ -266,6 +280,20 @@ Refresh token প্রতিবার rotate হয়। Response `200`।
 - `fcmToken` দিলে সংশ্লিষ্ট user-এর push token শুধু সেটির সঙ্গে মিললে মোছে; না দিলে default-এ মোছে। `clearFcmToken: false` দিলে রাখা হয়।
 
 Response `200` (বাতিল করার মতো session না থাকলেও); refresh cookie clear করা হয়।
+
+### Session তালিকা, একটি session বাতিল, সব device-এ logout
+
+সব endpoint-এ `Authorization: Bearer <accessToken>` লাগে এবং কেবল নিজের session নিয়ে কাজ করে।
+
+`GET /api/v1/auth/sessions` → `200`, `data.sessions[]`: `id`, `isCurrent`, `userAgent`, `ipAddress`, `rememberMe`, `createdAt`, `expiresAt`। শুধু বাতিল-না-হওয়া ও মেয়াদের মধ্যের session আসে। Token, token hash বা অন্য কোনো credential কখনও আসে না। মনে রাখুন: refresh করলে session `id` ও `createdAt` নতুন হয় (rotation), তাই `isCurrent` দেখে বর্তমান device চিনুন।
+
+`DELETE /api/v1/auth/sessions/:sessionId` → `200`। Session-টি সঙ্গে সঙ্গে অচল হয় (access ও refresh token দুটিই) এবং তার socket বন্ধ হয়। অন্য user-এর বা না-থাকা session `404` (দুটির উত্তর একই, তাই id যাচাই করে দেখা যায় না); `sessionId` UUID না হলে `422`। নিজের বর্তমান session বাতিল করলে সেটি logout, এবং refresh cookie মুছে যায়। Ownership service-এ যাচাই হয়, শুধু controller-এ নয়।
+
+`POST /api/v1/auth/logout-all` → `200`। ওই user-এর **সব** session (আগে rotate হওয়াগুলোসহ) বাতিল হয়, সব access token অচল হয় (Redis marker ও database দুটিতেই), পুরনো কোনো refresh token আর চলে না, socket বন্ধ হয় এবং push token (`fcmToken`) মোছে। একসাথে চলা refresh-এর সঙ্গে race করলেও কোনো live session থাকে না (user row lock)।
+
+### Password বদলানো
+
+`POST /api/v1/auth/change-password`, body `{ "currentPassword": "...", "newPassword": "..." }` (নতুন password signup-এর নিয়ম মানে)। ভুল current password `401`; একই password `400`; দুর্বল password `422`; password-বিহীন account (customer, শুধু social) `400 NO_PASSWORD`; একই সময়ে দুটি পরিবর্তনে একটি সফল, অন্যটি `409`। সফল হলে **সব** session বাতিল হয় (বর্তমান device-সহ); সবখানে আবার login করতে হয়। Current password অনুমান ঠেকাতে প্রতি user-এ ১৫ মিনিটে ১০টি request।
 
 ## Customer-এর বাদ পড়া email/phone যোগ করা
 
@@ -317,11 +345,11 @@ Email ও SMS user-এর `preferredLanguage` (`en`/`pt`) অনুযায়�
 
 `PATCH /api/v1/profile/me` দিয়ে customer `firstName`, `lastName`, `avatar`, `countryCode`, `preferredLanguage`, `homeAddress`, `workAddress`, `emergencyContactNumber` বদলাতে পারেন (সব optional)।
 
-| Field | নিয়ম |
-|---|---|
+| Field               | নিয়ম                                                                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `preferredLanguage` | `en` বা `pt` (যেকোনো case); default `en`। `GET /profile/me` lowercase দেয়। Login response-এর `user.preferredLanguage` এবং social login-এর request আগের মতো `EN`/`PT` |
-| `countryCode` | ISO 3166-1 alpha-2, যেমন `PT` |
-| `avatar` | আগে `POST /upload` (`folder=avatars`) দিয়ে upload করে পাওয়া URL |
+| `countryCode`       | ISO 3166-1 alpha-2, যেমন `PT`                                                                                                                                        |
+| `avatar`            | আগে `POST /upload` (`folder=avatars`) দিয়ে upload করে পাওয়া URL                                                                                                      |
 
 `phone` পাঠালে `422`; `email` উপেক্ষা করা হয়। বাদ পড়া email/phone উপরের contact endpoint দিয়ে যোগ করা যায়; verified হলে বদলানো যায় না। `GET /profile/me` এখন `isEmailVerified`, `isPhoneVerified`, `avatar`, `countryCode`, `preferredLanguage`-ও দেয়।
 
@@ -359,17 +387,28 @@ Email ও SMS user-এর `preferredLanguage` (`en`/`pt`) অনুযায়�
 
 `POST /api/v1/auth/admin/resend-invite`, body `{ "email": "sam.admin@example.com" }`। সফল হলে `201`। ওই email-এ admin account না থাকলে `404`; password আগে থেকে সেট থাকলে বা account আর pending না হলে `400`।
 
-### Password reset
+### Password recovery (forgot / reset)
 
-`POST /api/v1/auth/admin/forget-password`
+প্রতিটি password-ধারী role-এর নিজের route আছে; reset session শুধু যে route-পরিবার শুরু করেছে সেখানেই শেষ করা যায়:
+
+| Role                   | Forgot                                     | Reset                                     |
+| ---------------------- | ------------------------------------------ | ----------------------------------------- |
+| `DRIVER`               | `POST /auth/driver/forget-password`        | `POST /auth/driver/reset-password`        |
+| `TVDE_OPERATOR`        | `POST /auth/operator/forget-password`      | `POST /auth/operator/reset-password`      |
+| `FLEET_MANAGER`        | `POST /auth/fleet-manager/forget-password` | `POST /auth/fleet-manager/reset-password` |
+| `ADMIN`, `SUPER_ADMIN` | `POST /auth/admin/forget-password`         | `POST /auth/admin/reset-password`         |
+
+Customer-এর password নেই (OTP দিয়ে login), তাই তার জন্য recovery নেই। **আচরণ-পরিবর্তন:** আগে `/auth/admin/*` যেকোনো non-customer role ব্যবহার করতে পারত; এখন কেবল `ADMIN`/`SUPER_ADMIN`। Driver, Operator ও Fleet Manager উপরের নিজস্ব route ব্যবহার করবে।
 
 ```json
 { "email": "sam.admin@example.com" }
 ```
 
-Path-এ `admin` থাকলেও যেকোনো `ACTIVE`, non-customer account (admin, driver, fleet manager) এটি ব্যবহার করতে পারে। Response `200`; `data.result`-এ `resetSessionId`, `channel`, `maskedTarget`, `expiresIn`, `message` থাকে (code পাঠানো হলে `maxAttempts`-ও)। Account না থাকলে বা অযোগ্য হলেও `200` আসে, কিন্তু কোনো code পাঠানো হয় না। প্রতি email-এ ৬০ সেকেন্ড cooldown ও ঘণ্টায় ৫টি request।
+Response সব ক্ষেত্রে `200` এবং হুবহু একই আকারের: `data.result`-এ `resetSessionId`, `channel`, `maskedTarget`, `expiresIn`, `maxAttempts`, `message`। Account আছে কি না তা এই উত্তর থেকে জানা যায় না। **Reset আসলে শুরু হয়** শুধু তখন, যখন email-এ ওই route-পরিবারের role-এর একটি বিদ্যমান account আছে, সেটি ব্যবহারযোগ্য (`ACTIVE`, অথবা onboarding role-এর `PENDING_VERIFICATION`; suspended/deactivated/deleted নয়) এবং তার password আছে। বাকি সব ক্ষেত্রে (অজানা email, customer, suspended account, শুধু social account, অন্য role-এর email) কোনো code পাঠানো হয় না এবং `resetSessionId` একটি অকেজো UUID, যা reset-এ মেয়াদোত্তীর্ণ session-এর মতোই `400` দেয়। কাজেই "সফল" উত্তর মানে "code পাঠানো হয়েছে" নয়; এটি ইচ্ছাকৃত (account enumeration ঠেকাতে)। Code পাঠানো ব্যর্থ হলে সেটি server log-এ যায় (email মোছা অবস্থায়), caller-কে জানানো হয় না, code বাতিল হয় এবং cooldown শেষে আবার চেষ্টা করা যায়। Code background-এ পাঠানো হয়, যাতে response-এর সময় থেকে account আছে কি না বোঝা না যায়।
 
-`POST /api/v1/auth/admin/reset-password`
+প্রতি email-এ ৬০ সেকেন্ড cooldown ও ঘণ্টায় ৫টি send, যা সব flow-এর (signup, customer login, resend, contact verify, recovery) মধ্যে ভাগ করা এবং email আছে কি না নির্বিশেষে গোনা হয়। একটি account-এ একসময়ে একটিই live reset session থাকে: নতুন request আগেরটি ও তার code বাতিল করে।
+
+`POST /api/v1/auth/<family>/reset-password`
 
 ```json
 {
@@ -379,46 +418,112 @@ Path-এ `admin` থাকলেও যেকোনো `ACTIVE`, non-customer ac
 }
 ```
 
-সফল হলে `200` এবং ওই user-এর সব session বাতিল হয়। ভুল code-এ `400` ও `meta.attemptsRemaining`; ৫ম ভুলে `429`। অজানা, মেয়াদোত্তীর্ণ বা ব্যবহৃত reset session-এ `400` (একই ID-তে ৫ বারের বেশি চেষ্টা হলে `429`)। `resetSessionId` UUID না হলে `422`।
+সফল হলে `200`; password বদলায় (শুধু বিদ্যমান password; কখনও নতুন তৈরি হয় না) এবং ওই user-এর **সব** session ও access token একই database transaction-এ বাতিল হয়। একই সময়ে চলা login নতুন session তৈরি করতে পারে না (সেটি `401` পায়)। ভুল code-এ `400` ও `meta.attemptsRemaining`; ৫ম ভুলে `429`। অজানা, মেয়াদোত্তীর্ণ, ব্যবহৃত বা অন্য route-পরিবারের reset session-এ `400`। `resetSessionId` UUID না হলে `422`।
 
 - প্রতি reset session-এ সর্বোচ্চ ৫টি code যাচাই হয়, একসাথে অনেক request এলেও। Code একবারই ব্যবহার করা যায়।
-- ১৫ মিনিটের request limit: প্রতি IP-তে ২০টি, প্রতি reset session-এ ১০টি, এবং প্রতি account-এ (তার সব reset session মিলিয়ে) ১০টি। Validation-এ বাতিল হওয়া request-ও (যেমন দুর্বল password) এতে গোনা হয়। Limit পার হলে `429` ও `Retry-After`।
+- ১৫ মিনিটের request limit: প্রতি IP-তে ২০টি, প্রতি reset session-এ ১০টি, প্রতি IP ও account-এ ১০টি, এবং প্রতি account-এ সব IP মিলিয়ে ১০০টি। শেষেরটি ইচ্ছাকৃতভাবে ঢিলা: কেউ অন্যের email জেনে নিজের limit দিয়ে তাকে আটকাতে পারে না। Limit পার হলে `429` ও `Retry-After`।
 
 ## প্রধান status ও error
 
-| Status | Auth-এ দেখা যায় এমন কারণ |
-|---|---|
-| `200` | OTP পাঠানো, login, social login, refresh, logout, admin password সেট/reset |
-| `201` | Customer OTP দিয়ে নতুন account, driver/fleet signup verify, admin invite তৈরি বা পুনরায় পাঠানো |
-| `400` | ভুল/মেয়াদোত্তীর্ণ OTP, session contact mismatch, `OTP_FLOW_MISMATCH`, invalid referral/invite token |
-| `401` | ভুল credentials, invalid/expired/reused refresh token, invalid Bearer (protected route) বা provider token |
-| `403` | ভুল role, suspended/deactivated account, `ACTIVE` নয় এমন account-এর refresh, অনুমোদনহীন SUPER_ADMIN invite |
-| `404` | OTP/signup/contact session পাওয়া যায়নি বা মেয়াদ শেষ |
-| `409` | Email/phone আগেই ব্যবহৃত; অথবা verified contact বদলানোর চেষ্টা |
-| `422` | Body/schema validation ব্যর্থ |
-| `429` | Auth rate limit, OTP cooldown/send/resend limit বা ভুল OTP attempt limit |
-| `500` | Admin invitation email পাঠাতে না পারা (`EMAIL_DELIVERY_FAILED`) সহ অপ্রত্যাশিত server error |
-| `502` | OTP email বা SMS পাঠানো যায়নি (`OTP_EMAIL_DELIVERY_FAILED`, `SMS_DELIVERY_FAILED`) |
+| Status | Auth-এ দেখা যায় এমন কারণ                                                                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `200`  | OTP পাঠানো, login, social login, refresh, logout, admin password সেট/reset                                                                 |
+| `201`  | Customer OTP দিয়ে নতুন account, driver/fleet signup verify, admin invite তৈরি বা পুনরায় পাঠানো                                               |
+| `400`  | ভুল/মেয়াদোত্তীর্ণ OTP, session contact mismatch, `OTP_FLOW_MISMATCH`, invalid referral/invite token                                           |
+| `401`  | ভুল credentials, invalid/expired/reused refresh token, invalid Bearer (protected route) বা provider token                                   |
+| `403`  | ভুল role, suspended/deactivated account, `ACTIVE` নয় এমন account-এর refresh, অনুমোদনহীন SUPER_ADMIN invite                                   |
+| `404`  | OTP/signup/contact session পাওয়া যায়নি বা মেয়াদ শেষ                                                                                        |
+| `409`  | Email/phone আগেই ব্যবহৃত; অথবা verified contact বদলানোর চেষ্টা                                                                                |
+| `422`  | Body/schema validation ব্যর্থ                                                                                                                |
+| `429`  | Auth rate limit, OTP cooldown/send/resend limit বা ভুল OTP attempt limit                                                                    |
+| `503`  | Rate limiter-এর Redis পাওয়া যাচ্ছে না (`RATE_LIMIT_UNAVAILABLE`): auth route **fail closed**, অর্থাৎ অনুরোধ প্রত্যাখ্যাত হয়, চুপচাপ পার হয় না     |
+| `500`  | Admin invitation email পাঠাতে না পারা (`EMAIL_DELIVERY_FAILED`) সহ অপ্রত্যাশিত server error                                                  |
+| `502`  | OTP email বা SMS পাঠানো যায়নি (`OTP_EMAIL_DELIVERY_FAILED`, `SMS_DELIVERY_FAILED`); বার্তা সবসময় সাধারণ, provider-এর error কখনও ফেরত যায় না |
 
-OTP ৬ digit এবং default ৫ মিনিট কার্যকর; signup ও customer OTP session default ১৫ মিনিট। Resend-এ ৬০ সেকেন্ড cooldown ও প্রতি session-এ সর্বোচ্চ ৩টি resend। ৫টি ভুল code-এর পর session শেষ হয় (customer, driver, fleet manager route-এ পরের চেষ্টাও `429`; contact route-এ `404`)। Auth route-এ সাধারণ limiter-ও আছে (refresh, logout ও password reset যাচাই বাদে; reset-এর limit উপরের Password reset অংশে): ১৫ মিনিটে প্রতি IP ও route-এ ২০টি; প্রতি `email`, `contactNumber`, `authSessionId` বা `token`-এ ১০টি।
+OTP ৬ digit এবং default ৫ মিনিট কার্যকর; signup ও customer OTP session default ১৫ মিনিট। Resend-এ ৬০ সেকেন্ড cooldown ও প্রতি session-এ সর্বোচ্চ ৩টি resend; cooldown, resend-গণনা ও নতুন code বসানো Redis-এ একটিই atomic ধাপ, তাই একসাথে অনেক resend এলেও ঠিক একটি সফল হয় এবং বাকিগুলো কোটা খরচ করে না। Driver/Operator signup-ও এখন একই cooldown ও ঘণ্টার কোটা মানে। ৫টি ভুল code-এর পর session শেষ হয় (customer, driver, fleet manager route-এ পরের চেষ্টাও `429`; contact route-এ `404`)। Auth route-এ limiter (logout ও password reset যাচাই বাদে; reset-এর limit উপরে)। ১৫ মিনিটে: প্রতি IP ও route-এ ২০টি; প্রতি IP, route ও `email`/`contactNumber`/`authSessionId`/`token`-এ ১০টি; এবং সব IP মিলিয়ে প্রতি route ও identifier-এ ১০০টি। Counter route-অনুযায়ী আলাদা, তাই login-এর limit শেষ হলে একই email-এর signup বা recovery আটকায় না; আর অন্য IP থেকে ভুল login করে কেউ আসল মালিককে আটকাতে পারে না। Route-এর বানান (বড়/ছোট হাতের অক্ষর, শেষের `/`) যাই হোক, একই counter গোনা হয়। Refresh: প্রতি IP-তে ৫ মিনিটে ৬০টি। Change password, session বাতিল ও logout-all: প্রতি user ও route-এ ১৫ মিনিটে ১০টি। Redis সাড়া না দিলে (২ সেকেন্ডের বেশি) auth limiter `503` দেয়; শুধু capacity-র জন্য limiter (general, ride, upload) খোলা থাকে।
 
 প্রতিটি OTP session শুধু নিজের flow-তে (customer, driver, fleet manager, contact) ব্যবহার করা যায়; অন্য flow-এর verify বা resend route-এ পাঠালে `400 OTP_FLOW_MISMATCH`। Resend করলে ভুল attempt-এর হিসাব reset হয় না। SMS OTP শুধু verified phone number-এর account-এ login করায়।
 
 ## প্রাসঙ্গিক environment config
 
-| Variable | কাজ |
-|---|---|
-| `JWT_SECRET`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | JWT signing secret; production-এ `JWT_ACCESS_SECRET` আবশ্যক এবং secret placeholder হতে পারবে না |
-| `JWT_ACCESS_EXPIRES_IN` | Access-token expiry; default `15m` |
-| `JWT_REFRESH_EXPIRES_IN_DEFAULT`, `JWT_REFRESH_EXPIRES_IN_REMEMBER` | Refresh expiry; default `1d` / `30d` |
-| `OTP_EXPIRES_IN_SECONDS`, `SIGNUP_SESSION_TTL_SECONDS` | OTP/session lifetime; default `300` / `900` |
-| `SAMESITE_COOKIE` | `lax` (default), `strict` অথবা `none` |
-| `SMTP_*`, `EMAIL_FROM_NAME`, `EMAIL_FROM_ADDRESS` | OTP, welcome ও admin invitation email; production-এ `SMTP_USER` ও `SMTP_PASS` আবশ্যক |
-| `BULKGATE_APPLICATION_ID`, `BULKGATE_APPLICATION_TOKEN` | SMS OTP; production-এ আবশ্যক |
-| `NODE_ENV` | না দিলে `production`। `development` শুধু নিজের machine-এর জন্য: error stack, না-পাঠানো message console-এ, এবং test account-এ `123456` |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` | Google token audience |
-| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Facebook token যাচাই |
-| `APPLE_CLIENT_ID`, `APPLE_BUNDLE_ID` | Apple token audience। সব environment-এ আসল Apple token-ই যাচাই হয়; কোনো demo mode নেই |
-| `ADMIN_FRONTEND_URL` | Admin invitation link-এর base URL |
+| Variable                                                               | কাজ                                                                                                                                                                                |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                              | Access ও refresh token-এর আলাদা signing secret (HS256)। Production-এ `JWT_ACCESS_SECRET` আবশ্যক, দুটি আলাদা হতে হবে এবং placeholder হতে পারবে না                                     |
+| `JWT_SECRET`                                                           | শুধু local development-এ `JWT_ACCESS_SECRET` না থাকলে তার বিকল্প। **আর কখনও দ্বিতীয় verification key নয়**: এই secret-এ sign করা পুরনো token এখন প্রত্যাখ্যাত (user-কে আবার login করতে হবে) |
+| `JWT_EXPIRES_IN`                                                       | বাতিল (deprecated), আর ব্যবহার হয় না; পুরনো `.env` যাতে চালু হয় সেজন্য রাখা                                                                                                            |
+| `JWT_ACCESS_EXPIRES_IN`                                                | Access-token expiry; default `15m`                                                                                                                                                 |
+| `JWT_REFRESH_EXPIRES_IN_DEFAULT`, `JWT_REFRESH_EXPIRES_IN_REMEMBER`    | Refresh expiry; default `1d` / `30d`                                                                                                                                               |
+| `OTP_EXPIRES_IN_SECONDS`, `SIGNUP_SESSION_TTL_SECONDS`                 | OTP/session lifetime; default `300` / `900`                                                                                                                                        |
+| `SAMESITE_COOKIE`                                                      | `lax` (default), `strict` অথবা `none`                                                                                                                                              |
+| `SMTP_*`, `EMAIL_FROM_NAME`, `EMAIL_FROM_ADDRESS`                      | OTP, welcome ও admin invitation email; production-এ `SMTP_USER` ও `SMTP_PASS` আবশ্যক                                                                                                |
+| `BULKGATE_APPLICATION_ID`, `BULKGATE_APPLICATION_TOKEN`                | SMS OTP; production-এ আবশ্যক                                                                                                                                                        |
+| `NODE_ENV`                                                             | না দিলে `production`। `development` শুধু নিজের machine-এর জন্য: error stack, না-পাঠানো message console-এ, এবং test account-এ `123456`                                                 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_ANDROID_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` | Google token audience                                                                                                                                                              |
+| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`                               | Facebook token যাচাই                                                                                                                                                               |
+| `APPLE_CLIENT_ID`, `APPLE_BUNDLE_ID`                                   | Apple token audience। সব environment-এ আসল Apple token-ই যাচাই হয়; কোনো demo mode নেই                                                                                              |
+| `ADMIN_FRONTEND_URL`                                                   | Admin invitation link-এর base URL                                                                                                                                                  |
 
 পূর্ণ config ও environment setup-এর জন্য `.env.example` দেখুন।
+
+## Account status
+
+সব প্রবেশপথ (password login, customer OTP verify, social login, refresh, প্রতিটি protected request) একই নিয়ম মানে:
+
+| Status                     | Session পাবে?                                                       |
+| -------------------------- | ------------------------------------------------------------------- |
+| `ACTIVE`                   | হ্যাঁ                                                                 |
+| `PENDING_VERIFICATION`     | শুধু `DRIVER` ও `TVDE_OPERATOR` (onboarding শেষ করতে); অন্য role `403` |
+| `SUSPENDED`, `DEACTIVATED` | না: `403`। বিদ্যমান session-ও সঙ্গে সঙ্গে অচল                          |
+| soft-deleted               | না                                                                  |
+
+নিয়মগুলো Session তৈরির মুহূর্তে user row lock ধরে _আবার_ যাচাই হয়, তাই suspension, password reset/change বা logout-all-এর সঙ্গে race করা login/refresh কোনো live session রেখে যেতে পারে না।
+
+- **KYC suspension-কে ছুঁতে পারে না।** Document জমা দেওয়া, approve, reject ও review কোনোটিই suspended/deactivated account-কে বদলায় না: `409 Cannot ...`। শুধু block/unblock বা status পরিবর্তন suspension তোলে। Block-এর আগের status (`previousStatus`) রাখা হয় এবং unblock সেটি ফিরিয়ে দেয়।
+- `PATCH /users/:id/status` (Admin): `ACTIVE` শুধু suspended/deactivated account-কে ফেরায়; onboarding role-এর account আগের অবস্থায় (সাধারণত `PENDING_VERIFICATION`) ফেরে, সরাসরি `ACTIVE` নয়। কখনও-না-সক্রিয় account-কে `ACTIVE` করা যায় না (`400`): সেটি KYC review বা invitation-এর কাজ। `SUSPENDED`/`DEACTIVATED` করলে সব session বাতিল হয়; Driver হলে অফলাইন হয়, কিন্তু **চলমান ride বদলায় না**: ride শেষ হয়, শুধু ভবিষ্যৎ eligibility যায় (Driver eligibility `EligibilityService` একমাত্র কর্তৃপক্ষ)।
+- Admin invitation link একবারই চলে (একসাথে অনেকবার পাঠালেও একটি সফল), এবং শুধু `PENDING_VERIFICATION` admin-কে সক্রিয় করে; suspended admin-এর পুরনো invitation কিছুই করে না (`400`)।
+
+## Role, permission ও ownership
+
+- `authorize(...roles)`/`requireRole(...)`: route-এ role লাগে। `SUPER_ADMIN` শুধু `ADMIN`-এর route পায়; `ADMIN` কখনও `SUPER_ADMIN`-এর route নয়।
+- **ADMIN ও SUPER_ADMIN এক নয়:** অন্য কোনো admin-এর (`ADMIN` বা `SUPER_ADMIN`) account status শুধু `SUPER_ADMIN` বদলাতে পারে; `SUPER_ADMIN` তৈরি করতে পারে শুধু `SUPER_ADMIN`; নিজের status কেউ বদলাতে পারে না। **শেষ active `SUPER_ADMIN`-কে suspend/deactivate করা যায় না** (`403`), এমনকি দুজন একসাথে একে অপরকে করতে চাইলেও (একটি advisory lock এগুলো ক্রমানুসারে চালায়)। কে কাজ করছে তা database থেকে পড়া হয়, token থেকে নয়।
+- এখনও **কোনো role-পরিবর্তনের API নেই**। `AdminProfile.accessLabel` (`SUPPORT`/`REGIONAL`) কোথাও প্রয়োগ হয় না; এর অর্থ ব্যবসায়িক সিদ্ধান্ত (নিচে "বাকি সিদ্ধান্ত")।
+- **Operator ownership** (`src/modules/operator/operator.access.ts`, `OperatorAccess`): Operator বা Fleet Manager-এর যেকোনো Operator-সংক্রান্ত service নিজের `operatorId` client-এর কাছ থেকে নেয় না, এখান থেকে যাচাই করে নেয়।
+  - `TVDE_OPERATOR`: কেবল যে Operator-এর `userId` সে নিজে।
+  - `FLEET_MANAGER`: কেবল যে Operator-এ তার **`ACTIVE`** `OperatorMember` আছে। `PENDING`, `SUSPENDED` বা `REMOVED` membership কিছুই দেয় না, এবং তা _পরের call_ থেকেই কার্যকর (cache নেই)।
+  - `ADMIN`/`SUPER_ADMIN`: যেকোনো Operator, কিন্তু কোনটি তা বলতে হবে।
+  - Role একই query-তে database-এর সঙ্গে মিলিয়ে দেখা হয়, তাই পুরনো token-এর role কিছু খুলতে পারে না। অন্যের Operator আর না-থাকা Operator-এর উত্তর একই (`404`), তাই id অনুমান করা যায় না। `requireApproved` দিলে Operator `APPROVED` হতে হয়।
+  - `requireActiveFleetMember` middleware আগের মতোই `req.operatorId` সেট করে।
+- Operator-এর document/signature URL এখন আমাদের নিজস্ব file storage-এর URL হতে হবে (`422` অন্যথায়); আগে যেকোনো URL চলত।
+
+## আচরণ-পরিবর্তন (compatibility)
+
+1. `/auth/admin/forget-password` ও `/reset-password` আর Driver/Operator/Fleet Manager-এর জন্য চলে না; তাদের নিজস্ব route ব্যবহার করুন।
+2. Refresh cookie-র নাম এখন portal অনুযায়ী (`rt_*`)। পুরনো `refreshToken` cookie পড়া চলে, লেখা বন্ধ। Mobile (body token) অপরিবর্তিত। একাধিক portal-এ login থাকলে `X-Auth-Portal` লাগে।
+3. পুরনো `JWT_SECRET`-এ sign করা access token আর গৃহীত নয়।
+4. `sessionId` ছাড়া বা role-মিলহীন access token প্রত্যাখ্যাত।
+5. `PENDING_VERIFICATION` `DRIVER`/`TVDE_OPERATOR` এখন refresh করতে পারে (আগে ১৫ মিনিট পরপর login লাগত)।
+6. Forgot-password-এর উত্তর সব ক্ষেত্রে একই আকারের (`maxAttempts` সবসময় থাকে); ডেলিভারি ব্যর্থ হলে আর `502` নয়।
+7. Social login-এ বিদ্যমান link-করা account `CUSTOMER` না হলে `403`।
+8. Password সর্বোচ্চ ৭২ অক্ষর (signup/reset/change)।
+9. Rate limit: auth route-এ ঢিলা global counter ও কড়া per-IP counter (উপরে); Redis বন্ধ থাকলে `503`।
+10. Operator document URL-এ বাইরের URL `422`। KYC/approval-এর suspended account-এ `409`।
+
+## বাকি সিদ্ধান্ত ও পরিচিত সীমা
+
+- **ADMIN-এর সীমা:** pricing (`PATCH /pricing/:vehicleType`), finance ledger ও promotion এখন `ADMIN` ও `SUPER_ADMIN` দুজনের জন্যই খোলা। কোনটি `SUPER_ADMIN`-এ সীমিত হবে, তা ব্যবসায়িক সিদ্ধান্ত। `authorize('SUPER_ADMIN')` তৈরি আছে, route-এ বসানোই বাকি। `accessLabel`-এর অর্থও সিদ্ধান্ত-সাপেক্ষ।
+- Session `id` প্রতিটি refresh-এ নতুন হয় (এক session = এক token প্রজন্ম); স্থায়ী "device id" দরকার হলে schema-তে `familyId` লাগবে।
+- Distributed guessing-এ কোনো account-এর login প্রতি ১৫ মিনিটে ১০০ অনুরোধের পর অস্থায়ীভাবে আটকাতে পারে; পূর্ণ সমাধান CAPTCHA/risk scoring, যা এই task-এর বাইরে।
+- Customer request-otp এখনও অন্য role-এর email-এ code পাঠায় (verify-এ প্রত্যাখ্যাত হয়)। এটি staff email-এ OTP spam ঘটাতে পারে; ঠেকাতে অনুরোধ আচরণ বদলাতে হবে, তাই আলাদা সিদ্ধান্ত।
+- **Auth-এর বাইরের blocker:** Emergency/SOS SMS অপব্যবহার (`/safety/sos`) Safety module-এর বিষয়; এই task-এ বদলানো হয়নি।
+
+## Deprecated route (সাময়িক alias)
+
+Sprint 1-এ পুরনো "fleet manager" onboarding-কে Operator onboarding নাম দেওয়া হয়েছে। পুরনো route এখনও চলে, একই code-এ যায় এবং response-এ `Deprecation: true` ও `Link: <নতুন route>; rel="successor-version"` header থাকে।
+
+| পুরনো route                            | নতুন route                        | পার্থক্য                                                                                                |
+| ------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `POST /auth/fleet-manager/signup`     | `POST /auth/operator/signup`     | নেই; `TVDE_OPERATOR` তৈরি হয়                                                                          |
+| `POST /auth/fleet-manager/resend-otp` | `POST /auth/operator/resend-otp` | নেই; এক path-এ শুরু করে অন্য path-এ শেষ করা যায়                                                          |
+| `POST /auth/fleet-manager/verify-otp` | `POST /auth/operator/verify-otp` | `data.user.role` এখন `TVDE_OPERATOR`                                                                  |
+| `POST /auth/fleet-manager/login`      | `POST /auth/operator/login`      | Operator এখনও login করতে পারেন (deprecated); নিয়োগপ্রাপ্ত `FLEET_MANAGER`-এর login এটিই (deprecated নয়) |
+| `/fleet/onboarding/*`                 | `/operator/onboarding/*`         | পুরনো field নাম ও response shape বজায় থাকে                                                             |

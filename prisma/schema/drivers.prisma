@@ -28,14 +28,20 @@ enum DocumentStatus {
 model DriverProfile {
   id     String @id @default(uuid())
   userId String @unique
-  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  licenseNumber     String?    @unique
+  licenseExpiresAt  DateTime?
   totalRides        Int        @default(0)
   totalReviews      Int        @default(0)
   averageRating     Float      @default(5.0)
   kycStatus         KycStatus  @default(NOT_SUBMITTED)
   previousKycStatus KycStatus?
   isAvailable       Boolean    @default(false)
+  /// Set when a ride is accepted while the driver is online, cleared when the driver switches
+  /// themselves offline (or loses eligibility). After the ride the driver is put back online only
+  /// if this is still true AND they are eligible, so a manual offline choice is never overridden.
+  resumeOnlineAfterRide Boolean @default(false)
   currentLatitude   Float?
   currentLongitude  Float?
 
@@ -45,9 +51,12 @@ model DriverProfile {
   isDeleted Boolean   @default(false)
   deletedAt DateTime?
 
-  vehicle  Vehicle?
-  document DriverDocument[]
+  document DriverDocument?
   rides    Ride[]          @relation("DriverRides")
+
+  operatorAssociations DriverOperatorAssociation[]
+  vehicleAssignments   DriverVehicleAssignment[]
+  eligibilityHistory   DriverEligibilityHistory[]
 
   @@map("driver_profiles")
 }
@@ -56,8 +65,8 @@ model DriverProfile {
 
 model DriverDocument {
   id              String        @id @default(uuid())
-  driverProfileId String?       
-  driverProfile   DriverProfile? @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  driverProfileId String        @unique
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
 
   drivingLicenseUrl            String?
   drivingLicenseExpiresAt      DateTime?

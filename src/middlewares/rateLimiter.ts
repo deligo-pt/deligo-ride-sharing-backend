@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Request, Response, NextFunction, RequestHandler } from 'express';
 import { redis } from '../utils/redis';
-import { RateLimitError } from '../utils/errors';
+import { AppError, RateLimitError } from '../utils/errors';
 import { normalizePortuguesePhone } from '../utils/phone';
 import { passwordResetSessionKey } from '../modules/auth/auth.constant';
 import type { ResetOtpSession } from '../modules/auth/auth.interface';
@@ -19,7 +19,12 @@ end
 return { count, ttl }
 `;
 
-type RateLimitKeys = Array<string | undefined | null>;
+/** A counter key, optionally with its own limit (otherwise `maxFor` / `max` apply). */
+export type RateLimitKey = string | { key: string; max: number };
+type RateLimitKeys = Array<RateLimitKey | undefined | null>;
+
+/** How long a Redis call may take before the limiter treats Redis as unavailable. */
+const REDIS_TIMEOUT_MS = 2_000;
 
 export interface RateLimitOptions {
   name: string;
@@ -29,7 +34,38 @@ export interface RateLimitOptions {
   maxFor?: (index: number) => number;
   skip?: (req: Request) => boolean;
   message?: string;
+  /**
+   * What to do when Redis cannot be reached. `closed` (the default) refuses the request, so an
+   * attacker cannot switch the protection off by degrading Redis. `open` lets traffic through and
+   * is only appropriate for limiters that protect capacity, not security.
+   */
+  onRedisFailure?: 'closed' | 'open';
 }
+
+const withTimeout = <T>(work: Promise<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Redis timed out')), REDIS_TIMEOUT_MS);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+
+/**
+ * One canonical form of the request path for use in a limiter key. Express routes are
+ * case-insensitive and ignore a trailing slash, so `/Login` and `/login/` reach the same handler;
+ * if the key kept those differences, each spelling would get a fresh counter.
+ */
+export const canonicalPath = (req: Request): string => {
+  const path = `${req.baseUrl}${req.path}`.toLowerCase().replace(/\/{2,}/g, '/');
+  return path.length > 1 ? path.replace(/\/+$/, '') : path;
+};
 
 export const hashKey = (value: string): string =>
   crypto.createHash('sha256').update(value.trim().toLowerCase()).digest('hex').slice(0, 32);
@@ -38,6 +74,7 @@ const clientIp = (req: Request): string => req.ip ?? req.socket.remoteAddress ??
 
 export function createRateLimiter(options: RateLimitOptions): RequestHandler {
   const { name, windowSeconds, max, keys, maxFor, skip, message } = options;
+  const failClosed = (options.onRedisFailure ?? 'closed') === 'closed';
   const windowMs = windowSeconds * 1000;
 
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -54,18 +91,19 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
       };
 
       try {
-        const identities = (keys ? await keys(req) : [`ip:${clientIp(req)}`]).filter(
-          (k): k is string => Boolean(k),
-        );
+        const identities = (
+          keys ? await withTimeout(Promise.resolve(keys(req))) : [`ip:${clientIp(req)}`]
+        ).filter((k): k is RateLimitKey => Boolean(k));
         const results = await Promise.all(
-          identities.map(async (id, index) => {
-            const [count, ttl] = (await redis.eval(
-              INCR_WITH_TTL_LUA,
-              1,
-              `rl:${name}:${id}`,
-              String(windowMs),
-            )) as [number, number];
-            const limit = maxFor ? maxFor(index) : max;
+          identities.map(async (identity, index) => {
+            const id = typeof identity === 'string' ? identity : identity.key;
+            const [count, ttl] = await withTimeout<[number, number]>(
+              redis.eval(INCR_WITH_TTL_LUA, 1, `rl:${name}:${id}`, String(windowMs)) as Promise<
+                [number, number]
+              >,
+            );
+            const limit =
+              typeof identity === 'string' ? (maxFor ? maxFor(index) : max) : identity.max;
             return { limit, count, ttl };
           }),
         );
@@ -84,8 +122,21 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
           }
         }
       } catch (err) {
-        console.error(`[RATE-LIMIT:${name}] Redis error — failing open:`, (err as Error).message);
-        next();
+        console.error(
+          `[RATE-LIMIT:${name}] Redis error — failing ${failClosed ? 'closed' : 'open'}:`,
+          (err as Error).message,
+        );
+        if (failClosed) {
+          next(
+            new AppError(
+              'This service is temporarily unavailable. Please try again shortly.',
+              503,
+              'RATE_LIMIT_UNAVAILABLE',
+            ),
+          );
+        } else {
+          next();
+        }
         return;
       }
 
@@ -119,18 +170,67 @@ const bodyString = (req: Request, field: string): string | undefined => {
   return value;
 };
 
+/**
+ * Sign-in, signup, OTP and recovery routes. Three counters apply to every request:
+ *
+ *  1. the client IP on this route (a flood from one address);
+ *  2. the client IP together with the account identifier on this route (guessing one account from
+ *     one address). This is the tight limit, and it is per IP, so an attacker cannot use it to
+ *     lock a victim out from somewhere else;
+ *  3. the account identifier on this route from anywhere (a distributed guessing campaign). This
+ *     one is deliberately loose, because anyone who knows an email address can spend it.
+ *
+ * Identifier counters are also per route, so spending the login limit does not block sign-up or
+ * password recovery for the same address.
+ */
+const IDENTIFIER_FIELDS = ['email', 'contactNumber', 'authSessionId', 'token'] as const;
+const PER_IP_ROUTE_LIMIT = 20;
+const PER_IP_IDENTIFIER_LIMIT = 10;
+const GLOBAL_IDENTIFIER_LIMIT = 100;
+
+const identifierKeys = (req: Request): RateLimitKeys => {
+  const ip = clientIp(req);
+  const path = canonicalPath(req);
+  return [
+    { key: `ip:${ip}:${path}`, max: PER_IP_ROUTE_LIMIT },
+    ...IDENTIFIER_FIELDS.flatMap((field) => {
+      const value = bodyString(req, field);
+      if (!value) return [];
+      const hashed = hashKey(value);
+      return [
+        { key: `ip:${ip}:id:${field}:${hashed}:${path}`, max: PER_IP_IDENTIFIER_LIMIT },
+        { key: `id:${field}:${hashed}:${path}`, max: GLOBAL_IDENTIFIER_LIMIT },
+      ];
+    }),
+  ];
+};
+
 export const authRateLimiter: RequestHandler = createRateLimiter({
   name: 'auth',
   windowSeconds: 15 * 60,
+  max: PER_IP_IDENTIFIER_LIMIT,
+  keys: identifierKeys,
+  message: 'Too many attempts. Please try again in a few minutes.',
+});
+
+/** Refreshing a session: generous (clients refresh in the background) but not unbounded. */
+export const refreshRateLimiter: RequestHandler = createRateLimiter({
+  name: 'refresh',
+  windowSeconds: 5 * 60,
+  max: 60,
+  keys: (req) => [`ip:${clientIp(req)}`],
+  message: 'Too many refresh attempts. Please try again in a few minutes.',
+});
+
+/** Credential and session changes by a signed-in user (change password, log out everywhere). */
+export const accountSecurityRateLimiter: RequestHandler = createRateLimiter({
+  name: 'account-security',
+  windowSeconds: 15 * 60,
   max: 10,
   keys: (req) => [
-    `ip:${clientIp(req)}:${req.baseUrl}${req.path}`,
-    ...['email', 'contactNumber', 'authSessionId', 'token'].map((field) => {
-      const value = bodyString(req, field);
-      return value ? `id:${field}:${hashKey(value)}` : undefined;
-    }),
+    { key: `ip:${clientIp(req)}:${canonicalPath(req)}`, max: 30 },
+    req.user && { key: `user:${req.user.id}:${canonicalPath(req)}`, max: 10 },
   ],
-  maxFor: (index) => (index === 0 ? 20 : 10),
   message: 'Too many attempts. Please try again in a few minutes.',
 });
 
@@ -138,8 +238,10 @@ export const contactRateLimiter: RequestHandler = createRateLimiter({
   name: 'contact',
   windowSeconds: 15 * 60,
   max: 10,
-  keys: (req) => [`ip:${clientIp(req)}:${req.path}`, req.user && `user:${req.user.id}:${req.path}`],
-  maxFor: (index) => (index === 0 ? 20 : 10),
+  keys: (req) => [
+    { key: `ip:${clientIp(req)}:${canonicalPath(req)}`, max: 20 },
+    req.user && { key: `user:${req.user.id}:${canonicalPath(req)}`, max: 10 },
+  ],
   message: 'Too many attempts. Please try again in a few minutes.',
 });
 
@@ -155,13 +257,15 @@ export const passwordResetVerifyRateLimiter: RequestHandler = createRateLimiter(
   keys: async (req) => {
     const resetSessionId = bodyString(req, 'resetSessionId');
     const contact = resetSessionId ? await passwordResetContact(resetSessionId) : undefined;
+    const ip = clientIp(req);
     return [
-      `ip:${clientIp(req)}`,
-      resetSessionId && `session:${hashKey(resetSessionId)}`,
-      contact && `contact:${hashKey(contact)}`,
+      { key: `ip:${ip}`, max: 20 },
+      resetSessionId && { key: `session:${hashKey(resetSessionId)}`, max: 10 },
+      // Per IP, so one address cannot burn a victim's reset budget from the outside.
+      contact && { key: `ip:${ip}:contact:${hashKey(contact)}`, max: 10 },
+      contact && { key: `contact:${hashKey(contact)}`, max: GLOBAL_IDENTIFIER_LIMIT },
     ];
   },
-  maxFor: (index) => (index === 0 ? 20 : 10),
   message: 'Too many attempts. Please try again in a few minutes.',
 });
 
@@ -171,6 +275,7 @@ export const rideRateLimiter: RequestHandler = createRateLimiter({
   max: 10,
   keys: (req) => [req.user ? `user:${req.user.id}` : `ip:${clientIp(req)}`],
   message: 'Too many ride requests. Please slow down.',
+  onRedisFailure: 'open',
 });
 
 export const generalRateLimiter: RequestHandler = createRateLimiter({
@@ -179,6 +284,7 @@ export const generalRateLimiter: RequestHandler = createRateLimiter({
   max: 120,
   keys: (req) => [`ip:${clientIp(req)}`],
   skip: (req) => req.path === '/' || req.method === 'OPTIONS',
+  onRedisFailure: 'open',
 });
 
 export const uploadRateLimiter: RequestHandler = createRateLimiter({
@@ -187,4 +293,5 @@ export const uploadRateLimiter: RequestHandler = createRateLimiter({
   max: 30,
   keys: (req) => [req.user ? `user:${req.user.id}` : `ip:${clientIp(req)}`],
   message: 'Too many uploads. Please slow down.',
+  onRedisFailure: 'open',
 });
