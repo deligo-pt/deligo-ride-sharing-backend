@@ -9,9 +9,9 @@ This guide applies to the local TVDE backend. Never point it at production or ru
 3. Set `baseUrl` to `http://localhost:5000/api/v1` and `serverUrl` to `http://localhost:5000`.
 4. Replace variable placeholders with local development test data only. Do not commit real tokens or passwords.
 
-## Shared Auth folder (start here)
+## Authentication folder (start here)
 
-The collection's first folder, **Shared Auth (all roles)**, tests every role through the shared endpoints (`/auth/login`, `/auth/verify-otp`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/change-password`). The older per-role folders under **Authentication** still work and are kept for backward compatibility.
+The collection's folder **01 - Shared Authentication** covers every role through the shared endpoints (`/auth/login`, `/auth/verify-otp`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/change-password`). The older per-role routes (`/auth/driver/login`, `/auth/fleet-manager/*` and so on) still exist as aliases but have no request of their own; see [frontend/SHARED-AUTHENTICATION.md](frontend/SHARED-AUTHENTICATION.md).
 
 Rules the shared routes follow, and the requests assert:
 
@@ -20,30 +20,25 @@ Rules the shared routes follow, and the requests assert:
 - `/auth/verify-otp` reads the flow (customer / driver signup / operator signup) from the server-side OTP session. An `X-Auth-Portal` header, if sent, must match it.
 - The `operator` portal serves both `TVDE_OPERATOR` and `FLEET_MANAGER`.
 
-Separate test data per role (collection variables, set them locally; use lowercase emails):
+The collection signs in **one account at a time**. Set these environment variables (local test data only, never real credentials), then run the sign-in request:
 
-| Role            | Variables                                                 |
-| --------------- | --------------------------------------------------------- |
-| `CUSTOMER`      | `customerEmail`                                           |
-| `DRIVER`        | `driverEmail`, `driverPassword`                           |
-| `TVDE_OPERATOR` | `operatorEmail`, `operatorPassword`                       |
-| `FLEET_MANAGER` | `fleetManagerEmail`, `fleetManagerPassword`               |
-| `ADMIN`         | `adminEmail`, `adminPassword`                             |
-| `SUPER_ADMIN`   | `superAdminEmail`, `superAdminPassword`                   |
-| Signup tests    | `newDriverEmail`, `newOperatorEmail`, `newSignupPassword` |
-| Shared          | `otp` (the code you received), `newPassword`              |
+| Variable         | Used for                                                                 |
+| ---------------- | ------------------------------------------------------------------------ |
+| `portal`         | `driver`, `operator` or `admin` (sent as `X-Auth-Portal`); set again from the role after every sign-in |
+| `email`          | The account to sign in with or to sign up (lowercase)                    |
+| `password`       | The account password (a secret variable)                                 |
+| `newPassword`    | The new password for *Reset password* and *Change password*              |
+| `otp`            | The code you received (`123456` for `@deligo.test` customers locally)    |
 
-Tokens, refresh tokens, reset-session ids and signup-session ids are captured into `<role>AccessToken`, `<role>RefreshToken`, `<role>ResetSessionId`, `driverSignupSessionId` and `operatorSignupSessionId` by the request scripts.
+Tokens and session ids are captured by the request scripts into `accessToken`, `authSessionId`, `resetSessionId` and `sessionId`. The refresh token is **not** a variable: it is the HttpOnly `rt_<portal>` cookie that Postman keeps in its cookie jar and sends to *Refresh* and *Logout* by itself.
 
-Each password role's folder is meant to run top to bottom: Login → Refresh (body token) → Refresh (portal cookie) → Logout → Forgot password → **set `otp` to the code you received** → Reset password → Login (with the new password) → Change password (back to the original). The last step restores `<role>Password`, so the folder can be run again. Run the folder with a runner that pauses, or run the Forgot and Reset requests by hand.
-
-`Signup OTP (shared verify)` uses an unused `newDriverEmail` / `newOperatorEmail` each run. `Security checks (expected failures)` must all fail the way their test says. Fleet Managers and Admins are never self-registered: an Operator appoints a Fleet Manager and an admin invites an Admin, so create those test accounts locally first. A Fleet Manager can sign in (and refresh) only with an **ACTIVE** `OperatorMember` membership: with none, or a PENDING, SUSPENDED or REMOVED one, login answers `403 This account is not authorized to sign in to this app.` (and `401` for a wrong password), so give the `fleetManagerEmail` account an ACTIVE membership before running its folder.
+Suggested order for a password role: Login -> Refresh -> Logout -> Login -> Forgot password -> **set `otp` to the code you received** -> Reset password -> Login (new password) -> Change password. The *Password sign-in* folder also holds three expected-failure checks (missing portal header, wrong password, form-encoded body). Fleet Managers and Admins are never self-registered: an Operator appoints a Fleet Manager and an admin invites an Admin, so create those test accounts locally first. A Fleet Manager can sign in (and refresh) only with an **ACTIVE** `OperatorMember` membership: with none, or a PENDING, SUSPENDED or REMOVED one, login answers `403 This account is not authorized to sign in to this app.` (and `401` for a wrong password).
 
 All `/auth/*` requests that carry a body must be sent as `Content-Type: application/json` (Postman's raw/JSON body does this); `x-www-form-urlencoded` or `form-data` bodies are refused with `415`. Browser clients on another origin can send `X-Auth-Portal` because it is in the CORS allow-list.
 
 `POST /auth/admin/resend-invite` answers `200` with the same message for every e-mail (unknown, non-admin, active, or a pending admin who really gets an invitation), and a second request inside the 60-second cooldown answers `429` for every address.
 
-Local development only: test addresses ending in `@deligo.test` receive the fixed sign-in code `123456`; reset codes are random, so read them from the server log.
+Local development only: test addresses ending in `@deligo.test` receive the fixed sign-in code `123456`; other codes (Driver/Operator sign-up, password reset) are random: with `NODE_ENV=development` and no SMTP credentials the server prints the e-mail data, including `otpCode`, in its log.
 
 ## Roles
 
@@ -57,21 +52,21 @@ Local development only: test addresses ending in `@deligo.test` receive the fixe
 
 ### Customer OTP login
 
-Run `TVDE Auth Module (Verified) / Signup / Registration / Customer OTP request`, then `OTP Verification / Customer verify OTP`. Send exactly one of `email` or `contactNumber`. In development, only configured test email/phone values receive the development OTP `123456`; otherwise use a real local mail/SMS test provider.
+Run `01 - Shared Authentication / Customer sign-in (code based) / Customer - Request sign-in code`, then `Verify code`. Send exactly one of `email` or `contactNumber`. In development, only configured test email/phone values receive the development OTP `123456`; otherwise use a real local mail/SMS test provider.
 
 The verify response returns `isNewUser`, `user`, and `tokens`. The collection script stores `accessToken`. A mobile response additionally exposes `refreshToken`; web responses keep refresh tokens in the portal HttpOnly cookie.
 
 ### Driver or operator signup
 
-Run the role signup request, then the matching verify request. Required fields are `email`, `password`, and a 6-digit `otp`. Signup creates a pending-verification account and is followed by role onboarding.
+Run `Driver - Sign up` or `Operator - Sign up` (folder *Driver and Operator sign-up*), then the shared `Verify code` request. Required fields are `email`, `password`, and a 6-digit `otp`. Signup creates a pending-verification account and is followed by role onboarding.
 
 ### Password recovery
 
 For each password role, run:
 
-1. `Forgot Password / <role> forgot password` with `email`.
+1. `Password recovery / Forgot password` with `email` (and `portal`).
 2. Enter the real received OTP in `otp`.
-3. Run `Reset Password / <role> reset password` with `resetSessionId` and `newPassword`.
+3. Run `Reset password` with the saved `resetSessionId` and `newPassword`.
 
 A recovery response intentionally looks the same for unknown, suspended, social-only, customer, and eligible accounts. In particular, unknown email must not reveal account existence.
 
@@ -79,9 +74,9 @@ No separate recovery verification endpoint exists: the OTP is verified directly 
 
 ### Change password and sessions
 
-Use `Change Password` with an authenticated password-bearing role. A successful reset or change revokes every session. Call `Get My Sessions`, `Revoke Specific Session`, or `Logout All Sessions` with the Bearer access token.
+Use `Change Password` with an authenticated password-bearing role. A successful reset or change revokes every session. Call `List my active sessions`, `Revoke one of my sessions`, or `Logout from all devices` with the Bearer access token.
 
-Revoke one owned session by setting `sessionId` to a UUID returned by the sessions request. Revoking another user's or unknown session returns 404. Revoking the current session also causes the portal cookie to be cleared.
+Revoke one owned session: `List my active sessions` saves a session that is not the current one in `sessionId`. Revoking another user's or unknown session returns 404. Revoking the current session also causes the portal cookie to be cleared.
 
 ## Portal refresh cookies
 
@@ -93,7 +88,7 @@ Supported cookies:
 - `rt_admin`
 - Legacy `refreshToken` is read but not written.
 
-In Postman, cookie jars are normally used automatically. Set `portal` to `customer`, `driver`, `operator`, or `admin` and send `X-Auth-Portal` on refresh/logout when more than one portal cookie exists. Do not add real refresh tokens unless testing the explicit mobile-body transport.
+In Postman, cookie jars are used automatically; the collection never copies a refresh token into a variable. Send `X-Auth-Portal` on refresh/logout when more than one portal cookie exists.
 
 For a web-style refresh, send `{}` and let Postman include the matching cookie. For mobile-body testing, send `refreshToken` and `x-client-platform: mobile`; a new refresh token is returned in JSON and a portal cookie is also set.
 

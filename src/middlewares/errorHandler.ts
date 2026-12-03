@@ -14,6 +14,8 @@ interface ResolvedError {
   code: string;
   errorSources?: ErrorSource[];
   meta?: ErrorMeta;
+  /** Never send the stack, even in development (it may quote the request body). */
+  hideStack?: boolean;
 }
 
 const isErrorSource = (value: unknown): value is ErrorSource =>
@@ -39,6 +41,50 @@ function toErrorSources(details: unknown): ErrorSource[] | undefined {
     }
   }
 
+  return undefined;
+}
+
+/**
+ * Errors thrown by the body parsers (express.json / express.urlencoded, via body-parser). They are
+ * plain Errors carrying a `type`, so without this they fall through to the 500 branch. The messages
+ * are fixed on purpose: the parser's own text can quote part of the request body.
+ */
+function resolveBodyParserError(err: unknown): ResolvedError | undefined {
+  if (!(err instanceof Error)) return undefined;
+  const type = (err as { type?: unknown }).type;
+
+  if (type === 'entity.parse.failed' && err instanceof SyntaxError) {
+    return {
+      statusCode: 400,
+      message: 'Request body is not valid JSON',
+      code: 'INVALID_JSON',
+      hideStack: true,
+    };
+  }
+  if (type === 'entity.too.large') {
+    return {
+      statusCode: 413,
+      message: 'Request body is too large',
+      code: 'PAYLOAD_TOO_LARGE',
+      hideStack: true,
+    };
+  }
+  if (type === 'charset.unsupported') {
+    return {
+      statusCode: 415,
+      message: 'Unsupported charset in the request body',
+      code: 'UNSUPPORTED_MEDIA_TYPE',
+      hideStack: true,
+    };
+  }
+  if (type === 'encoding.unsupported') {
+    return {
+      statusCode: 415,
+      message: 'Unsupported content encoding in the request body',
+      code: 'UNSUPPORTED_MEDIA_TYPE',
+      hideStack: true,
+    };
+  }
   return undefined;
 }
 
@@ -122,6 +168,9 @@ function resolveError(err: unknown): ResolvedError {
     };
   }
 
+  const bodyParserError = resolveBodyParserError(err);
+  if (bodyParserError) return bodyParserError;
+
   if (err instanceof Error) {
     if (err.name === 'JsonWebTokenError') {
       return { statusCode: 401, message: 'Invalid token', code: 'INVALID_TOKEN' };
@@ -153,7 +202,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     errorResponse(resolved.statusCode, resolved.message, resolved.code, {
       errorSources: resolved.errorSources,
       meta: resolved.meta,
-      stack: config.isDevelopment ? stack : undefined,
+      stack: config.isDevelopment && !resolved.hideStack ? stack : undefined,
     }),
   );
 

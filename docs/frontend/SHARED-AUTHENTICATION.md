@@ -1,0 +1,1282 @@
+# Shared Authentication
+
+One authentication system serves all six roles. This page explains the concepts; the endpoint reference is at the bottom. Test every flow in Postman: folder **01 - Shared Authentication**.
+
+## 1. Roles and portals
+
+A **portal** is a group of roles that share one web app and therefore one refresh cookie.
+
+| Role | Portal | How the user signs in | Self-registration | Refresh cookie |
+|---|---|---|---|---|
+| `CUSTOMER` | `customer` | 6-digit code by e-mail or SMS, or Google / Facebook / Apple. **No password.** | Yes: the first successful code creates the account. | `rt_customer` |
+| `DRIVER` | `driver` | E-mail + password | Yes: sign-up with e-mail, password and a code. | `rt_driver` |
+| `TVDE_OPERATOR` | `operator` | E-mail + password | Yes: sign-up with e-mail, password and a code. | `rt_operator` |
+| `FLEET_MANAGER` | `operator` | E-mail + password | **No.** Appointed by an Operator. Needs an ACTIVE membership to sign in. | `rt_operator` |
+| `ADMIN` | `admin` | E-mail + password | **No.** Invited by an Admin. | `rt_admin` |
+| `SUPER_ADMIN` | `admin` | E-mail + password | **No.** Invited by a Super Admin. | `rt_admin` |
+
+The role always comes from the database, never from anything the client sends. A `role` field in a request body is ignored.
+
+## 2. The sign-in flows
+
+**Customer (code based)**
+
+1. `POST /auth/customer/request-otp` with `{ email }` **or** `{ contactNumber }` -> `authSessionId`.
+2. The user types the 6-digit code. (Optional: `POST /auth/customer/resend-otp`, 60-second cooldown.)
+3. `POST /auth/verify-otp` with `{ authSessionId, otp, email | contactNumber }` -> `200` (existing customer) or `201` (new account), with `data.user`, `data.tokens.accessToken` and the refresh cookie.
+4. Alternatively `POST /auth/google`, `/auth/facebook` or `/auth/apple` with the provider token.
+
+**Driver / Operator sign-up**
+
+1. `POST /auth/driver/signup` or `/auth/operator/signup` with `{ email, password }` -> `authSessionId` (a code is e-mailed; nothing is saved yet).
+2. `POST /auth/verify-otp` with `{ authSessionId, otp, email }` -> `201`, the account is created and the user is signed in.
+3. The account starts as `PENDING_VERIFICATION`. It can sign in and use its onboarding APIs (KYC / Operator onboarding) until an Admin approves it.
+
+**Password sign-in (Driver, Operator, Fleet Manager, Admin, Super Admin)**
+
+`POST /auth/login` with header `X-Auth-Portal` and `{ email, password, rememberMe? }` -> `200` with `data.user`, `data.tokens.accessToken` and the refresh cookie.
+
+**Admin invitation**
+
+An Admin calls `POST /auth/admin/create`; the invited person receives an e-mail link containing a token and calls `POST /auth/admin/set-password` with it, then signs in normally. `POST /auth/admin/resend-invite` re-sends a lost invitation.
+
+## 3. `X-Auth-Portal`
+
+- **Required** on `POST /auth/login`, `/auth/forgot-password` and `/auth/reset-password`. Values: `driver`, `operator`, `admin`. Missing -> `400 AUTH_PORTAL_REQUIRED`; `customer` -> `400 AUTH_PORTAL_NO_PASSWORD`; anything else -> `400` "Unknown portal".
+- It only **narrows** who may use the route: `driver` accepts only `DRIVER`, `operator` accepts `TVDE_OPERATOR` and `FLEET_MANAGER`, `admin` accepts `ADMIN` and `SUPER_ADMIN`. A correct password for another portal's role gets `403 FORBIDDEN` ("This account is not authorized to sign in to this app.").
+- Optional on `/auth/verify-otp` (if sent it must match the flow of the code session) and on `/auth/refresh` / `/auth/logout` (selects which portal cookie to use when several are present).
+- Each app should hard-code its own portal value. Never let the user choose it.
+
+## 4. Access token
+
+- Returned as `data.tokens.accessToken` with `expiresIn` (seconds, currently `900`).
+- Send it as `Authorization: Bearer <accessToken>`. Keep it **in memory** (a variable/store), not in `localStorage`.
+- The server re-checks the account on **every** request (status, role, session still live). So a suspended user or a revoked session gets `401` even if the token has not expired.
+- Do not decode the token for authorization decisions; use `data.user.role` from the sign-in response (and `GET /profile/me`) to choose the UI. The server enforces permissions anyway.
+
+## 5. Refresh cookie
+
+- Name `rt_<portal>`. `HttpOnly`, `Path=/api/v1/auth` (the browser only sends it to `/auth/*`), `SameSite=Lax` by default (deployments may set `strict` or `none`; `none` forces `Secure`), `Secure` in production.
+- Lifetime: 1 day, or 30 days when the user signed in with `rememberMe: true` (social sign-in defaults to remember-me). Customer code sign-in and sign-ups use 1 day.
+- **Rotation:** every refresh issues a new cookie and invalidates the old token. Re-using an old token is detected and ends the session (`401`).
+- **Web:** call `POST /auth/refresh` with an **empty JSON body** `{}` and credentials included. The response has `data.tokens.accessToken` and `expiresIn` only - no refresh token in the JSON.
+- **Several portals in one browser:** if the user is signed in to more than one portal on the same host, send `X-Auth-Portal` on refresh/logout; otherwise the server answers `400 AMBIGUOUS_PORTAL`. Note that the Operator and the Fleet Manager share the `operator` portal, hence one `rt_operator` cookie: they cannot be signed in at the same time in one browser profile.
+- **Native apps (not browsers):** send `X-Client-Platform: mobile` (or `android` / `ios`) or `includeRefreshToken: true`. The refresh token is then **also** in `data.tokens.refreshToken`; store it in the platform's secure storage and send it as `{ "refreshToken": "..." }` to `POST /auth/refresh`.
+- `/auth/refresh-token` is the original name of `/auth/refresh` and behaves identically.
+
+### Recommended client behaviour
+
+1. On app start call `POST /auth/refresh`. `200` -> store the access token in memory and load `GET /profile/me`. `401` -> show the sign-in screen.
+2. Before the access token expires (or on the first `401`), refresh once, then retry the failed request once. Make refresh **single-flight** (all concurrent requests wait for the same refresh call), because the rotating cookie would make parallel refreshes fail.
+3. If the refresh itself returns `401`, clear the state and go to sign-in.
+
+## 6. Logout and sessions
+
+| Action | API | Effect |
+|---|---|---|
+| Log out this device | `POST /auth/logout` | Revokes the current session, blacklists the access token, clears the cookie. Works even with an expired access token (cookie only). Always `200`. |
+| Log out everywhere | `POST /auth/logout-all` | Revokes every session of the account. |
+| List devices | `GET /auth/sessions` | `data.sessions[]` with `id`, `isCurrent`, `userAgent`, `ipAddress`, `rememberMe`, `createdAt`, `expiresAt`. No tokens. |
+| Remove one device | `DELETE /auth/sessions/:sessionId` | Revokes it. Revoking the current one is a logout. Someone else's id -> `404`. |
+| Change password | `POST /auth/change-password` | Ends **all** sessions, including this one: send the user to sign-in. |
+| Reset password | see below | Ends all sessions. |
+
+## 7. Password recovery (not for Customers)
+
+1. `POST /auth/forgot-password` with `X-Auth-Portal` and `{ email }` -> always `200` with `data.result.resetSessionId`, the same answer whether or not the account exists. Show a neutral message ("If an account exists, a code was sent").
+2. The user types the code from the e-mail (valid 5 minutes, 5 tries).
+3. `POST /auth/reset-password` with the same `X-Auth-Portal` and `{ resetSessionId, otp, password }` -> `200`. All sessions end; send the user to sign-in.
+
+## 8. Account status restrictions
+
+| Account state | Sign-in | Using an existing token |
+|---|---|---|
+| `ACTIVE` | allowed | allowed |
+| `PENDING_VERIFICATION` | **Driver and Operator only** (to finish onboarding). Other roles: `403` "Your account is not active yet." | same |
+| `SUSPENDED` | `403` "Your account has been suspended. Please contact customer support." | `401` "This account is not active..." |
+| `DEACTIVATED` | `403` "Your account has been deactivated." | `401` |
+| deleted | `401` invalid credentials / `403` "This account is not available." | `401` |
+| Fleet Manager without an ACTIVE Operator membership | `403` "This account is not authorized to sign in to this app." (the same message as a role mismatch, so membership details are not revealed) | refresh -> `401` "Your access has changed. Please sign in again." |
+
+Operators and Drivers who are still `PENDING_VERIFICATION` can call only the APIs of their role (for example onboarding); business APIs may refuse them.
+
+## 9. Protecting routes in the frontend
+
+- Route guard: signed in? (access token in memory / refresh succeeded) and `user.role` allowed for this screen?
+- Role -> app mapping: `CUSTOMER` -> customer app, `DRIVER` -> driver app, `TVDE_OPERATOR`/`FLEET_MANAGER` -> operator portal, `ADMIN`/`SUPER_ADMIN` -> back office.
+- A `403` after a successful sign-in means "right account, wrong action" (show "not allowed"); a `401` means "sign in again".
+- Never rely on hiding a button for security: the server decides.
+
+## 10. Authentication errors
+
+| Situation | Status | `code` | UI |
+|---|---|---|---|
+| Wrong e-mail or password | 401 | `UNAUTHORIZED` | "Invalid credentials" (never say which part) |
+| Wrong portal / role / account not allowed | 403 | `FORBIDDEN` | use `message` |
+| Missing portal header | 400 | `AUTH_PORTAL_REQUIRED` | programming error |
+| Wrong or expired code | 400 | `BAD_REQUEST` | show `meta.attemptsRemaining` |
+| Too many wrong codes / resend too fast | 429 | `RATE_LIMIT_EXCEEDED` | show a countdown from `Retry-After` or the message |
+| Expired / revoked access token | 401 | `UNAUTHORIZED` | refresh once, then sign in |
+| Not JSON | 415 | `UNSUPPORTED_MEDIA_TYPE` | programming error |
+
+Full list: [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md).
+
+## Legacy and deprecated routes
+
+These still work and run the same code, but new frontends must use the canonical route.
+
+| Deprecated route | Use instead |
+|---|---|
+| `POST /auth/driver/login`, `/auth/operator/login`, `/auth/fleet-manager/login`, `/auth/admin/login` | `POST /auth/login` + `X-Auth-Portal` (`/auth/fleet-manager/login` also still accepts Operators and answers with a `Deprecation` header) |
+| `POST /auth/{driver,operator,fleet-manager,admin}/forget-password` | `POST /auth/forgot-password` |
+| `POST /auth/{driver,operator,fleet-manager,admin}/reset-password` | `POST /auth/reset-password` |
+| `POST /auth/{customer,driver,operator,fleet-manager}/verify-otp` | `POST /auth/verify-otp` |
+| `POST /auth/fleet-manager/signup`, `/auth/fleet-manager/resend-otp` | `/auth/operator/signup`, `/auth/operator/resend-otp` (Fleet Managers cannot self-register) |
+| `POST /auth/refresh-token` | `POST /auth/refresh` |
+| `GET|PATCH|POST /fleet/onboarding/*` | `/operator/onboarding/*` ([TVDE-OPERATOR.md](TVDE-OPERATOR.md)) |
+
+# API reference
+
+### Customer - Request sign-in code
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/customer/request-otp` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Customer sign-in (code based) › Customer - Request sign-in code |
+
+Starts a Customer sign-in **or** sign-up (customers have no password). Send exactly one of `email` or `contactNumber` (Portuguese mobile number). A 6-digit code is delivered by e-mail or SMS.
+
+Local development: addresses ending in `@deligo.test` receive the fixed code `123456` and nothing is sent.
+
+**Next:** set `otp`, then run *Verify code*.
+
+**Request body**
+
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+- Send exactly one of `email` or `contactNumber`.
+- `referralCode` (string, optional) links a new account to a referrer.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Verification code sent successfully",
+  "data": {
+    "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01",
+    "channel": "EMAIL",
+    "maskedTarget": "u***@example.com",
+    "expiresIn": 300
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 422 | `VALIDATION_ERROR` | Neither or both of `email` / `contactNumber` were sent, or the value is malformed. |
+| 429 | `RATE_LIMIT_EXCEEDED` | 60-second resend cooldown, 5 codes per hour per contact, or the auth rate limiter. |
+| 400 | `BAD_REQUEST` | Unknown `referralCode`. |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Customer - Resend sign-in code
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/customer/resend-otp` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Customer sign-in (code based) › Customer - Resend sign-in code |
+
+Sends a new code for the sign-in session created by *Request sign-in code*. Subject to the 60-second cooldown and the 3-resend limit per session.
+
+**Request body**
+
+```json
+{
+  "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01",
+  "email": "user@example.com"
+}
+```
+
+- `email` / `contactNumber` are optional; if sent they must match the session.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Verification code resent successfully",
+  "data": {
+    "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01",
+    "channel": "EMAIL",
+    "maskedTarget": "u***@example.com",
+    "expiresIn": 300
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `BAD_REQUEST` | The session has expired, or the contact does not match the session. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Wait for the cooldown (`message` says how many seconds) or the resend limit was reached. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Verify code - Customer sign-in/sign-up and Driver/Operator sign-up
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/verify-otp` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json`<br>`X-Auth-Portal: driver, operator or admin` (optional) |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Customer sign-in (code based) › Verify code - Customer sign-in/sign-up and Driver/Operator sign-up |
+
+The **one** code-verification endpoint. The flow (Customer sign-in/sign-up, Driver sign-up or Operator sign-up) is read from the server-side session identified by `authSessionId`; the client never states a role.
+
+- Customer, existing account: `200`. Customer, new account: `201`.
+- Driver / Operator sign-up: `201`.
+
+On success the access token is stored in `accessToken`, `portal` is set from the returned role, and the refresh token is set by the server as an HttpOnly cookie (`rt_<portal>`) that Postman keeps in its cookie jar.
+
+**Request body**
+
+```json
+{
+  "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01",
+  "otp": "123456",
+  "email": "user@example.com"
+}
+```
+
+- `otp` is exactly 6 digits.
+- Customer by phone: send `contactNumber` instead of `email`. Exactly one is required.
+- `includeRefreshToken: true` (boolean, optional) asks for the refresh token in the JSON (native apps only).
+
+**Success response** - `200 (existing customer) or 201 (new customer / driver / operator)`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Logged in successfully | Account created and verified successfully | Account verified and created successfully",
+  "data": {
+    "user": {
+      "id": "<uuid>",
+      "email": "user@example.com",
+      "phone": null,
+      "firstName": null,
+      "lastName": null,
+      "role": "DRIVER",
+      "status": "ACTIVE",
+      "profilePicture": null,
+      "preferredLanguage": "EN",
+      "referralCode": "AB12CD34",
+      "isEmailVerified": true,
+      "isPhoneVerified": false,
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "tokens": {
+      "accessToken": "<jwt, 15 minutes>",
+      "expiresIn": 900
+    },
+    "isNewUser": false
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `BAD_REQUEST` | Wrong code (`meta.attemptsRemaining` tells how many tries are left), expired session, or contact mismatch. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Five wrong codes end the session (`meta.attemptsRemaining: 0`); also the auth rate limiter. |
+| 403 | `FORBIDDEN` | Account inactive or suspended; session belongs to a different app (portal header mismatch). |
+| 409 | `CONFLICT` | A user with this e-mail / phone already exists (sign-up race). |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Customer - Sign in with Google
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/google` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Customer sign-in (social) › Customer - Sign in with Google |
+
+Customer social sign-in with a Google **ID token** obtained by the client SDK. Needs a real token from Google; the server verifies it. Set the `googleIdToken` environment variable (secret) first. Not runnable offline.
+
+**Request body**
+
+```json
+{
+  "idToken": "<googleIdToken>",
+  "preferredLanguage": "EN",
+  "rememberMe": true
+}
+```
+
+- `preferredLanguage`: `EN` | `PT` (default `EN`). `rememberMe` default `true` (30-day refresh cookie).
+- `referralCode` and `includeRefreshToken` are optional.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Logged in with Google successfully",
+  "data": {
+    "user": {
+      "id": "<uuid>",
+      "email": "user@example.com",
+      "phone": null,
+      "firstName": null,
+      "lastName": null,
+      "role": "CUSTOMER",
+      "status": "ACTIVE",
+      "profilePicture": null,
+      "preferredLanguage": "EN",
+      "referralCode": "AB12CD34",
+      "isEmailVerified": true,
+      "isPhoneVerified": false,
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "tokens": {
+      "accessToken": "<jwt, 15 minutes>",
+      "expiresIn": 900
+    }
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | Invalid Google token or the server has no Google audiences configured. |
+| 403 | `FORBIDDEN` | Social login is not allowed for this account (not a customer) or it is suspended/deactivated. |
+| 409 | `CONFLICT` | An account with this e-mail already exists under another sign-in method. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Customer - Sign in with Facebook
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/facebook` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Customer sign-in (social) › Customer - Sign in with Facebook |
+
+Customer social sign-in with a Facebook **access token**. Needs a real token; set `facebookAccessToken` (secret) first. Not runnable offline.
+
+**Request body**
+
+```json
+{
+  "accessToken": "<facebookAccessToken>",
+  "preferredLanguage": "EN",
+  "rememberMe": true
+}
+```
+
+- Same optional fields as Google sign-in.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Logged in with Facebook successfully",
+  "data": {
+    "user": {
+      "id": "<uuid>",
+      "email": "user@example.com",
+      "phone": null,
+      "firstName": null,
+      "lastName": null,
+      "role": "CUSTOMER",
+      "status": "ACTIVE",
+      "profilePicture": null,
+      "preferredLanguage": "EN",
+      "referralCode": "AB12CD34",
+      "isEmailVerified": true,
+      "isPhoneVerified": false,
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "tokens": {
+      "accessToken": "<jwt, 15 minutes>",
+      "expiresIn": 900
+    }
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `BAD_REQUEST` | Facebook authentication is not configured on the server. |
+| 401 | `UNAUTHORIZED` | Facebook rejected the token or could not be reached. |
+| 403 | `FORBIDDEN` | Social login is not allowed for this account, or it is suspended/deactivated. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Customer - Sign in with Apple
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/apple` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Customer sign-in (social) › Customer - Sign in with Apple |
+
+Customer social sign-in with an Apple **identity token**. Needs a real token; set `appleIdToken` (secret) first. Not runnable offline.
+
+**Request body**
+
+```json
+{
+  "idToken": "<appleIdToken>",
+  "user": {
+    "firstName": "Ana",
+    "lastName": "Silva"
+  },
+  "preferredLanguage": "EN",
+  "rememberMe": true
+}
+```
+
+- `user` is optional: Apple only sends the name on the first sign-in.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Logged in with Apple successfully",
+  "data": {
+    "user": {
+      "id": "<uuid>",
+      "email": "user@example.com",
+      "phone": null,
+      "firstName": null,
+      "lastName": null,
+      "role": "CUSTOMER",
+      "status": "ACTIVE",
+      "profilePicture": null,
+      "preferredLanguage": "EN",
+      "referralCode": "AB12CD34",
+      "isEmailVerified": true,
+      "isPhoneVerified": false,
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "tokens": {
+      "accessToken": "<jwt, 15 minutes>",
+      "expiresIn": 900
+    }
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | Invalid Apple token, missing `sub` claim, or audiences not configured. |
+| 403 | `FORBIDDEN` | Social login is not allowed for this account, or it is suspended/deactivated. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Driver - Sign up (step 1: send code)
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/driver/signup` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Driver and Operator sign-up › Driver - Sign up (step 1: send code) |
+
+Creates a pending Driver sign-up session and e-mails a 6-digit code. Nothing is stored in the database until the code is verified. Use an **unused** e-mail and a password that satisfies the policy (8-72 chars, upper, lower, digit, special).
+
+**Next:** set `otp`, then run *Verify code* (`/auth/verify-otp`). After that, complete onboarding (KYC documents and vehicle).
+
+**Request body**
+
+```json
+{
+  "email": "user@example.com",
+  "password": "Str0ng!Passw0rd"
+}
+```
+
+- `password`: 8-72 characters with an uppercase letter, a lowercase letter, a digit and a special character.
+- `referralCode` (string, optional).
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Verification code sent successfully",
+  "data": {
+    "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01",
+    "channel": "EMAIL",
+    "maskedTarget": "u***@example.com",
+    "expiresIn": 300
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 409 | `CONFLICT` | A user with this e-mail address already exists. |
+| 422 | `VALIDATION_ERROR` | Invalid e-mail or weak password. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Cooldown / hourly code quota / auth rate limiter. |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Driver - Resend sign-up code
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/driver/resend-otp` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Driver and Operator sign-up › Driver - Resend sign-up code |
+
+Sends a new code for the Driver sign-up session in `authSessionId`. 60-second cooldown, 3 resends per session.
+
+**Request body**
+
+```json
+{
+  "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01"
+}
+```
+
+- `email` (optional) must match the session if sent.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Verification code resent successfully",
+  "data": {
+    "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01",
+    "channel": "EMAIL",
+    "maskedTarget": "u***@example.com",
+    "expiresIn": 300
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `BAD_REQUEST` | Session expired or contact mismatch. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Cooldown (`message` says how many seconds) or the 3-resend limit. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Operator - Sign up (step 1: send code)
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/operator/signup` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Driver and Operator sign-up › Operator - Sign up (step 1: send code) |
+
+Creates a pending Operator sign-up session and e-mails a 6-digit code. Nothing is stored in the database until the code is verified. Use an **unused** e-mail and a password that satisfies the policy (8-72 chars, upper, lower, digit, special).
+
+**Next:** set `otp`, then run *Verify code* (`/auth/verify-otp`). After that, complete onboarding (Operator onboarding).
+
+**Request body**
+
+```json
+{
+  "email": "user@example.com",
+  "password": "Str0ng!Passw0rd"
+}
+```
+
+- `password`: 8-72 characters with an uppercase letter, a lowercase letter, a digit and a special character.
+- `referralCode` (string, optional).
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Verification code sent successfully",
+  "data": {
+    "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01",
+    "channel": "EMAIL",
+    "maskedTarget": "u***@example.com",
+    "expiresIn": 300
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 409 | `CONFLICT` | A user with this e-mail address already exists. |
+| 422 | `VALIDATION_ERROR` | Invalid e-mail or weak password. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Cooldown / hourly code quota / auth rate limiter. |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Operator - Resend sign-up code
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/operator/resend-otp` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Driver and Operator sign-up › Operator - Resend sign-up code |
+
+Sends a new code for the Operator sign-up session in `authSessionId`. 60-second cooldown, 3 resends per session.
+
+**Request body**
+
+```json
+{
+  "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01"
+}
+```
+
+- `email` (optional) must match the session if sent.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Verification code resent successfully",
+  "data": {
+    "authSessionId": "3f6c1d2e-8a4b-4c7e-9d10-5b2a7e8f9c01",
+    "channel": "EMAIL",
+    "maskedTarget": "u***@example.com",
+    "expiresIn": 300
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `BAD_REQUEST` | Session expired or contact mismatch. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Cooldown (`message` says how many seconds) or the 3-resend limit. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Login - Driver / Operator / Fleet Manager / Admin
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/login` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json`<br>`X-Auth-Portal: driver, operator or admin` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Password sign-in › Login - Driver / Operator / Fleet Manager / Admin |
+
+The shared password login. **`X-Auth-Portal` is required** and only narrows who may use the route: `driver` -> DRIVER, `operator` -> TVDE_OPERATOR or FLEET_MANAGER, `admin` -> ADMIN or SUPER_ADMIN. The role itself always comes from the database.
+
+Set `portal`, `email` and `password` in your environment, then run this request. It stores `accessToken`, and the server sets the HttpOnly `rt_<portal>` refresh cookie in the Postman cookie jar.
+
+Customers have no password: use *Customer - Request sign-in code*.
+
+A Fleet Manager can only sign in with an ACTIVE Operator membership.
+
+**Request body**
+
+```json
+{
+  "email": "user@example.com",
+  "password": "Str0ng!Passw0rd",
+  "rememberMe": false
+}
+```
+
+- `rememberMe` (boolean, default `false`): `true` keeps the refresh cookie for 30 days instead of 1 day.
+- `includeRefreshToken: true` (optional) returns the refresh token in the JSON (native apps only).
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Logged in successfully",
+  "data": {
+    "user": {
+      "id": "<uuid>",
+      "email": "user@example.com",
+      "phone": null,
+      "firstName": null,
+      "lastName": null,
+      "role": "DRIVER",
+      "status": "ACTIVE",
+      "profilePicture": null,
+      "preferredLanguage": "EN",
+      "referralCode": "AB12CD34",
+      "isEmailVerified": true,
+      "isPhoneVerified": false,
+      "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "tokens": {
+      "accessToken": "<jwt, 15 minutes>",
+      "expiresIn": 900
+    }
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `AUTH_PORTAL_REQUIRED` | `X-Auth-Portal` header missing. |
+| 400 | `AUTH_PORTAL_NO_PASSWORD` | `X-Auth-Portal: customer` (customers have no password). |
+| 400 | `BAD_REQUEST` | Unknown portal value. |
+| 401 | `UNAUTHORIZED` | Wrong e-mail or password (`Invalid credentials`, same answer for unknown e-mail). |
+| 403 | `FORBIDDEN` | Correct credentials but the role does not belong to this portal; account suspended / deactivated / not active yet; Fleet Manager without an ACTIVE membership. |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Body is not `application/json` (form-encoded logins are refused). |
+| 429 | `RATE_LIMIT_EXCEEDED` | Too many attempts from this IP / for this e-mail (15-minute window). |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Login - missing X-Auth-Portal header (expected failure)
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/login` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Password sign-in › Login - missing X-Auth-Portal header (expected failure) |
+
+Security check. The same request **without** `X-Auth-Portal` must be refused with `400 AUTH_PORTAL_REQUIRED` before credentials are examined.
+
+**Request body**
+
+```json
+{
+  "email": "user@example.com",
+  "password": "Str0ng!Passw0rd"
+}
+```
+
+**Expected result** - `400 AUTH_PORTAL_REQUIRED` (this request exists to show the failure; there is no success response).
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `AUTH_PORTAL_REQUIRED` | This is the expected result of this request. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Login - invalid credentials (expected failure)
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/login` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json`<br>`X-Auth-Portal: driver, operator or admin` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Password sign-in › Login - invalid credentials (expected failure) |
+
+Expected failure. A wrong password (or unknown e-mail) answers `401` with `Invalid credentials`, never revealing which part was wrong.
+
+**Request body**
+
+```json
+{
+  "email": "user@example.com",
+  "password": "Wr0ng!Passw0rd-not-real"
+}
+```
+
+**Expected result** - `401 UNAUTHORIZED` (this request exists to show the failure; there is no success response).
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | This is the expected result of this request. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Forgot password - request reset code
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/forgot-password` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json`<br>`X-Auth-Portal: driver, operator or admin` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Password recovery › Forgot password - request reset code |
+
+Starts a password reset for a Driver, Operator, Fleet Manager or Admin (`X-Auth-Portal` required). The answer is **identical** whether or not an account exists, so it cannot be used to discover accounts: `data.result.resetSessionId` is always present, but a code is only e-mailed when an eligible account exists. Codes last 5 minutes.
+
+**Next:** set `otp` to the code you received, then run *Reset password*.
+
+**Request body**
+
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Password reset code sent successfully",
+  "data": {
+    "result": {
+      "resetSessionId": "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
+      "channel": "EMAIL",
+      "maskedTarget": "u***@example.com",
+      "expiresIn": 300,
+      "maxAttempts": 5,
+      "message": "If an account exists with this email, an OTP has been sent. Please check your email."
+    }
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `AUTH_PORTAL_REQUIRED` | `X-Auth-Portal` header missing (or `customer`: `AUTH_PORTAL_NO_PASSWORD`). |
+| 429 | `RATE_LIMIT_EXCEEDED` | Cooldown / hourly code quota / auth rate limiter (counted for every address). |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Reset password - set a new password with the code
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/reset-password` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json`<br>`X-Auth-Portal: driver, operator or admin` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Password recovery › Reset password - set a new password with the code |
+
+Finishes the reset with the `resetSessionId` and the received code. A successful reset ends **every** session of the account (all devices must sign in again). The session only works for the portal family that started it.
+
+**Request body**
+
+```json
+{
+  "resetSessionId": "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
+  "otp": "123456",
+  "password": "N3w!Passw0rd#2"
+}
+```
+
+- `password` follows the same policy as sign-up.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Password reset successfully",
+  "data": {
+    "message": "Password reset successfully. You can now log in."
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `BAD_REQUEST` | Invalid or expired reset session, or wrong code (`meta.attemptsRemaining`). |
+| 429 | `RATE_LIMIT_EXCEEDED` | Five wrong codes end the session; also the reset rate limiter. |
+| 422 | `VALIDATION_ERROR` | Weak password or malformed `resetSessionId`. |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Refresh access token (cookie)
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/refresh` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json`<br>`X-Auth-Portal: driver, operator or admin` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Access token and sessions › Refresh access token (cookie) |
+
+**Cookie dependent.** Exchanges the HttpOnly `rt_<portal>` refresh cookie for a new access token and **rotates** the cookie. Send an **empty body** and let Postman attach the cookie (cookie jar) - do not copy the cookie by hand. The refresh cookie is only sent to `/api/v1/auth/*`.
+
+`X-Auth-Portal: `portal`` selects the cookie when several portals were signed in. Without the header exactly one portal cookie must exist (else `400 AMBIGUOUS_PORTAL`).
+
+The refresh token is never in the JSON for web clients. (`/auth/refresh-token` is the older name of the same endpoint.)
+
+**Request body**
+
+```json
+{}
+```
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Token refreshed successfully",
+  "data": {
+    "tokens": {
+      "accessToken": "<jwt, 15 minutes>",
+      "expiresIn": 900
+    }
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | No / invalid / expired refresh token, session logged out or revoked, token reuse detected, or account/role/membership changed ("Your access has changed"). |
+| 400 | `AMBIGUOUS_PORTAL` | Several portal cookies exist and `X-Auth-Portal` was not sent. |
+| 403 | `FORBIDDEN` | Account suspended / deactivated. |
+| 429 | `RATE_LIMIT_EXCEEDED` | More than 60 refreshes per 5 minutes per IP. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Logout (current session)
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/logout` |
+| **Authentication** | Optional access token (also uses the refresh cookie) |
+| **Permission** | Any signed-in account |
+| **Headers** | `Authorization: Bearer <accessToken>` (optional)<br>`Content-Type: application/json`<br>`X-Auth-Portal: driver, operator or admin` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Access token and sessions › Logout (current session) |
+
+**Cookie dependent.** Ends the current session: the refresh token is revoked, the access token is blacklisted and the portal cookie is cleared. Authentication is optional, so a client whose access token has expired can still log out with the cookie alone. Always answers `200`.
+
+**Request body**
+
+```json
+{}
+```
+
+- Optional fields: `refreshToken` (native apps), `fcmToken`, `clearFcmToken` (boolean) to detach the push token.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Logged out successfully",
+  "data": {
+    "message": "Successfully logged out"
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `AMBIGUOUS_PORTAL` | Several portal cookies exist and `X-Auth-Portal` was not sent. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Logout from all devices
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/logout-all` |
+| **Authentication** | Bearer access token |
+| **Permission** | Any signed-in account |
+| **Headers** | `Authorization: Bearer <accessToken>` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Access token and sessions › Logout from all devices |
+
+Revokes **every** session of the signed-in account (all devices) and clears the push token. Run *Login* again afterwards.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Signed out of all devices",
+  "data": {
+    "message": "Signed out of all devices"
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 429 | `RATE_LIMIT_EXCEEDED` | 10 per 15 minutes per account. |
+| 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### List my active sessions
+
+| Field | Description |
+|---|---|
+| **Method** | `GET` |
+| **Endpoint** | `/api/v1/auth/sessions` |
+| **Authentication** | Bearer access token |
+| **Permission** | Any signed-in account |
+| **Headers** | `Authorization: Bearer <accessToken>` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Access token and sessions › List my active sessions |
+
+Lists the signed-in account's live sessions. Tokens are never returned. `isCurrent` marks the session of the access token used. Saves a session that is **not** the current one in `sessionId` (so *Revoke session* does not log you out); the current session id is used only if it is the only one.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Sessions retrieved successfully",
+  "data": {
+    "sessions": [
+      {
+        "id": "5d4c3b2a-1f0e-4d9c-8b7a-6e5f4d3c2b1a",
+        "isCurrent": true,
+        "userAgent": "Mozilla/5.0 ...",
+        "ipAddress": "203.0.113.7",
+        "rememberMe": false,
+        "createdAt": "2026-12-03T08:00:00.000Z",
+        "expiresAt": "2026-12-04T08:00:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Revoke one of my sessions
+
+| Field | Description |
+|---|---|
+| **Method** | `DELETE` |
+| **Endpoint** | `/api/v1/auth/sessions/:sessionId` |
+| **Authentication** | Bearer access token |
+| **Permission** | Any signed-in account |
+| **Headers** | `Authorization: Bearer <accessToken>` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Access token and sessions › Revoke one of my sessions |
+
+Revokes one of your own sessions by id (from *List my active sessions*). A session that belongs to someone else answers exactly like one that does not exist (`404`). Revoking the **current** session is a logout and also clears its cookie.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Session revoked successfully",
+  "data": {
+    "message": "Session revoked"
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 404 | `NOT_FOUND` | Unknown session, someone else's session, or already revoked. |
+| 422 | `VALIDATION_ERROR` | `sessionId` is not a UUID. |
+| 429 | `RATE_LIMIT_EXCEEDED` | 10 per 15 minutes per account. |
+| 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Change password
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/change-password` |
+| **Authentication** | Bearer access token |
+| **Permission** | Any signed-in account |
+| **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Access token and sessions › Change password |
+
+Changes the password of a signed-in account that has one (not Customers). **Every session ends**, including this one: sign in again with the new password. After running it, put the new password into `password`.
+
+**Request body**
+
+```json
+{
+  "currentPassword": "Str0ng!Passw0rd",
+  "newPassword": "N3w!Passw0rd#2"
+}
+```
+
+- `newPassword` must differ from the current one and follow the password policy.
+
+**Success response** - `200`
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Password changed successfully",
+  "data": {
+    "message": "Password changed. Please sign in again on every device."
+  }
+}
+```
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | Current password is incorrect (or no valid access token). |
+| 400 | `BAD_REQUEST` | New password equals the current one, or the account has no password. |
+| 409 | `CONFLICT` | The password was changed by another request at the same time. |
+| 422 | `VALIDATION_ERROR` | New password violates the policy. |
+| 429 | `RATE_LIMIT_EXCEEDED` | 10 per 15 minutes per account. |
+| 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Login - form-encoded body is rejected (expected failure)
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/login` |
+| **Authentication** | Public (no access token) |
+| **Permission** | None (public) |
+| **Headers** | `Content-Type: application/json`<br>`X-Auth-Portal: driver, operator or admin` |
+| **Query parameters** | None |
+| **Postman** | 01 - Shared Authentication › Password sign-in › Login - form-encoded body is rejected (expected failure) |
+
+Security check. Auth endpoints that take a body accept **only** `application/json`. A form-encoded login must be refused with `415 UNSUPPORTED_MEDIA_TYPE` before any credential is read.
+
+**Request body**
+
+Form-encoded login is refused; send JSON (see the normal login request).
+
+**Expected result** - `415 UNSUPPORTED_MEDIA_TYPE` (this request exists to show the failure; there is no success response).
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | This is the expected result of this request. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
