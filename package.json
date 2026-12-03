@@ -27,6 +27,8 @@
     "test:ride": "ts-node scripts/test-ride-billing.ts",
     "test:auth-security": "ts-node scripts/test-auth-security.ts",
     "test:auth-hardening": "ts-node scripts/test-auth-hardening.ts",
+    "test:auth-shared": "ts-node scripts/test-auth-shared.ts",
+    "test:auth-review-fixes": "ts-node scripts/test-auth-review-fixes.ts",
     "test:e2e": "ts-node scripts/test-auth-e2e.ts",
     "test:aliases": "ts-node scripts/test-legacy-aliases.ts",
     "test:driver-eligibility": "ts-node scripts/test-driver-eligibility.ts",

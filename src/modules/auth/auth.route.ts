@@ -7,11 +7,15 @@ import {
   passwordResetVerifyRateLimiter,
   refreshRateLimiter,
 } from '../../middlewares/rateLimiter';
+import { requireJsonBody } from '../../middlewares/requireJsonBody';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { AuthController } from './auth.controller';
 import { AuthValidation } from './auth.validation';
 
 const router: Router = Router();
+
+// Every auth request with a body must be JSON (415 otherwise), before any credential is read.
+router.use(requireJsonBody);
 
 // CUSTOMER ENDPOINTS
 
@@ -54,12 +58,50 @@ router.post(
   validateRequest(AuthValidation.appleLogin),
   AuthController.appleLogin,
 );
+// SHARED ENDPOINTS: one route for every role whose underlying flow is the same.
+//
+// The role is never taken from the request. Password routes need `X-Auth-Portal`
+// (driver | operator | admin), which can only NARROW who the route serves; `/verify-otp` reads the
+// flow from the server-side OTP session. The per-role routes below remain for backward
+// compatibility and run the same service code; see docs/Auth.md.
+
 router.post(
-  '/refresh-token',
-  refreshRateLimiter,
-  validateRequest(AuthValidation.refreshToken),
-  AuthController.refreshToken,
+  '/login',
+  authRateLimiter,
+  validateRequest(AuthValidation.login),
+  AuthController.sharedLogin,
 );
+
+router.post(
+  '/verify-otp',
+  authRateLimiter,
+  validateRequest(AuthValidation.CustomerAuthVerifySchema),
+  AuthController.sharedVerifyOtp,
+);
+
+router.post(
+  '/forgot-password',
+  authRateLimiter,
+  validateRequest(AuthValidation.ForgetPassword),
+  AuthController.sharedForgotPassword,
+);
+
+router.post(
+  '/reset-password',
+  passwordResetVerifyRateLimiter,
+  validateRequest(AuthValidation.resetPassword),
+  AuthController.sharedResetPassword,
+);
+
+// `/refresh` is the shared name; `/refresh-token` is the original and is kept as is.
+for (const path of ['/refresh', '/refresh-token']) {
+  router.post(
+    path,
+    refreshRateLimiter,
+    validateRequest(AuthValidation.refreshToken),
+    AuthController.refreshToken,
+  );
+}
 
 // UNIVERSAL
 

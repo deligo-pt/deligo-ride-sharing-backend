@@ -39,3 +39,31 @@ export const RECOVERY_SCOPE_ROLES = {
   FLEET_MANAGER: ['FLEET_MANAGER'],
   ADMIN: ['ADMIN', 'SUPER_ADMIN'],
 } as const satisfies Record<string, readonly string[]>;
+
+/**
+ * The roles each portal serves. A shared auth route (`/auth/login`, `/auth/forgot-password`, ...)
+ * is told which portal the caller is using with `X-Auth-Portal`; that only NARROWS who may use the
+ * route. The role itself always comes from the database, never from the client. `customer` has no
+ * entry: customers have no password.
+ */
+export const PORTAL_LOGIN_ROLES = {
+  driver: ['DRIVER'],
+  operator: ['TVDE_OPERATOR', 'FLEET_MANAGER'],
+  admin: ['ADMIN', 'SUPER_ADMIN'],
+} as const;
+
+/** The recovery scopes a portal may start or finish. */
+export const PORTAL_RECOVERY_SCOPES = {
+  driver: ['DRIVER'],
+  operator: ['OPERATOR', 'FLEET_MANAGER'],
+  admin: ['ADMIN'],
+} as const;
+
+/** The recovery scope a role belongs to: what a reset session is stamped with. */
+export const RECOVERY_SCOPE_OF_ROLE = {
+  DRIVER: 'DRIVER',
+  TVDE_OPERATOR: 'OPERATOR',
+  FLEET_MANAGER: 'FLEET_MANAGER',
+  ADMIN: 'ADMIN',
+  SUPER_ADMIN: 'ADMIN',
+} as const;

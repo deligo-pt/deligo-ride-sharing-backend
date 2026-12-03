@@ -173,14 +173,14 @@ const bodyString = (req: Request, field: string): string | undefined => {
 /**
  * Sign-in, signup, OTP and recovery routes. Three counters apply to every request:
  *
- *  1. the client IP on this route (a flood from one address);
+ *  1. the client IP on this route, or on every alias of it (a flood from one address);
  *  2. the client IP together with the account identifier on this route (guessing one account from
  *     one address). This is the tight limit, and it is per IP, so an attacker cannot use it to
  *     lock a victim out from somewhere else;
  *  3. the account identifier on this route from anywhere (a distributed guessing campaign). This
  *     one is deliberately loose, because anyone who knows an email address can spend it.
  *
- * Identifier counters are also per route, so spending the login limit does not block sign-up or
+ * Identifier counters are also per flow, so spending the login limit does not block sign-up or
  * password recovery for the same address.
  */
 const IDENTIFIER_FIELDS = ['email', 'contactNumber', 'authSessionId', 'token'] as const;
@@ -188,18 +188,40 @@ const PER_IP_ROUTE_LIMIT = 20;
 const PER_IP_IDENTIFIER_LIMIT = 10;
 const GLOBAL_IDENTIFIER_LIMIT = 100;
 
+/**
+ * The shared route and each per-role route run the same flow, so they spend ONE budget for each of
+ * the three counters (per IP and route, per IP and account, per account): otherwise an account
+ * could be guessed through /auth/login and again through every /auth/<role>/login, and one address
+ * could try as many different accounts as there are aliases.
+ */
+const SAME_FLOW_ROUTES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\/api\/v1\/auth\/(?:driver|operator|fleet-manager|admin)\/login$/, '/api/v1/auth/login'],
+  [
+    /^\/api\/v1\/auth\/(?:driver|operator|fleet-manager|admin)\/forget-password$/,
+    '/api/v1/auth/forgot-password',
+  ],
+  [
+    /^\/api\/v1\/auth\/(?:customer|driver|operator|fleet-manager)\/verify-otp$/,
+    '/api/v1/auth/verify-otp',
+  ],
+];
+
+const flowPath = (path: string): string =>
+  SAME_FLOW_ROUTES.find(([pattern]) => pattern.test(path))?.[1] ?? path;
+
 const identifierKeys = (req: Request): RateLimitKeys => {
   const ip = clientIp(req);
   const path = canonicalPath(req);
+  const flow = flowPath(path);
   return [
-    { key: `ip:${ip}:${path}`, max: PER_IP_ROUTE_LIMIT },
+    { key: `ip:${ip}:${flow}`, max: PER_IP_ROUTE_LIMIT },
     ...IDENTIFIER_FIELDS.flatMap((field) => {
       const value = bodyString(req, field);
       if (!value) return [];
       const hashed = hashKey(value);
       return [
-        { key: `ip:${ip}:id:${field}:${hashed}:${path}`, max: PER_IP_IDENTIFIER_LIMIT },
-        { key: `id:${field}:${hashed}:${path}`, max: GLOBAL_IDENTIFIER_LIMIT },
+        { key: `ip:${ip}:id:${field}:${hashed}:${flow}`, max: PER_IP_IDENTIFIER_LIMIT },
+        { key: `id:${field}:${hashed}:${flow}`, max: GLOBAL_IDENTIFIER_LIMIT },
       ];
     }),
   ];

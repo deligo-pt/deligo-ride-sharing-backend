@@ -29,8 +29,15 @@ export function createApp(): Application {
         }
       },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      // The platform headers decide how the refresh token is delivered (see auth.util.ts).
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Client-Platform', 'X-Platform'],
+      // The platform headers decide how the refresh token is delivered, and X-Auth-Portal names the
+      // portal (driver, operator, admin, customer) a shared auth route is used for (see auth.util.ts).
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Client-Platform',
+        'X-Platform',
+        'X-Auth-Portal',
+      ],
       credentials: true,
     }),
   );

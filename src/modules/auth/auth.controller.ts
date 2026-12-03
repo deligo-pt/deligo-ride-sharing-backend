@@ -21,13 +21,20 @@ import {
 import {
   clearPortalRefreshCookie,
   clearRefreshTokenCookie,
+  readPortalHint,
   readRefreshCookie,
+  requirePasswordPortal,
   getClientInfo,
   setRefreshTokenCookie,
   tokensForClient,
   tokensWithoutRefresh,
 } from './auth.util';
-import { DEFAULT_SESSION_DAYS, REMEMBER_ME_SESSION_DAYS } from './auth.constant';
+import {
+  DEFAULT_SESSION_DAYS,
+  PORTAL_LOGIN_ROLES,
+  PORTAL_RECOVERY_SCOPES,
+  REMEMBER_ME_SESSION_DAYS,
+} from './auth.constant';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 import { SignInFlowType, ResetPasswordPayload, RecoveryScope } from './auth.interface';
@@ -337,6 +344,68 @@ const resetPasswordFor = (scope: RecoveryScope): ReturnType<typeof catchAsync> =
     });
   });
 
+// POST /auth/forgot-password and /auth/reset-password: shared by every role with a password. The
+// portal (required) only narrows which accounts the route will act on; a reset session is stamped
+// with the scope of the account's own role and can only be finished within the same portal.
+const sharedForgotPassword = catchAsync(async (req, res) => {
+  const portal = requirePasswordPortal(req);
+  const result = await AuthService.requestPasswordResetOtp(
+    req.body as ResetPasswordPayload,
+    PORTAL_RECOVERY_SCOPES[portal],
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Password reset code sent successfully',
+    data: { result },
+  });
+});
+
+const sharedResetPassword = catchAsync(async (req, res) => {
+  const portal = requirePasswordPortal(req);
+  const result = await AuthService.resetPassword(
+    req.body as { resetSessionId: string; otp: string; password: string },
+    PORTAL_RECOVERY_SCOPES[portal],
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Password reset successfully',
+    data: result,
+  });
+});
+
+// POST /auth/verify-otp: one verification for Customer sign-in/signup and Driver/Operator signup.
+// The flow is read from the server-side OTP session, so the response is exactly what the matching
+// per-role route returns (plus `isNewUser` for every flow).
+const sharedVerifyOtp = catchAsync(async (req, res) => {
+  const result = await AuthService.verifyOtp(
+    req.body as CustomerAuthVerifyInput,
+    getClientInfo(req),
+    readPortalHint(req),
+  );
+
+  setRefreshTokenCookie(res, result.tokens.refreshToken, DEFAULT_SESSION_DAYS, result.user.role);
+
+  const customer = result.flowType === 'CUSTOMER';
+  sendResponse(res, {
+    statusCode: customer && !result.isNewUser ? 200 : 201,
+    success: true,
+    message: !customer
+      ? 'Account verified and created successfully'
+      : result.isNewUser
+        ? 'Account created and verified successfully'
+        : 'Logged in successfully',
+    data: {
+      user: result.user,
+      tokens: tokensForClient(req, result.tokens),
+      isNewUser: result.isNewUser,
+    },
+  });
+});
+
 const operatorInitiateSignup = catchAsync(async (req, res) => {
   const result = await AuthService.initiateSignup(
     req.body as EmailOnlySignupInput,
@@ -351,13 +420,19 @@ const operatorInitiateSignup = catchAsync(async (req, res) => {
   });
 });
 
+type LoginRoles = Parameters<typeof AuthService.login>[2];
+
 const loginAs = (
-  roles: Parameters<typeof AuthService.login>[2],
+  roles: LoginRoles | ((req: Request) => LoginRoles),
   deprecation?: { forRole: UserRole; successor: string },
 ): ReturnType<typeof catchAsync> =>
   catchAsync(async (req, res) => {
     const input = req.body as LoginInput;
-    const result = await AuthService.login(input, getClientInfo(req), roles);
+    const result = await AuthService.login(
+      input,
+      getClientInfo(req),
+      typeof roles === 'function' ? roles(req) : roles,
+    );
 
     if (deprecation && result.user.role === deprecation.forRole) {
       markDeprecated(res, deprecation.successor);
@@ -382,6 +457,10 @@ const loginAs = (
   });
 
 const operatorLogin = loginAs(['TVDE_OPERATOR']);
+
+// POST /auth/login: the shared password login. The allowed roles come from the portal the caller
+// names in X-Auth-Portal (required); the role that signs in is whatever the database says.
+const sharedLogin = loginAs((req) => PORTAL_LOGIN_ROLES[requirePasswordPortal(req)]);
 
 // Fleet Managers are appointed by an Operator, so there is no self-service signup for them.
 // This path also still serves Operators, which is what "fleet manager" used to mean (deprecated):
@@ -428,10 +507,11 @@ const createAdmin = catchAsync(async (req, res) => {
 const resendAdminInvite = catchAsync(async (req, res) => {
   const result = await AuthService.resendAdminInvite(req.body as { email: string });
 
+  // The same answer whatever the address is; see AuthService.resendAdminInvite.
   sendResponse(res, {
-    statusCode: 201,
+    statusCode: 200,
     success: true,
-    message: 'Admin invitation sent successfully',
+    message: result.message,
     data: result,
   });
 });
@@ -462,6 +542,10 @@ export const AuthController = {
   logout,
   driverInitiateSignup,
   driverLogin,
+  sharedLogin,
+  sharedVerifyOtp,
+  sharedForgotPassword,
+  sharedResetPassword,
   requestAdminPasswordReset: requestPasswordResetFor('ADMIN'),
   resetAdminPassword: resetPasswordFor('ADMIN'),
   requestDriverPasswordReset: requestPasswordResetFor('DRIVER'),

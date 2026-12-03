@@ -118,7 +118,8 @@ interface TestUser {
 
 const mkUser = async (
   role: UserRole,
-  options: { status?: UserStatus; password?: boolean } = {},
+  // A Fleet Manager signs in only with an ACTIVE membership, so one is created unless a test wants none.
+  options: { status?: UserStatus; password?: boolean; membership?: boolean } = {},
 ): Promise<TestUser> => {
   const email = newEmail(role.toLowerCase().replace(/_/g, '-'));
   const user = await prisma.user.create({
@@ -146,6 +147,25 @@ const mkUser = async (
   if (role === 'DRIVER') {
     await prisma.driverProfile.create({
       data: { userId: user.id, kycStatus: 'NOT_SUBMITTED', isAvailable: false },
+    });
+  }
+  if (role === 'FLEET_MANAGER' && options.membership !== false) {
+    const owner = await prisma.user.create({
+      data: {
+        email: newEmail('fm-owner'),
+        role: 'TVDE_OPERATOR',
+        status: 'ACTIVE',
+        isEmailVerified: true,
+        referralCode: `H${RUN}${++counter}`.toUpperCase(),
+      },
+    });
+    createdUserIds.add(owner.id);
+    const operator = await prisma.tvdeOperator.create({
+      data: { userId: owner.id, status: 'APPROVED' },
+    });
+    createdOperatorIds.add(operator.id);
+    await prisma.operatorMember.create({
+      data: { userId: user.id, tvdeOperatorId: operator.id, status: 'ACTIVE' },
     });
   }
   return { id: user.id, email, role };
@@ -1756,7 +1776,7 @@ async function rbacTests(): Promise<void> {
   await test('Fleet Manager: only an ACTIVE membership counts, and revocation applies on the next call', async () => {
     const a = await operatorWith();
     const b = await operatorWith();
-    const manager = await mkUser('FLEET_MANAGER');
+    const manager = await mkUser('FLEET_MANAGER', { membership: false });
     const actor = { id: manager.id, role: 'FLEET_MANAGER' };
     const member = await prisma.operatorMember.create({
       data: { userId: manager.id, tvdeOperatorId: a.operator.id, status: 'PENDING' },
@@ -1800,7 +1820,7 @@ async function rbacTests(): Promise<void> {
 
   await test('the role is read from the database: a stale FLEET_MANAGER or TVDE_OPERATOR claim reaches nothing', async () => {
     const a = await operatorWith();
-    const manager = await mkUser('FLEET_MANAGER');
+    const manager = await mkUser('FLEET_MANAGER', { membership: false });
     await prisma.operatorMember.create({
       data: { userId: manager.id, tvdeOperatorId: a.operator.id, status: 'ACTIVE' },
     });
@@ -1846,7 +1866,7 @@ async function rbacTests(): Promise<void> {
 
   await test('a Fleet Manager whose membership is removed loses access to routes that need one', async () => {
     const a = await operatorWith();
-    const manager = await mkUser('FLEET_MANAGER');
+    const manager = await mkUser('FLEET_MANAGER', { membership: false });
     const member = await prisma.operatorMember.create({
       data: { userId: manager.id, tvdeOperatorId: a.operator.id, status: 'ACTIVE' },
     });

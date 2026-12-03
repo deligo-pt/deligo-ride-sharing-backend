@@ -9,6 +9,3199 @@
   },
   "item": [
     {
+      "name": "Shared Auth (all roles)",
+      "item": [
+        {
+          "name": "Customer (CUSTOMER)",
+          "item": [
+            {
+              "name": "Customer - Request sign-in code (email)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Code requested', () => pm.response.to.have.status(200));",
+                      "pm.collectionVariables.set('authSessionId', pm.response.json().data.authSessionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{customerEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/customer/request-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "customer",
+                    "request-otp"
+                  ]
+                },
+                "description": "Customers have no password: the e-mailed code is the credential. Different mechanism, so this route stays customer-specific."
+              },
+              "response": []
+            },
+            {
+              "name": "Customer - Verify code (shared /auth/verify-otp)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Verified (200 returning, 201 new)', () => pm.expect([200, 201]).to.include(pm.response.code));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role is CUSTOMER', () => pm.expect(d.user.role).to.eql('CUSTOMER'));",
+                      "pm.collectionVariables.set('customerAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('customerRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "customer",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{customerEmail}}\",\n  \"otp\": \"{{otp}}\",\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/verify-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "verify-otp"
+                  ]
+                },
+                "description": "Shared OTP verification. The flow (CUSTOMER) is read from the server-side session. In local development, test addresses receive the fixed code 123456."
+              },
+              "response": []
+            },
+            {
+              "name": "Customer - Refresh (body token)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "const t = pm.response.json().data.tokens;",
+                      "pm.collectionVariables.set('customerAccessToken', t.accessToken);",
+                      "if (t.refreshToken) pm.collectionVariables.set('customerRefreshToken', t.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{customerRefreshToken}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            },
+            {
+              "name": "Customer - Forgot password (expected 400: no password)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refused', () => pm.response.to.have.status(400));",
+                      "pm.test('Explains why', () => pm.expect(pm.response.json().code).to.eql('AUTH_PORTAL_NO_PASSWORD'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "customer",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{customerEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/forgot-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "forgot-password"
+                  ]
+                },
+                "description": "Customers have no password, so the shared password routes refuse the customer portal."
+              },
+              "response": []
+            }
+          ],
+          "description": "Test data: customerEmail. No password flows."
+        },
+        {
+          "name": "Driver (DRIVER)",
+          "item": [
+            {
+              "name": "Driver - Login",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: DRIVER', () => pm.expect(d.user.role).to.eql('DRIVER'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('driverAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('driverRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\",\n  \"password\": \"{{driverPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for DRIVER. X-Auth-Portal (driver) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "Driver - Refresh (body token)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "const t = pm.response.json().data.tokens;",
+                      "pm.collectionVariables.set('driverAccessToken', t.accessToken);",
+                      "if (t.refreshToken) pm.collectionVariables.set('driverRefreshToken', t.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{driverRefreshToken}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Shared refresh (alias of /auth/refresh-token). Rotates the refresh token."
+              },
+              "response": []
+            },
+            {
+              "name": "Driver - Refresh (portal cookie)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "pm.test('Cookie refresh omits refreshToken', () => pm.expect(pm.response.json().data.tokens).not.have.property('refreshToken'));",
+                      "pm.collectionVariables.set('driverAccessToken', pm.response.json().data.tokens.accessToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Client-Platform",
+                    "value": "web",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Browser flow: the rt_driver cookie in the Postman cookie jar is used. X-Auth-Portal picks the cookie when several portals are signed in. Send X-Client-Platform: web at login to get the cookie-only behaviour."
+              },
+              "response": []
+            },
+            {
+              "name": "Driver - Logout",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Logged out', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/logout",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "logout"
+                  ]
+                },
+                "description": "Ends this session and clears the portal cookie (the refresh cookie is read from the jar)."
+              },
+              "response": []
+            },
+            {
+              "name": "Driver - Forgot password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Generic 200', () => pm.response.to.have.status(200));",
+                      "const r = pm.response.json().data.result;",
+                      "pm.test('Same fields every time', () => pm.expect(Object.keys(r).sort()).to.eql(['channel','expiresIn','maskedTarget','maxAttempts','message','resetSessionId']));",
+                      "pm.collectionVariables.set('driverResetSessionId', r.resetSessionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/forgot-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "forgot-password"
+                  ]
+                },
+                "description": "Always answers 200 with the same shape, whether or not a reset really started. The code is e-mailed (local development: read it from the server log). X-Auth-Portal is REQUIRED."
+              },
+              "response": []
+            },
+            {
+              "name": "Driver - Reset password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reset returns 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"resetSessionId\": \"{{driverResetSessionId}}\",\n  \"otp\": \"{{otp}}\",\n  \"password\": \"{{newPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/reset-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "reset-password"
+                  ]
+                },
+                "description": "Finishes the reset started by the matching Forgot request. Put the e-mailed 6-digit code in the `otp` variable first. Every session of the account is revoked. After this, log in with `newPassword` (or set it back with Change password)."
+              },
+              "response": []
+            },
+            {
+              "name": "Driver - Login (with the new password)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: DRIVER', () => pm.expect(d.user.role).to.eql('DRIVER'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('driverAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('driverRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\",\n  \"password\": \"{{newPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for DRIVER. X-Auth-Portal (driver) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "Driver - Change password (back to the original)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Password changed', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"currentPassword\": \"{{newPassword}}\",\n  \"newPassword\": \"{{driverPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/change-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "change-password"
+                  ]
+                },
+                "description": "Signed-in user only. Revokes every session, this device included. Restores the original test password so the folder can be run again."
+              },
+              "response": []
+            }
+          ],
+          "description": "Run in order. Test data: driverEmail / driverPassword (restored by the last request). Portal: driver."
+        },
+        {
+          "name": "TVDE Operator (TVDE_OPERATOR)",
+          "item": [
+            {
+              "name": "TVDE Operator - Login",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: TVDE_OPERATOR', () => pm.expect(d.user.role).to.eql('TVDE_OPERATOR'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('operatorAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('operatorRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{operatorEmail}}\",\n  \"password\": \"{{operatorPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for TVDE_OPERATOR. X-Auth-Portal (operator) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "TVDE Operator - Refresh (body token)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "const t = pm.response.json().data.tokens;",
+                      "pm.collectionVariables.set('operatorAccessToken', t.accessToken);",
+                      "if (t.refreshToken) pm.collectionVariables.set('operatorRefreshToken', t.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{operatorRefreshToken}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Shared refresh (alias of /auth/refresh-token). Rotates the refresh token."
+              },
+              "response": []
+            },
+            {
+              "name": "TVDE Operator - Refresh (portal cookie)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "pm.test('Cookie refresh omits refreshToken', () => pm.expect(pm.response.json().data.tokens).not.have.property('refreshToken'));",
+                      "pm.collectionVariables.set('operatorAccessToken', pm.response.json().data.tokens.accessToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Client-Platform",
+                    "value": "web",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Browser flow: the rt_operator cookie in the Postman cookie jar is used. X-Auth-Portal picks the cookie when several portals are signed in. Send X-Client-Platform: web at login to get the cookie-only behaviour."
+              },
+              "response": []
+            },
+            {
+              "name": "TVDE Operator - Logout",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Logged out', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{operatorAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/logout",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "logout"
+                  ]
+                },
+                "description": "Ends this session and clears the portal cookie (the refresh cookie is read from the jar)."
+              },
+              "response": []
+            },
+            {
+              "name": "TVDE Operator - Forgot password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Generic 200', () => pm.response.to.have.status(200));",
+                      "const r = pm.response.json().data.result;",
+                      "pm.test('Same fields every time', () => pm.expect(Object.keys(r).sort()).to.eql(['channel','expiresIn','maskedTarget','maxAttempts','message','resetSessionId']));",
+                      "pm.collectionVariables.set('operatorResetSessionId', r.resetSessionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{operatorEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/forgot-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "forgot-password"
+                  ]
+                },
+                "description": "Always answers 200 with the same shape, whether or not a reset really started. The code is e-mailed (local development: read it from the server log). X-Auth-Portal is REQUIRED."
+              },
+              "response": []
+            },
+            {
+              "name": "TVDE Operator - Reset password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reset returns 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"resetSessionId\": \"{{operatorResetSessionId}}\",\n  \"otp\": \"{{otp}}\",\n  \"password\": \"{{newPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/reset-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "reset-password"
+                  ]
+                },
+                "description": "Finishes the reset started by the matching Forgot request. Put the e-mailed 6-digit code in the `otp` variable first. Every session of the account is revoked. After this, log in with `newPassword` (or set it back with Change password)."
+              },
+              "response": []
+            },
+            {
+              "name": "TVDE Operator - Login (with the new password)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: TVDE_OPERATOR', () => pm.expect(d.user.role).to.eql('TVDE_OPERATOR'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('operatorAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('operatorRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{operatorEmail}}\",\n  \"password\": \"{{newPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for TVDE_OPERATOR. X-Auth-Portal (operator) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "TVDE Operator - Change password (back to the original)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Password changed', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{operatorAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"currentPassword\": \"{{newPassword}}\",\n  \"newPassword\": \"{{operatorPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/change-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "change-password"
+                  ]
+                },
+                "description": "Signed-in user only. Revokes every session, this device included. Restores the original test password so the folder can be run again."
+              },
+              "response": []
+            }
+          ],
+          "description": "Run in order. Test data: operatorEmail / operatorPassword (restored by the last request). Portal: operator."
+        },
+        {
+          "name": "Fleet Manager (FLEET_MANAGER)",
+          "item": [
+            {
+              "name": "Fleet Manager - Login",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: FLEET_MANAGER', () => pm.expect(d.user.role).to.eql('FLEET_MANAGER'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('fleetManagerAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('fleetManagerRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{fleetManagerEmail}}\",\n  \"password\": \"{{fleetManagerPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for FLEET_MANAGER. X-Auth-Portal (operator) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "Fleet Manager - Refresh (body token)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "const t = pm.response.json().data.tokens;",
+                      "pm.collectionVariables.set('fleetManagerAccessToken', t.accessToken);",
+                      "if (t.refreshToken) pm.collectionVariables.set('fleetManagerRefreshToken', t.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{fleetManagerRefreshToken}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Shared refresh (alias of /auth/refresh-token). Rotates the refresh token."
+              },
+              "response": []
+            },
+            {
+              "name": "Fleet Manager - Refresh (portal cookie)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "pm.test('Cookie refresh omits refreshToken', () => pm.expect(pm.response.json().data.tokens).not.have.property('refreshToken'));",
+                      "pm.collectionVariables.set('fleetManagerAccessToken', pm.response.json().data.tokens.accessToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Client-Platform",
+                    "value": "web",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Browser flow: the rt_operator cookie in the Postman cookie jar is used. X-Auth-Portal picks the cookie when several portals are signed in. Send X-Client-Platform: web at login to get the cookie-only behaviour."
+              },
+              "response": []
+            },
+            {
+              "name": "Fleet Manager - Logout",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Logged out', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{fleetManagerAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/logout",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "logout"
+                  ]
+                },
+                "description": "Ends this session and clears the portal cookie (the refresh cookie is read from the jar)."
+              },
+              "response": []
+            },
+            {
+              "name": "Fleet Manager - Forgot password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Generic 200', () => pm.response.to.have.status(200));",
+                      "const r = pm.response.json().data.result;",
+                      "pm.test('Same fields every time', () => pm.expect(Object.keys(r).sort()).to.eql(['channel','expiresIn','maskedTarget','maxAttempts','message','resetSessionId']));",
+                      "pm.collectionVariables.set('fleetManagerResetSessionId', r.resetSessionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{fleetManagerEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/forgot-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "forgot-password"
+                  ]
+                },
+                "description": "Always answers 200 with the same shape, whether or not a reset really started. The code is e-mailed (local development: read it from the server log). X-Auth-Portal is REQUIRED."
+              },
+              "response": []
+            },
+            {
+              "name": "Fleet Manager - Reset password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reset returns 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"resetSessionId\": \"{{fleetManagerResetSessionId}}\",\n  \"otp\": \"{{otp}}\",\n  \"password\": \"{{newPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/reset-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "reset-password"
+                  ]
+                },
+                "description": "Finishes the reset started by the matching Forgot request. Put the e-mailed 6-digit code in the `otp` variable first. Every session of the account is revoked. After this, log in with `newPassword` (or set it back with Change password)."
+              },
+              "response": []
+            },
+            {
+              "name": "Fleet Manager - Login (with the new password)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: FLEET_MANAGER', () => pm.expect(d.user.role).to.eql('FLEET_MANAGER'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('fleetManagerAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('fleetManagerRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{fleetManagerEmail}}\",\n  \"password\": \"{{newPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for FLEET_MANAGER. X-Auth-Portal (operator) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "Fleet Manager - Change password (back to the original)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Password changed', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{fleetManagerAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"currentPassword\": \"{{newPassword}}\",\n  \"newPassword\": \"{{fleetManagerPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/change-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "change-password"
+                  ]
+                },
+                "description": "Signed-in user only. Revokes every session, this device included. Restores the original test password so the folder can be run again."
+              },
+              "response": []
+            }
+          ],
+          "description": "Run in order. Test data: fleetManagerEmail / fleetManagerPassword (restored by the last request). Portal: operator."
+        },
+        {
+          "name": "Admin (ADMIN)",
+          "item": [
+            {
+              "name": "Admin - Login",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: ADMIN', () => pm.expect(d.user.role).to.eql('ADMIN'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('adminAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('adminRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for ADMIN. X-Auth-Portal (admin) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - Refresh (body token)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "const t = pm.response.json().data.tokens;",
+                      "pm.collectionVariables.set('adminAccessToken', t.accessToken);",
+                      "if (t.refreshToken) pm.collectionVariables.set('adminRefreshToken', t.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{adminRefreshToken}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Shared refresh (alias of /auth/refresh-token). Rotates the refresh token."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - Refresh (portal cookie)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "pm.test('Cookie refresh omits refreshToken', () => pm.expect(pm.response.json().data.tokens).not.have.property('refreshToken'));",
+                      "pm.collectionVariables.set('adminAccessToken', pm.response.json().data.tokens.accessToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Client-Platform",
+                    "value": "web",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Browser flow: the rt_admin cookie in the Postman cookie jar is used. X-Auth-Portal picks the cookie when several portals are signed in. Send X-Client-Platform: web at login to get the cookie-only behaviour."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - Logout",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Logged out', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/logout",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "logout"
+                  ]
+                },
+                "description": "Ends this session and clears the portal cookie (the refresh cookie is read from the jar)."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - Forgot password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Generic 200', () => pm.response.to.have.status(200));",
+                      "const r = pm.response.json().data.result;",
+                      "pm.test('Same fields every time', () => pm.expect(Object.keys(r).sort()).to.eql(['channel','expiresIn','maskedTarget','maxAttempts','message','resetSessionId']));",
+                      "pm.collectionVariables.set('adminResetSessionId', r.resetSessionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{adminEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/forgot-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "forgot-password"
+                  ]
+                },
+                "description": "Always answers 200 with the same shape, whether or not a reset really started. The code is e-mailed (local development: read it from the server log). X-Auth-Portal is REQUIRED."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - Reset password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reset returns 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"resetSessionId\": \"{{adminResetSessionId}}\",\n  \"otp\": \"{{otp}}\",\n  \"password\": \"{{newPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/reset-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "reset-password"
+                  ]
+                },
+                "description": "Finishes the reset started by the matching Forgot request. Put the e-mailed 6-digit code in the `otp` variable first. Every session of the account is revoked. After this, log in with `newPassword` (or set it back with Change password)."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - Login (with the new password)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: ADMIN', () => pm.expect(d.user.role).to.eql('ADMIN'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('adminAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('adminRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{newPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for ADMIN. X-Auth-Portal (admin) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - Change password (back to the original)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Password changed', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"currentPassword\": \"{{newPassword}}\",\n  \"newPassword\": \"{{adminPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/change-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "change-password"
+                  ]
+                },
+                "description": "Signed-in user only. Revokes every session, this device included. Restores the original test password so the folder can be run again."
+              },
+              "response": []
+            }
+          ],
+          "description": "Run in order. Test data: adminEmail / adminPassword (restored by the last request). Portal: admin."
+        },
+        {
+          "name": "Super Admin (SUPER_ADMIN)",
+          "item": [
+            {
+              "name": "Super Admin - Login",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: SUPER_ADMIN', () => pm.expect(d.user.role).to.eql('SUPER_ADMIN'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('superAdminAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('superAdminRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for SUPER_ADMIN. X-Auth-Portal (admin) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "Super Admin - Refresh (body token)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "const t = pm.response.json().data.tokens;",
+                      "pm.collectionVariables.set('superAdminAccessToken', t.accessToken);",
+                      "if (t.refreshToken) pm.collectionVariables.set('superAdminRefreshToken', t.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{superAdminRefreshToken}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Shared refresh (alias of /auth/refresh-token). Rotates the refresh token."
+              },
+              "response": []
+            },
+            {
+              "name": "Super Admin - Refresh (portal cookie)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh returns 200', () => pm.response.to.have.status(200));",
+                      "pm.test('Cookie refresh omits refreshToken', () => pm.expect(pm.response.json().data.tokens).not.have.property('refreshToken'));",
+                      "pm.collectionVariables.set('superAdminAccessToken', pm.response.json().data.tokens.accessToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Client-Platform",
+                    "value": "web",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Browser flow: the rt_admin cookie in the Postman cookie jar is used. X-Auth-Portal picks the cookie when several portals are signed in. Send X-Client-Platform: web at login to get the cookie-only behaviour."
+              },
+              "response": []
+            },
+            {
+              "name": "Super Admin - Logout",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Logged out', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{superAdminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/logout",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "logout"
+                  ]
+                },
+                "description": "Ends this session and clears the portal cookie (the refresh cookie is read from the jar)."
+              },
+              "response": []
+            },
+            {
+              "name": "Super Admin - Forgot password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Generic 200', () => pm.response.to.have.status(200));",
+                      "const r = pm.response.json().data.result;",
+                      "pm.test('Same fields every time', () => pm.expect(Object.keys(r).sort()).to.eql(['channel','expiresIn','maskedTarget','maxAttempts','message','resetSessionId']));",
+                      "pm.collectionVariables.set('superAdminResetSessionId', r.resetSessionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{superAdminEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/forgot-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "forgot-password"
+                  ]
+                },
+                "description": "Always answers 200 with the same shape, whether or not a reset really started. The code is e-mailed (local development: read it from the server log). X-Auth-Portal is REQUIRED."
+              },
+              "response": []
+            },
+            {
+              "name": "Super Admin - Reset password",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Reset returns 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"resetSessionId\": \"{{superAdminResetSessionId}}\",\n  \"otp\": \"{{otp}}\",\n  \"password\": \"{{newPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/reset-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "reset-password"
+                  ]
+                },
+                "description": "Finishes the reset started by the matching Forgot request. Put the e-mailed 6-digit code in the `otp` variable first. Every session of the account is revoked. After this, log in with `newPassword` (or set it back with Change password)."
+              },
+              "response": []
+            },
+            {
+              "name": "Super Admin - Login (with the new password)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Login returns 200', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json().data;",
+                      "pm.test('Role comes from the database: SUPER_ADMIN', () => pm.expect(d.user.role).to.eql('SUPER_ADMIN'));",
+                      "pm.test('Access token returned', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                      "pm.collectionVariables.set('superAdminAccessToken', d.tokens.accessToken);",
+                      "if (d.tokens.refreshToken) pm.collectionVariables.set('superAdminRefreshToken', d.tokens.refreshToken);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{newPassword}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Shared login for SUPER_ADMIN. X-Auth-Portal (admin) is REQUIRED and only narrows who may use the route; the role in the response is the one stored in the database."
+              },
+              "response": []
+            },
+            {
+              "name": "Super Admin - Change password (back to the original)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Password changed', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{superAdminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"currentPassword\": \"{{newPassword}}\",\n  \"newPassword\": \"{{superAdminPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/change-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "change-password"
+                  ]
+                },
+                "description": "Signed-in user only. Revokes every session, this device included. Restores the original test password so the folder can be run again."
+              },
+              "response": []
+            }
+          ],
+          "description": "Run in order. Test data: superAdminEmail / superAdminPassword (restored by the last request). Portal: admin."
+        },
+        {
+          "name": "Signup OTP (shared verify)",
+          "item": [
+            {
+              "name": "Driver - Start signup",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Code sent', () => pm.response.to.have.status(200));",
+                      "pm.collectionVariables.set('driverSignupSessionId', pm.response.json().data.authSessionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{newDriverEmail}}\",\n  \"password\": \"{{newSignupPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/driver/signup",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "driver",
+                    "signup"
+                  ]
+                },
+                "description": "Signup stays role-specific: it chooses which role is created."
+              },
+              "response": []
+            },
+            {
+              "name": "Driver - Verify signup code (shared /auth/verify-otp)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Account created', () => pm.response.to.have.status(201));",
+                      "pm.test('Role is DRIVER', () => pm.expect(pm.response.json().data.user.role).to.eql('DRIVER'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authSessionId\": \"{{driverSignupSessionId}}\",\n  \"email\": \"{{newDriverEmail}}\",\n  \"otp\": \"{{otp}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/verify-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "verify-otp"
+                  ]
+                },
+                "description": "The session says DRIVER; the request cannot change that. A hint for another portal is refused (403) before the code is consumed."
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - Start signup",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Code sent', () => pm.response.to.have.status(200));",
+                      "pm.collectionVariables.set('operatorSignupSessionId', pm.response.json().data.authSessionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{newOperatorEmail}}\",\n  \"password\": \"{{newSignupPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/operator/signup",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "operator",
+                    "signup"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - Verify signup code (shared /auth/verify-otp)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Account created', () => pm.response.to.have.status(201));",
+                      "pm.test('Role is TVDE_OPERATOR', () => pm.expect(pm.response.json().data.user.role).to.eql('TVDE_OPERATOR'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "operator",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authSessionId\": \"{{operatorSignupSessionId}}\",\n  \"email\": \"{{newOperatorEmail}}\",\n  \"otp\": \"{{otp}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/verify-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "verify-otp"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            }
+          ],
+          "description": "Driver and Operator signup start on their own routes (the role being created is the intent); the code is verified on the shared route. Fleet Managers and Admins are never self-registered: an Operator appoints a Fleet Manager, an admin invites an Admin."
+        },
+        {
+          "name": "Security checks (expected failures)",
+          "item": [
+            {
+              "name": "Login without X-Auth-Portal -> 400",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Portal required', () => pm.response.to.have.status(400));",
+                      "pm.test('Code', () => pm.expect(pm.response.json().code).to.eql('AUTH_PORTAL_REQUIRED'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\",\n  \"password\": \"{{driverPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            },
+            {
+              "name": "Login with an unknown portal -> 400",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Unknown portal', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "root",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\",\n  \"password\": \"{{driverPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            },
+            {
+              "name": "Driver credentials on the admin portal -> 403",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Wrong portal', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\",\n  \"password\": \"{{driverPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "A valid driver cannot sign in to the admin app, whatever the request says."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin credentials on the driver portal -> 403",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Wrong portal', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            },
+            {
+              "name": "Client-supplied role is ignored -> 403",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Still refused', () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\",\n  \"password\": \"{{driverPassword}}\",\n  \"role\": \"ADMIN\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Role is never taken from the client. The body field is dropped and the database role (DRIVER) is refused on the admin portal."
+              },
+              "response": []
+            },
+            {
+              "name": "Wrong password -> 401 (same as unknown account)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Invalid credentials', () => pm.response.to.have.status(401));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\",\n  \"password\": \"Wrong!Passw0rd\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            },
+            {
+              "name": "Forgot password for an unknown e-mail -> same generic 200",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Generic 200', () => pm.response.to.have.status(200));",
+                      "pm.test('Same fields', () => pm.expect(Object.keys(pm.response.json().data.result).sort()).to.eql(['channel','expiresIn','maskedTarget','maxAttempts','message','resetSessionId']));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "driver",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"nobody.{{$timestamp}}@deligo.test\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/forgot-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "forgot-password"
+                  ]
+                },
+                "description": "Identical answer to a real account: no enumeration."
+              },
+              "response": []
+            },
+            {
+              "name": "Forgot password without X-Auth-Portal -> 400",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Portal required', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{driverEmail}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/forgot-password",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "forgot-password"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            },
+            {
+              "name": "Verify with a made-up session -> expired/not found",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Not found or expired', () => pm.expect([400, 404]).to.include(pm.response.code));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"authSessionId\": \"00000000-0000-4000-8000-000000000000\",\n  \"email\": \"{{customerEmail}}\",\n  \"otp\": \"123456\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/verify-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "verify-otp"
+                  ]
+                },
+                "description": ""
+              },
+              "response": []
+            }
+          ],
+          "description": "Every request here must fail the way its test says. Needs the Driver and Admin test accounts."
+        }
+      ],
+      "description": "One set of endpoints for every role: POST /auth/login, /auth/verify-otp, /auth/refresh, /auth/logout, /auth/forgot-password, /auth/reset-password, /auth/change-password.\n\nThe role is never taken from the request. The password routes require X-Auth-Portal (driver | operator | admin), which can only narrow who the route serves; /auth/verify-otp reads the flow from the server-side OTP session. Customers have no password and sign in with a code.\n\nSeparate test data per role: <role>Email / <role>Password (collection variables). The per-role routes under 'Authentication' still work and are kept for backward compatibility."
+    },
+    {
       "name": "System",
       "item": [
         {
@@ -47,6 +3240,79 @@
         }
       ],
       "description": "Health checking and API root service discovery."
+    },
+    {
+      "name": "TVDE Auth Module (Verified)",
+      "description": "Current implementation contracts for all six roles. Customer is OTP/social only; password roles use email login and role-specific recovery routes. x-client-platform and x-auth-portal headers must reflect the client and portal.",
+      "item": [
+        {
+          "name": "Signup / Registration",
+          "item": [
+            {
+              "name": "Customer - Request OTP (Email or Phone)",
+              "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('OTP request returns 200',()=>pm.response.to.have.status(200));","const b=pm.response.json(); if(pm.response.code===200&&b.data?.authSessionId) pm.collectionVariables.set('authSessionId',b.data.authSessionId);","pm.test('Response is redacted and has no account-existence field',()=>{pm.expect(pm.response.json().success).to.be.true; pm.expect(pm.response.json().data).not.have.property('isNewUser');});"]}}],
+              "request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"email\": \"{{email}}\"\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/customer/request-otp","host":["{{baseUrl}}"],"path":["auth","customer","request-otp"]},"description":"Public. Send exactly one of email or Portuguese contactNumber. Never send both."},"response":[]
+            },
+            {
+              "name": "Driver - Start Signup",
+              "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Signup returns 200',()=>pm.response.to.have.status(200));","const b=pm.response.json(); if(pm.response.code===200&&b.data?.authSessionId) pm.collectionVariables.set('authSessionId',b.data.authSessionId);"]}}],
+              "request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"referralCode\": \"\"\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/driver/signup","host":["{{baseUrl}}"],"path":["auth","driver","signup"]},"description":"Public email/password signup. Password requires 8+ chars with upper, lower, digit, and special character."},"response":[]
+            },
+            {
+              "name":"TVDE Operator - Start Signup",
+              "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Signup returns 200',()=>pm.response.to.have.status(200));","const b=pm.response.json(); if(pm.response.code===200&&b.data?.authSessionId) pm.collectionVariables.set('authSessionId',b.data.authSessionId);"]}}],
+              "request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"referralCode\": \"\"\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/operator/signup","host":["{{baseUrl}}"],"path":["auth","operator","signup"]},"description":"Public TVDE operator signup."},"response":[]
+            }
+          ]
+        },
+        {
+          "name":"OTP Verification",
+          "item":[
+            {
+              "name":"Customer - Verify OTP",
+              "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Verify returns 200 or 201',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));","const b=pm.response.json(); if(pm.response.code===200||pm.response.code===201){pm.expect(b.data).to.have.property('isNewUser'); if(b.data.tokens?.accessToken)pm.collectionVariables.set('accessToken',b.data.tokens.accessToken); if(b.data.tokens?.refreshToken)pm.collectionVariables.set('refreshToken',b.data.tokens.refreshToken);}"]}}],
+              "request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"customer","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{email}}\",\n  \"otp\": \"{{otp}}\",\n  \"includeRefreshToken\": true\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/customer/verify-otp","host":["{{baseUrl}}"],"path":["auth","customer","verify-otp"]},"description":"Public manual OTP verification. In web use no mobile header and omit includeRefreshToken; here includeRefreshToken demonstrates mobile JSON transport."},"response":[]
+            },
+            {
+              "name":"Driver - Verify Signup OTP",
+              "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Verify returns 201',()=>pm.response.to.have.status(201));","const b=pm.response.json(); if(pm.response.code===201&&b.data.tokens?.accessToken)pm.collectionVariables.set('accessToken',b.data.tokens.accessToken);"]}}],
+              "request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"driver","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{email}}\",\n  \"otp\": \"{{otp}}\",\n  \"includeRefreshToken\": true\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/driver/verify-otp","host":["{{baseUrl}}"],"path":["auth","driver","verify-otp"]},"description":"Public manual OTP verification for DRIVER signup."},"response":[]
+            },
+            {
+              "name":"TVDE Operator - Verify Signup OTP",
+              "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Verify returns 201',()=>pm.response.to.have.status(201));","const b=pm.response.json(); if(pm.response.code===201&&b.data.tokens?.accessToken)pm.collectionVariables.set('accessToken',b.data.tokens.accessToken);"]}}],
+              "request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"operator","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"authSessionId\": \"{{authSessionId}}\",\n  \"email\": \"{{email}}\",\n  \"otp\": \"{{otp}}\",\n  \"includeRefreshToken\": true\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/operator/verify-otp","host":["{{baseUrl}}"],"path":["auth","operator","verify-otp"]},"description":"Public manual OTP verification for TVDE_OPERATOR signup."},"response":[]
+            }
+          ]
+        },
+        {
+          "name":"OTP Resend / Request",
+          "item":[
+            {"name":"Customer - Resend OTP","request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"authSessionId\": \"{{authSessionId}}\"\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/customer/resend-otp","host":["{{baseUrl}}"],"path":["auth","customer","resend-otp"]},"description":"Resends in the active customer OTP session."},"response":[]},
+            {"name":"Driver - Resend Signup OTP","request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"authSessionId\": \"{{authSessionId}}\"\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/driver/resend-otp","host":["{{baseUrl}}"],"path":["auth","driver","resend-otp"]},"description":"Resends in the active DRIVER signup session."},"response":[]},
+            {"name":"TVDE Operator - Resend Signup OTP","request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"authSessionId\": \"{{authSessionId}}\"\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/operator/resend-otp","host":["{{baseUrl}}"],"path":["auth","operator","resend-otp"]},"description":"Resends in the active TVDE_OPERATOR signup session."},"response":[]}
+          ]
+        },
+        {
+          "name":"Login",
+          "item":[
+            {"name":"Driver Login","request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"driver","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/driver/login","host":["{{baseUrl}}"],"path":["auth","driver","login"]},"description":"DRIVER only."},"response":[]},
+            {"name":"TVDE Operator Login","request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"operator","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/operator/login","host":["{{baseUrl}}"],"path":["auth","operator","login"]},"description":"TVDE_OPERATOR only."},"response":[]},
+            {"name":"Fleet Manager Login","request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"operator","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/fleet-manager/login","host":["{{baseUrl}}"],"path":["auth","fleet-manager","login"]},"description":"FLEET_MANAGER only. This compatibility route also accepts TVDE_OPERATOR with a Deprecation header."},"response":[]},
+            {"name":"Admin / Super Admin Login","request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"admin","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"rememberMe\": false,\n  \"includeRefreshToken\": true\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/admin/login","host":["{{baseUrl}}"],"path":["auth","admin","login"]},"description":"Accepts ADMIN and SUPER_ADMIN."},"response":[]}
+          ]
+        },
+        {
+          "name":"Refresh Token",
+          "item":[
+            {"name":"Refresh Web Cookie","event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Refresh returns 200',()=>pm.response.to.have.status(200));","pm.test('Cookie-only refresh omits refreshToken',()=>pm.expect(pm.response.json().data.tokens).not.have.property('refreshToken'));"]}}],"request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"{{portal}}","type":"text"}],"body":{"mode":"raw","raw":"{}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/refresh-token","host":["{{baseUrl}}"],"path":["auth","refresh-token"]},"description":"Uses the Postman cookie jar. Send X-Auth-Portal when multiple portal cookies exist."},"response":[]},
+            {"name":"Refresh Mobile Body Token","event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Refresh returns 200',()=>pm.response.to.have.status(200));","const b=pm.response.json(); if(pm.response.code===200&&b.data.tokens?.accessToken)pm.collectionVariables.set('accessToken',b.data.tokens.accessToken); if(pm.response.code===200&&b.data.tokens?.refreshToken)pm.collectionVariables.set('refreshToken',b.data.tokens.refreshToken);"]}}],"request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Client-Platform","value":"mobile","type":"text"},{"key":"X-Auth-Portal","value":"{{portal}}","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"refreshToken\": \"{{refreshToken}}\",\n  \"includeRefreshToken\": true\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/refresh-token","host":["{{baseUrl}}"],"path":["auth","refresh-token"]},"description":"Explicit mobile-body transport. Never store production refresh tokens."},"response":[]}
+          ]
+        },
+        {"name":"Logout","item":[
+          {"name":"Logout Current Session","request":{"auth":{"type":"noauth"},"method":"POST","header":[{"key":"Content-Type","value":"application/json","type":"text"},{"key":"X-Auth-Portal","value":"{{portal}}","type":"text"}],"body":{"mode":"raw","raw":"{\n  \"refreshToken\": \"{{refreshToken}}\"\n}","options":{"raw":{"language":"json"}}},"url":{"raw":"{{baseUrl}}/auth/logout","host":["{{baseUrl}}"],"path":["auth","logout"]},"description":"Optional-auth logout. Web can send {} to use the portal cookie; mobile sends the refresh token in the body."},"response":[]}
+        ]}
+      ]
     },
     {
       "name": "Authentication",
@@ -610,9 +3876,9 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/fleet-manager/request-password-reset-otp",
+                  "raw": "{{baseUrl}}/auth/fleet-manager/forget-password",
                   "host": ["{{baseUrl}}"],
-                  "path": ["auth", "fleet-manager", "request-password-reset-otp"]
+                  "path": ["auth", "fleet-manager", "forget-password"]
                 }
               },
               "response": []
@@ -842,9 +4108,9 @@
                   }
                 },
                 "url": {
-                  "raw": "{{baseUrl}}/auth/admin/request-password-reset-otp",
+                  "raw": "{{baseUrl}}/auth/admin/forget-password",
                   "host": ["{{baseUrl}}"],
-                  "path": ["auth", "admin", "request-password-reset-otp"]
+                  "path": ["auth", "admin", "forget-password"]
                 }
               },
               "response": []
@@ -5739,6 +9005,204 @@
   ],
   "variable": [
     {
+      "key": "customerEmail",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: CUSTOMER test email (local test address, not a real person)"
+    },
+    {
+      "key": "customerAccessToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by Customer verify"
+    },
+    {
+      "key": "customerRefreshToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by Customer verify / refresh (mobile client)"
+    },
+    {
+      "key": "driverEmail",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: driver test account email (separate test data per role)"
+    },
+    {
+      "key": "driverPassword",
+      "value": "",
+      "type": "secret",
+      "description": "Shared Auth: driver test account password; configure locally"
+    },
+    {
+      "key": "driverAccessToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by driver login / refresh"
+    },
+    {
+      "key": "driverRefreshToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by driver login / refresh (mobile client)"
+    },
+    {
+      "key": "driverResetSessionId",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by driver Forgot password"
+    },
+    {
+      "key": "operatorEmail",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: operator test account email (separate test data per role)"
+    },
+    {
+      "key": "operatorPassword",
+      "value": "",
+      "type": "secret",
+      "description": "Shared Auth: operator test account password; configure locally"
+    },
+    {
+      "key": "operatorAccessToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by operator login / refresh"
+    },
+    {
+      "key": "operatorRefreshToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by operator login / refresh (mobile client)"
+    },
+    {
+      "key": "operatorResetSessionId",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by operator Forgot password"
+    },
+    {
+      "key": "fleetManagerEmail",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: fleetManager test account email (separate test data per role)"
+    },
+    {
+      "key": "fleetManagerPassword",
+      "value": "",
+      "type": "secret",
+      "description": "Shared Auth: fleetManager test account password; configure locally"
+    },
+    {
+      "key": "fleetManagerAccessToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by fleetManager login / refresh"
+    },
+    {
+      "key": "fleetManagerRefreshToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by fleetManager login / refresh (mobile client)"
+    },
+    {
+      "key": "fleetManagerResetSessionId",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by fleetManager Forgot password"
+    },
+    {
+      "key": "adminEmail",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: admin test account email (separate test data per role)"
+    },
+    {
+      "key": "adminPassword",
+      "value": "",
+      "type": "secret",
+      "description": "Shared Auth: admin test account password; configure locally"
+    },
+    {
+      "key": "adminAccessToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by admin login / refresh"
+    },
+    {
+      "key": "adminRefreshToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by admin login / refresh (mobile client)"
+    },
+    {
+      "key": "adminResetSessionId",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by admin Forgot password"
+    },
+    {
+      "key": "superAdminEmail",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: superAdmin test account email (separate test data per role)"
+    },
+    {
+      "key": "superAdminPassword",
+      "value": "",
+      "type": "secret",
+      "description": "Shared Auth: superAdmin test account password; configure locally"
+    },
+    {
+      "key": "superAdminAccessToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by superAdmin login / refresh"
+    },
+    {
+      "key": "superAdminRefreshToken",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by superAdmin login / refresh (mobile client)"
+    },
+    {
+      "key": "superAdminResetSessionId",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by superAdmin Forgot password"
+    },
+    {
+      "key": "newDriverEmail",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: unused email for the Driver signup test"
+    },
+    {
+      "key": "newOperatorEmail",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: unused email for the Operator signup test"
+    },
+    {
+      "key": "newSignupPassword",
+      "value": "",
+      "type": "secret",
+      "description": "Shared Auth: password for the signup tests; configure locally"
+    },
+    {
+      "key": "driverSignupSessionId",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by Driver start signup"
+    },
+    {
+      "key": "operatorSignupSessionId",
+      "value": "",
+      "type": "string",
+      "description": "Shared Auth: captured by Operator start signup"
+    },
+    {
       "key": "contactAuthSessionId",
       "value": "",
       "type": "string",
@@ -6010,5 +9474,8 @@
       "key": "mockFleetId",
       "value": ""
     }
+  ],
+  "legacyAdminRecoveryPath": [
+    "auth", "admin", "forget-password"
   ]
 }

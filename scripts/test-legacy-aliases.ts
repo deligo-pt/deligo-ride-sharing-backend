@@ -120,6 +120,24 @@ async function run(): Promise<void> {
         passwordHash: await bcrypt.hash(PASSWORD, 10),
       },
     });
+    if (role === 'FLEET_MANAGER') {
+      // A Fleet Manager signs in only with an ACTIVE membership of an Operator.
+      const owner = await prisma.user.create({
+        data: {
+          email: newEmail(`${tag}own`),
+          role: 'TVDE_OPERATOR',
+          status: 'ACTIVE',
+          isEmailVerified: true,
+          referralCode: `AO${RUN}${tag}`.toUpperCase().slice(0, 14),
+        },
+      });
+      const operator = await prisma.tvdeOperator.create({
+        data: { userId: owner.id, status: 'APPROVED' },
+      });
+      await prisma.operatorMember.create({
+        data: { userId: user.id, tvdeOperatorId: operator.id, status: 'ACTIVE' },
+      });
+    }
     return email;
   };
 
@@ -483,6 +501,7 @@ async function run(): Promise<void> {
     select: { id: true },
   });
   const ids = users.map((u) => u.id);
+  await prisma.operatorMember.deleteMany({ where: { userId: { in: ids } } });
   await prisma.tvdeOperatorDocument.deleteMany({ where: { operator: { userId: { in: ids } } } });
   await prisma.tvdeOperator.deleteMany({ where: { userId: { in: ids } } });
   await prisma.user.deleteMany({ where: { id: { in: ids } } });

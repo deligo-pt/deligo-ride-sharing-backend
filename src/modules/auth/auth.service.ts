@@ -71,7 +71,7 @@ import {
   MAX_OTP_ATTEMPTS,
   passwordResetSessionKey,
   passwordResetLatestKey,
-  RECOVERY_SCOPE_ROLES,
+  RECOVERY_SCOPE_OF_ROLE,
 } from './auth.constant';
 
 const {
@@ -97,6 +97,33 @@ const SIGNUP_SESSION_NOT_FOUND = 'Signup session expired or not found. Please re
 
 const otpSessionNotFound = (message: string): NotFoundError =>
   new NotFoundError('Verification session', { message });
+
+const asScopeList = (scope: RecoveryScope | readonly RecoveryScope[]): readonly RecoveryScope[] =>
+  typeof scope === 'string' ? [scope] : scope;
+
+/** The recovery scope of a role; undefined for a role that has no password to recover (CUSTOMER). */
+const recoveryScopeOf = (role: string): RecoveryScope | undefined =>
+  (RECOVERY_SCOPE_OF_ROLE as Record<string, RecoveryScope | undefined>)[role];
+
+/**
+ * A Fleet Manager works for an Operator only through an ACTIVE membership. Without one (none ever
+ * created, PENDING, SUSPENDED or REMOVED) the account may not hold a session in the operator
+ * portal. The caller gets the same answer as for any other account that may not use this app, so
+ * the response says nothing about memberships.
+ */
+const assertFleetManagerMembership = async (
+  db: TransactionClient | typeof prisma,
+  user: { id: string; role: string },
+): Promise<void> => {
+  if (user.role !== 'FLEET_MANAGER') return;
+  const membership = await db.operatorMember.findFirst({
+    where: { userId: user.id, status: 'ACTIVE' },
+    select: { id: true },
+  });
+  if (!membership) {
+    throw new ForbiddenError('This account is not authorized to sign in to this app.');
+  }
+};
 
 export const googleAuthClient = new OAuth2Client();
 const APPLE_JWKS = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
@@ -908,10 +935,67 @@ const verifySignupOtp = async (
   return issueSessionAndTokens(createdUser, false, clientInfo);
 };
 
+const FLOW_PORTAL = { CUSTOMER: 'customer', DRIVER: 'driver', OPERATOR: 'operator' } as const;
+
+/**
+ * The one OTP verification for every sign-in and signup flow. Which flow a code belongs to is
+ * read from the server-side session it was issued for, never from the request: a Driver signup
+ * code can only ever finish a Driver signup, a Customer code only a Customer sign-in, and a code
+ * from any other purpose (password reset, contact verification) is refused by the flow check in
+ * the verifier it is routed to. An `X-Auth-Portal` hint, when sent, must agree with the session's
+ * flow, and is checked before the code is looked at or consumed.
+ */
+const verifyOtp = async (
+  input: CustomerAuthVerifyInput,
+  clientInfo: ClientInfo,
+  portal?: Portal,
+): Promise<{
+  flowType: SignInFlowType;
+  user: SanitizedUser;
+  tokens: AuthTokens;
+  isNewUser: boolean;
+}> => {
+  // A read-only peek. Everything that matters (attempt budget, flow, contact, expiry, single use)
+  // is enforced again by the verifier below, which is the same code the per-role routes run.
+  const raw = await redis.get(otpSessionKey(input.authSessionId));
+  let flowType: SignInFlowType = 'CUSTOMER';
+  if (raw) {
+    const peeked = (JSON.parse(raw) as { flowType?: string }).flowType;
+    if (peeked === 'DRIVER' || peeked === 'OPERATOR' || peeked === 'CUSTOMER') {
+      flowType = peeked;
+      if (portal && portal !== FLOW_PORTAL[flowType]) {
+        throw new ForbiddenError('This verification session belongs to a different app.');
+      }
+    }
+  }
+
+  if (flowType === 'CUSTOMER') {
+    const result = await verifyCustomerAuthOtp(input, clientInfo);
+    return { flowType, ...result };
+  }
+
+  if (!input.email) {
+    throw new BadRequestError('Email is required to verify this code.');
+  }
+  const result = await verifySignupOtp(
+    {
+      authSessionId: input.authSessionId,
+      email: input.email,
+      otp: input.otp,
+      includeRefreshToken: input.includeRefreshToken,
+    },
+    clientInfo,
+    flowType,
+  );
+  return { flowType, ...result, isNewUser: true };
+};
+
 const login = async (
   input: LoginInput,
   clientInfo: ClientInfo,
-  allowedRoles?: ('DRIVER' | 'ADMIN' | 'SUPER_ADMIN' | 'TVDE_OPERATOR' | 'FLEET_MANAGER')[],
+  allowedRoles?: readonly (
+    'DRIVER' | 'ADMIN' | 'SUPER_ADMIN' | 'TVDE_OPERATOR' | 'FLEET_MANAGER'
+  )[],
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
   const user = await prisma.user.findFirst({
     where: {
@@ -959,6 +1043,9 @@ const login = async (
     if (!current || current.isDeleted || current.passwordHash !== verifiedHash) {
       throw new UnauthorizedError('Invalid credentials');
     }
+    // Decided under the same lock as the session insert, so a membership that was suspended or
+    // removed an instant ago cannot still produce a session.
+    await assertFleetManagerMembership(tx, user);
   });
 };
 
@@ -988,8 +1075,9 @@ type PasswordResetStarted = {
  */
 export const requestPasswordResetOtp = async (
   input: ResetPasswordPayload,
-  scope: RecoveryScope,
+  allowedScopes: RecoveryScope | readonly RecoveryScope[],
 ): Promise<PasswordResetStarted> => {
+  const scopes = asScopeList(allowedScopes);
   const normalizedEmail = input.email?.trim().toLowerCase();
   const channel = 'EMAIL';
 
@@ -1019,15 +1107,22 @@ export const requestPasswordResetOtp = async (
     },
   });
 
+  // The scope comes from the account's own role in the database, never from the request: the
+  // caller's portal only decides which scopes are acceptable here.
+  const scope = candidate ? recoveryScopeOf(candidate.role) : undefined;
+
   const eligible =
     candidate !== null &&
-    (RECOVERY_SCOPE_ROLES[scope] as readonly string[]).includes(candidate.role) &&
+    scope !== undefined &&
+    scopes.includes(scope) &&
     mayRecoverPassword(candidate) &&
     candidate.account.some((a) => Boolean(a.passwordHash));
 
-  if (!eligible) {
+  if (!eligible || !candidate || !scope) {
     // A throwaway id: finishing it fails exactly like an expired session.
-    console.info(`[AUTH] Password reset requested for no eligible account (scope=${scope}).`);
+    console.info(
+      `[AUTH] Password reset requested for no eligible account (scope=${scopes.join('|')}).`,
+    );
     return response(crypto.randomUUID());
   }
 
@@ -1068,8 +1163,9 @@ export const requestPasswordResetOtp = async (
 
 const resetPassword = async (
   input: { resetSessionId: string; otp: string; password: string },
-  scope: RecoveryScope,
+  allowedScopes: RecoveryScope | readonly RecoveryScope[],
 ): Promise<{ message: string }> => {
+  const scopes = asScopeList(allowedScopes);
   const { resetSessionId } = input;
   const attempts = await reserveOtpAttempt(resetSessionId, PASSWORD_RESET_STORE);
 
@@ -1077,9 +1173,10 @@ const resetPassword = async (
 
   // A session started on another route family looks exactly like a missing one.
   const session = rawSession ? (JSON.parse(rawSession) as ResetOtpSession) : null;
-  if (!rawSession || !session || session.scope !== scope) {
+  if (!rawSession || !session || !session.scope || !scopes.includes(session.scope)) {
     throw new BadRequestError('Invalid or expired password reset session');
   }
+  const sessionScope = session.scope;
 
   if (!isOtpMatch(input.otp, session.otpHash)) {
     return rejectWrongOtp(resetSessionId, attempts, PASSWORD_RESET_STORE);
@@ -1100,7 +1197,7 @@ const resetPassword = async (
     if (
       !user ||
       user.email !== session.target ||
-      !(RECOVERY_SCOPE_ROLES[scope] as readonly string[]).includes(user.role) ||
+      recoveryScopeOf(user.role) !== sessionScope ||
       !mayRecoverPassword(user)
     ) {
       throw new BadRequestError('Password reset account is no longer available');
@@ -1730,6 +1827,10 @@ const refreshAccessToken = async (
     if (standing?.role !== session.user.role) {
       throw new UnauthorizedError('Your access has changed. Please sign in again.');
     }
+    // A Fleet Manager whose membership ended cannot keep a session alive by refreshing it.
+    await assertFleetManagerMembership(tx, session.user).catch(() => {
+      throw new UnauthorizedError('Your access has changed. Please sign in again.');
+    });
 
     const revoked = await tx.session.updateMany({
       where: { id: session.id, isRevoked: false },
@@ -2040,36 +2141,38 @@ const createAdmin = async (
   };
 };
 
+const GENERIC_INVITE_MESSAGE =
+  'If a pending administrator account exists for this email, an invitation has been sent.';
+
+/**
+ * Re-sends an administrator invitation. The route is public, so the answer is identical for an
+ * unknown address, a non-admin account, an admin who is already active and an admin who is still
+ * waiting for the invitation: same status, same body, no error for any of them. Only the last one
+ * gets an e-mail. Every address is counted against the same cooldown and hourly quota (a separate
+ * namespace from sign-in codes), so repeated requests cannot flood an inbox and the limits
+ * themselves reveal nothing. A failed delivery is logged, not reported, for the same reason.
+ */
 const resendAdminInvite = async (input: { email: string }): Promise<{ message: string }> => {
   const normalizedEmail = input.email.trim().toLowerCase();
+
+  await enforceOtpRateLimit(`admin-invite:${normalizedEmail}`);
 
   const adminUser = await prisma.user.findFirst({
     where: {
       email: normalizedEmail,
       isDeleted: false,
+      role: { in: ['ADMIN', 'SUPER_ADMIN'] },
+      status: 'PENDING_VERIFICATION',
     },
     include: {
-      adminProfile: true,
-      account: {
-        where: {
-          provider: 'CREDENTIALS',
-          isDeleted: false,
-        },
-      },
+      account: { where: { provider: 'CREDENTIALS', isDeleted: false } },
     },
   });
 
-  if (!adminUser || (adminUser.role !== 'ADMIN' && adminUser.role !== 'SUPER_ADMIN')) {
-    throw new NotFoundError('Admin account', {
-      message: 'Pending admin account not found for this email',
-    });
-  }
-
-  const credentialsAccount = adminUser.account[0];
-  const hasPassword = Boolean(credentialsAccount?.passwordHash);
-
-  if (hasPassword || adminUser.status !== 'PENDING_VERIFICATION') {
-    throw new BadRequestError('Password is already set or this admin account is already active');
+  const eligible = adminUser !== null && !adminUser.account.some((a) => Boolean(a.passwordHash));
+  if (!adminUser || !eligible) {
+    console.info('[adminAuth] Invitation resend requested for no eligible account.');
+    return { message: GENERIC_INVITE_MESSAGE };
   }
 
   const roleLabel = adminUser.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN';
@@ -2078,62 +2181,46 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
   const tokenHash = hashSha256(rawToken);
   const redisKey = `admin:invite:${tokenHash}`;
 
-  const payload = JSON.stringify({
-    userId: adminUser.id,
-    email: adminUser.email,
-    role: roleLabel,
-  });
+  await redis.set(
+    redisKey,
+    JSON.stringify({ userId: adminUser.id, email: adminUser.email, role: roleLabel }),
+    'EX',
+    INVITE_TOKEN_TTL_SECONDS,
+  );
 
-  await redis.set(redisKey, payload, 'EX', INVITE_TOKEN_TTL_SECONDS);
+  const inviteUrl = `${config.frontend.adminUrl.replace(/\/+$/, '')}/set-password?token=${rawToken}`;
 
-  const adminUrl = config.frontend.adminUrl;
-  const inviteUrl = `${adminUrl.replace(/\/+$/, '')}/set-password?token=${rawToken}`;
-
-  try {
-    const emailResult = await sendEmail({
-      to: adminUser.email!,
-      subject: 'You have been invited as an Administrator on Deligo',
-      template: 'admin-invite',
-      data: {
-        name: adminUser.firstName,
-        inviteUrl,
-        role: roleLabel,
-        expiresInHours: 24,
-      },
-    });
-
-    if (!emailResult.success) {
+  // In the background, so the response time does not depend on delivery.
+  void (async (): Promise<void> => {
+    try {
+      const emailResult = await sendEmail({
+        to: adminUser.email!,
+        subject: 'You have been invited as an Administrator on Deligo',
+        template: 'admin-invite',
+        data: {
+          name: adminUser.firstName,
+          inviteUrl,
+          role: roleLabel,
+          expiresInHours: 24,
+        },
+      });
+      if (!emailResult.success) {
+        throw new Error(emailResult.error ?? 'unknown error');
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
       console.error(
-        `[adminAuth] Failed to resend invitation email | userId=${adminUser.id}: ${redactContacts(emailResult.error ?? 'unknown error')}`,
+        `[adminAuth] Failed to resend invitation email | userId=${adminUser.id}: ${redactContacts(errMsg)}`,
       );
+      // Outside production the mail service only logs, so the link stays usable for local work.
       if (config.isProduction) {
-        await redis.del(redisKey);
-        throw new AppError(
-          'Failed to deliver the invitation email. Please try again shortly.',
-          500,
-          'EMAIL_DELIVERY_FAILED',
-        );
+        await redis.del(redisKey).catch(() => undefined);
+        await releaseOtpSend(`admin-invite:${normalizedEmail}`).catch(() => undefined);
       }
     }
-  } catch (err: unknown) {
-    if (err instanceof AppError) {
-      throw err;
-    }
-    const errMsg = err instanceof Error ? err.message : String(err);
-    console.error(
-      `[adminAuth] Exception during admin invitation resend: ${redactContacts(errMsg)}`,
-    );
-    await redis.del(redisKey);
-    throw new AppError(
-      'Failed to deliver the invitation email. Please try again shortly.',
-      500,
-      'EMAIL_DELIVERY_FAILED',
-    );
-  }
+  })();
 
-  return {
-    message: 'Invitation link resent to email.',
-  };
+  return { message: GENERIC_INVITE_MESSAGE };
 };
 
 const setAdminPassword = async (input: SetAdminPasswordInput): Promise<{ message: string }> => {
@@ -2214,6 +2301,7 @@ export const AuthService = {
   initiateSignup,
   resendSignupOtp,
   verifySignupOtp,
+  verifyOtp,
   login,
   requestPasswordResetOtp,
   resetPassword,

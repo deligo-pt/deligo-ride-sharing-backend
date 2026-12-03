@@ -2045,9 +2045,13 @@ async function passwordResetTests(): Promise<void> {
   });
 
   await test('missing-record errors read cleanly', async () => {
+    // The invitation resend answers the same for every address, so it is not a missing-record case.
     const invite = await post('/auth/admin/resend-invite', { email: newEmail('no-such-admin') });
-    expectStatus(invite, 404, 'resend invite');
-    assert.equal(invite.body.message, 'Pending admin account not found for this email');
+    expectStatus(invite, 200, 'resend invite');
+    assert.equal(
+      invite.body.message,
+      'If a pending administrator account exists for this email, an invitation has been sent.',
+    );
 
     const nobody = crypto.randomUUID();
     for (const [work, message] of [

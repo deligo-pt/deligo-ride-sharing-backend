@@ -107,6 +107,39 @@ export function readRefreshCookie(req: Request): RefreshCookie {
   return { token: cookies[REFRESH_COOKIE_NAME] };
 }
 
+/** The portal named by `X-Auth-Portal`; undefined when absent, refused when unknown. */
+export function readPortalHint(req: Request): Portal | undefined {
+  const hinted = req.headers[PORTAL_HEADER];
+  const hint = (Array.isArray(hinted) ? hinted[0] : hinted)?.trim().toLowerCase();
+  if (!hint) return undefined;
+  const portal = PORTALS.find((p) => p === hint);
+  if (!portal) throw new BadRequestError('Unknown portal');
+  return portal;
+}
+
+/**
+ * The portal a shared password route is used for. Required: without it a shared route could not
+ * tell an admin sign-in from a driver one, and would accept any role on any app.
+ */
+export function requirePasswordPortal(req: Request): 'driver' | 'operator' | 'admin' {
+  const portal = readPortalHint(req);
+  if (!portal) {
+    throw new BadRequestError(
+      'The X-Auth-Portal header is required (driver, operator or admin).',
+      undefined,
+      'AUTH_PORTAL_REQUIRED',
+    );
+  }
+  if (portal === 'customer') {
+    throw new BadRequestError(
+      'Customers do not have a password. Use /auth/customer/request-otp and /auth/verify-otp.',
+      undefined,
+      'AUTH_PORTAL_NO_PASSWORD',
+    );
+  }
+  return portal;
+}
+
 export function isMobileClient(req: Request): boolean {
   const header = req.headers['x-client-platform'] ?? req.headers['x-platform'];
   const platform = (Array.isArray(header) ? header[0] : header)?.trim().toLowerCase();
