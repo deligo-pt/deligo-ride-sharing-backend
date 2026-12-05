@@ -1,6 +1,16 @@
 # API Error Handling
 
-All errors share one JSON shape, produced by the backend's global error handler. Success responses are described in the [README](README.md#the-basics).
+## Navigation
+
+- 1. The error format
+- 2. Status codes and `code` values
+- 3. Validation errors (422), 4. Authentication errors (401), 5. Authorization errors (403)
+- 6. Rate-limit errors (429), 7. Not-found errors (404), 8. File upload errors
+- 9. Network and server errors, 10. Recommended pattern
+
+Related Documentation: Getting Started, Authentication and Roles, Known Backend Behaviours, Driver and KYC (eligibility reason codes), File Upload.
+
+All errors share one JSON shape, produced by the backend's global error handler. Success responses are described in the API Request Conventions (see Getting Started).
 
 ## 1. The error format
 
@@ -42,7 +52,7 @@ All errors share one JSON shape, produced by the backend's global error handler.
 | 401 | `UNAUTHORIZED` | No/invalid/expired token, revoked session, wrong password, account no longer usable. | Refresh once and retry; if that fails, sign in. |
 | 401 | `INVALID_TOKEN`, `TOKEN_EXPIRED`, `TOKEN_NOT_ACTIVE` | Rare. The error handler can produce them, but the access-token check converts token errors into `UNAUTHORIZED` ("Invalid or expired token"), so clients normally see `UNAUTHORIZED` instead. | Treat like `UNAUTHORIZED`. |
 | 403 | `FORBIDDEN` | Role not allowed, wrong portal, suspended / deactivated / inactive account, ownership rule. | Do **not** refresh; show "not allowed" or the `message`. |
-| 403 | `DRIVER_NOT_ELIGIBLE` | The driver cannot take rides; `errorSources[].path` = reason codes. | Show each reason ([DRIVER.md](DRIVER.md#eligibility-reason-codes)). |
+| 403 | `DRIVER_NOT_ELIGIBLE` | The driver cannot take rides; `errorSources[].path` = reason codes. | Show each reason (Eligibility reason codes (see Driver and KYC)). |
 | 404 | `NOT_FOUND` | Unknown id; **someone else's resource on some endpoints** (`GET /rides/:id`, notifications, sessions: indistinguishable from a missing one); unknown route (`message: "Route not found"`). | Show "not found"; check the URL. |
 | 404 | `PROFILE_NOT_FOUND` | The account has no profile. | Sign the user out. |
 | 409 | `CONFLICT` | Duplicate (e-mail, plate, NIF), or an active ride already exists. | Show `message`. |
@@ -56,6 +66,8 @@ All errors share one JSON shape, produced by the backend's global error handler.
 | 500 | `PRICING_RULE_NOT_FOUND` | A fare estimate for a vehicle type that has no pricing rule. | Generic "something went wrong"; this is a backend configuration problem. |
 | 500 | `EMAIL_DELIVERY_FAILED` | Administrator invitation e-mail could not be sent. A failure reported by the mail provider is returned **only in production**; in other environments it is logged and the request succeeds. | Offer retry. |
 | 502 | `OTP_EMAIL_DELIVERY_FAILED` | The sign-in or sign-up code could not be e-mailed. | Offer retry later. |
+| 502 | `SMS_DELIVERY_FAILED` | `POST /notifications/test-sms`: the SMS provider did not accept the message, or is not configured. | Admin tool only. Show `message`. |
+| 502 | `SMS_DELIVERY_FAILED` | `POST /notifications/test-sms`: the SMS provider did not accept the message, or is not configured. | Admin tool only. Show `message`. |
 | 503 | `RATE_LIMIT_UNAVAILABLE` | The rate-limit store is down (security routes fail closed). | Retry later. |
 
 ## 3. Validation errors (422)
@@ -78,13 +90,13 @@ Handling: split `path` on `.` to find the field (arrays use the index: `document
 
 ## 5. Authorization errors (403)
 
-The user **is** signed in but may not do this. Do not refresh or retry. Typical messages: "Access denied. Required roles: ...", "This account is not authorized to sign in to this app.", "Your account has been suspended. Please contact customer support.", "You do not have permission to perform this action". Account-state messages are listed in [SHARED-AUTHENTICATION.md](SHARED-AUTHENTICATION.md#8-account-status-restrictions).
+The user **is** signed in but may not do this. Do not refresh or retry. Typical messages: "Access denied. Required roles: ...", "This account is not authorized to sign in to this app.", "Your account has been suspended. Please contact customer support.", "You do not have permission to perform this action". Account-state messages are listed in 8. Account status restrictions (see Authentication and Roles).
 
 ## 6. Rate-limit errors (429)
 
 Status `429`, `code: RATE_LIMIT_EXCEEDED`. The request-rate limits in the table below (the middleware) add header `Retry-After: <seconds>`, and every response they handle also carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`.
 
-**Not every `429` has `Retry-After`.** The code-sending limits are enforced by the verification-code service, not by that middleware, so their `429` responses carry **no** `Retry-After` header: the code request cooldown (the message has no seconds, so count a fixed 60 seconds), the hourly code quota, the code resend cooldown (the message says "Please wait N seconds..."), the resend limit, and five wrong codes. Details and wording: [SHARED-AUTHENTICATION.md](SHARED-AUTHENTICATION.md#code-lifetimes-and-limits). Limits you will meet:
+**Not every `429` has `Retry-After`.** The code-sending limits are enforced by the verification-code service, not by that middleware, so their `429` responses carry **no** `Retry-After` header: the code request cooldown (the message has no seconds, so count a fixed 60 seconds), the hourly code quota, the code resend cooldown (the message says "Please wait N seconds..."), the resend limit, and five wrong codes. Details and wording: Code lifetimes and limits (see Authentication and Roles). Limits you will meet:
 
 | Where | Limit |
 |---|---|
@@ -101,7 +113,7 @@ Status `429`, `code: RATE_LIMIT_EXCEEDED`. The request-rate limits in the table 
 
 On **some** endpoints a resource that exists but belongs to someone else answers exactly like one that does not exist: reading a ride (`GET /rides/:id`), a notification (`PATCH /notifications/:id/read`) or a session (`DELETE /auth/sessions/:sessionId`). Do not try to distinguish those.
 
-Other endpoints answer **`403 FORBIDDEN`** for someone else's resource instead: cancelling or sharing a ride ("You are not a participant in this ride."), SOS on a ride that is not yours, updating the status of a ride you do not drive, writing to a ticket that is not yours. The full ride table is in [SHARED-RESOURCES.md](SHARED-RESOURCES.md#ride-ownership-which-status-you-get). An unknown URL answers `404` with `message: "Route not found"`.
+Other endpoints answer **`403 FORBIDDEN`** for someone else's resource instead: cancelling or sharing a ride ("You are not a participant in this ride."), SOS on a ride that is not yours, updating the status of a ride you do not drive, writing to a ticket that is not yours. The full ride table is in Ride ownership: which status you get (see Ride Management). An unknown URL answers `404` with `message: "Route not found"`.
 
 ## 8. File upload errors
 

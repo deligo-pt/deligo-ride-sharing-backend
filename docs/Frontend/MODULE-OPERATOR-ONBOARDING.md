@@ -1,30 +1,64 @@
-# TVDE Operator Panel
+# Operator Onboarding
 
-Postman folder: **04 - TVDE Operator Panel** (sign-in: *01 - Shared Authentication*, `portal=operator`).
+## Navigation
 
-## A. Overview
+- Module Purpose
+- Panels That Use This Module
+- Application Status
+- Onboarding Steps
+- The Operator record
+- API Index and API Reference
+- Legacy Routes
+- Related Modules and Frontend Implementation Notes
 
-- **Purpose:** a TVDE Operator is the **licensed business** that owns drivers and vehicles. Today the panel covers sign-up and the onboarding/approval application.
-- **Role:** `TVDE_OPERATOR`.
-- **Capabilities available in the API:** sign-up/sign-in, the six-step onboarding application, shared APIs (profile, notifications, support, uploads).
-- **Not available yet:** managing drivers, vehicles, Fleet Managers or earnings. There are no such endpoints.
+Related Documentation: Driver and KYC, File Upload, Fleet Management, Vehicle Management, Notifications, Common Workflows.
 
-## B. Authentication flow
+## Module Purpose
 
-| Step | API |
+Operator Onboarding is how a TVDE Operator (a licensed company) sets up its profile and applies for approval: business details, address, bank details, documents, and a signed submission. An Admin then reviews the application.
+
+## Panels That Use This Module
+
+| Panel | What it can do |
 |---|---|
-| Sign up | `POST /auth/operator/signup` (`{ email, password }`) -> `POST /auth/verify-otp` (`201`) |
-| Resend code | `POST /auth/operator/resend-otp` |
-| Sign in | `POST /auth/login` + `X-Auth-Portal: operator` |
-| Forgot / reset password | `POST /auth/forgot-password`, `POST /auth/reset-password` + `X-Auth-Portal: operator` |
-| Refresh / logout / sessions / change password | `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/sessions`, `/auth/change-password` |
+| TVDE Operator Panel | Fill in the six onboarding steps, follow the status, fix and resubmit after a rejection. |
+| Admin Panel | Review the application in the shared review queue (Driver and KYC): approve, reject, block, unblock. |
+| Super Admin Panel | Same as the Admin Panel. |
+| Fleet Manager Panel | No access: every onboarding route answers `403` for this role. |
 
-- Cookie: `rt_operator`, **shared with Fleet Managers** (same portal).
-- A new Operator account is `PENDING_VERIFICATION` and can use onboarding until an Admin approves it.
+## Application Status
 
-## C. API reference
+| Status | Meaning | Operator can edit steps |
+|---|---|---|
+| `DRAFT` | Created at sign-up. Not submitted yet. | Yes |
+| `SUBMITTED` | Sent for review. | No |
+| `UNDER_REVIEW` | An Admin is reviewing it. | No |
+| `APPROVED` | Approved. Vehicles and Drivers can be linked to this Operator. | No |
+| `REJECTED` | Rejected with a reason. The Operator can fix and resubmit. | Yes |
+| `SUSPENDED` | Blocked by an Admin. The account cannot sign in. | No |
+| `DEACTIVATED` | Closed. | No |
 
-### The Operator record
+| From | To | Triggered by |
+|---|---|---|
+| `DRAFT` or `REJECTED` | `SUBMITTED` | *6. Submit for review* |
+| `SUBMITTED` or `UNDER_REVIEW` | `APPROVED` | Admin: *Approve a Driver / Operator* |
+| `SUBMITTED` or `UNDER_REVIEW` | `REJECTED` | Admin: *Reject a Driver / Operator* |
+| any | `SUSPENDED` | Admin: *Block a Driver / Operator* |
+| `SUSPENDED` | the previous status | Admin: *Unblock a Driver / Operator* |
+
+## Onboarding Steps
+
+| Step | API | Done when |
+|---|---|---|
+| Business | *2. Save business details* | Trading name, IMT licence number and NIF are saved. |
+| Location | *3. Save business location* | Coordinates, street, postal code and country are saved. |
+| Bank | *4. Save bank details* | Account holder and IBAN are saved. |
+| Documents | *5. Save documents* | The photo and the six required documents are saved. |
+| Submit | *6. Submit for review* | The application is signed and sent. |
+
+The steps can be saved in any order. Submitting needs all of them.
+
+## The Operator record
 
 Every onboarding response is built from the `TvdeOperator` row (and, in steps 1 and 5, its documents). Nothing is hidden from the owner: internal review fields such as `adminNote`, `suspensionReason` and `reviewedById` are returned too (normally `null` for the owner) - do not show them in the UI.
 
@@ -49,19 +83,35 @@ Every onboarding response is built from the `TvdeOperator` row (and, in steps 1 
 | `createdAt`, `updatedAt` | ISO date | Record timestamps. |
 | `documents[]` (steps 1 and 5 only) | array | `id`, `operatorId`, `type` (`COMPANY_REGISTRATION_CERTIFICATE`, `NIF_CERTIFICATE`, `IMT_LICENCE_CERTIFICATE`, `PROOF_OF_REGISTERED_ADDRESS`, `REPRESENTATIVE_AUTHORITY`, `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `IBAN_PROOF`, `OPERATOR_LIABILITY_INSURANCE`, `OTHER`), `fileUrl`, `version`, `isCurrent`, `status` (`SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`, `SUPERSEDED`), `issuedAt`, `expiresAt`, `uploadedById`, `submittedAt`, `reviewedById`, `reviewedAt`, `rejectionReason`, `createdAt`, `updatedAt`. |
 
+## API Index
+
+| API | Method | Endpoint | Used by |
+|---|---|---|---|
+| 1. Onboarding status | GET | `/api/v1/operator/onboarding/status` | TVDE Operator Panel |
+| 2. Save business details | PATCH | `/api/v1/operator/onboarding/business` | TVDE Operator Panel |
+| 3. Save business location | PATCH | `/api/v1/operator/onboarding/location` | TVDE Operator Panel |
+| 4. Save bank details | PATCH | `/api/v1/operator/onboarding/bank` | TVDE Operator Panel |
+| 5. Save documents | PATCH | `/api/v1/operator/onboarding/documents` | TVDE Operator Panel |
+| 6. Submit for review | POST | `/api/v1/operator/onboarding/submit` | TVDE Operator Panel |
+
+## API Reference
+
 ### 1. Onboarding status
 
 | Field | Description |
 |---|---|
 | **Method** | `GET` |
 | **Endpoint** | `/api/v1/operator/onboarding/status` |
+| **Purpose** | Shows the Operator's saved data and which onboarding steps are complete, so the panel can show a progress screen. |
+| **Used by** | TVDE Operator Panel |
 | **Authentication** | Bearer access token |
-| **Permission** | `TVDE_OPERATOR` |
-| **Headers** | `Authorization: Bearer <accessToken>` |
+| **Required role** | `TVDE_OPERATOR` |
+| **Path parameters** | None |
 | **Query parameters** | None |
+| **Request headers** | `Authorization: Bearer <accessToken>` |
 | **Postman** | 04 - TVDE Operator Panel › Onboarding (run in order 1-6) › 1. Onboarding status |
 
-Returns the Operator record and which onboarding steps are complete. Sign in with the **operator** portal first. Run this between steps to see progress.
+Returns the Operator record and which onboarding steps are complete. Sign in with the **operator** portal first. Call it between steps to see progress.
 
 **Success response** - `200`
 
@@ -128,9 +178,9 @@ Returns the Operator record and which onboarding steps are complete. Sign in wit
 }
 ```
 
-> **Note (verified against the code and a live run):** `data.operator` is the whole `TvdeOperator` row (every column of the [record table](#the-operator-record)) plus `documents` (the **current** version of each uploaded document type; an empty array until step 5). `data.completedSteps` has five booleans. Columns not filled yet are `null`. The example is taken after step 2, so `business` is `true` and the rest are `false`.
+> **Note (verified against the code):** `data.operator` is the whole `TvdeOperator` row (every column of the record table) plus `documents` (the **current** version of each uploaded document type; an empty array until step 5). `data.completedSteps` has five booleans. Columns not filled yet are `null`. The example is taken after step 2, so `business` is `true` and the rest are `false`.
 
-**Error responses**
+**Possible error responses**
 
 | Status | `code` | When |
 |---|---|---|
@@ -138,7 +188,24 @@ Returns the Operator record and which onboarding steps are complete. Sign in wit
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
 
-See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+**Business rules (backend)**
+
+- `completedSteps` is computed on every call from the saved data, not stored:
+  - `business`: `tradingName`, `imtLicenceNumber` and `nif` are set.
+  - `location`: `latitude`, `longitude`, `street`, `postalCode` and `country` are set.
+  - `bank`: `accountHolderName` and `iban` are set.
+  - `documents`: `photoUrl` is set **and** all six required documents (see *5. Save documents*) have a current version.
+  - `submitted`: `submittedAt` is set and the status is `SUBMITTED`, `UNDER_REVIEW` or `APPROVED`.
+- `404` when the account has no Operator record. The record is created with status `DRAFT` when the account is created.
+- `documents[]` lists only current versions (`isCurrent: true`).
+
+**Frontend integration notes (recommendations)**
+
+- Use `operator.status` to choose the screen: editable steps for `DRAFT` and `REJECTED`, a read-only "under review" screen for `SUBMITTED` and `UNDER_REVIEW`, the dashboard for `APPROVED`.
+- Show `operator.rejectionReason` when the status is `REJECTED`.
+- Do not show the internal review fields (`adminNote`, `suspensionReason`, `reviewedById`).
+
+Related Documentation: API Error Handling.
 
 ### 2. Save business details
 
@@ -146,13 +213,16 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 |---|---|
 | **Method** | `PATCH` |
 | **Endpoint** | `/api/v1/operator/onboarding/business` |
+| **Purpose** | Saves the company name, IMT licence number, tax number and contacts (step 1 of the form). |
+| **Used by** | TVDE Operator Panel |
 | **Authentication** | Bearer access token |
-| **Permission** | `TVDE_OPERATOR` |
-| **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
+| **Required role** | `TVDE_OPERATOR` |
+| **Path parameters** | None |
 | **Query parameters** | None |
+| **Request headers** | `Authorization: Bearer <accessToken>`; `Content-Type: application/json` |
 | **Postman** | 04 - TVDE Operator Panel › Onboarding (run in order 1-6) › 2. Save business details |
 
-Saves the trading name, IMT licence number and NIF (both must be unique among Operators, so the request generates new sample values each time it runs). Allowed only while the application is editable (status `DRAFT` or `REJECTED`), otherwise `403`.
+Saves the trading name, IMT licence number and NIF (the IMT licence number and the NIF must each be unique among Operators). Allowed only while the application is editable (status `DRAFT` or `REJECTED`), otherwise `403`.
 
 **Request body**
 
@@ -169,6 +239,17 @@ Saves the trading name, IMT licence number and NIF (both must be unique among Op
 
 - Required: `tradingName`, `imtLicenceNumber`, `nif`.
 - Optional: `legalCompanyName`, `contactEmail` (e-mail or empty string), `contactPhone`.
+
+**Request fields**
+
+| Field | Type | Required | Description and validation |
+|---|---|---|---|
+| `tradingName` | string | Yes | Trimmed, at least 1 character. |
+| `legalCompanyName` | string | No | Trimmed. |
+| `imtLicenceNumber` | string | Yes | Trimmed, at least 1 character. Unique among Operators. |
+| `nif` | string | Yes | Trimmed, at least 1 character. Unique among Operators. The backend does not check the NIF format or check digit. |
+| `contactEmail` | string | No | A valid e-mail address, or an empty string. |
+| `contactPhone` | string | No | Trimmed. Not checked as a phone number. |
 
 **Success response** - `200`
 
@@ -227,7 +308,7 @@ Saves the trading name, IMT licence number and NIF (both must be unique among Op
 
 > **Note (verified):** `data` is the **flat** `TvdeOperator` row (the same columns as `data.operator` in step 1) **without** `documents` and without `completedSteps`. `imtLicenceNumber` and `nif` are the values you sent (unique among Operators).
 
-**Error responses**
+**Possible error responses**
 
 | Status | `code` | When |
 |---|---|---|
@@ -237,7 +318,18 @@ Saves the trading name, IMT licence number and NIF (both must be unique among Op
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
 
-See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+**Business rules (backend)**
+
+- Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise).
+- The call replaces the whole step: an optional field that is left out, or sent empty, is saved as empty (`null`). Send all values every time.
+- A duplicate `imtLicenceNumber` or `nif` answers `409 CONFLICT`.
+
+**Frontend integration notes (recommendations)**
+
+- Pre-fill the form from *1. Onboarding status* and send the full form on save.
+- Show the `409` as a field error on the IMT licence number or the NIF.
+
+Related Documentation: API Error Handling.
 
 ### 3. Save business location
 
@@ -245,10 +337,13 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 |---|---|
 | **Method** | `PATCH` |
 | **Endpoint** | `/api/v1/operator/onboarding/location` |
+| **Purpose** | Saves the registered business address and map position. |
+| **Used by** | TVDE Operator Panel |
 | **Authentication** | Bearer access token |
-| **Permission** | `TVDE_OPERATOR` |
-| **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
+| **Required role** | `TVDE_OPERATOR` |
+| **Path parameters** | None |
 | **Query parameters** | None |
+| **Request headers** | `Authorization: Bearer <accessToken>`; `Content-Type: application/json` |
 | **Postman** | 04 - TVDE Operator Panel › Onboarding (run in order 1-6) › 3. Save business location |
 
 Saves the registered business address and coordinates.
@@ -269,6 +364,19 @@ Saves the registered business address and coordinates.
 ```
 
 - Required: `latitude`, `longitude`, `street`, `postalCode`, `country`. Optional: `city`, `district`, `state`.
+
+**Request fields**
+
+| Field | Type | Required | Description and validation |
+|---|---|---|---|
+| `latitude` | number | Yes | Between -90 and 90. |
+| `longitude` | number | Yes | Between -180 and 180. |
+| `street` | string | Yes | Trimmed, at least 1 character. |
+| `city` | string | No | Trimmed. |
+| `district` | string | No | Trimmed. |
+| `state` | string | No | Trimmed. |
+| `postalCode` | string | Yes | Trimmed, at least 1 character. No format check. |
+| `country` | string | Yes | Trimmed, at least 1 character. Free text, not checked against a country list. |
 
 **Success response** - `200`
 
@@ -327,7 +435,7 @@ Saves the registered business address and coordinates.
 
 > **Note (verified):** `data` is the **flat** `TvdeOperator` row **without** `documents`. `latitude` and `longitude` are numbers.
 
-**Error responses**
+**Possible error responses**
 
 | Status | `code` | When |
 |---|---|---|
@@ -336,7 +444,16 @@ Saves the registered business address and coordinates.
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
 
-See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+**Business rules (backend)**
+
+- Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise).
+- The call replaces the whole step: optional fields that are left out are saved as empty (`null`).
+
+**Frontend integration notes (recommendations)**
+
+- Use the same address search and map picker as other panels and send the chosen coordinates.
+
+Related Documentation: API Error Handling.
 
 ### 4. Save bank details
 
@@ -344,10 +461,13 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 |---|---|
 | **Method** | `PATCH` |
 | **Endpoint** | `/api/v1/operator/onboarding/bank` |
+| **Purpose** | Saves the account holder and IBAN used for payouts. |
+| **Used by** | TVDE Operator Panel |
 | **Authentication** | Bearer access token |
-| **Permission** | `TVDE_OPERATOR` |
-| **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
+| **Required role** | `TVDE_OPERATOR` |
+| **Path parameters** | None |
 | **Query parameters** | None |
+| **Request headers** | `Authorization: Bearer <accessToken>`; `Content-Type: application/json` |
 | **Postman** | 04 - TVDE Operator Panel › Onboarding (run in order 1-6) › 4. Save bank details |
 
 Saves the payout account. The IBAN is normalised (spaces removed, upper-cased) and format-checked.
@@ -360,6 +480,13 @@ Saves the payout account. The IBAN is normalised (spaces removed, upper-cased) a
   "iban": "PT50 0002 0123 1234 5678 9015 4"
 }
 ```
+
+**Request fields**
+
+| Field | Type | Required | Description and validation |
+|---|---|---|---|
+| `accountHolderName` | string | Yes | Trimmed, at least 1 character. |
+| `iban` | string | Yes | Spaces are removed and letters are upper-cased by the backend. Must match two letters, two digits, then 11 to 30 letters or digits. The check digits are not verified. |
 
 **Success response** - `200`
 
@@ -418,7 +545,7 @@ Saves the payout account. The IBAN is normalised (spaces removed, upper-cased) a
 
 > **Note (verified):** `data` is the **flat** `TvdeOperator` row **without** `documents`. The `iban` is returned to its owner as saved.
 
-**Error responses**
+**Possible error responses**
 
 | Status | `code` | When |
 |---|---|---|
@@ -427,7 +554,17 @@ Saves the payout account. The IBAN is normalised (spaces removed, upper-cased) a
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
 
-See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+**Business rules (backend)**
+
+- Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise).
+- The response contains the normalised IBAN (no spaces, upper case).
+
+**Frontend integration notes (recommendations)**
+
+- Let the user type spaces; the backend removes them. Show the returned value after saving.
+- Treat the IBAN as sensitive data: do not log it.
+
+Related Documentation: API Error Handling.
 
 ### 5. Save documents
 
@@ -435,10 +572,13 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 |---|---|
 | **Method** | `PATCH` |
 | **Endpoint** | `/api/v1/operator/onboarding/documents` |
+| **Purpose** | Saves the Operator's photo and the six required documents, as URLs from the upload API. |
+| **Used by** | TVDE Operator Panel |
 | **Authentication** | Bearer access token |
-| **Permission** | `TVDE_OPERATOR` |
-| **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
+| **Required role** | `TVDE_OPERATOR` |
+| **Path parameters** | None |
 | **Query parameters** | None |
+| **Request headers** | `Authorization: Bearer <accessToken>`; `Content-Type: application/json` |
 | **Postman** | 04 - TVDE Operator Panel › Onboarding (run in order 1-6) › 5. Save documents |
 
 Attaches uploaded documents. Every value must be a URL returned by the upload API (upload first). Upload with `uploadFolder=fleet-documents` as a convention: the server only checks that the URL is from our storage and does **not** check the folder, so a URL from another folder is also accepted here. At least one field is required; you may send them over several calls. For a quick test the same `uploadedFileUrl` is used for each.
@@ -464,6 +604,18 @@ Attaches uploaded documents. Every value must be a URL returned by the upload AP
 - Each document field is one document type. Sending a URL for a type that already has a document stores it as a **new version** (`version` 2, 3, ...) and marks the previous one `SUPERSEDED`. Only the current version (`isCurrent: true`) is returned in `documents[]` and counts for `completedSteps.documents` and the submission check. Sending the same URL again for the current version changes nothing.
 - A document's `status` is one of `SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`, `SUPERSEDED`. A new upload starts as `SUBMITTED`.
 - When you submit again after a rejection, the current documents that were `REJECTED` or `RESUBMISSION_REQUIRED` go back to `SUBMITTED` together with the application.
+
+**Request fields**
+
+| Field | Stored as | Required to submit | Description and validation |
+|---|---|---|---|
+| `photoUrl` | `photoUrl` on the Operator (not a document) | Yes | File URL from the upload API. |
+| `imtLicenceCertificateUrl` | `IMT_LICENCE_CERTIFICATE` | Yes | File URL from the upload API. |
+| `companyRegistrationCertificateUrl` | `COMPANY_REGISTRATION_CERTIFICATE` | Yes | File URL from the upload API. |
+| `proofOfRegisteredAddressUrl` | `PROOF_OF_REGISTERED_ADDRESS` | Yes | File URL from the upload API. |
+| `representativeIdFrontUrl` | `REPRESENTATIVE_ID_FRONT` | Yes | File URL from the upload API. |
+| `representativeIdBackUrl` | `REPRESENTATIVE_ID_BACK` | Yes | File URL from the upload API. |
+| `ibanProofUrl` | `IBAN_PROOF` | Yes | File URL from the upload API. |
 
 **Success response** - `200`
 
@@ -560,7 +712,7 @@ Attaches uploaded documents. Every value must be a URL returned by the upload AP
 
 > **Note (verified):** `data` is the `TvdeOperator` row **plus `documents`**: the current version of every document type uploaded so far, one object per type (`type`, `fileUrl`, `version`, `isCurrent`, `status: "SUBMITTED"`, ...). `photoUrl` is a column of the row itself, not a document. The example shows two of the six documents the sample request creates (`IMT_LICENCE_CERTIFICATE`, `COMPANY_REGISTRATION_CERTIFICATE`, `PROOF_OF_REGISTERED_ADDRESS`, `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `IBAN_PROOF`); a re-upload of a type creates version 2 and supersedes version 1.
 
-**Error responses**
+**Possible error responses**
 
 | Status | `code` | When |
 |---|---|---|
@@ -569,7 +721,23 @@ Attaches uploaded documents. Every value must be a URL returned by the upload AP
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
 
-See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+**Validation rules (backend)**
+
+- Every field is optional, but at least one must be sent (`422` otherwise). Each URL must point to the platform's file storage; the folder is not checked.
+
+**Business rules (backend)**
+
+- Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise).
+- Each URL becomes a new version of its document type. The previous current version is kept as history with status `SUPERSEDED`. Sending the URL that is already current changes nothing.
+- The document types `NIF_CERTIFICATE`, `REPRESENTATIVE_AUTHORITY`, `OPERATOR_LIABILITY_INSURANCE` and `OTHER` exist in the data model but cannot be uploaded through this API.
+- You can send the fields in several calls; the response always lists the current documents.
+
+**Frontend integration notes (recommendations)**
+
+- Upload each file first (see File Upload), then send the returned URL. Save after each upload, or once per screen.
+- Show a document as "replaced" only when the URL changes.
+
+Related Documentation: API Error Handling.
 
 ### 6. Submit for review
 
@@ -577,10 +745,13 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 |---|---|
 | **Method** | `POST` |
 | **Endpoint** | `/api/v1/operator/onboarding/submit` |
+| **Purpose** | Signs the application and sends it to the Admins for review. |
+| **Used by** | TVDE Operator Panel |
 | **Authentication** | Bearer access token |
-| **Permission** | `TVDE_OPERATOR` |
-| **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
+| **Required role** | `TVDE_OPERATOR` |
+| **Path parameters** | None |
 | **Query parameters** | None |
+| **Request headers** | `Authorization: Bearer <accessToken>`; `Content-Type: application/json` |
 | **Postman** | 04 - TVDE Operator Panel › Onboarding (run in order 1-6) › 6. Submit for review |
 
 Signs and submits the application for Admin review. All steps must be complete (check *1. Onboarding status*). `signatureUrl` is an uploaded image. After submission an Admin approves it in the Admin panel (*KYC review*).
@@ -610,6 +781,17 @@ The rows for steps 2 to 5 are the same checks that set `completedSteps.business`
 
 - `signerType`: `MYSELF` | `AUTHORIZED_REPRESENTATIVE` (then `representativeName` is required; `representativeIdNumber` optional).
 - `termsAccepted` and `privacyAccepted` must be literally `true`.
+
+**Request fields**
+
+| Field | Type | Required | Description and validation |
+|---|---|---|---|
+| `signerType` | enum | Yes | `MYSELF` or `AUTHORIZED_REPRESENTATIVE`. |
+| `representativeName` | string | When `signerType` is `AUTHORIZED_REPRESENTATIVE` | Trimmed. Ignored (cleared) for `MYSELF`. |
+| `representativeIdNumber` | string | No | Trimmed. Ignored (cleared) for `MYSELF`. |
+| `signatureUrl` | URL | Yes | File URL from the upload API (signature image). |
+| `termsAccepted` | boolean | Yes | Must be `true`. |
+| `privacyAccepted` | boolean | Yes | Must be `true`. |
 
 **Success response** - `200`
 
@@ -668,7 +850,7 @@ The rows for steps 2 to 5 are the same checks that set `completedSteps.business`
 
 > **Note (verified):** `data` is the **flat** `TvdeOperator` row **without** `documents`. `status` becomes `SUBMITTED` (not `UNDER_REVIEW`; an Admin moves it on), `submittedAt`, `termsAcceptedAt` and `privacyAcceptedAt` are set, and the application can no longer be edited until an Admin rejects it.
 
-**Error responses**
+**Possible error responses**
 
 | Status | `code` | When |
 |---|---|---|
@@ -678,60 +860,61 @@ The rows for steps 2 to 5 are the same checks that set `completedSteps.business`
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
 
-See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+**Business rules (backend)**
 
-### APIs from other documents that an Operator can call
+- Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise).
+- All earlier steps must be complete. Otherwise `400` with the message "Cannot submit onboarding. Missing required fields: ..." that lists every missing field name (for example `tradingName`, `iban`, `photoUrl`, `ibanProofUrl`).
 
-| API | Method | Endpoint | Details |
-|---|---|---|---|
-| Get my profile | `GET` | `/api/v1/profile/me` | [SHARED-RESOURCES](SHARED-RESOURCES.md#get-my-profile) |
-| Save my push (FCM) token | `PATCH` | `/api/v1/users/fcm-token` | [SHARED-RESOURCES](SHARED-RESOURCES.md#save-my-push-fcm-token) |
-| Reviews about me | `GET` | `/api/v1/reviews/me` | [SHARED-RESOURCES](SHARED-RESOURCES.md#reviews-about-me) |
-| Add an emergency contact | `POST` | `/api/v1/support/emergency-contacts` | [SHARED-RESOURCES](SHARED-RESOURCES.md#add-an-emergency-contact) |
-| List my emergency contacts | `GET` | `/api/v1/support/emergency-contacts` | [SHARED-RESOURCES](SHARED-RESOURCES.md#list-my-emergency-contacts) |
-| Create a support ticket | `POST` | `/api/v1/support/tickets` | [SHARED-RESOURCES](SHARED-RESOURCES.md#create-a-support-ticket) |
-| List support tickets | `GET` | `/api/v1/support/tickets` | [SHARED-RESOURCES](SHARED-RESOURCES.md#list-support-tickets) |
-| Add a message to a ticket | `POST` | `/api/v1/support/tickets/:id/messages` | [SHARED-RESOURCES](SHARED-RESOURCES.md#add-a-message-to-a-ticket) |
-| List my notifications | `GET` | `/api/v1/notifications` | [SHARED-RESOURCES](SHARED-RESOURCES.md#list-my-notifications) |
-| Mark all notifications as read | `PATCH` | `/api/v1/notifications/read-all` | [SHARED-RESOURCES](SHARED-RESOURCES.md#mark-all-notifications-as-read) |
-| Mark one notification as read | `PATCH` | `/api/v1/notifications/:id/read` | [SHARED-RESOURCES](SHARED-RESOURCES.md#mark-one-notification-as-read) |
-| Upload a single file | `POST` | `/api/v1/upload` | [SHARED-RESOURCES](SHARED-RESOURCES.md#upload-a-single-file) |
-| Upload several files | `POST` | `/api/v1/upload/multiple` | [SHARED-RESOURCES](SHARED-RESOURCES.md#upload-several-files) |
-| Verify code - Customer sign-in/sign-up and Driver/Operator sign-up | `POST` | `/api/v1/auth/verify-otp` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#verify-code---customer-sign-insign-up-and-driveroperator-sign-up) |
-| Operator - Sign up (step 1: send code) | `POST` | `/api/v1/auth/operator/signup` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#operator---sign-up-step-1-send-code) |
-| Operator - Resend sign-up code | `POST` | `/api/v1/auth/operator/resend-otp` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#operator---resend-sign-up-code) |
-| Login - Driver / Operator / Fleet Manager / Admin | `POST` | `/api/v1/auth/login` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#login---driver--operator--fleet-manager--admin) |
-| Forgot password - request reset code | `POST` | `/api/v1/auth/forgot-password` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#forgot-password---request-reset-code) |
-| Reset password - set a new password with the code | `POST` | `/api/v1/auth/reset-password` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#reset-password---set-a-new-password-with-the-code) |
-| Refresh access token (cookie) | `POST` | `/api/v1/auth/refresh` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#refresh-access-token-cookie) |
-| Logout (current session) | `POST` | `/api/v1/auth/logout` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#logout-current-session) |
-| Logout from all devices | `POST` | `/api/v1/auth/logout-all` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#logout-from-all-devices) |
-| List my active sessions | `GET` | `/api/v1/auth/sessions` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#list-my-active-sessions) |
-| Revoke one of my sessions | `DELETE` | `/api/v1/auth/sessions/:sessionId` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#revoke-one-of-my-sessions) |
-| Change password | `POST` | `/api/v1/auth/change-password` | [SHARED-AUTHENTICATION](SHARED-AUTHENTICATION.md#change-password) |
+**Side effects**
 
-## D. Frontend integration workflow: the onboarding wizard
+- Status becomes `SUBMITTED`; `submittedAt`, `termsAcceptedAt` and `privacyAcceptedAt` are set; a previous `rejectionReason` is cleared.
+- Current documents that were `REJECTED` or `RESUBMISSION_REQUIRED` return to `SUBMITTED`.
+- This call sends no notification. Admins see the application in *Pending reviews* (see Driver and KYC).
 
-1. `GET /operator/onboarding/status` -> `data.completedSteps` (`business`, `location`, `bank`, `documents`, `submitted`). Open the wizard at the first incomplete step.
-2. `PATCH /operator/onboarding/business`, `/location`, `/bank`: each saves one step and can be repeated.
-3. Documents: upload each file (`POST /upload`, folder `fleet-documents`), then `PATCH /operator/onboarding/documents` with the URLs (any subset per call; at least one).
-4. `POST /operator/onboarding/submit` with the signature image URL and the two acceptances. The application leaves the editable state.
-5. Show the status from `data.operator.status`: `DRAFT` (editable) -> `SUBMITTED` -> `UNDER_REVIEW` -> `APPROVED`; or `REJECTED` (editable again), `SUSPENDED`, `DEACTIVATED`.
+**Frontend integration notes (recommendations)**
 
-An Admin approves or rejects the application (Admin panel > *Approve / Reject a Driver / Operator*).
+- After success lock the form: further step calls answer `403` until an Admin rejects the application.
+- Poll or re-open *1. Onboarding status* to follow the review. The result also arrives as a notification (see Notifications).
 
-## E. Permission restrictions
+Related Documentation: API Error Handling.
 
-- **Operator ownership:** every onboarding route works on **the signed-in Operator's own record** - there is no Operator id in any URL or body, so one Operator can never read or edit another's data.
-- The application is editable only while its status is `DRAFT` or `REJECTED` (otherwise `403`).
-- Operator onboarding routes are `TVDE_OPERATOR`-only: a Fleet Manager, Driver or Admin gets `403`.
-- Vehicles can be attached to an Operator only when it is `APPROVED`.
-- NIF and IMT licence number must be unique across Operators (`409`).
+## Legacy Routes
 
-## F. Frontend developer notes
+The old `/api/v1/fleet/onboarding/*` routes (status, business, location, bank, documents, submit) still work for an Operator (`TVDE_OPERATOR`). They run the same logic and validation, rename some fields, and answer with a `Deprecation: true` header and a `Link` header (`rel="successor-version"`) that points to the matching `/api/v1/operator/onboarding/*` route. New clients must use the `/operator/onboarding` routes.
 
-- **Headers:** `Authorization`, `Content-Type: application/json`; `X-Auth-Portal: operator` on login / forgot / reset.
-- **Validation:** `iban` is normalised (spaces removed, upper-cased) and format-checked; latitude/longitude ranges; `termsAccepted` and `privacyAccepted` must be exactly `true`; `representativeName` required when `signerType` is `AUTHORIZED_REPRESENTATIVE`.
-- **Files:** URLs only, from our storage; JPEG/PNG/WEBP/PDF up to 10 MB.
-- **Deprecated:** the old `/fleet/onboarding/*` routes forward to these with renamed fields and a `Deprecation` header. Do not use them in new code.
-- **Common mistakes:** expecting a business dashboard API (none yet); submitting before every step is complete; assuming a Fleet Manager can use these routes; sharing a browser profile between an Operator and a Fleet Manager session (same cookie).
+| Legacy field | Current field |
+|---|---|
+| `businessName` | `tradingName` |
+| `legalBusinessName` | `legalCompanyName` |
+| `licenseNumber` | `imtLicenceNumber` |
+| `nifNumber` | `nif` |
+| `businessEmail` | `contactEmail` |
+| `businessPhone` | `contactPhone` |
+| `businessLicenseUrl` | `imtLicenceCertificateUrl` |
+| `idProofFrontUrl` | `representativeIdFrontUrl` |
+| `idProofBackUrl` | `representativeIdBackUrl` |
+| `addressProofUrl` | `proofOfRegisteredAddressUrl` |
+| `activityDocumentUrl` | `companyRegistrationCertificateUrl` |
+| `representativeId` (submit) | `representativeIdNumber` |
+
+The legacy responses use the old profile shape (a flat `profile` object with the old field names and the document URLs inline). The legacy `verificationStatus` is `PENDING_VERIFICATION` for `DRAFT` and `UNDER_REVIEW` for `SUBMITTED`; other values are unchanged.
+
+## What Happens After Approval
+
+- The Operator can be named by Driver associations and vehicle assignments. No API creates them today (see Fleet Management).
+- A Driver's vehicle is created as "Operator managed" only when that Driver has an active association with an approved Operator (see Vehicle Management).
+
+## Related Modules
+
+- Driver and KYC: the Admin review queue and decisions.
+- File Upload: photo, documents and signature files.
+- Fleet Management: members, associations and assignments of an approved Operator.
+- Vehicle Management: vehicles under an Operator.
+- Notifications: the review result.
+
+## Frontend Implementation Notes
+
+- Build the onboarding as a stepper driven by `completedSteps` and `operator.status`.
+- Save each step with all its fields: omitted optional fields are cleared.
+- Surface the backend's list of missing fields from the `400` of the submit call.
+- After a rejection show `rejectionReason`, re-open the steps, and let the Operator submit again.
