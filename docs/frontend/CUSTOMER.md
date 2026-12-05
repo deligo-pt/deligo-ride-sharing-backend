@@ -34,7 +34,7 @@ Postman folder: **02 - Customer Panel** (sign-in: *01 - Shared Authentication > 
 | **Method** | `PATCH` |
 | **Endpoint** | `/api/v1/profile/me` |
 | **Authentication** | Bearer access token |
-| **Permission** | `CUSTOMER` |
+| **Permission** | Any signed-in account; this section is the Customer's. A Driver uses the same route with its own body ([DRIVER.md](DRIVER.md)). Any other role gets `400 PROFILE_UPDATE_FAILED`, not `403`. |
 | **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
 | **Query parameters** | None |
 | **Postman** | 02 - Customer Panel › Profile › Update my profile (Customer) |
@@ -98,7 +98,7 @@ Run *Login / Verify code* as a Customer first.
 |---|---|---|
 | 422 | `VALIDATION_ERROR` | Unknown/forbidden field (`phone`), invalid `preferredLanguage` / `countryCode` / `avatar` URL. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
-| 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
+| 400 | `PROFILE_UPDATE_FAILED` | The signed-in role is neither Customer nor Driver (this route has no role guard, so it is not `403`). |
 
 See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
@@ -236,7 +236,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 02 - Customer Panel › Booking a ride › Find nearby drivers |
 
-Returns eligible, online drivers near the pickup point (the database decides eligibility). An empty array is a valid answer.
+Returns eligible, online drivers within **5 km** of the pickup point (the database decides eligibility). It does not filter by vehicle type. An empty array is a valid answer.
 
 **Request body**
 
@@ -258,7 +258,7 @@ Returns eligible, online drivers near the pickup point (the database decides eli
 }
 ```
 
-> **Note:** Array of driver profiles (each with `user.firstName/lastName` and the current `vehicle`). Exact driver fields require verification against `DriverProfile`.
+`data` is an array of driver profile records. Each item has the driver profile's own fields (for example `id`, `userId`, `averageRating`, `totalReviews`, `totalRides`, `isAvailable`, `currentLatitude`, `currentLongitude`), plus `user` (`firstName`, `lastName`) and `vehicle` (the driver's current vehicle record, or `null`). The items carry no distance.
 
 **Error responses**
 
@@ -282,7 +282,24 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 02 - Customer Panel › Booking a ride › Estimate fare |
 
-Returns one fare breakdown per vehicle type (or only the requested `vehicleType`). Saves the `Sedan` estimate (or the first one) as `estimatedFare`, which *Request a ride* must echo within a small tolerance. Rate limited to 10 requests per minute.
+Returns one fare breakdown per vehicle type (or only the requested `vehicleType`). Rate limited to 10 requests per minute.
+
+**The estimate is cached per customer for 5 minutes.** *Request a ride* checks the request against this cached estimate:
+
+- The cache holds one slot per customer. Each new estimate replaces the whole cache. An estimate for one `vehicleType` therefore makes every other vehicle type unavailable for *Request a ride* until you estimate again.
+- `estimatedFare` in the request must match the cached `grandTotal` of the same `vehicleType` within 0.01.
+- Re-estimate for the vehicle type the customer chose, then request the ride within 5 minutes. After 5 minutes, or with a different vehicle type, the request fails with `400 ESTIMATED_FARE_MISMATCH`.
+
+`vehicleClass` is derived from the vehicle type:
+
+| Vehicle type | `vehicleClass` |
+|---|---|
+| `Hatchback` | `ECONOMY` |
+| `Micro` | `ECONOMY` |
+| `Motorcycle` | `ECONOMY` |
+| `Sedan` | `COMFORT` |
+| `PickupTruck` | `COMFORT` |
+| `SUV` | `PREMIUM` |
 
 **Request body**
 
@@ -296,7 +313,7 @@ Returns one fare breakdown per vehicle type (or only the requested `vehicleType`
 }
 ```
 
-- `promoCode` (string, optional) applies a promo to the estimate.
+- `promoCode` (string, optional) applies a promo to the estimate. A code that is invalid, inactive, expired, exhausted, already used by this customer, or whose minimum ride value the fare does not reach is **silently ignored**: there is no error, no discount, and `promoCode` in the response is `null`. Check the code with [Validate a promo code](#validate-a-promo-code) first. If you then send the same code to *Request a ride*, the request is refused (`400 BAD_REQUEST` when the code itself is unusable, `400 ESTIMATED_FARE_MISMATCH` when the code is valid but the estimate did not apply it).
 - `stops` (array, max 5) of `{ address, lat, lng }`.
 
 **Success response** - `200`
@@ -309,7 +326,7 @@ Returns one fare breakdown per vehicle type (or only the requested `vehicleType`
   "data": [
     {
       "vehicleType": "Sedan",
-      "vehicleClass": "ECONOMY",
+      "vehicleClass": "COMFORT",
       "distanceKm": 6.1,
       "estimatedDurationMinutes": 14,
       "surgeMultiplier": 1,
@@ -353,7 +370,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 02 - Customer Panel › Booking a ride › Request a ride |
 
-Books a ride and dispatches nearby eligible drivers. `estimatedFare` must match the estimate for the same trip (run *Estimate fare* first). Saves `rideId`. Only one active ride per customer is allowed. Add `scheduledAt` (ISO date at least 30 minutes ahead) to schedule instead of dispatching now.
+Books a ride and dispatches nearby eligible drivers. `estimatedFare` must match the estimate for the same trip (run *Estimate fare* first, for the chosen `vehicleType`, and request within 5 minutes; see *Estimate fare*). Saves `rideId`. Only one active ride per customer is allowed. Add `scheduledAt` (ISO date **more than 31 minutes** ahead) to schedule instead of dispatching now.
 
 **Request body**
 
@@ -372,7 +389,7 @@ Books a ride and dispatches nearby eligible drivers. `estimatedFare` must match 
 
 - `promoCode` (optional) must be the same one used in the estimate.
 - `stops` (optional, max 5 `{address, lat, lng}`).
-- `scheduledAt` (optional ISO 8601, >= 30 minutes in the future).
+- `scheduledAt` (optional ISO 8601, **more than 31 minutes** in the future; an earlier time is a `422`, and the error message still says "30 minutes").
 
 **Success response** - `201`
 
@@ -398,14 +415,16 @@ Books a ride and dispatches nearby eligible drivers. `estimatedFare` must match 
 }
 ```
 
-> **Note:** A scheduled ride answers `message: "Ride scheduled successfully"` with `scheduled: true` and an extra `message` field. Full `ride` fields require verification against the `Ride` model.
+- `dispatchedDriverIds` lists the user ids of the drivers who were notified. **An empty array is not an error:** when no eligible driver is within 5 km the ride is still created with status `REQUESTED` and `dispatchedDriverIds: []`. Keep polling `GET /rides/:id` (or listen for ride updates) until a driver accepts or the customer cancels.
+- A scheduled ride answers `message: "Ride scheduled successfully"` with `scheduled: true`, an extra `message` field, and `dispatchedDriverIds: []` (drivers are searched later, 30 minutes before pickup). The `ride` object has the fields listed under [Get one ride](SHARED-RESOURCES.md#get-one-ride) plus the rest of the ride record.
 
 **Error responses**
 
 | Status | `code` | When |
 |---|---|---|
 | 409 | `CONFLICT` | You already have an active ride. |
-| 400 | `BAD_REQUEST` | The estimated fare does not match the current estimate. |
+| 400 | `ESTIMATED_FARE_MISMATCH` | The estimated fare does not match the cached estimate (no estimate for this `vehicleType`, the estimate expired after 5 minutes, or the fare differs by more than 0.01). The same code is returned when the `promoCode` or the zone surcharges for the route differ from the estimate. Request a new estimate and retry. |
+| 400 | `BAD_REQUEST` | The `promoCode` itself is not usable: invalid, inactive, expired, exhausted or already used, or the fare is below its minimum ride value. |
 | 422 | `VALIDATION_ERROR` | Invalid coordinates / vehicle type / `scheduledAt` too soon. |
 | 429 | `RATE_LIMIT_EXCEEDED` | More than 10 ride requests per minute. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
@@ -425,7 +444,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 02 - Customer Panel › Recurring rides › Create a recurring ride profile |
 
-Schedules rides that repeat on chosen weekdays. The dates are generated for you (start = now, end = in 30 days). Saves `recurringProfileId`.
+Schedules rides that repeat on chosen weekdays. Send `startDate` and `endDate` (ISO 8601 datetimes). `endDate` must be after `startDate` and in the future, otherwise the request fails with 400 `BAD_REQUEST`. The server does not generate dates. Saves `recurringProfileId`.
 
 **Request body**
 
@@ -663,11 +682,11 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 **Book a ride (immediate).**
 1. (optional) `POST /rides/search` to show nearby drivers on the map.
 2. `POST /rides/estimate` with pickup/dropoff (and `vehicleType`, `promoCode`) -> an array of fare breakdowns; show `grandTotal` per vehicle type.
-3. `POST /rides/request` with the chosen `vehicleType` and the **same** `estimatedFare` (= the estimate's `grandTotal`) and `promoCode`. A changed fare is refused. Keep `data.ride.id`.
+3. `POST /rides/request` with the chosen `vehicleType` and the **same** `estimatedFare` (= the estimate's `grandTotal`) and `promoCode`. A changed fare is refused with `ESTIMATED_FARE_MISMATCH`. The estimate is cached for 5 minutes and each new estimate replaces the previous one, so estimate again for the chosen vehicle type and request within 5 minutes. Keep `data.ride.id`.
 4. Poll `GET /rides/:id` (or use the Socket.IO channel) for status changes: `REQUESTED` -> `ACCEPTED` -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -> `COMPLETED` (or `CANCELLED`, `EMERGENCY`).
 5. After `COMPLETED`: `POST /reviews`.
 
-**Schedule a ride.** Same as above with `scheduledAt` (ISO date at least 30 minutes ahead). The response has `scheduled: true`; driver search starts 30 minutes before pickup.
+**Schedule a ride.** Same as above with `scheduledAt` (ISO date more than 31 minutes ahead). The response has `scheduled: true`; driver search starts 30 minutes before pickup.
 
 **Recurring rides.** `POST /rides/recurring` (weekdays 1-7, `timeOfDay` `HH:MM`, date range) -> `GET /rides/recurring` -> `DELETE /rides/recurring/:id` to stop.
 

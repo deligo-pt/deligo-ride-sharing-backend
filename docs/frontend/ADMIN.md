@@ -187,10 +187,10 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Authentication** | Bearer access token |
 | **Permission** | `ADMIN`, `SUPER_ADMIN` |
 | **Headers** | `Authorization: Bearer <accessToken>` |
-| **Query parameters** | `role` (CUSTOMER \| DRIVER, optional) - Only these two roles can be listed.<br>`status` (ACTIVE \| SUSPENDED \| PENDING_VERIFICATION \| DEACTIVATED, optional) - Filter by account status.<br>`page` (integer, optional) - Default 1.<br>`limit` (integer, optional) - Default 20, max 100. |
+| **Query parameters** | `role` (CUSTOMER \| DRIVER, optional) - The filter accepts only these two roles (anything else is `422`). Without it the list contains **every role**.<br>`status` (ACTIVE \| SUSPENDED \| PENDING_VERIFICATION \| DEACTIVATED, optional) - Filter by account status.<br>`page` (integer, optional) - Default 1.<br>`limit` (integer, optional) - Default 20, max 100. |
 | **Postman** | 06 - Admin Panel › Users › List users |
 
-Paginated list of Customers or Drivers. Saves the first user's id into `userId` (used by *Change a user's status* and the KYC user actions).
+Paginated list of users. **`role` is optional. Without it the list contains every role**: Customers, Drivers, TVDE Operators, Fleet Managers, Admins and Super Admins. The `role` filter can select only `CUSTOMER` or `DRIVER`; there is no server-side filter for the other roles, so filter the unfiltered list by `role` on the client (the list is paginated). Each row includes the user's `fcmToken` (push token): treat it as sensitive and do not show or log it. Saves the first user's id into `userId` (used by *Change a user's status* and the KYC user actions).
 
 **Success response** - `200`
 
@@ -218,7 +218,7 @@ Paginated list of Customers or Drivers. Saves the first user's id into `userId` 
 }
 ```
 
-> **Note:** User rows also carry a `driverProfile` (with a flat `vehicle`) or `customerProfile` block depending on `role`; the base user columns require verification.
+> **Note:** The base user columns are `id`, `email`, `phone`, `firstName`, `lastName`, `role`, `status` and `fcmToken`. A `driverProfile` (with a flat `vehicle`) or `customerProfile` block is added only when the request filters by `role=DRIVER` or `role=CUSTOMER`; an unfiltered list has neither.
 
 **Error responses**
 
@@ -275,7 +275,8 @@ Suspends, deactivates or reactivates an account (`userId`). **Check `userId` fir
 
 | Status | `code` | When |
 |---|---|---|
-| 403 | `FORBIDDEN` | Own account; target is an administrator and the caller is not a SUPER_ADMIN; last active SUPER_ADMIN; reactivating an account that is only pending. |
+| 403 | `FORBIDDEN` | Own account; target is an administrator and the caller is not a SUPER_ADMIN; last active SUPER_ADMIN. |
+| 400 | `BAD_REQUEST` | Setting `ACTIVE` on an account that is not suspended or deactivated (for example one that is only pending): "Only a suspended or deactivated account can be reactivated here. Accounts waiting for verification are approved through KYC review." |
 | 404 | `NOT_FOUND` | No such user. |
 | 400 | `BAD_REQUEST` | The user already has that status. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
@@ -316,14 +317,38 @@ The unified review queue: Drivers with submitted KYC and Operators with a submit
     "items": [
       {
         "id": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
-        "role": "DRIVER"
+        "firstName": "João",
+        "lastName": "Costa",
+        "email": "driver@example.com",
+        "phone": null,
+        "role": "DRIVER",
+        "status": "PENDING_VERIFICATION",
+        "createdAt": "2026-12-03T09:00:00.000Z",
+        "driverProfile": {
+          "id": "f4a5b6c7-d8e9-4f0a-9b2c-3d4e5f607182",
+          "licenseNumber": null,
+          "licenseExpiresAt": null,
+          "kycStatus": "UNDER_REVIEW",
+          "createdAt": "2026-12-03T09:00:00.000Z",
+          "document": {
+            "id": "e3f4a5b6-c7d8-4e9f-8a1b-2c3d4e5f6071",
+            "verificationStatus": "PENDING"
+          },
+          "vehicle": null
+        },
+        "tvdeOperatorProfile": null
       }
     ]
   }
 }
 ```
 
-> **Note:** Item fields (`presentPendingKyc`) require verification. `meta` here also carries `totalPages`.
+Each item is a **user** record (`id` is the user id): `id`, `firstName`, `lastName`, `email`, `phone`, `role`, `status`, `createdAt`, plus one of two profile blocks (the other is `null`):
+
+- `driverProfile` (Drivers): `id`, `licenseNumber`, `licenseExpiresAt`, `kycStatus`, `createdAt`, `document` (the document set: `id`, the five `...Url` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`; or `null`) and `vehicle` (`id`, `brand`, `model`, `licensePlate`, `approvalStatus`; or `null`).
+- `tvdeOperatorProfile` (Operators): `id`, `tradingName`, `legalCompanyName`, `imtLicenceNumber`, `nif`, `contactEmail`, `contactPhone`, `status`, `submittedAt`, `createdAt`, `photoUrl` and `documents[]` (the current version of each uploaded document, see [TVDE-OPERATOR.md](TVDE-OPERATOR.md)).
+
+The example shows the document and vehicle blocks shortened. `meta` here also carries `totalPages` (the same number as `totalPage`).
 
 **Error responses**
 
@@ -355,20 +380,24 @@ Activates the account after a successful review. `userId` is the **user** id fro
 {
   "success": true,
   "statusCode": 200,
-  "message": "<message from the service, e.g. \"User approved\">",
+  "message": "Driver KYC approved successfully",
   "data": {
-    "message": "<same message>"
+    "message": "Driver KYC approved successfully",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "role": "DRIVER",
+    "status": "ACTIVE"
   }
 }
 ```
 
-> **Note:** The action result (`UserKycActionResponse`) requires verification beyond `message`.
+`data` is `{ message, userId, role, status }`, and `message` is repeated at the top level. For an Operator the message is "Operator KYC approved successfully". `status` is the account status after the action: `ACTIVE`.
 
 **Error responses**
 
 | Status | `code` | When |
 |---|---|---|
 | 404 | `NOT_FOUND` | No such user. |
+| 409 | `CONFLICT` | The account is suspended or deactivated: "Cannot approve this account: the account is suspended. It must be unblocked by an administrator first." Unblock it first (*Unblock a Driver / Operator*). |
 | 400 | `BAD_REQUEST` | Not a Driver / Operator; nothing submitted yet; already (un)blocked. |
 | 403 | `FORBIDDEN` | Blocking your own account. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
@@ -397,14 +426,17 @@ Lifts a block placed with *Block*. `userId` is the **user** id from *Pending rev
 {
   "success": true,
   "statusCode": 200,
-  "message": "<message from the service, e.g. \"User unblocked\">",
+  "message": "Driver unblocked successfully",
   "data": {
-    "message": "<same message>"
+    "message": "Driver unblocked successfully",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "role": "DRIVER",
+    "status": "ACTIVE"
   }
 }
 ```
 
-> **Note:** The action result (`UserKycActionResponse`) requires verification beyond `message`.
+`data` is `{ message, userId, role, status }`. For an Operator the message is "Operator unblocked successfully". `status` is the status the account had before it was blocked (kept when it was suspended); it is `PENDING_VERIFICATION` when no earlier status was kept, so it is not always `ACTIVE`.
 
 **Error responses**
 
@@ -439,14 +471,17 @@ Blocks the account (suspends it). You cannot block yourself. `userId` is the **u
 {
   "success": true,
   "statusCode": 200,
-  "message": "<message from the service, e.g. \"User blocked\">",
+  "message": "Driver blocked successfully",
   "data": {
-    "message": "<same message>"
+    "message": "Driver blocked successfully",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "role": "DRIVER",
+    "status": "SUSPENDED"
   }
 }
 ```
 
-> **Note:** The action result (`UserKycActionResponse`) requires verification beyond `message`.
+`data` is `{ message, userId, role, status }`. For an Operator the message is "Operator blocked successfully". `status` is always `SUSPENDED`.
 
 **Error responses**
 
@@ -489,18 +524,24 @@ Rejects a submitted application with a reason shown to the applicant (5-500 char
 {
   "success": true,
   "statusCode": 200,
-  "message": "<message from the service>",
+  "message": "Driver KYC rejected successfully",
   "data": {
-    "message": "<same message>"
+    "message": "Driver KYC rejected successfully",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "role": "DRIVER",
+    "status": "PENDING_VERIFICATION"
   }
 }
 ```
+
+`data` is `{ message, userId, role, status }`. For an Operator the message is "Operator KYC rejected successfully". `status` is always `PENDING_VERIFICATION`: the account stays unapproved until the applicant resubmits.
 
 **Error responses**
 
 | Status | `code` | When |
 |---|---|---|
 | 404 | `NOT_FOUND` | No such user. |
+| 409 | `CONFLICT` | The account is suspended or deactivated ("Cannot reject this account: the account is suspended. It must be unblocked by an administrator first."). |
 | 400 | `BAD_REQUEST` | Not a Driver / Operator, or nothing submitted yet. |
 | 422 | `VALIDATION_ERROR` | `rejectionReason` shorter than 5 characters. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
@@ -520,7 +561,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 06 - Admin Panel › KYC and onboarding review › Driver document sets awaiting review |
 
-Driver profiles whose document set is `PENDING`. Not paginated. Saves the first set's id as `kycDocumentId`.
+Driver profiles whose document set is `PENDING`. Not paginated. Saves the first item's `document.id` as `kycDocumentId` (the document set id, **not** the top-level `id`, which is the driver profile id).
 
 **Success response** - `200`
 
@@ -532,6 +573,14 @@ Driver profiles whose document set is `PENDING`. Not paginated. Saves the first 
   "data": [
     {
       "id": "f4a5b6c7-d8e9-4f0a-9b2c-3d4e5f607182",
+      "licenseNumber": null,
+      "user": {
+        "id": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+        "firstName": "João",
+        "lastName": "Costa",
+        "email": "driver@example.com",
+        "status": "PENDING_VERIFICATION"
+      },
       "document": {
         "id": "e3f4a5b6-c7d8-4e9f-8a1b-2c3d4e5f6071",
         "verificationStatus": "PENDING"
@@ -541,7 +590,7 @@ Driver profiles whose document set is `PENDING`. Not paginated. Saves the first 
 }
 ```
 
-> **Note:** Other fields of the driver profile / document select require verification.
+Each item is a **driver profile**: its top-level `id` is the **driver profile id**, not the document set id. Fields: `id`, `licenseNumber`, `user` (`id`, `firstName`, `lastName`, `email`, `status`) and `document` (`id`, the five `...Url` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`). The **document set id** to use in *Review a driver document set* is `document.id`. The example shows the `document` block shortened.
 
 **Error responses**
 
@@ -636,6 +685,7 @@ Records a decision on one document set (`kycDocumentId`, the **document** id, no
 |---|---|---|
 | 404 | `NOT_FOUND` | No such document set. |
 | 400 | `BAD_REQUEST` | The set already has that status. |
+| 409 | `CONFLICT` | For `APPROVED` or `REJECTED` only: the driver's account is suspended or deactivated ("... the account is suspended. It must be unblocked by an administrator first."). Suspending (`SUSPENDED`, `TEMPORARILY_BLOCKED`) is always allowed. |
 | 422 | `VALIDATION_ERROR` | Missing `rejectionReason`. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
@@ -667,14 +717,30 @@ Driver profiles with submitted KYC documents. Saves the first profile id as `dri
     "count": 1,
     "profiles": [
       {
-        "id": "f4a5b6c7-d8e9-4f0a-9b2c-3d4e5f607182"
+        "id": "f4a5b6c7-d8e9-4f0a-9b2c-3d4e5f607182",
+        "licenseNumber": null,
+        "kycStatus": "UNDER_REVIEW",
+        "isAvailable": false,
+        "averageRating": 5,
+        "totalRides": 0,
+        "createdAt": "2026-12-03T09:00:00.000Z",
+        "user": {
+          "id": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+          "firstName": "João",
+          "lastName": "Costa",
+          "email": "driver@example.com",
+          "phone": null,
+          "status": "PENDING_VERIFICATION"
+        },
+        "document": null,
+        "vehicle": null
       }
     ]
   }
 }
 ```
 
-> **Note:** Other profile fields require verification.
+Each profile has `id` (the **driver profile id**), `licenseNumber`, `kycStatus` (`UNDER_REVIEW` or `PENDING_DOCS` in this list), `isAvailable`, `averageRating`, `totalRides`, `createdAt`, `user`, `document` (the document set, or `null`) and `vehicle` (`id`, `vehicleClass`, `vehicleType`, `brand`, `model`, `licensePlate`, `approvalStatus`; or `null`).
 
 **Error responses**
 
@@ -717,11 +783,24 @@ Approves or rejects the Driver's KYC (`driverProfileId`). A rejection needs a 10
   "success": true,
   "statusCode": 200,
   "message": "Driver KYC reviewed successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "document": {
+      "id": "e3f4a5b6-c7d8-4e9f-8a1b-2c3d4e5f6071",
+      "verificationStatus": "APPROVED",
+      "reviewNote": "All documents verified.",
+      "rejectionReason": null
+    },
+    "profile": {
+      "id": "f4a5b6c7-d8e9-4f0a-9b2c-3d4e5f607182",
+      "kycStatus": "APPROVED",
+      "isAvailable": false,
+      "vehicle": null
+    }
+  }
 }
 ```
 
-> **Note:** The result of `KycService.reviewDriverKyc` requires verification.
+`data` is `{ document, profile }`. `document` is the full document-set row after the decision. `profile` has the same fields as an item of *Driver profiles awaiting KYC decision* (`user`, `document` and the flattened `vehicle` included), read after the update. Both examples above are shortened.
 
 **Error responses**
 
@@ -729,6 +808,7 @@ Approves or rejects the Driver's KYC (`driverProfileId`). A rejection needs a 10
 |---|---|---|
 | 404 | `NOT_FOUND` | No such driver profile. |
 | 400 | `BAD_REQUEST` | The driver has not submitted documents. |
+| 409 | `CONFLICT` | The driver's account is suspended or deactivated ("... the account is suspended. It must be unblocked by an administrator first."). |
 | 422 | `VALIDATION_ERROR` | `rejectionReason` missing/too short for a rejection. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
@@ -775,7 +855,7 @@ All vehicles, newest first. Saves the first vehicle's id as `vehicleId`.
 |---|---|---|
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
-| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+| 400 | `DATABASE_VALIDATION_ERROR` | `status` is not one of the four values. The query value is not validated by the API, so a wrong value is refused by the database layer with this `400`, not with `422`. |
 
 See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
@@ -860,11 +940,17 @@ Cancels a ride (`rideId`) that is not finished. The reason is recorded (5-500 ch
   "success": true,
   "statusCode": 200,
   "message": "Ride cancelled successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "id": "b7e1c4a0-2f3d-4e5a-9b6c-7d8e9f0a1b2c",
+    "status": "CANCELLED",
+    "cancellationReason": "ADMIN_CANCELLED: Cancelled by support after the customer called.",
+    "cancelledAt": "2026-12-03T09:20:00.000Z",
+    "promoDiscount": "0"
+  }
 }
 ```
 
-> **Note:** The result of `RideService.cancelRideByAdmin` requires verification.
+`data` is **the ride object itself**, not wrapped in `{ ride }` like the other ride endpoints (the customer and driver cancel returns `data.ride`). It is the full ride row (the same fields as the ride in [Update ride status](DRIVER.md#update-ride-status)); the example shows some of them. The stored `cancellationReason` is your reason with the prefix `ADMIN_CANCELLED: `.
 
 **Error responses**
 
@@ -899,11 +985,16 @@ Manually triggers the evaluation that turns due recurring profiles into schedule
   "success": true,
   "statusCode": 200,
   "message": "Recurring rides evaluated successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "evaluated": 4,
+    "scheduled": 2,
+    "skipped": 1,
+    "errors": 1
+  }
 }
 ```
 
-> **Note:** The summary object returned by `RecurringService.evaluateRecurringProfiles` requires verification.
+All four values are counts: the active recurring profiles that were evaluated, the scheduled rides created, the profiles skipped (nothing due, no customer profile, or a matching ride already exists), and the profiles that failed.
 
 **Error responses**
 
@@ -926,7 +1017,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 06 - Admin Panel › Promotions › Create a promo code |
 
-Creates a promo code (code and dates are generated). Saves `promoId` and `promoCode`.
+Creates a promo code. Required: `code` (stored upper-case), `discountType` (`FLAT` or `PERCENTAGE`), `discountValue`, `maxGlobalUses`, `validFrom` and `validUntil` (after `validFrom`). Optional: `maxDiscountCap` (`PERCENTAGE` only), `minRideValue` (default 0) and `isActive` (default `true`). Nothing is generated by the server. A duplicate code returns `409`. Saves `promoId` and `promoCode`.
 
 **Request body**
 
@@ -971,7 +1062,7 @@ Creates a promo code (code and dates are generated). Saves `promoId` and `promoC
 }
 ```
 
-> **Note:** Extra columns (e.g. usage counters) require verification.
+Promo responses also carry the other columns of the record: `currentUses` (how many times the code has been used so far, `0` for a new code), `isDeleted`, `deletedAt` and `createdAt`. The example above shows only some of them. `POST /promotions` and `GET /promotions` return them in the same way.
 
 **Error responses**
 
@@ -1113,11 +1204,27 @@ Changes the status and/or priority of a ticket (`ticketId`, from *Create a suppo
   "success": true,
   "statusCode": 200,
   "message": "Support ticket updated successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "id": "<ticket id>",
+    "userId": "<user id>",
+    "rideId": null,
+    "subject": "...",
+    "description": "...",
+    "type": "...",
+    "status": "IN_PROGRESS",
+    "priority": "HIGH",
+    "adminId": "<admin user id>",
+    "isDeleted": false,
+    "deletedAt": null,
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:30:00.000Z",
+    "user": { "id": "<user id>", "firstName": "Ana", "lastName": "Silva", "email": "ana@example.com" },
+    "admin": { "id": "<admin user id>", "firstName": "Rui", "lastName": "Costa", "email": "admin@example.com" }
+  }
 }
 ```
 
-> **Note:** The updated ticket record requires verification.
+`data` is the ticket record with two extra objects: `user` (the ticket's owner) and `admin` (the admin who handles it, `null` until one is set; each has `id`, `firstName`, `lastName`, `email`). If the ticket had no admin yet, this call sets you as its admin. The owner is notified when the status becomes `RESOLVED`.
 
 **Error responses**
 
@@ -1258,11 +1365,16 @@ Sends an in-app/push notification to a whole role (or everyone). **Use only agai
   "success": true,
   "statusCode": 200,
   "message": "Notification broadcast successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "success": true,
+    "targetRole": "DRIVER",
+    "recipientCount": 12,
+    "status": "PROCESSING"
+  }
 }
 ```
 
-> **Note:** The delivery summary returned by `broadcastNotification` requires verification.
+The call returns at once; **delivery runs in the background** after the response, so `status: "PROCESSING"` does not mean it has finished and no delivery result is returned. `recipientCount` is the number of **ACTIVE** (not deleted) users with the chosen role at that moment. `targetRole: "ALL"` means `CUSTOMER`, `DRIVER`, `TVDE_OPERATOR` and `FLEET_MANAGER`; administrators are not included.
 
 **Error responses**
 
@@ -1334,6 +1446,8 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
 Platform summary: ride volumes by final status, revenue figures, customer and driver counts.
 
+**`platformCommission` here is a fixed 20% of `totalRevenue`.** It does not use the pricing rules. The *Financial ledger summary* calculates the commission per ride from each vehicle type's `adminFeePercentage` (20% by default), so the two figures can differ once a pricing rule uses another percentage, and they also cover different rides when the ledger is limited to a date range. `totalRevenue` and `averageRideValue` are over all completed rides, and `totalCustomers` counts every Customer account.
+
 **Success response** - `200`
 
 ```json
@@ -1390,11 +1504,14 @@ Ride/revenue trend buckets for a date range.
   "success": true,
   "statusCode": 200,
   "message": "Trends retrieved successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": [
+    { "period": "2026-12-01", "revenue": 120.5, "rides": 9 },
+    { "period": "2026-12-02", "revenue": 98.25, "rides": 7 }
+  ]
 }
 ```
 
-> **Note:** The bucket shape returned by `getTrends` requires verification.
+`data` is an **array** (not an object), sorted by `period` ascending. Each item is `{ period, revenue, rides }`: `revenue` is the sum of `finalFare` and `rides` the number of **completed** rides created in that bucket (a bucket with no completed rides is not listed). `period` depends on `interval`: `yyyy-MM-dd` for `DAILY`, the start of the week (a Sunday, `yyyy-MM-dd`) for `WEEKLY`, and `yyyy-MM` for `MONTHLY`. Rides are filtered by their creation date within `startDate` and `endDate`.
 
 **Error responses**
 
@@ -1424,7 +1541,14 @@ Downloads a CSV (`Content-Type: text/csv`, `Content-Disposition: attachment`). T
 
 The body is **CSV text** with headers `Content-Type: text/csv` and `Content-Disposition: attachment`, not the JSON envelope.
 
-> **Note:** Body is CSV text. Column layout requires verification in `generateCsvReport`.
+The file name is `report-<type>.csv` (`report-revenue.csv`, `report-rides.csv` or `report-drivers.csv`). The first line is the header.
+
+| `reportType` | Columns | Rows |
+|---|---|---|
+| `REVENUE` or `RIDES` (identical output) | `Ride ID`, `Date`, `Status`, `Distance (km)`, `Final Fare (USD)` | Completed rides only, newest first. `Date` is the creation time in ISO 8601. |
+| `DRIVERS` | `Driver ID`, `Name`, `Email`, `KYC Status`, `Total Rides`, `Avg Rating` | Every driver profile, newest first. A driver without a name shows `Unknown` and without an e-mail `N/A`. |
+
+Values are written as they are, without quotes: a name or e-mail that contains a comma or a line break will break the columns of that row.
 
 **Error responses**
 
@@ -1449,6 +1573,8 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Postman** | 06 - Admin Panel › Analytics, finance and pricing › Financial ledger summary |
 
 Totals over completed rides (optionally limited to a date range - enable the query parameters).
+
+`platformCommission` is the sum, over the completed rides in range, of each ride's `finalFare` times the `adminFeePercentage` of that ride's vehicle type (see *List pricing rules*; 20% for a type without a rule), and `driverEarnings` is `totalRevenue` minus that commission. This differs from the dashboard's `platformCommission`, which is a fixed 20% of all revenue.
 
 **Success response** - `200`
 
@@ -1701,7 +1827,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
 **Promotions.** Create (`POST /promotions`), list, then switch on/off (`PATCH /promotions/:id`); codes cannot be edited after creation.
 
-**Support and safety.** List all tickets with `GET /support/tickets`, reply with `POST /support/tickets/:id/messages`, set status/priority with `PATCH /support/admin/tickets/:id`. SOS: `GET /safety/sos/active`, then `PATCH /safety/sos/:id/resolve` (`RESOLVED` or `FALSE_ALARM`). Live alerts also arrive on Socket.IO.
+**Support and safety.** List all tickets with `GET /support/tickets`, reply with `POST /support/tickets/:id/messages`, set status/priority with `PATCH /support/admin/tickets/:id`. A reply by an admin to a ticket that has no admin yet makes that admin the ticket's admin (`adminId` is set), and any message on an `OPEN` ticket moves it to `IN_PROGRESS`; `PATCH /support/admin/tickets/:id` also sets you as the admin when the ticket has none. SOS: `GET /safety/sos/active`, then `PATCH /safety/sos/:id/resolve` (`RESOLVED` or `FALSE_ALARM`). Live alerts also arrive on Socket.IO.
 
 **Analytics.** `GET /analytics/dashboard`, `/analytics/trends`, `/finances/ledger`; `GET /analytics/export` returns a **CSV file**, not JSON (download it as a blob).
 
@@ -1714,7 +1840,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
   1. Only a Super Admin can invite another **Super Admin** (`POST /auth/admin/create` with `role: SUPER_ADMIN`).
   2. Only a Super Admin can change the status of **another administrator** (`PATCH /users/:userId/status`); an Admin gets `403`.
   3. The last active Super Admin can never be suspended or deactivated, and nobody can change their own status.
-- `GET /users` can list only `CUSTOMER` and `DRIVER` accounts (`role` filter), not Operators or administrators.
+- `GET /users` without a `role` filter lists **every role**, including Operators, Fleet Managers and administrators (with each user's `fcmToken`). The `role` filter itself accepts only `CUSTOMER` and `DRIVER`, so administrators and Operators can be found only in the unfiltered list.
 - The `accessLabel` of an admin profile (`SUPPORT` / `REGIONAL`) exists in the data but **no route enforces it**: every Admin can call every Admin API.
 - Both Super-Admin-only actions have a negative check in Postman (*Permission boundaries (run as ADMIN)*, documented above).
 - Approving an account is a KYC/onboarding decision; the status endpoint cannot approve a pending account.

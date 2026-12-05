@@ -68,7 +68,12 @@ The Driver's profile with account, KYC document set and the current (ACTIVE) veh
 }
 ```
 
-> **Note:** Only the `user` block, `document`, `vehicle` and `isAvailable`/`kycStatus` are confirmed; other `DriverProfile` columns require verification.
+`profile` has every column of the driver profile, plus three blocks:
+
+- Profile columns: `id`, `userId`, `licenseNumber`, `licenseExpiresAt`, `totalRides`, `totalReviews`, `averageRating`, `kycStatus`, `previousKycStatus`, `isAvailable`, `resumeOnlineAfterRide`, `currentLatitude`, `currentLongitude`, `createdAt`, `updatedAt`, `isDeleted`, `deletedAt`. The example above shows only some of them.
+- `user`: `id`, `firstName`, `lastName`, `email`, `phone`, `status`, `fcmToken`.
+- `document`: the submitted document set (`id`, the five `...Url` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`), or `null`. Expiry dates are not included.
+- `vehicle`: the current vehicle record, or `null`.
 
 **Error responses**
 
@@ -358,7 +363,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 03 - Driver Panel › KYC onboarding › KYC - submit all documents |
 
-Submits **all five** documents at once (no partial submissions). Each `documentUrl` must be a URL returned by the upload API with `folder=kyc-documents`. For a quick test, upload one file (*Shared Resources > Upload a single file*, `uploadFolder=kyc-documents`) and the same `uploadedFileUrl` is used for every document. The driving licence needs an `expiryDate`.
+Submits **all five** documents at once (no partial submissions). Each `documentUrl` must be a URL returned by the upload API with `folder=kyc-documents`. For a quick test, upload one file (*Shared Resources > Upload a single file*, `uploadFolder=kyc-documents`) and the same `uploadedFileUrl` is used for every document. The driving licence should carry an `expiryDate`: submission does not enforce it, but without it the Driver cannot be dispatched (`DRIVER_DOCUMENT_EXPIRY_MISSING`). Only the driving-licence expiry is stored; an `expiryDate` sent on the other four documents is accepted and discarded.
 
 **Request body**
 
@@ -367,14 +372,34 @@ Submits **all five** documents at once (no partial submissions). Each `documentU
   "documents": [
     {
       "documentType": "DRIVING_LICENSE",
+      "documentUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg",
       "expiryDate": "2030-12-31T00:00:00Z"
+    },
+    {
+      "documentType": "NATIONAL_ID",
+      "documentUrl": "https://storage.example.com/deligo/kyc-documents/1733000000001-national-id.jpg"
+    },
+    {
+      "documentType": "DRIVER_SELFIE",
+      "documentUrl": "https://storage.example.com/deligo/kyc-documents/1733000000002-selfie.jpg"
+    },
+    {
+      "documentType": "PROOF_OF_ADDRESS",
+      "documentUrl": "https://storage.example.com/deligo/kyc-documents/1733000000003-proof-of-address.pdf"
+    },
+    {
+      "documentType": "TAX_ID",
+      "documentUrl": "https://storage.example.com/deligo/kyc-documents/1733000000004-tax-id.pdf"
     }
   ]
 }
 ```
 
-- Each `documentType` may appear once; all five types are required.
-- `expiryDate`: ISO 8601 datetime.
+- All five document types are required (`DRIVING_LICENSE`, `NATIONAL_ID`, `DRIVER_SELFIE`, `PROOF_OF_ADDRESS`, `TAX_ID`), each exactly once.
+- Every document needs a `documentUrl` returned by `POST /upload` with `folder=kyc-documents`.
+- `expiryDate`: ISO 8601 datetime. It is stored only for `DRIVING_LICENSE`; it is accepted but ignored for the other types. A re-submission without a licence expiry clears the one stored before.
+
+> **Warning - submitting again demotes the Driver.** Every successful submission, **even from an already approved Driver**, sets the document set to `PENDING`, the driver profile KYC status to `UNDER_REVIEW` and the account status to `PENDING_VERIFICATION`. The Driver is not eligible (cannot go online or accept rides) until an Admin approves the documents again. Only a `SUSPENDED` or `DEACTIVATED` account is refused (`409 CONFLICT`). Warn the user in the app before they re-submit.
 
 **Success response** - `201`
 
@@ -440,7 +465,7 @@ The Driver's submitted document set with its verification status, or `null` if n
 }
 ```
 
-> **Note:** Field list taken from the driver document select; expiry fields require verification.
+The response also has `createdAt` and `updatedAt`. **Expiry dates are not returned** by this endpoint (the licence expiry you submitted is stored but not shown).
 
 **Error responses**
 
@@ -464,7 +489,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 03 - Driver Panel › Vehicle › Register my vehicle |
 
-Registers the Driver's vehicle and makes it the ACTIVE assignment. Without an Operator association the vehicle stays unaffiliated; with one it is created under the Operator (which must be APPROVED). The licence plate is generated (must be unique). Saves `vehicleId`.
+Registers the Driver's vehicle and makes it the ACTIVE assignment. Without an Operator association the vehicle stays unaffiliated; with one it is created under the Operator (which must be APPROVED). `licensePlate` is a required field of the request body and must be unique: a plate that is already registered to another vehicle is refused with `400 BAD_REQUEST`. Saves `vehicleId`.
 
 **Request body**
 
@@ -529,6 +554,7 @@ Registers the Driver's vehicle and makes it the ACTIVE assignment. Without an Op
 
 | Status | `code` | When |
 |---|---|---|
+| 400 | `BAD_REQUEST` | A vehicle is already registered for this driver profile ("Use PATCH to update it."). This is the most common case: a Driver has one vehicle, so call *Update my vehicle* instead. |
 | 400 | `BAD_REQUEST` | Licence plate already registered to another vehicle. |
 | 409 | `CONFLICT` | This vehicle or driver already has an active assignment. |
 | 403 | `FORBIDDEN` | The associated Operator is not approved for vehicles. |
@@ -709,7 +735,7 @@ Attaches 1-5 photo URLs to the vehicle. Each URL must come from the upload API w
 ```json
 {
   "photos": [
-    "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg"
+    "https://storage.example.com/deligo/vehicle-photos/1733000000000-front.jpg"
   ]
 }
 ```
@@ -832,6 +858,8 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
 Accepts a REQUESTED ride (`rideId`, created by a Customer). The Driver must be online and eligible. No body.
 
+> **Accepting takes the Driver offline.** A successful accept sets `isAvailable` to `false` and records that the Driver was online. When the ride ends (completed or cancelled) the Driver goes back online **only if they are still eligible**. If eligibility was lost in the meantime, the Driver stays offline and must go online again, which runs the eligibility check again. Do not assume the Driver is online after a ride.
+
 **Success response** - `200`
 
 ```json
@@ -925,6 +953,8 @@ Moves the assigned ride forward: ACCEPTED -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -
 
 - `status`: DRIVER_ARRIVED | IN_PROGRESS | COMPLETED. In Postman the `rideStatus` variable holds the next step and advances after each successful run (DRIVER_ARRIVED -> IN_PROGRESS -> COMPLETED).
 - For `COMPLETED` optionally: `finalDistanceKm`, `finalDurationMinutes`, `actualDistanceKm`, `actualDurationMinutes`, `tolls`, `waitingTimeMinutes`.
+
+> **Always send the measured distance and duration with `COMPLETED`.** Send `actualDistanceKm` and `actualDurationMinutes` (or the `final...` fields). The server does not measure the trip itself: without a distance the fare is computed on **1 km**, and without a duration on **10 minutes** (`actual...` takes precedence over `final...`). The ride is completed and billed with that fare.
 
 **Success response** - `200`
 
@@ -1121,14 +1151,14 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 2. `GET /kyc/requirements` -> the five documents (`DRIVING_LICENSE` needs an expiry date).
 3. For each document: `POST /upload` with `folder=kyc-documents` -> keep `data.url`.
 4. `POST /kyc/documents` with **all five** documents. Poll `GET /kyc/status` / `GET /kyc/documents/me` until an Admin decides.
-5. After approval: `POST /vehicles` and `POST /vehicles/photos` (photos from folder `vehicle-photos`).
+5. `POST /vehicles` and `POST /vehicles/photos` (photos from folder `vehicle-photos`). The API allows this at any time, before or after KYC approval; only dispatch eligibility needs the KYC approval.
 6. `GET /drivers/me/eligibility` -> if `eligible` is false, show each `reasons[].message` (switch on `reasons[].code`).
 7. **Backend gap:** a newly registered Driver always gets `OPERATOR_ASSOCIATION_MISSING` here, because no API associates a Driver with an Operator yet. Show it as "Waiting for an Operator", do not offer "Go online", and do not treat it as a bug in the app. It is resolved outside the API today.
 8. If the Driver later edits the vehicle or its photos, the vehicle returns to `PENDING_REVIEW` and `VEHICLE_NOT_APPROVED` appears until an Admin approves it again.
 
 **Going online.** `PATCH /profile/me` with `{ "isAvailable": true }`. A `403 DRIVER_NOT_ELIGIBLE` carries the reasons in `errorSources[].path`. While online, send `PATCH /rides/location` periodically.
 
-**Serving a ride.** `PATCH /rides/:id/accept` -> `PATCH /rides/:id/status` with `DRIVER_ARRIVED`, then `IN_PROGRESS`, then `COMPLETED` (optionally with measured distance/duration, tolls, waiting time). Cancel with `POST /rides/:id/cancel`.
+**Serving a ride.** `PATCH /rides/:id/accept` -> `PATCH /rides/:id/status` with `DRIVER_ARRIVED`, then `IN_PROGRESS`, then `COMPLETED` with the measured `actualDistanceKm` and `actualDurationMinutes` (and tolls, waiting time if any; without the measurements the fare is computed on 1 km / 10 minutes). Cancel with `POST /rides/:id/cancel`. Accepting a ride takes the Driver offline; after the ride ends the Driver is put back online only if still eligible, otherwise they must go online again.
 
 **History and dashboard.** `GET /drivers/me` (profile, KYC set, current vehicle), `GET /drivers/me/history?page=&limit=` (`data.items` + `data.pagination`).
 
@@ -1144,7 +1174,22 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | Vehicle | `VEHICLE_ASSIGNMENT_MISSING`, `VEHICLE_ASSIGNMENT_NOT_ACTIVE`, `ASSIGNMENT_CONFLICT`, `VEHICLE_NOT_APPROVED`, `VEHICLE_SUSPENDED`, `VEHICLE_OPERATOR_MISMATCH`, `VEHICLE_DOCUMENT_MISSING`, `VEHICLE_DOCUMENT_EXPIRED`, `VEHICLE_DOCUMENT_EXPIRY_MISSING` |
 | Per request | `VEHICLE_TYPE_MISMATCH` (the driver's vehicle type does not fit the ride), `DRIVER_HAS_ACTIVE_RIDE` |
 
-Which codes can actually occur depends on the deployment's dispatch policy (see below).
+Which codes can actually occur depends on the deployment's dispatch policy (see [Dispatch policy flags](#dispatch-policy-flags)).
+
+### Dispatch policy flags
+
+Three backend settings decide whether a gap blocks dispatch. All three are **off unless the backend sets them to `true`**; frontend developers do not set them but should know why the reasons differ between environments.
+
+| Backend setting | Effect when `true` | When off |
+|---|---|---|
+| `REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH` | A vehicle with no registration or insurance document on file blocks dispatch: `VEHICLE_DOCUMENT_MISSING`. | A missing document is not a reason. |
+| `REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH` | A vehicle document on file without an expiry date blocks dispatch: `VEHICLE_DOCUMENT_EXPIRY_MISSING`. | The gap is only a warning. |
+| `REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH` | An approved Operator without a licence expiry date blocks dispatch: `OPERATOR_LICENCE_EXPIRY_MISSING`. | The gap is only a warning. |
+
+- An expiry date that **is** on file is always enforced, whatever the flags say (`VEHICLE_DOCUMENT_EXPIRED`, `OPERATOR_LICENCE_EXPIRED`, `DRIVER_DOCUMENT_EXPIRED`).
+- A missing **driving-licence** expiry always blocks (`DRIVER_DOCUMENT_EXPIRY_MISSING`); it does not depend on a flag.
+- **Warnings are not returned by the API.** The server computes the non-blocking gaps, but `GET /drivers/me/eligibility` returns only `reasons` (each with `code` and `message`), so a client cannot show warnings.
+- The Operator rules have their own switch, `LOCAL_TEST_BYPASS_OPERATOR_RULES`, described next.
 
 ### Local testing without an Operator
 

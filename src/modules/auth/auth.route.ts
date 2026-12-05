@@ -58,12 +58,6 @@ router.post(
   validateRequest(AuthValidation.appleLogin),
   AuthController.appleLogin,
 );
-// SHARED ENDPOINTS: one route for every role whose underlying flow is the same.
-//
-// The role is never taken from the request. Password routes need `X-Auth-Portal`
-// (driver | operator | admin), which can only NARROW who the route serves; `/verify-otp` reads the
-// flow from the server-side OTP session. The per-role routes below remain for backward
-// compatibility and run the same service code; see docs/Auth.md.
 
 router.post(
   '/login',

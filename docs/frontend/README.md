@@ -18,6 +18,7 @@ Everybody also reads:
 - [SHARED-AUTHENTICATION.md](SHARED-AUTHENTICATION.md) - sign-in, tokens, cookies, `X-Auth-Portal`, sessions, password recovery.
 - [SHARED-RESOURCES.md](SHARED-RESOURCES.md) - APIs several panels use (rides, notifications, support, uploads, ...).
 - [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) - the error format and how to handle each status.
+- [KNOWN-BACKEND-BEHAVIOURS.md](KNOWN-BACKEND-BEHAVIOURS.md) - a one-page index of backend behaviours that differ from what a client might assume, with links to the details.
 
 Backend-side references: [../Auth.md](../Auth.md) (authentication architecture, in Bengali) and [../POSTMAN-AUTH-TESTING.md](../POSTMAN-AUTH-TESTING.md) (testing guide). If a frontend document and `Auth.md` ever disagree on a request/response shape, the source code wins - tell the backend team.
 
@@ -83,13 +84,13 @@ The seed also creates the pricing rules, two zones and the promo code `WELCOME20
 | Format | JSON in and out. Auth endpoints accept **only** `Content-Type: application/json` (anything else is `415`). File uploads use `multipart/form-data`. |
 | Authentication | `Authorization: Bearer <accessToken>`. Access tokens last 15 minutes (`expiresIn: 900`). See [SHARED-AUTHENTICATION.md](SHARED-AUTHENTICATION.md). |
 | Refresh token | An HttpOnly cookie (`rt_<portal>`); never readable from JavaScript. Send requests to `/auth/*` with credentials (`fetch(..., { credentials: 'include' })`, axios `withCredentials: true`). |
-| IDs | UUID strings. |
+| IDs | UUID strings in most places. Notification ids and SOS alert ids are opaque strings (the server only checks that they are not empty): treat every id as an opaque value and never parse or validate its format in the client. |
 | Dates | ISO 8601 strings (UTC). |
 | Success envelope | `{ "success": true, "statusCode": 200, "message": "...", "data": ..., "meta": ... }` (`meta` only on some lists). |
 | Error envelope | `{ "success": false, "statusCode": 4xx, "message": "...", "code": "...", "errorSources": [{ "path": "...", "message": "..." }] }` |
 | Language | Error and success `message` texts are English and meant for developers: translate by `code` / status in the UI. |
 | CORS | Browser origins must be in the backend allow-list (`CORS_ORIGIN`, comma separated; outside production it defaults to `http://localhost:3000` and `http://localhost:5173`). Allowed request headers: `Content-Type`, `Authorization`, `X-Client-Platform`, `X-Platform`, `X-Auth-Portal`. |
-| Rate limiting | Per IP on the whole API (120 requests/minute) and stricter on auth, uploads and ride requests. `429` carries `Retry-After`. |
+| Rate limiting | Per IP on the whole API (120 requests/minute) and stricter on auth, uploads and ride requests. `429` from these request limits carries `Retry-After`; `429` from the verification-code limits (cooldown, hourly quota, wrong codes) does not. See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md#6-rate-limit-errors-429). |
 
 ## Pagination conventions (they are not uniform)
 
@@ -117,7 +118,7 @@ Write one small helper that reads whichever style an endpoint uses.
 - **Fleet Manager and Operator management APIs do not exist yet.** There is no endpoint to appoint a Fleet Manager, associate a Driver with an Operator, assign a vehicle to a Driver, or list an Operator's drivers/vehicles. Eligibility *reads* these facts but the API cannot change them. The Fleet Manager panel therefore has no business API of its own today.
 - Real-time features (live ride status, driver location, SOS desk, chat) use **Socket.IO** and are not covered here.
 - Several response bodies are Prisma records whose full field list is not frozen; they are marked "requires verification" in the reference.
-- Deprecated aliases (`/auth/driver/login`, `/fleet/onboarding/*`, ...) still work but new code must use the canonical routes. They are listed in [SHARED-AUTHENTICATION.md](SHARED-AUTHENTICATION.md#legacy-and-deprecated-routes).
+- Legacy routes still work, but new code must use the canonical routes. Only some of them are *deprecated* and send a `Deprecation` header (`/auth/fleet-manager/*` sign-up routes, `/auth/fleet-manager/login` for Operators, `/fleet/onboarding/*`); the others (for example `/auth/driver/login`) are supported aliases with no header. [SHARED-AUTHENTICATION.md](SHARED-AUTHENTICATION.md#legacy-and-deprecated-routes) lists them all.
 - A malformed JSON body answers `400 INVALID_JSON` (an oversized body `413 PAYLOAD_TOO_LARGE`; an unsupported charset or `Content-Encoding` `415 UNSUPPORTED_MEDIA_TYPE`); older backend builds answered `500`. Always send valid JSON.
 - **Driver-Operator association (backend gap):** nothing in the API creates one, so a newly registered Driver can never become eligible without a manual database step. See [DRIVER.md](DRIVER.md#a-overview). The development seed creates one for `driver.ready@deligo.test`.
 - Ride ownership answers differ per endpoint (`404` on reading, `403` on cancel / share / SOS); see [SHARED-RESOURCES.md](SHARED-RESOURCES.md#ride-ownership-which-status-you-get).

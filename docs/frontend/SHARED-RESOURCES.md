@@ -17,8 +17,8 @@ APIs used by more than one panel. Each has **one** entry here and one request in
 
 Notes for frontend developers:
 
-- **Ride ownership is not answered the same way everywhere.** `GET /rides/:id` on someone else's ride is `404`; `cancel`, `share` and SOS on it are `403`. See [Ride ownership: which status you get](#ride-ownership-which-status-you-get).
-- **Uploads are a two-step flow:** upload the file, take `data.url` from the response, then send that URL in the business request (KYC documents, vehicle photos, Operator documents, avatar). Every business endpoint checks that the URL came from *our* storage **and from the right folder**, so pass `folder` correctly (`kyc-documents`, `vehicle-photos`, `vehicle-documents`, `avatars`, `fleet-documents`, `support-attachments`). Accepted types: JPEG, PNG, WEBP, PDF; max 10 MB per file; at most 30 uploads per minute. Do **not** set the `Content-Type` header yourself for `multipart/form-data`: the browser adds the boundary.
+- **Ride ownership is not answered the same way everywhere.** Only the two read calls (`GET /rides` and `GET /rides/:id`) hide someone else's ride: the list leaves it out and `GET /rides/:id` answers `404`. Cancel, share, SOS, review and status update on it answer `403`. See [Ride ownership: which status you get](#ride-ownership-which-status-you-get).
+- **Uploads are a two-step flow:** upload the file, take `data.url` from the response, then send that URL in the business request (KYC documents, vehicle photos, Operator documents, avatar). Every business endpoint checks that the URL came from *our* storage, but only some also check the **folder**, so pass `folder` correctly. Folder **enforced** (a URL from another folder is refused with `422`): KYC documents (`kyc-documents`), vehicle photos (`vehicle-photos`), vehicle registration and insurance documents (`vehicle-documents`) and the profile avatar (`avatars`). Folder **not enforced**: the Operator onboarding endpoints (`photoUrl`, the document URLs and `signatureUrl`) accept any URL from our storage; upload those files with `fleet-documents` as advice. The other folder, `support-attachments`, is not checked by any endpoint. Accepted types: JPEG, PNG, WEBP, PDF; max 10 MB per file; at most 30 uploads per minute. Do **not** set the `Content-Type` header yourself for `multipart/form-data`: the browser adds the boundary.
 - Notifications are paginated with `data.pagination` (see the [README](README.md#pagination-conventions-they-are-not-uniform)), and `data.unreadCount` is the badge value.
 - Support: there is no endpoint to delete an emergency contact or to list a single ticket by id yet.
 
@@ -34,10 +34,36 @@ The ownership answer **differs per endpoint** (verified in `ride.service.ts` and
 | `POST /rides/:id/share` | **`403 FORBIDDEN`** (same message) | The ride's Customer and the assigned Driver. |
 | `POST /safety/sos` with `rideId` | **`403 FORBIDDEN`** ("You can only raise an emergency on your own ride.") | The ride's Customer and the assigned Driver. A missing ride is `404`. |
 | `PATCH /rides/:id/status` | **`403 FORBIDDEN`** ("You are not the assigned driver for this ride.") | Only the assigned Driver. |
+| `POST /reviews` | **`403 FORBIDDEN`** ("You were not a participant in this ride.") | The ride's Customer and the assigned Driver, once the ride is `COMPLETED` (any other status is `400`). A missing ride is `404`. |
 | `PATCH /rides/:id/accept` | n/a | A Driver, on a `REQUESTED` ride that has no driver yet (otherwise `400`). |
 | `PATCH /rides/:id/admin-cancel` | n/a | Admin / Super Admin, any ride. |
 
-So: **`404` hides the existence of a ride only on the two read calls**; the write calls answer `403`. Handle both in the UI ("not found" / "not allowed").
+So: **`404` hides the existence of a ride only on the two read calls** (list and get one); the write calls answer `403`. Handle both in the UI ("not found" / "not allowed").
+
+### Ride status transitions
+
+A ride moves only along these steps. Any other step is refused with `400 BAD_REQUEST` ("Invalid ride status transition: FROM → TO.").
+
+| From | Allowed next statuses |
+|---|---|
+| `SCHEDULED` | `REQUESTED`, `CANCELLED` |
+| `REQUESTED` | `ACCEPTED`, `CANCELLED` |
+| `ACCEPTED` | `DRIVER_ARRIVED`, `CANCELLED`, `EMERGENCY` |
+| `DRIVER_ARRIVED` | `IN_PROGRESS`, `CANCELLED`, `EMERGENCY` |
+| `IN_PROGRESS` | `COMPLETED`, `CANCELLED`, `EMERGENCY` |
+| `EMERGENCY` | `COMPLETED`, `CANCELLED` |
+| `COMPLETED` | none (final) |
+| `CANCELLED` | none (final) |
+
+Who causes each step:
+
+- `SCHEDULED` -> `REQUESTED`: the server, when it dispatches the scheduled ride (nobody calls an endpoint for this). If the server cannot dispatch it (for example the dispatch window passed, or the customer is still busy with another ride), it cancels the ride instead.
+- `REQUESTED` -> `ACCEPTED`: a Driver, with `PATCH /rides/:id/accept`.
+- `ACCEPTED` -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -> `COMPLETED`: the assigned Driver, with `PATCH /rides/:id/status`. That endpoint accepts only these three target statuses, one step at a time.
+- `CANCELLED`: the ride's Customer or assigned Driver (`POST /rides/:id/cancel`), or an Admin (`PATCH /rides/:id/admin-cancel`, any unfinished ride).
+- `EMERGENCY`: raised by `POST /safety/sos` with a `rideId` when the ride is in a status that allows it (`ACCEPTED`, `DRIVER_ARRIVED` or `IN_PROGRESS`); otherwise the alert is still created and `rideStatusUpdated` is `false`.
+
+If the ride changed while your request was running, the update fails with `409 CONFLICT`: reload the ride and try again.
 
 # API reference
 
@@ -237,7 +263,15 @@ Scoped by role: a Customer sees their own rides, a Driver the rides they drive, 
 }
 ```
 
-> **Note:** Ride fields depend on the caller's role (`rideSelectFor`); the full list requires verification.
+Every role gets these ride fields: `id`, `status`, `vehicleClass`, `vehicleType`, `pickupAddress`, `pickupLatitude`, `pickupLongitude`, `dropoffAddress`, `dropoffLatitude`, `dropoffLongitude`, `estimatedFare`, `finalFare`, `estimatedDistance`, `estimatedDuration`, `distanceKm`, `durationMinutes`, `scheduledAt`, `requestedAt`, `acceptedAt`, `arrivedAt`, `startedAt`, `completedAt`, `cancelledAt`, `cancellationReason`, `createdAt`, `updatedAt`. The example above shows only some of them. `vehicleClass` on a ride is currently always `ECONOMY`: the server does not copy the class used in the fare estimate (see [Estimate fare](CUSTOMER.md#estimate-fare)) into the ride, so use `vehicleType` to tell rides apart. The rest depends on the caller's role:
+
+| Caller | Extra fields |
+|---|---|
+| Customer | `driverProfile`: `averageRating`, `user` (`firstName`, `lastName`) and `vehicle` (`vehicleType`, `brand`, `model`, `color`, `licensePlate`). `driverProfile` is `null` until a driver accepts; `vehicle` is `null` when the driver has no current vehicle. |
+| Driver | `customerProfile`: `averageRating` and `user` (`firstName`, `lastName`). |
+| Admin / Super Admin | `customerProfile` and `driverProfile`, each with `id` and `user` (`id`, `firstName`, `lastName`, `email`, `phone`). `driverProfile` is `null` until a driver accepts. |
+
+`GET /rides/:id` returns the same fields plus `stops[]` (`id`, `address`, `lat`, `lng`, `sequence`, `status`, ordered by `sequence`).
 
 **Error responses**
 
@@ -363,7 +397,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 08 - Shared Resources › Rides (shared) › Share my live ride |
 
-Creates a trip-sharing link/record for an active ride (`rideId`) and notifies the saved emergency contacts. No body.
+Creates a tracking link for an active ride (`rideId`). The link is valid for 24 hours. It does **not** notify emergency contacts and sends no SMS or e-mail: show the link to the user so they can share it, and use `POST /safety/sos` to alert the emergency contacts. No body.
 
 **Success response** - `201`
 
@@ -372,11 +406,15 @@ Creates a trip-sharing link/record for an active ride (`rideId`) and notifies th
   "success": true,
   "statusCode": 201,
   "message": "Ride shared successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "trackingToken": "<uuid>",
+    "trackingUrl": "https://deligo.com/track/<uuid>"
+  }
 }
 ```
 
-> **Note:** The share result of `RideService.shareRide` requires verification.
+- `trackingToken` is a new random UUID on every call. It expires after 24 hours.
+- `trackingUrl` is `https://deligo.com/track/` followed by the token.
 
 **Error responses**
 
@@ -426,17 +464,32 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
   "data": {
     "alert": {
       "id": "e9f0a1b2-c3d4-4e5f-8071-8293a4b5c6d7",
-      "status": "ACTIVE",
+      "rideId": null,
+      "initiatorId": "<user id>",
+      "initiatorRole": "CUSTOMER",
       "lat": 38.7223,
-      "lng": -9.1393
+      "lng": -9.1393,
+      "status": "ACTIVE",
+      "resolvedById": null,
+      "notes": null,
+      "createdAt": "2026-01-01T10:00:00.000Z",
+      "updatedAt": "2026-01-01T10:00:00.000Z",
+      "initiator": {
+        "id": "<user id>",
+        "firstName": "Ana",
+        "lastName": "Silva",
+        "phone": "+351912345678"
+      }
     },
-    "smsSentTo": "<emergency contacts that were texted>",
+    "smsSentTo": 2,
     "rideStatusUpdated": false
   }
 }
 ```
 
-> **Note:** Exact types of `smsSentTo` / `rideStatusUpdated` require verification.
+- `smsSentTo` is a **number**: how many emergency contacts were texted successfully.
+- `rideStatusUpdated` is a **boolean**: `true` only when a `rideId` was sent and the ride was moved to `EMERGENCY` (see *Ride status transitions*).
+- `alert` is the alert record: `id`, `rideId` (`null` without a ride), `initiatorId`, `initiatorRole` (`CUSTOMER` or `DRIVER`), `lat`, `lng`, `status`, `resolvedById`, `notes`, `createdAt`, `updatedAt`, plus an `initiator` object (`id`, `firstName`, `lastName`, `phone`).
 
 **Error responses**
 
@@ -487,14 +540,20 @@ A Customer reviews the Driver, or a Driver the Customer, of a **COMPLETED** ride
     "review": {
       "id": "<uuid>",
       "rideId": "b7e1c4a0-2f3d-4e5a-9b6c-7d8e9f0a1b2c",
+      "authorId": "<user id>",
+      "targetId": "<user id>",
       "rating": 5,
-      "comment": "Smooth and friendly ride."
+      "comment": "Smooth and friendly ride.",
+      "createdAt": "2026-01-01T10:00:00.000Z",
+      "updatedAt": "2026-01-01T10:00:00.000Z",
+      "author": { "id": "<user id>", "firstName": "Ana", "lastName": "Silva" },
+      "target": { "id": "<user id>", "firstName": "Rui", "lastName": "Costa" }
     }
   }
 }
 ```
 
-> **Note:** Other review columns require verification.
+`author` is the reviewer and `target` the person reviewed.
 
 **Error responses**
 
@@ -521,7 +580,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 08 - Shared Resources › Reviews and support › Reviews about me |
 
-Reviews other users wrote about the signed-in account. Not paginated.
+Reviews other users wrote about the signed-in account, newest first. Not paginated. Each review has the review fields plus `author` (`id`, `firstName`, `lastName`, `role`) and a `ride` summary (`id`, `pickupAddress`, `dropoffAddress`, `completedAt`). `total` is the number of reviews returned.
 
 **Success response** - `200`
 
@@ -758,7 +817,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 08 - Shared Resources › Reviews and support › Add a message to a ticket |
 
-Adds a message to your ticket (`ticketId`). A resolved ticket accepts no more messages from its owner; Admins may always reply.
+Adds a message to your ticket (`ticketId`). A resolved ticket accepts no more messages from its owner; Admins may always reply. A message on an `OPEN` ticket moves it to `IN_PROGRESS`, whoever writes it. When an Admin replies to a ticket that has no admin yet, that Admin becomes the ticket's admin (`adminId`).
 
 **Request body**
 
@@ -869,11 +928,13 @@ Marks every notification of the account as read. No body.
   "success": true,
   "statusCode": 200,
   "message": "All notifications marked as read",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "updatedCount": 3
+  }
 }
 ```
 
-> **Note:** The result object requires verification.
+`updatedCount` is the number of notifications that were unread and are now read (`0` when there was nothing to mark).
 
 **Error responses**
 

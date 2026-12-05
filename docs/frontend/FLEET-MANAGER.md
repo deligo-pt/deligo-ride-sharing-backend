@@ -13,14 +13,14 @@ Postman folder: **05 - Fleet Manager Panel** (sign-in: *01 - Shared Authenticati
 
 | Step | API |
 |---|---|
-| Sign up | **Not supported.** The account is created when an Operator appoints the manager (no API for that exists yet). |
+| Sign up | **Not supported.** The account is created when an Operator appoints the manager (no API for that exists yet). A deprecated route `POST /auth/fleet-manager/signup` still exists, but it creates an **Operator** (`TVDE_OPERATOR`) account, not a Fleet Manager, and answers with a `Deprecation` header. Do not build a Fleet Manager sign-up screen on it. |
 | Sign in | `POST /auth/login` + `X-Auth-Portal: operator` |
 | Forgot / reset password | `POST /auth/forgot-password`, `POST /auth/reset-password` + `X-Auth-Portal: operator` |
 | Refresh / logout / sessions / change password | `/auth/refresh`, `/auth/logout`, `/auth/logout-all`, `/auth/sessions`, `/auth/change-password` |
 
 - Cookie: `rt_operator` (shared with the Operator portal).
 - **ACTIVE membership required.** A Fleet Manager signs in (and refreshes) only while they hold an **ACTIVE** membership of an Operator. With no membership, or a `PENDING`, `SUSPENDED` or `REMOVED` one, login answers `403 FORBIDDEN` "This account is not authorized to sign in to this app." - the **same** message as any other forbidden account, so the UI cannot (and should not) tell which case it is. A wrong password still answers `401`. Refresh after the membership ended answers `401` "Your access has changed. Please sign in again."
-- Deprecated: `/auth/fleet-manager/login` (also accepts Operators; answers with a `Deprecation` header).
+- Deprecated: `/auth/fleet-manager/login` (also accepts Operators). It answers with a `Deprecation` header **only when an Operator signs in** through it; a Fleet Manager signing in gets no such header. The other `/auth/fleet-manager/*` password-recovery routes are supported aliases with no header ([SHARED-AUTHENTICATION.md](SHARED-AUTHENTICATION.md#legacy-and-deprecated-routes)).
 
 ## C. API reference
 
@@ -120,7 +120,7 @@ Screens that manage drivers, vehicles or rides **cannot be built yet** because t
 
 ## E. Permission restrictions
 
-- **ACTIVE membership** is the only thing that gives a Fleet Manager access, and it is checked on every sign-in and refresh (a suspended manager is locked out at the next refresh, within the 15-minute access-token life).
+- **ACTIVE membership** is the only thing that gives a Fleet Manager access. It is checked at **sign-in and at refresh**, not on every request: an access token already issued keeps working until it expires (up to 15 minutes), and the shared APIs do not re-check the membership. So when a membership ends, the lockout takes effect at the next refresh, at most 15 minutes later.
 - A Fleet Manager acts for **one** Operator (at most one non-removed membership per account).
 - Operator-owner routes (`/operator/onboarding/*`) are `TVDE_OPERATOR`-only: `403` for Fleet Managers.
 - Admin and driver/customer APIs: `403`.

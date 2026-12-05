@@ -441,23 +441,29 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 04 - TVDE Operator Panel › Onboarding (run in order 1-6) › 5. Save documents |
 
-Attaches uploaded documents. Every value must be a URL returned by the upload API (use `uploadFolder=fleet-documents`, upload first). At least one field is required; you may send them over several calls. For a quick test the same `uploadedFileUrl` is used for each.
+Attaches uploaded documents. Every value must be a URL returned by the upload API (upload first). Upload with `uploadFolder=fleet-documents` as a convention: the server only checks that the URL is from our storage and does **not** check the folder, so a URL from another folder is also accepted here. At least one field is required; you may send them over several calls. For a quick test the same `uploadedFileUrl` is used for each.
 
 **Request body**
 
 ```json
 {
-  "photoUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg",
-  "imtLicenceCertificateUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg",
-  "representativeIdFrontUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg",
-  "representativeIdBackUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg",
-  "proofOfRegisteredAddressUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg",
-  "companyRegistrationCertificateUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg",
-  "ibanProofUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg"
+  "photoUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+  "imtLicenceCertificateUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+  "representativeIdFrontUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+  "representativeIdBackUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+  "proofOfRegisteredAddressUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+  "companyRegistrationCertificateUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+  "ibanProofUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg"
 }
 ```
 
 - All seven fields are optional individually, but at least one must be present.
+
+**Documents and versions**
+
+- Each document field is one document type. Sending a URL for a type that already has a document stores it as a **new version** (`version` 2, 3, ...) and marks the previous one `SUPERSEDED`. Only the current version (`isCurrent: true`) is returned in `documents[]` and counts for `completedSteps.documents` and the submission check. Sending the same URL again for the current version changes nothing.
+- A document's `status` is one of `SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`, `SUPERSEDED`. A new upload starts as `SUBMITTED`.
+- When you submit again after a rejection, the current documents that were `REJECTED` or `RESUBMISSION_REQUIRED` go back to `SUBMITTED` together with the application.
 
 **Success response** - `200`
 
@@ -579,12 +585,24 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
 Signs and submits the application for Admin review. All steps must be complete (check *1. Onboarding status*). `signatureUrl` is an uploaded image. After submission an Admin approves it in the Admin panel (*KYC review*).
 
+**What must be on file before you can submit.** The server checks the saved record, not the request body. If anything is missing the answer is `400 BAD_REQUEST` and the `message` lists every missing field (documents are named by their body field, for example `ibanProofUrl`).
+
+| Saved in | Required |
+|---|---|
+| Step 2, business details | `tradingName`, `imtLicenceNumber`, `nif` |
+| Step 3, business location | `latitude`, `longitude`, `street`, `postalCode`, `country` |
+| Step 4, bank details | `accountHolderName`, `iban` |
+| Step 5, documents | `photoUrl`, and the six documents `imtLicenceCertificateUrl` (IMT licence certificate), `representativeIdFrontUrl` (representative ID front), `representativeIdBackUrl` (representative ID back), `proofOfRegisteredAddressUrl` (proof of registered address), `companyRegistrationCertificateUrl` (company registration certificate), `ibanProofUrl` (IBAN proof) |
+| This request | `signerType`, `signatureUrl`, `termsAccepted: true`, `privacyAccepted: true` (and `representativeName` when `signerType` is `AUTHORIZED_REPRESENTATIVE`) |
+
+The rows for steps 2 to 5 are the same checks that set `completedSteps.business`, `location`, `bank` and `documents` in *1. Onboarding status* (`documents` is `true` only when `photoUrl` and all six documents are present). Other fields, such as `legalCompanyName`, the contact details, `city` and `district`, are optional.
+
 **Request body**
 
 ```json
 {
   "signerType": "MYSELF",
-  "signatureUrl": "https://storage.example.com/deligo/kyc-documents/1733000000000-license.jpg",
+  "signatureUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
   "termsAccepted": true,
   "privacyAccepted": true
 }

@@ -199,7 +199,7 @@ The complete list, with request/response details, is in [ADMIN.md](ADMIN.md):
 ## D. Frontend integration workflows
 
 - **Appoint a Super Admin:** show the `SUPER_ADMIN` option in the invite form **only** when `user.role === "SUPER_ADMIN"`; the server refuses it for Admins (`403`).
-- **Suspend or reactivate an administrator:** from your user table of administrators (note that `GET /users` does not list administrators, so the admin ids must come from your own invite flow or another source) call `PATCH /users/:userId/status`.
+- **Suspend or reactivate an administrator:** get the administrator's id from `GET /users` **without** a `role` filter and filter the result by `role` on the client (`ADMIN`, `SUPER_ADMIN`); the `role` filter cannot select administrators and the list is paginated. Then call `PATCH /users/:userId/status`.
 - **Last Super Admin guard:** surface the `403` "This is the last active SUPER_ADMIN..." message; appoint a second Super Admin first.
 - Everything else: follow [ADMIN.md](ADMIN.md).
 
@@ -220,4 +220,4 @@ The two rows where an Admin gets `403` (inviting a Super Admin, changing another
 
 - The role comes from the sign-in response / `GET /profile/me`, not from the token payload.
 - A Super Admin token works on every Admin route, so one back-office app can serve both roles and just hide the Super-Admin-only actions for Admins.
-- **Common mistakes:** assuming Super Admin needs a different portal header (it does not); trying to list administrators with `GET /users`.
+- **Common mistakes:** assuming Super Admin needs a different portal header (it does not); sending `role=ADMIN` or `role=SUPER_ADMIN` to `GET /users` (`422`: the filter accepts only `CUSTOMER` and `DRIVER`; omit it and filter on the client); forgetting that the unfiltered list is paginated.

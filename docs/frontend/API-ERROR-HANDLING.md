@@ -33,10 +33,14 @@ All errors share one JSON shape, produced by the backend's global error handler.
 |---|---|---|---|
 | 400 | `BAD_REQUEST` | Business rule refused the request (wrong/expired code, invalid status transition, already done). | Show `message`. For codes, show `meta.attemptsRemaining`. |
 | 400 | `AUTH_PORTAL_REQUIRED`, `AUTH_PORTAL_NO_PASSWORD`, `AMBIGUOUS_PORTAL` | Missing / wrong `X-Auth-Portal`. | Programming error: fix the client. |
+| 400 | `ESTIMATED_FARE_MISMATCH` | `POST /rides/request`: there is no cached estimate for the `vehicleType` (or it expired after 5 minutes), or the fare, the promo code or the zone surcharges differ from the cached estimate. | Call `POST /rides/estimate` again for the chosen vehicle type and retry the request. |
+| 400 | `NO_PASSWORD` | `POST /auth/change-password` on an account that has no password (a Customer, or a social-only account). | Do not offer change password to these accounts; they sign in with a code or a social account. |
+| 400 | `OTP_FLOW_MISMATCH` | A verification code was issued for another flow than the one it is used in. | Request a new code from the same sign-in or sign-up flow. |
+| 400 | `PROFILE_UPDATE_FAILED` | `PATCH /profile/me` called by a role other than `CUSTOMER` or `DRIVER`. | Programming error: only call it for those roles. |
 | 400 | `NO_FILE`, `NO_FILES`, `INVALID_FILE_TYPE` | Upload problems. | Tell the user to pick a JPEG, PNG, WEBP or PDF. |
 | 400 | `DATABASE_VALIDATION_ERROR`, `FOREIGN_KEY_CONSTRAINT`, `INVALID_RELATION` | Data the database cannot accept. | Treat as a bug unless the `message` is actionable. |
 | 401 | `UNAUTHORIZED` | No/invalid/expired token, revoked session, wrong password, account no longer usable. | Refresh once and retry; if that fails, sign in. |
-| 401 | `INVALID_TOKEN`, `TOKEN_EXPIRED`, `TOKEN_NOT_ACTIVE` | Token problems from the JWT library. | Same as above. |
+| 401 | `INVALID_TOKEN`, `TOKEN_EXPIRED`, `TOKEN_NOT_ACTIVE` | Rare. The error handler can produce them, but the access-token check converts token errors into `UNAUTHORIZED` ("Invalid or expired token"), so clients normally see `UNAUTHORIZED` instead. | Treat like `UNAUTHORIZED`. |
 | 403 | `FORBIDDEN` | Role not allowed, wrong portal, suspended / deactivated / inactive account, ownership rule. | Do **not** refresh; show "not allowed" or the `message`. |
 | 403 | `DRIVER_NOT_ELIGIBLE` | The driver cannot take rides; `errorSources[].path` = reason codes. | Show each reason ([DRIVER.md](DRIVER.md#eligibility-reason-codes)). |
 | 404 | `NOT_FOUND` | Unknown id; **someone else's resource on some endpoints** (`GET /rides/:id`, notifications, sessions: indistinguishable from a missing one); unknown route (`message: "Route not found"`). | Show "not found"; check the URL. |
@@ -47,9 +51,11 @@ All errors share one JSON shape, produced by the backend's global error handler.
 | 413 | `PAYLOAD_TOO_LARGE` | The JSON / form body is larger than 10 MB. | Programming error (uploads go through `POST /upload`). |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Auth endpoint called without `application/json`, **or** a body with an unsupported charset (anything but UTF-8) or `Content-Encoding`. | Programming error. |
 | 422 | `VALIDATION_ERROR` | Body / query / path failed validation. | Map `errorSources[].path` to form fields. |
-| 429 | `RATE_LIMIT_EXCEEDED` | Too many requests, code resend too fast, too many wrong codes. | Disable the action and show a countdown from the `Retry-After` header (seconds) or the `message`. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Too many requests, code request or resend too fast, too many wrong codes. | Disable the action. Use the `Retry-After` header (seconds) when it is present; some `429` responses have none (see section 6). |
 | 500 | `INTERNAL_SERVER_ERROR` | Unexpected server error. | Generic "something went wrong"; offer retry; log the request. |
-| 500 | `EMAIL_DELIVERY_FAILED` | Invitation e-mail could not be sent. | Offer retry. |
+| 500 | `PRICING_RULE_NOT_FOUND` | A fare estimate for a vehicle type that has no pricing rule. | Generic "something went wrong"; this is a backend configuration problem. |
+| 500 | `EMAIL_DELIVERY_FAILED` | Administrator invitation e-mail could not be sent. A failure reported by the mail provider is returned **only in production**; in other environments it is logged and the request succeeds. | Offer retry. |
+| 502 | `OTP_EMAIL_DELIVERY_FAILED` | The sign-in or sign-up code could not be e-mailed. | Offer retry later. |
 | 503 | `RATE_LIMIT_UNAVAILABLE` | The rate-limit store is down (security routes fail closed). | Retry later. |
 
 ## 3. Validation errors (422)
@@ -76,14 +82,16 @@ The user **is** signed in but may not do this. Do not refresh or retry. Typical 
 
 ## 6. Rate-limit errors (429)
 
-Status `429`, `code: RATE_LIMIT_EXCEEDED`, header `Retry-After: <seconds>`. Every limited response also carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. Limits you will meet:
+Status `429`, `code: RATE_LIMIT_EXCEEDED`. The request-rate limits in the table below (the middleware) add header `Retry-After: <seconds>`, and every response they handle also carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`.
+
+**Not every `429` has `Retry-After`.** The code-sending limits are enforced by the verification-code service, not by that middleware, so their `429` responses carry **no** `Retry-After` header: the code request cooldown (the message has no seconds, so count a fixed 60 seconds), the hourly code quota, the code resend cooldown (the message says "Please wait N seconds..."), the resend limit, and five wrong codes. Details and wording: [SHARED-AUTHENTICATION.md](SHARED-AUTHENTICATION.md#code-lifetimes-and-limits). Limits you will meet:
 
 | Where | Limit |
 |---|---|
 | Whole API | 120 requests / minute / IP |
 | Auth routes (login, code requests, ...) | per IP and per account within 15 minutes; the error `message` says "Too many attempts. Please try again in a few minutes." |
-| Code resend | 60-second cooldown, 5 codes / hour per contact |
-| Wrong codes | 5 tries per code, then the session ends (`meta.attemptsRemaining: 0`) |
+| Code request and resend (no `Retry-After`) | 60-second cooldown, 5 codes / hour per contact; at most 3 resends per session |
+| Wrong codes (no `Retry-After`) | 5 tries per code, then the session ends (`meta.attemptsRemaining: 0`) |
 | Refresh | 60 / 5 minutes / IP |
 | Change password, logout-all, revoke session | 10 / 15 minutes / account |
 | Ride estimate and request | 10 / minute |

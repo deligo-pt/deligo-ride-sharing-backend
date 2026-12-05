@@ -40,6 +40,43 @@ The role always comes from the database, never from anything the client sends. A
 
 An Admin calls `POST /auth/admin/create`; the invited person receives an e-mail link containing a token and calls `POST /auth/admin/set-password` with it, then signs in normally. `POST /auth/admin/resend-invite` re-sends a lost invitation.
 
+### Code lifetimes and limits
+
+These are the server defaults (the lifetimes can be changed by configuration).
+
+| What | Value |
+|---|---|
+| A code is valid for | 300 seconds (5 minutes). After that, verify returns `400` "Verification code has expired". Request a new code with resend. |
+| The verification session (`authSessionId`) lives | 900 seconds from the first request. After that, verify and resend return `404`: start again. |
+| Resend | At most **3** resends per session, with a **60-second** cooldown between sends. A resend replaces the previous code and does not extend the session. |
+| Wrong codes | **5** tries per session. The fifth wrong try ends the session and returns `429` with `meta.attemptsRemaining: 0`. |
+| Code requests | **60-second** cooldown per contact and **5 codes per hour** per contact. The hourly quota is shared by every flow that sends a code to that contact (sign-in, sign-up, resend, password recovery, contact verification). |
+
+**`Retry-After` and `429`.** Only the rate-limit middleware sets a `Retry-After` header. The code-sending limits above are enforced by the code service instead, so those `429` responses have **no `Retry-After` header**:
+
+| `429` caused by | `Retry-After` header | How to get the wait |
+|---|---|---|
+| Request-limit middleware (too many requests from an IP / for an e-mail) | Yes (seconds) | Read the header. |
+| Code **request** cooldown ("Please wait before requesting another verification code.") | No | The message has no seconds: use a fixed 60-second countdown. |
+| Hourly code quota ("Too many OTP requests. Please try again after an hour.") | No | Tell the user to try again in an hour. |
+| Code **resend** cooldown ("Please wait N seconds before requesting a new OTP") | No | Read `N` from the message. |
+| Resend limit reached, or five wrong codes | No | Not a countdown: the session is finished. Start again. |
+
+### Account linking (Customer social sign-in)
+
+`POST /auth/google`, `/auth/facebook` and `/auth/apple` can sign the user into a Customer account that already exists. What happens depends on the e-mail address the provider returns:
+
+| Provider e-mail | Result |
+|---|---|
+| **Verified** by the provider, and an existing **Customer** account has this e-mail | The user is signed into that existing account and the provider is linked to it. No new account is created. |
+| **Verified**, and the existing account's own e-mail was **never verified** | Same as above, but the server first *claims* the account for the person who proved the e-mail: the account's other sign-in methods (other linked providers) and its **phone number** and push token are removed, and **all its sessions end**. Only the provider just used stays linked. |
+| **Not verified** by the provider, and any account already has this e-mail | `409 CONFLICT`. The user must sign in with an e-mail code, Google or Apple instead. |
+| **Verified**, and the existing account is **not a Customer** | `403 FORBIDDEN` ("Social login is not allowed for this account."). |
+
+A suspended or deactivated Customer account is refused with `403`.
+
+**Warning:** because a verified provider e-mail links to the existing account, a sign-in with a verified e-mail can remove another sign-in method (and the phone number) of an account whose e-mail was never verified. A user signed in on another device with the removed methods is signed out.
+
 ## 3. `X-Auth-Portal`
 
 - **Required** on `POST /auth/login`, `/auth/forgot-password` and `/auth/reset-password`. Values: `driver`, `operator`, `admin`. Missing -> `400 AUTH_PORTAL_REQUIRED`; `customer` -> `400 AUTH_PORTAL_NO_PASSWORD`; anything else -> `400` "Unknown portal".
@@ -114,8 +151,9 @@ Operators and Drivers who are still `PENDING_VERIFICATION` can call only the API
 | Wrong e-mail or password | 401 | `UNAUTHORIZED` | "Invalid credentials" (never say which part) |
 | Wrong portal / role / account not allowed | 403 | `FORBIDDEN` | use `message` |
 | Missing portal header | 400 | `AUTH_PORTAL_REQUIRED` | programming error |
-| Wrong or expired code | 400 | `BAD_REQUEST` | show `meta.attemptsRemaining` |
-| Too many wrong codes / resend too fast | 429 | `RATE_LIMIT_EXCEEDED` | show a countdown from `Retry-After` or the message |
+| Wrong code, or code past its 5-minute expiry | 400 | `BAD_REQUEST` | show `meta.attemptsRemaining` |
+| Verification session expired or unknown | 404 | `NOT_FOUND` | start the sign-in / sign-up again |
+| Too many wrong codes / resend too fast | 429 | `RATE_LIMIT_EXCEEDED` | countdown from `Retry-After` when the header is present; code-sending limits send no header (see *Code lifetimes and limits*) |
 | Expired / revoked access token | 401 | `UNAUTHORIZED` | refresh once, then sign in |
 | Not JSON | 415 | `UNSUPPORTED_MEDIA_TYPE` | programming error |
 
@@ -123,17 +161,25 @@ Full list: [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md).
 
 ## Legacy and deprecated routes
 
-These still work and run the same code, but new frontends must use the canonical route.
+Both groups below run the same code as the canonical route, and new frontends must use the canonical route. They differ in one respect: only the **deprecated** group answers with a `Deprecation: true` header (and a `Link: <successor>; rel="successor-version"` header). The **supported aliases** answer with no such header, so do not rely on the header to detect them.
+
+**Deprecated (the response carries a `Deprecation` header)**
 
 | Deprecated route | Use instead |
 |---|---|
-| `POST /auth/driver/login`, `/auth/operator/login`, `/auth/fleet-manager/login`, `/auth/admin/login` | `POST /auth/login` + `X-Auth-Portal` (`/auth/fleet-manager/login` also still accepts Operators and answers with a `Deprecation` header) |
+| `POST /auth/fleet-manager/signup`, `/auth/fleet-manager/resend-otp`, `/auth/fleet-manager/verify-otp` | `/auth/operator/signup`, `/auth/operator/resend-otp`, `/auth/verify-otp`. These create an **Operator**, not a Fleet Manager (Fleet Managers cannot self-register). |
+| `POST /auth/fleet-manager/login` | `POST /auth/login` + `X-Auth-Portal`. The header is sent **only when an Operator signs in** through this route; a Fleet Manager signing in gets no header. |
+| `GET|PATCH|POST /fleet/onboarding/*` | `/operator/onboarding/*` ([TVDE-OPERATOR.md](TVDE-OPERATOR.md)) |
+
+**Supported aliases (no `Deprecation` header)**
+
+| Alias | Canonical route |
+|---|---|
+| `POST /auth/driver/login`, `/auth/operator/login`, `/auth/admin/login` | `POST /auth/login` + `X-Auth-Portal` |
 | `POST /auth/{driver,operator,fleet-manager,admin}/forget-password` | `POST /auth/forgot-password` |
 | `POST /auth/{driver,operator,fleet-manager,admin}/reset-password` | `POST /auth/reset-password` |
-| `POST /auth/{customer,driver,operator,fleet-manager}/verify-otp` | `POST /auth/verify-otp` |
-| `POST /auth/fleet-manager/signup`, `/auth/fleet-manager/resend-otp` | `/auth/operator/signup`, `/auth/operator/resend-otp` (Fleet Managers cannot self-register) |
+| `POST /auth/customer/verify-otp`, `/auth/driver/verify-otp`, `/auth/operator/verify-otp` | `POST /auth/verify-otp`. Same body. Each accepts only a code session started by its own flow (customer, driver or operator); a code from another flow gets `400 OTP_FLOW_MISMATCH`. |
 | `POST /auth/refresh-token` | `POST /auth/refresh` |
-| `GET|PATCH|POST /fleet/onboarding/*` | `/operator/onboarding/*` ([TVDE-OPERATOR.md](TVDE-OPERATOR.md)) |
 
 # API reference
 
@@ -151,7 +197,7 @@ These still work and run the same code, but new frontends must use the canonical
 
 Starts a Customer sign-in **or** sign-up (customers have no password). Send exactly one of `email` or `contactNumber` (Portuguese mobile number). A 6-digit code is delivered by e-mail or SMS.
 
-Local development: addresses ending in `@deligo.test` receive the fixed code `123456` and nothing is sent.
+Local development only (server started with `NODE_ENV=development`; an unset `NODE_ENV` counts as production): addresses ending in `@deligo.test` and phone numbers `+35191000000X` (`X` is any single digit) receive the fixed code `123456` and nothing is sent. This never applies in other environments.
 
 **Next:** set `otp`, then run *Verify code*.
 
@@ -237,7 +283,8 @@ Sends a new code for the sign-in session created by *Request sign-in code*. Subj
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `BAD_REQUEST` | The session has expired, or the contact does not match the session. |
+| 404 | `NOT_FOUND` | The session has expired or is unknown ("Signup session expired or not found"). Start again. |
+| 400 | `BAD_REQUEST` | The contact does not match the session. |
 | 429 | `RATE_LIMIT_EXCEEDED` | Wait for the cooldown (`message` says how many seconds) or the resend limit was reached. |
 | 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
 
@@ -312,7 +359,8 @@ On success the access token is stored in `accessToken`, `portal` is set from the
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `BAD_REQUEST` | Wrong code (`meta.attemptsRemaining` tells how many tries are left), expired session, or contact mismatch. |
+| 404 | `NOT_FOUND` | The session has expired or is unknown (customer sign-in: "Verification session expired or not found"; Driver / Operator sign-up: "Signup session expired or not found"). Start again. |
+| 400 | `BAD_REQUEST` | Wrong code (`meta.attemptsRemaining` tells how many tries are left), contact mismatch, or a code past its 5-minute expiry ("Verification code has expired"; request a new code). |
 | 429 | `RATE_LIMIT_EXCEEDED` | Five wrong codes end the session (`meta.attemptsRemaining: 0`); also the auth rate limiter. |
 | 403 | `FORBIDDEN` | Account inactive or suspended; session belongs to a different app (portal header mismatch). |
 | 409 | `CONFLICT` | A user with this e-mail / phone already exists (sign-up race). |
@@ -626,7 +674,8 @@ Sends a new code for the Driver sign-up session in `authSessionId`. 60-second co
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `BAD_REQUEST` | Session expired or contact mismatch. |
+| 404 | `NOT_FOUND` | The signup session has expired or is unknown ("Signup session expired or not found"). Restart sign-up. |
+| 400 | `BAD_REQUEST` | The contact does not match the signup session. |
 | 429 | `RATE_LIMIT_EXCEEDED` | Cooldown (`message` says how many seconds) or the 3-resend limit. |
 | 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
 
@@ -730,7 +779,8 @@ Sends a new code for the Operator sign-up session in `authSessionId`. 60-second 
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `BAD_REQUEST` | Session expired or contact mismatch. |
+| 404 | `NOT_FOUND` | The signup session has expired or is unknown ("Signup session expired or not found"). Restart sign-up. |
+| 400 | `BAD_REQUEST` | The contact does not match the signup session. |
 | 429 | `RATE_LIMIT_EXCEEDED` | Cooldown (`message` says how many seconds) or the 3-resend limit. |
 | 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
 
@@ -1244,7 +1294,8 @@ Changes the password of a signed-in account that has one (not Customers). **Ever
 | Status | `code` | When |
 |---|---|---|
 | 401 | `UNAUTHORIZED` | Current password is incorrect (or no valid access token). |
-| 400 | `BAD_REQUEST` | New password equals the current one, or the account has no password. |
+| 400 | `BAD_REQUEST` | New password equals the current one. |
+| 400 | `NO_PASSWORD` | The account has no password (a Customer or a social-only account). |
 | 409 | `CONFLICT` | The password was changed by another request at the same time. |
 | 422 | `VALIDATION_ERROR` | New password violates the policy. |
 | 429 | `RATE_LIMIT_EXCEEDED` | 10 per 15 minutes per account. |

@@ -192,7 +192,7 @@
                     "request-otp"
                   ]
                 },
-                "description": "Starts a Customer sign-in **or** sign-up (customers have no password). Send exactly one of `email` or `contactNumber` (Portuguese mobile number). A 6-digit code is delivered by e-mail or SMS.\n\nLocal development: addresses ending in `@deligo.test` receive the fixed code `123456` and nothing is sent.\n\n**Next:** set `otp`, then run *Verify code*.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
+                "description": "Starts a Customer sign-in **or** sign-up (customers have no password). Send exactly one of `email` or `contactNumber` (Portuguese mobile number). A 6-digit code is delivered by e-mail or SMS.\n\nLocal development only (server running with `NODE_ENV=development`): addresses ending in `@deligo.test` and phone numbers `+35191000000X` receive the fixed code `123456` and nothing is sent.\n\nThe code is valid for 5 minutes and the verification session for 15 minutes. A `429` from the code cooldown (60 seconds per contact) or the hourly quota (5 codes per hour) has **no `Retry-After` header**.\n\n**Next:** set `otp`, then run *Verify code*.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
                 "auth": {
                   "type": "noauth"
                 }
@@ -261,7 +261,7 @@
                     "resend-otp"
                   ]
                 },
-                "description": "Sends a new code for the sign-in session created by *Request sign-in code*. Subject to the 60-second cooldown and the 3-resend limit per session.\n\n**Expected success:** `200`\n**Possible failures:** `400 BAD_REQUEST`, `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
+                "description": "Sends a new code for the sign-in session created by *Request sign-in code*. Subject to the 60-second cooldown and the 3-resend limit per session.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (session expired or unknown), `400 BAD_REQUEST`, `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
                 "auth": {
                   "type": "noauth"
                 }
@@ -358,7 +358,7 @@
                     "verify-otp"
                   ]
                 },
-                "description": "The **one** code-verification endpoint. The flow (Customer sign-in/sign-up, Driver sign-up or Operator sign-up) is read from the server-side session identified by `authSessionId`; the client never states a role.\n\n- Customer, existing account: `200`. Customer, new account: `201`.\n- Driver / Operator sign-up: `201`.\n\nOn success the access token is stored in `accessToken`, `portal` is set from the returned role, and the refresh token is set by the server as an HttpOnly cookie (`rt_<portal>`) that Postman keeps in its cookie jar.\n\n**Expected success:** `200 / 201`\n**Possible failures:** `400 BAD_REQUEST`, `429 RATE_LIMIT_EXCEEDED`, `403 FORBIDDEN`, `409 CONFLICT` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
+                "description": "The **one** code-verification endpoint. The flow (Customer sign-in/sign-up, Driver sign-up or Operator sign-up) is read from the server-side session identified by `authSessionId`; the client never states a role.\n\n- Customer, existing account: `200`. Customer, new account: `201`.\n- Driver / Operator sign-up: `201`.\n\nOn success the access token is stored in `accessToken`, `portal` is set from the returned role, and the refresh token is set by the server as an HttpOnly cookie (`rt_<portal>`) that Postman keeps in its cookie jar.\n\n**Expected success:** `200 / 201`\n**Possible failures:** `404 NOT_FOUND` (session expired or unknown), `400 BAD_REQUEST` (wrong code, contact mismatch, code past its 5-minute expiry), `429 RATE_LIMIT_EXCEEDED`, `403 FORBIDDEN`, `409 CONFLICT` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
                 "auth": {
                   "type": "noauth"
                 }
@@ -771,7 +771,7 @@
                     "resend-otp"
                   ]
                 },
-                "description": "Sends a new code for the Driver sign-up session in `authSessionId`. 60-second cooldown, 3 resends per session.\n\n**Expected success:** `200`\n**Possible failures:** `400 BAD_REQUEST`, `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
+                "description": "Sends a new code for the Driver sign-up session in `authSessionId`. 60-second cooldown, 3 resends per session.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (session expired or unknown), `400 BAD_REQUEST`, `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
                 "auth": {
                   "type": "noauth"
                 }
@@ -911,7 +911,7 @@
                     "resend-otp"
                   ]
                 },
-                "description": "Sends a new code for the Operator sign-up session in `authSessionId`. 60-second cooldown, 3 resends per session.\n\n**Expected success:** `200`\n**Possible failures:** `400 BAD_REQUEST`, `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
+                "description": "Sends a new code for the Operator sign-up session in `authSessionId`. 60-second cooldown, 3 resends per session.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (session expired or unknown), `400 BAD_REQUEST`, `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** public (no access token).",
                 "auth": {
                   "type": "noauth"
                 }
@@ -2039,7 +2039,7 @@
                     "search"
                   ]
                 },
-                "description": "Returns eligible, online drivers near the pickup point (the database decides eligibility). An empty array is a valid answer.\n\n**Expected success:** `200`\n**Who can call it:** CUSTOMER."
+                "description": "Returns eligible, online drivers within 5 km of the pickup point (the database decides eligibility). It does not filter by vehicle type. An empty array is a valid answer. Each item is a driver profile record plus `user` (`firstName`, `lastName`) and `vehicle`.\n\n**Expected success:** `200`\n**Who can call it:** CUSTOMER."
               },
               "response": []
             },
@@ -2106,7 +2106,7 @@
                     "estimate"
                   ]
                 },
-                "description": "Returns one fare breakdown per vehicle type (or only the requested `vehicleType`). Saves the `Sedan` estimate (or the first one) as `estimatedFare`, which *Request a ride* must echo within a small tolerance. Rate limited to 10 requests per minute.\n\n**Expected success:** `200`\n**Possible failures:** `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER."
+                "description": "Returns one fare breakdown per vehicle type (or only the requested `vehicleType`). Saves the `Sedan` estimate (or the first one) as `estimatedFare`. Rate limited to 10 requests per minute. A `promoCode` that is invalid, expired, exhausted, already used, or whose minimum ride value the fare does not reach is silently ignored (no error, no discount, `promoCode` is `null` in the result): validate it with *Validate a promo code* first.\n\n**The estimate is cached per customer for 5 minutes, and each new estimate replaces the whole cache.** *Request a ride* must send the `estimatedFare` of the same `vehicleType` (within 0.01) within 5 minutes; otherwise it fails with `400 ESTIMATED_FARE_MISMATCH`. Estimate again for the chosen vehicle type before requesting a ride.\n\n`vehicleClass` follows the vehicle type: Hatchback, Micro and Motorcycle are ECONOMY; Sedan and PickupTruck are COMFORT; SUV is PREMIUM.\n\n**Expected success:** `200`\n**Possible failures:** `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER."
               },
               "response": []
             },
@@ -2179,7 +2179,7 @@
                     "request"
                   ]
                 },
-                "description": "Books a ride and dispatches nearby eligible drivers. `estimatedFare` must match the estimate for the same trip (run *Estimate fare* first). Saves `rideId`. Only one active ride per customer is allowed. Add `scheduledAt` (ISO date at least 30 minutes ahead) to schedule instead of dispatching now.\n\n**Expected success:** `201`\n**Possible failures:** `409 CONFLICT`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER."
+                "description": "Books a ride and dispatches nearby eligible drivers. `estimatedFare` must match the cached estimate for the same trip and `vehicleType` (run *Estimate fare* first and request within 5 minutes; a newer estimate replaces the cached one). Saves `rideId`. Only one active ride per customer is allowed. Add `scheduledAt` (ISO date more than 31 minutes ahead) to schedule instead of dispatching now.\n\nAn empty `dispatchedDriverIds` in the answer is not an error: the ride is created as `REQUESTED` even when no eligible driver is within 5 km. Keep polling *Get one ride*.\n\n**Expected success:** `201`\n**Possible failures:** `409 CONFLICT`, `400 ESTIMATED_FARE_MISMATCH` (fare, promo code or zone surcharges differ from the cached estimate, or it expired), `400 BAD_REQUEST` (unusable promo code), `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER."
               },
               "response": []
             }
@@ -2261,7 +2261,7 @@
                     "recurring"
                   ]
                 },
-                "description": "Schedules rides that repeat on chosen weekdays. The dates are generated for you (start = now, end = in 30 days). Saves `recurringProfileId`.\n\n**Expected success:** `201`\n**Possible failures:** `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER."
+                "description": "Schedules rides that repeat on chosen weekdays. Send `startDate` and `endDate` (ISO 8601 datetimes). `endDate` must be after `startDate` and in the future, otherwise the request fails with `400 BAD_REQUEST`. The server does not generate dates. Saves `recurringProfileId`.\n\n**Expected success:** `201`\n**Possible failures:** `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER."
               },
               "response": []
             },
@@ -2871,7 +2871,7 @@
                     "documents"
                   ]
                 },
-                "description": "Submits **all five** documents at once (no partial submissions). Each `documentUrl` must be a URL returned by the upload API with `folder=kyc-documents`. For a quick test, upload one file (*Shared Resources > Upload a single file*, `uploadFolder=kyc-documents`) and the same `uploadedFileUrl` is used for every document. The driving licence needs an `expiryDate`.\n\n**Expected success:** `201`\n**Possible failures:** `422 VALIDATION_ERROR`, `409 CONFLICT`, `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+                "description": "Submits **all five** documents at once (no partial submissions). Each `documentUrl` must be a URL returned by the upload API with `folder=kyc-documents`. For a quick test, upload one file (*Shared Resources > Upload a single file*, `uploadFolder=kyc-documents`) and the same `uploadedFileUrl` is used for every document. The driving licence should carry an `expiryDate`: submission does not enforce it, but without it the Driver cannot be dispatched (`DRIVER_DOCUMENT_EXPIRY_MISSING`). Only the driving-licence expiry is stored; an `expiryDate` on the other four documents is accepted and discarded.\n\n**Side effect:** every successful submission, even from an already approved Driver, sets the documents to `PENDING`, the driver profile to `UNDER_REVIEW` and the account to `PENDING_VERIFICATION`. The Driver is not eligible until an Admin approves the documents again. A `SUSPENDED` or `DEACTIVATED` account gets `409 CONFLICT`.\n\n**Expected success:** `201`\n**Possible failures:** `422 VALIDATION_ERROR`, `409 CONFLICT`, `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             },
@@ -2919,7 +2919,7 @@
                     "me"
                   ]
                 },
-                "description": "The Driver's submitted document set with its verification status, or `null` if nothing was submitted.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+                "description": "The Driver's submitted document set with its verification status, or `null` if nothing was submitted. Expiry dates are not returned by this endpoint.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             }
@@ -3002,7 +3002,7 @@
                     "vehicles"
                   ]
                 },
-                "description": "Registers the Driver's vehicle and makes it the ACTIVE assignment. Without an Operator association the vehicle stays unaffiliated; with one it is created under the Operator (which must be APPROVED). The licence plate is generated (must be unique). Saves `vehicleId`.\n\n**Expected success:** `201`\n**Possible failures:** `400 BAD_REQUEST`, `409 CONFLICT`, `403 FORBIDDEN`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+                "description": "Registers the Driver's vehicle and makes it the ACTIVE assignment. Without an Operator association the vehicle stays unaffiliated; with one it is created under the Operator (which must be APPROVED). `licensePlate` is a required body field and must be unique (a plate already registered to another vehicle gives `400 BAD_REQUEST`). A Driver has one vehicle: if one is already registered the call fails with `400 BAD_REQUEST` (\"... Use PATCH to update it.\"); use *Update my vehicle* instead. Saves `vehicleId`.\n\n**Expected success:** `201`\n**Possible failures:** `400 BAD_REQUEST`, `409 CONFLICT`, `403 FORBIDDEN`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             },
@@ -3296,7 +3296,7 @@
                     "accept"
                   ]
                 },
-                "description": "Accepts a REQUESTED ride (`rideId`, created by a Customer). The Driver must be online and eligible. No body.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `409 CONFLICT`, `403 DRIVER_NOT_ELIGIBLE` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+                "description": "Accepts a REQUESTED ride (`rideId`, created by a Customer). The Driver must be online and eligible. No body.\n\n**Side effect:** accepting sets the Driver **offline** and remembers that they were online. When the ride ends (completed or cancelled) the Driver goes back online only if still eligible; otherwise they must go online again.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `409 CONFLICT`, `403 DRIVER_NOT_ELIGIBLE` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             },
@@ -3384,7 +3384,7 @@
                     "status"
                   ]
                 },
-                "description": "Moves the assigned ride forward: ACCEPTED -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -> `COMPLETED`. Run it once per step: the `rideStatus` variable moves on by itself after each success. The response is `{ ride, fareBreakdown }`; `fareBreakdown` is `null` until `COMPLETED`. Completion may carry the measured distance, duration, tolls and waiting time.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+                "description": "Moves the assigned ride forward: ACCEPTED -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -> `COMPLETED`. Run it once per step: the `rideStatus` variable moves on by itself after each success. The response is `{ ride, fareBreakdown }`; `fareBreakdown` is `null` until `COMPLETED`. Completion may carry the measured distance, duration, tolls and waiting time. **Send `actualDistanceKm` and `actualDurationMinutes` (or the `final...` fields) with `COMPLETED`**: without them the fare is computed on 1 km and 10 minutes.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             }
@@ -3708,7 +3708,7 @@
                     "documents"
                   ]
                 },
-                "description": "Attaches uploaded documents. Every value must be a URL returned by the upload API (use `uploadFolder=fleet-documents`, upload first). At least one field is required; you may send them over several calls. For a quick test the same `uploadedFileUrl` is used for each.\n\n**Expected success:** `200`\n**Possible failures:** `403 FORBIDDEN`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** TVDE_OPERATOR."
+                "description": "Attaches uploaded documents. Every value must be a URL returned by the upload API (upload first; `uploadFolder=fleet-documents` is the convention, but the server only checks that the URL is from our storage, not the folder). Sending a URL for a type that already has a document stores a new version and marks the old one `SUPERSEDED`. At least one field is required; you may send them over several calls. For a quick test the same `uploadedFileUrl` is used for each.\n\n**Expected success:** `200`\n**Possible failures:** `403 FORBIDDEN`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** TVDE_OPERATOR."
               },
               "response": []
             },
@@ -3771,7 +3771,7 @@
                     "submit"
                   ]
                 },
-                "description": "Signs and submits the application for Admin review. All steps must be complete (check *1. Onboarding status*). `signatureUrl` is an uploaded image. After submission an Admin approves it in the Admin panel (*KYC review*).\n\n**Expected success:** `200`\n**Possible failures:** `400 BAD_REQUEST`, `403 FORBIDDEN`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** TVDE_OPERATOR."
+                "description": "Signs and submits the application for Admin review. All steps must be complete (check *1. Onboarding status*): `tradingName`, `imtLicenceNumber`, `nif`; `latitude`, `longitude`, `street`, `postalCode`, `country`; `accountHolderName`, `iban`; `photoUrl`; and the six documents `imtLicenceCertificateUrl`, `representativeIdFrontUrl`, `representativeIdBackUrl`, `proofOfRegisteredAddressUrl`, `companyRegistrationCertificateUrl`, `ibanProofUrl`. If anything is missing the answer is `400 BAD_REQUEST` listing the missing fields. This request itself needs `signerType`, `signatureUrl`, `termsAccepted: true` and `privacyAccepted: true`. `signatureUrl` is an uploaded image. After submission an Admin approves it in the Admin panel (*KYC review*).\n\n**Expected success:** `200`\n**Possible failures:** `400 BAD_REQUEST`, `403 FORBIDDEN`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** TVDE_OPERATOR."
               },
               "response": []
             }
@@ -4152,7 +4152,7 @@
                     {
                       "key": "role",
                       "value": "DRIVER",
-                      "description": "CUSTOMER | DRIVER. Only these two roles can be listed."
+                      "description": "CUSTOMER | DRIVER. Only these two roles can be used as a filter; without it every role is listed."
                     },
                     {
                       "key": "status",
@@ -4171,7 +4171,7 @@
                     }
                   ]
                 },
-                "description": "Paginated list of Customers or Drivers. Saves the first user's id into `userId` (used by *Change a user's status* and the KYC user actions).\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Paginated list of users. `role` is optional: without it the list contains **every role** (Customers, Drivers, Operators, Fleet Managers, Admins and Super Admins) and each row includes the user's `fcmToken`. The `role` filter accepts only `CUSTOMER` or `DRIVER`, so filter the unfiltered list by `role` on the client to find other roles. Saves the first user's id into `userId` (used by *Change a user's status* and the KYC user actions).\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -4360,7 +4360,7 @@
                     "accept-user"
                   ]
                 },
-                "description": "Activates the account after a successful review. `userId` is the **user** id from *Pending reviews*. Only DRIVER and TVDE_OPERATOR accounts can be handled here.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `403 FORBIDDEN` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Activates the account after a successful review. `userId` is the **user** id from *Pending reviews*. Only DRIVER and TVDE_OPERATOR accounts can be handled here. The result `data` is `{ message, userId, role, status }`. A suspended or deactivated account gives `409 CONFLICT` (unblock it first).\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `403 FORBIDDEN` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -4519,7 +4519,7 @@
                     "reject-user"
                   ]
                 },
-                "description": "Rejects a submitted application with a reason shown to the applicant (5-500 characters).\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Rejects a submitted application with a reason shown to the applicant (5-500 characters). The result `data` is `{ message, userId, role, status }`. A suspended or deactivated account gives `409 CONFLICT`.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -4570,7 +4570,7 @@
                     "pending"
                   ]
                 },
-                "description": "Driver profiles whose document set is `PENDING`. Not paginated. Saves the first set's id as `kycDocumentId`.\n\n**Expected success:** `200`\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Driver profiles whose document set is `PENDING`. Not paginated. Saves the first item's `document.id` as `kycDocumentId` (the document set id, not the top-level `id`, which is the driver profile id).\n\n**Expected success:** `200`\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -4682,7 +4682,7 @@
                     "review"
                   ]
                 },
-                "description": "Records a decision on one document set (`kycDocumentId`, the **document** id, not the user id). A reason is required unless approving. The sample body **rejects** the set; send `verificationStatus: APPROVED` to approve it.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Records a decision on one document set (`kycDocumentId`, the **document** id, not the user id). A reason is required unless approving. The sample body **rejects** the set; send `verificationStatus: APPROVED` to approve it. Approving or rejecting a suspended or deactivated driver's account gives `409 CONFLICT`.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -4800,7 +4800,7 @@
                     "review"
                   ]
                 },
-                "description": "Approves or rejects the Driver's KYC (`driverProfileId`). A rejection needs a 10-500 character reason.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Approves or rejects the Driver's KYC (`driverProfileId`). A rejection needs a 10-500 character reason. The result `data` is `{ document, profile }`. A suspended or deactivated account gives `409 CONFLICT`.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             }
@@ -4861,7 +4861,7 @@
                     }
                   ]
                 },
-                "description": "All vehicles, newest first. Saves the first vehicle's id as `vehicleId`.\n\n**Expected success:** `200`\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "All vehicles, newest first. The `status` query value is not validated: a value other than the four approval statuses gives `400 DATABASE_VALIDATION_ERROR`, not `422`. Saves the first vehicle's id as `vehicleId`.\n\n**Expected success:** `200`\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -4992,7 +4992,7 @@
                     "admin-cancel"
                   ]
                 },
-                "description": "Cancels a ride (`rideId`) that is not finished. The reason is recorded (5-500 characters).\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `409 CONFLICT`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Cancels a ride (`rideId`) that is not finished. The reason is recorded (5-500 characters). The result `data` is the ride object itself, not `{ ride }`.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `409 CONFLICT`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -5040,7 +5040,7 @@
                     "evaluate"
                   ]
                 },
-                "description": "Manually triggers the evaluation that turns due recurring profiles into scheduled rides. It normally runs on a timer. No body.\n\n**Expected success:** `200`\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Manually triggers the evaluation that turns due recurring profiles into scheduled rides. It normally runs on a timer. No body. The result `data` is `{ evaluated, scheduled, skipped, errors }` (counts).\n\n**Expected success:** `200`\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             }
@@ -5130,7 +5130,7 @@
                     "promotions"
                   ]
                 },
-                "description": "Creates a promo code (code and dates are generated). Saves `promoId` and `promoCode`.\n\n**Expected success:** `201`\n**Possible failures:** `409 CONFLICT`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Creates a promo code. Required: `code` (stored upper-case), `discountType` (`FLAT` or `PERCENTAGE`), `discountValue`, `maxGlobalUses`, `validFrom` and `validUntil` (after `validFrom`). Optional: `maxDiscountCap` (`PERCENTAGE` only), `minRideValue` (default 0), `isActive` (default `true`). Nothing is generated by the server; a duplicate code gives `409`. Saves `promoId` and `promoCode`.\n\n**Expected success:** `201`\n**Possible failures:** `409 CONFLICT`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -5322,7 +5322,7 @@
                     "{{ticketId}}"
                   ]
                 },
-                "description": "Changes the status and/or priority of a ticket (`ticketId`, from *Create a support ticket* in Shared Resources).\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Changes the status and/or priority of a ticket (`ticketId`, from *Create a support ticket* in Shared Resources). If the ticket has no admin yet, you become its admin. The result is the ticket with `user` and `admin` objects.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -5510,7 +5510,7 @@
                     "broadcast"
                   ]
                 },
-                "description": "Sends an in-app/push notification to a whole role (or everyone). **Use only against a local database** - it notifies every matching user.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Sends an in-app/push notification to a whole role (or everyone). **Use only against a local database** - it notifies every matching user. The call returns at once with `{ success, targetRole, recipientCount, status: \"PROCESSING\" }`; delivery runs in the background. `ALL` means Customers, Drivers, Operators and Fleet Managers (not admins).\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -5630,7 +5630,7 @@
                     "dashboard"
                   ]
                 },
-                "description": "Platform summary: ride volumes by final status, revenue figures, customer and driver counts.\n\n**Expected success:** `200`\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Platform summary: ride volumes by final status, revenue figures, customer and driver counts. `platformCommission` is a fixed 20% of `totalRevenue`; the ledger uses each vehicle type's fee, so the two can differ.\n\n**Expected success:** `200`\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -5704,7 +5704,7 @@
                     }
                   ]
                 },
-                "description": "Ride/revenue trend buckets for a date range.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Ride/revenue trend buckets for a date range. The result `data` is an array of `{ period, revenue, rides }` sorted by `period` (`yyyy-MM-dd` for DAILY, the Sunday that starts the week for WEEKLY, `yyyy-MM` for MONTHLY).\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -5754,7 +5754,7 @@
                     }
                   ]
                 },
-                "description": "Downloads a CSV (`Content-Type: text/csv`, `Content-Disposition: attachment`). The body is **not** the JSON envelope: do not call `response.json()` on it in the frontend; treat it as a file/blob.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Downloads a CSV (`Content-Type: text/csv`, `Content-Disposition: attachment`). The body is **not** the JSON envelope: do not call `response.json()` on it in the frontend; treat it as a file/blob. File name `report-<type>.csv`. REVENUE and RIDES: `Ride ID, Date, Status, Distance (km), Final Fare (USD)` (completed rides only). DRIVERS: `Driver ID, Name, Email, KYC Status, Total Rides, Avg Rating`. Values are not quoted or escaped.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -5824,7 +5824,7 @@
                     }
                   ]
                 },
-                "description": "Totals over completed rides (optionally limited to a date range - enable the query parameters).\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+                "description": "Totals over completed rides (optionally limited to a date range - enable the query parameters). `platformCommission` uses each ride's vehicle-type `adminFeePercentage` (20% by default), unlike the dashboard's fixed 20%.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             },
@@ -6586,7 +6586,7 @@
                     "share"
                   ]
                 },
-                "description": "Creates a trip-sharing link/record for an active ride (`rideId`) and notifies the saved emergency contacts. No body.\n\n**Expected success:** `201`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER, DRIVER."
+                "description": "Creates a tracking link for an active ride (`rideId`). The link is valid for 24 hours. It does **not** notify emergency contacts (use *Trigger an SOS alert* for that). The response `data` is `{ trackingToken, trackingUrl }`. No body.\n\n**Expected success:** `201`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER, DRIVER."
               },
               "response": []
             }
@@ -6664,7 +6664,7 @@
                     "sos"
                   ]
                 },
-                "description": "**Raises a real emergency alert**: admins are notified live and an SMS goes to your saved emergency contacts (blocked/disabled in a local test setup). Add `rideId` to also move the ride to EMERGENCY. Use only against a local backend. Saves `alertId`.\n\n**Expected success:** `201`\n**Possible failures:** `403 FORBIDDEN`, `404 NOT_FOUND`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER, DRIVER."
+                "description": "**Raises a real emergency alert**: admins are notified live and an SMS goes to your saved emergency contacts (blocked/disabled in a local test setup). Add `rideId` to also move the ride to EMERGENCY (`rideStatusUpdated` in the result is a boolean; `smsSentTo` is a number). Use only against a local backend. Saves `alertId`.\n\n**Expected success:** `201`\n**Possible failures:** `403 FORBIDDEN`, `404 NOT_FOUND`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** CUSTOMER, DRIVER."
               },
               "response": []
             }
@@ -7100,7 +7100,7 @@
                     "messages"
                   ]
                 },
-                "description": "Adds a message to your ticket (`ticketId`). A resolved ticket accepts no more messages from its owner; Admins may always reply.\n\n**Expected success:** `201`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** any signed-in account."
+                "description": "Adds a message to your ticket (`ticketId`). A resolved ticket accepts no more messages from its owner; Admins may always reply. A message on an `OPEN` ticket moves it to `IN_PROGRESS`; an Admin's reply to a ticket with no admin makes that Admin the ticket's admin.\n\n**Expected success:** `201`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** any signed-in account."
               },
               "response": []
             }
