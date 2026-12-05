@@ -115,7 +115,7 @@ Always send the header instead of relying on 2 or 3. Logout returns no tokens, s
 
 - If your web app and the API are on **different sites**, a `Lax` cookie is not sent with your requests. Ask the backend team to set `SAMESITE_COOKIE=none` (this needs HTTPS). Browsers that block third-party cookies may still block it.
 - Your web origin must exactly match an entry in the server's `CORS_ORIGIN` setting. A development server with nothing set allows `http://localhost:3000` and `http://localhost:5173`. A blocked origin gets a `500` response without CORS headers, so the browser shows a CORS/network error.
-- The only request headers allowed cross-origin are `Content-Type`, `Authorization`, `X-Client-Platform` and `X-Platform`.
+- The only request headers allowed cross-origin are `Content-Type`, `Authorization`, `X-Client-Platform`, `X-Platform` and `X-Auth-Portal`.
 - If the cookie is in the request and the body has no `refreshToken`, a refresh **never** returns the refresh token in JSON.
 
 ### Minimal request examples

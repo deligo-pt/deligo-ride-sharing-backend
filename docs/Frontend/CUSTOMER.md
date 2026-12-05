@@ -127,11 +127,11 @@ Full request and response details are in the module pages. Endpoints that are sh
 
 **Schedule a ride.** Same as above with `scheduledAt` (ISO date more than 31 minutes ahead). The response has `scheduled: true`; driver search starts 30 minutes before pickup.
 
-**Recurring rides.** `POST /rides/recurring` (weekdays 1-7, `timeOfDay` `HH:MM`, date range) -> `GET /rides/recurring` -> `DELETE /rides/recurring/:id` to stop.
+**Recurring rides.** `POST /rides/recurring` (weekdays 1-7, `timeOfDay` `HH:MM`, date range) -> `GET /rides/recurring` -> `DELETE /rides/recurring/:id` to stop. Responses: `POST` answers `201` with `data.profile`; `GET` answers `200` with `data.profiles[]` and `data.total`; `DELETE` answers `200` with `data.profile`. Fields, rules and errors are in Recurring Rides (file `MODULE-RECURRING-RIDES.md`).
 
 **Promo codes.** `POST /promotions/validate` returns the discount for a fare. To get the discount on the ride, send the same code to `/rides/estimate` and `/rides/request`.
 
-**Add the missing contact.** A customer who signed in by e-mail can add a phone (and vice versa): `POST /profile/me/contact/request-otp` -> `POST /profile/me/contact/verify-otp`. The phone cannot be changed through `PATCH /profile/me`.
+**Add the missing contact.** A customer who signed in by e-mail can add a phone (and vice versa): `POST /profile/me/contact/request-otp` -> `POST /profile/me/contact/verify-otp`. The phone cannot be changed through `PATCH /profile/me`: a `phone` field in that request is rejected with `422 VALIDATION_ERROR`. Other unknown fields in the body are ignored without an error. See User and Profile.
 
 **Cancel / safety.** `POST /rides/:id/cancel` (reason required), `POST /rides/:id/share`, `POST /safety/sos` (add up to 3 emergency contacts first with `POST /support/emergency-contacts`).
 

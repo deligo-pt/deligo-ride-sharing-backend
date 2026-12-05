@@ -479,7 +479,7 @@ All vehicles, newest first.
 
 | Field | Type | Required | Description and validation |
 |---|---|---|---|
-| `status` | string | No | Intended values `PENDING_REVIEW`, `APPROVED`, `REJECTED`, `SUSPENDED`. **Not validated by the route**: another value fails with `400 DATABASE_VALIDATION_ERROR`. |
+| `status` | string | No | Intended values `PENDING_REVIEW`, `APPROVED`, `REJECTED`, `SUSPENDED`. The status query is validated as a string, but it is not checked against the allowed enum values. Another value reaches Prisma and fails with `400 DATABASE_VALIDATION_ERROR`. |
 
 **Success response** - `200`
 
@@ -507,7 +507,7 @@ All vehicles, newest first.
 |---|---|---|
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
-| 400 | `DATABASE_VALIDATION_ERROR` | `status` is not one of the four values. The query value is not validated by the API, so a wrong value is refused by the database layer with this `400`, not with `422`. |
+| 400 | `DATABASE_VALIDATION_ERROR` | `status` is not one of the four values. The status query is validated as a string, but it is not checked against the allowed enum values. Invalid values reach Prisma and produce the database validation error, so the answer is this `400`, not `422`. |
 
 **Business rules (backend)**
 

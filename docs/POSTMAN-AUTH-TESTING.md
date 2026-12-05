@@ -55,12 +55,12 @@ The seed also creates the pricing rules, two zones and the promo code `WELCOME20
 | Role | How to get a local test account |
 |---|---|
 | `ADMIN` | Sign in as the Super Admin and run **Invite an administrator** (`POST /auth/admin/create`, `role: ADMIN`) with an unused e-mail. With `NODE_ENV=development` and no SMTP credentials the server prints the invitation in its log (`inviteUrl`; the value after `token=`). Put it in `adminInviteToken` and run **Accept invitation - set password**, then sign in with `portal=admin`. |
-| `FLEET_MANAGER` | **No API creates one** (see the *Known gaps* in [frontend/README.md](frontend/README.md#known-gaps-and-cautions)). A Fleet Manager can sign in only with an **ACTIVE `OperatorMember` membership** of an Operator; without one the sign-in returns `403`. Create three rows in your **local** database by hand: a `User` (`role: FLEET_MANAGER`, `status: ACTIVE`, e-mail verified, a unique `referralCode`), a `CREDENTIALS` `Account` row holding a bcrypt hash of a password you choose, and an `OperatorMember` (`status: ACTIVE`, `tvdeOperatorId` of an approved Operator such as the seeded one). `mkUser` and `mkManager` in [`scripts/test-auth-review-fixes.ts`](../scripts/test-auth-review-fixes.ts) show the exact fields. |
-| New Driver / Operator | **Sign up** through the API (folder *01 - Shared Authentication*); the code is printed in the server log. A newly signed-up Driver has **no Operator association** (no API creates one), so it cannot go online until a row is created by hand, the way the seed does for `driver.ready@deligo.test` (see the *Known gaps* in [frontend/README.md](frontend/README.md#known-gaps-and-cautions)). |
+| `FLEET_MANAGER` | **No API creates one** (see the *Known gaps* in [Frontend/README.md](Frontend/README.md#known-gaps-and-cautions)). A Fleet Manager can sign in only with an **ACTIVE `OperatorMember` membership** of an Operator; without one the sign-in returns `403`. Create three rows in your **local** database by hand: a `User` (`role: FLEET_MANAGER`, `status: ACTIVE`, e-mail verified, a unique `referralCode`), a `CREDENTIALS` `Account` row holding a bcrypt hash of a password you choose, and an `OperatorMember` (`status: ACTIVE`, `tvdeOperatorId` of an approved Operator such as the seeded one). `mkUser` and `mkManager` in [`scripts/test-auth-review-fixes.ts`](../scripts/test-auth-review-fixes.ts) show the exact fields. |
+| New Driver / Operator | **Sign up** through the API (folder *01 - Shared Authentication*); the code is printed in the server log. A newly signed-up Driver has **no Operator association** (no API creates one), so it cannot go online until a row is created by hand, the way the seed does for `driver.ready@deligo.test` (see the *Known gaps* in [Frontend/README.md](Frontend/README.md#known-gaps-and-cautions)). |
 
 ## Authentication folder (start here)
 
-The collection's folder **01 - Shared Authentication** covers every role through the shared endpoints (`/auth/login`, `/auth/verify-otp`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/change-password`). The older per-role routes (`/auth/driver/login`, `/auth/fleet-manager/*` and so on) still exist as aliases but have no request of their own; see [frontend/SHARED-AUTHENTICATION.md](frontend/SHARED-AUTHENTICATION.md).
+The collection's folder **01 - Shared Authentication** covers every role through the shared endpoints (`/auth/login`, `/auth/verify-otp`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/change-password`). The older per-role routes (`/auth/driver/login`, `/auth/fleet-manager/*` and so on) still exist as aliases but have no request of their own; see [Frontend/SHARED-AUTHENTICATION.md](Frontend/SHARED-AUTHENTICATION.md).
 
 Rules the shared routes follow, and the requests assert:
 
@@ -151,8 +151,9 @@ Protected Auth requests use `Authorization: Bearer {{accessToken}}`. Access-toke
 
 - Invalid credentials: `401`.
 - Wrong role: `403`.
-- Invalid or expired OTP/reset session: `400`.
-- OTP attempts can return `429` after the attempt limit.
+- Sign-in OTP (`/auth/verify-otp`): an unknown or expired `authSessionId` returns `404 NOT_FOUND`; a wrong or expired code returns `400 BAD_REQUEST`.
+- Password reset OTP (`/auth/reset-password`): an invalid or expired `resetSessionId` returns `400 BAD_REQUEST`; a wrong or expired code returns `400 BAD_REQUEST`.
+- Both flows: the fifth wrong attempt returns `429 RATE_LIMIT_EXCEEDED` and the OTP session ends, so a new code must be requested.
 - Resend cooldown and hourly limits can return `429`.
 - Unknown recovery email: indistinguishable `200` response and no OTP.
 - Expired access token: `401`.

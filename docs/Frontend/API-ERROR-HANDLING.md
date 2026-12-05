@@ -48,7 +48,7 @@ All errors share one JSON shape, produced by the backend's global error handler.
 | 400 | `OTP_FLOW_MISMATCH` | A verification code was issued for another flow than the one it is used in. | Request a new code from the same sign-in or sign-up flow. |
 | 400 | `PROFILE_UPDATE_FAILED` | `PATCH /profile/me` called by a role other than `CUSTOMER` or `DRIVER`. | Programming error: only call it for those roles. |
 | 400 | `NO_FILE`, `NO_FILES`, `INVALID_FILE_TYPE` | Upload problems. | Tell the user to pick a JPEG, PNG, WEBP or PDF. |
-| 400 | `DATABASE_VALIDATION_ERROR`, `FOREIGN_KEY_CONSTRAINT`, `INVALID_RELATION` | Data the database cannot accept. | Treat as a bug unless the `message` is actionable. |
+| 400 | `DATABASE_VALIDATION_ERROR`, `FOREIGN_KEY_CONSTRAINT`, `INVALID_RELATION` | Data the database cannot accept. Example: `GET /vehicles?status=...` with a value that is not a vehicle review status. The status query is validated as a string, but it is not checked against the allowed enum values. Invalid values reach Prisma and produce the database validation error. | Treat as a bug unless the `message` is actionable. |
 | 401 | `UNAUTHORIZED` | No/invalid/expired token, revoked session, wrong password, account no longer usable. | Refresh once and retry; if that fails, sign in. |
 | 401 | `INVALID_TOKEN`, `TOKEN_EXPIRED`, `TOKEN_NOT_ACTIVE` | Rare. The error handler can produce them, but the access-token check converts token errors into `UNAUTHORIZED` ("Invalid or expired token"), so clients normally see `UNAUTHORIZED` instead. | Treat like `UNAUTHORIZED`. |
 | 403 | `FORBIDDEN` | Role not allowed, wrong portal, suspended / deactivated / inactive account, ownership rule. | Do **not** refresh; show "not allowed" or the `message`. |
@@ -62,11 +62,10 @@ All errors share one JSON shape, produced by the backend's global error handler.
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Auth endpoint called without `application/json`, **or** a body with an unsupported charset (anything but UTF-8) or `Content-Encoding`. | Programming error. |
 | 422 | `VALIDATION_ERROR` | Body / query / path failed validation. | Map `errorSources[].path` to form fields. |
 | 429 | `RATE_LIMIT_EXCEEDED` | Too many requests, code request or resend too fast, too many wrong codes. | Disable the action. Use the `Retry-After` header (seconds) when it is present; some `429` responses have none (see section 6). |
-| 500 | `INTERNAL_SERVER_ERROR` | Unexpected server error. | Generic "something went wrong"; offer retry; log the request. |
+| 500 | `INTERNAL_SERVER_ERROR` | Unexpected server error. Also returned, without CORS headers, for a request from an origin that is not allowed by `CORS_ORIGIN`. | Generic "something went wrong"; offer retry; log the request. For a browser app, check the origin (see 9. Network and server errors). |
 | 500 | `PRICING_RULE_NOT_FOUND` | A fare estimate for a vehicle type that has no pricing rule. | Generic "something went wrong"; this is a backend configuration problem. |
 | 500 | `EMAIL_DELIVERY_FAILED` | Administrator invitation e-mail could not be sent. A failure reported by the mail provider is returned **only in production**; in other environments it is logged and the request succeeds. | Offer retry. |
 | 502 | `OTP_EMAIL_DELIVERY_FAILED` | The sign-in or sign-up code could not be e-mailed. | Offer retry later. |
-| 502 | `SMS_DELIVERY_FAILED` | `POST /notifications/test-sms`: the SMS provider did not accept the message, or is not configured. | Admin tool only. Show `message`. |
 | 502 | `SMS_DELIVERY_FAILED` | `POST /notifications/test-sms`: the SMS provider did not accept the message, or is not configured. | Admin tool only. Show `message`. |
 | 503 | `RATE_LIMIT_UNAVAILABLE` | The rate-limit store is down (security routes fail closed). | Retry later. |
 
@@ -130,7 +129,7 @@ Check type and size in the browser before uploading.
 
 ## 9. Network and server errors
 
-- **No response** (offline, DNS, CORS failure, timeout): there is no JSON. Show "Check your connection", offer retry. A browser CORS error appears as a network error: check that the app origin is allowed by the backend and that you send only the allowed headers.
+- **No response** (offline, DNS, CORS failure, timeout): there is no JSON. Show "Check your connection", offer retry. A browser CORS error appears as a network error: check that the app origin is allowed by the backend and that you send only the allowed headers. A request from a disallowed origin currently receives `500 INTERNAL_SERVER_ERROR` **without** CORS headers, so the browser hides the JSON body and may show it as a CORS or network error. This also applies to the preflight request.
 - **5xx**: show a generic message; do not show `message`/`stack`. Retry **idempotent** requests (GET) with backoff; for POST/PATCH ask the user.
 - **Non-JSON responses**: `GET /analytics/export` returns CSV on success; proxies may return HTML on 502/504. Read `Content-Type` before parsing.
 

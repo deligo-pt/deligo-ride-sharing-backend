@@ -73,6 +73,15 @@ An Admin also cannot change the own status.
 - Cookie: `rt_admin`. Admins are never self-registered.
 - Admin and Super Admin both sign in through the `admin` portal; read `data.user.role` to know which one.
 
+**Invitation e-mail failures** (`POST /auth/admin/create`, backend behaviour):
+
+| Situation | Result |
+|---|---|
+| The mail provider reports a failure, in Development | The failure is logged and the request still returns `201`. |
+| The mail provider reports a failure, in Production | `500` with `code: EMAIL_DELIVERY_FAILED`. The invitation token is deleted. |
+| The e-mail code throws an unexpected exception | `500` with `code: EMAIL_DELIVERY_FAILED` in Development and in Production. The invitation token is deleted. |
+| Retrying `POST /auth/admin/create` for the same e-mail after a `500` | May return `409 CONFLICT`. The Admin user record is created **before** the e-mail is sent and is not rolled back. Use `POST /auth/admin/resend-invite` instead. |
+
 ## APIs Used by This Panel
 
 Full request and response details are in the module pages. Endpoints that are shared by several panels appear in each panel.
