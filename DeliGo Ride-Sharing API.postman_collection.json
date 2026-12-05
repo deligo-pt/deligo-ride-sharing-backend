@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "4805d5c5-a976-4c36-9720-7e62de45519b",
     "name": "DeliGo Ride-Sharing API",
-    "description": "DeliGo TVDE ride-sharing backend: one request per API, grouped by the panel that uses it.\n\n## Quick start\n1. **Import** this collection and the environment file `DeliGo-TVDE-Local.postman_environment.json`, then select the environment.\n2. Start the backend locally and set `baseUrl` (default `http://localhost:5000/api/v1`) and `serverUrl` (`http://localhost:5000`, used only by the health check).\n3. Run **00 - Getting Started > Health check**.\n4. Prepare the test account for the panel you want to test (see the folder notes), set `portal`, `email` and `password` in the environment (never in the collection) and run **01 - Shared Authentication > Password sign-in > Login**. Customers use the code-based flow instead.\n5. Open the panel folder and run its requests top to bottom. Tokens and ids are saved automatically.\n\n## How sign-in works\n- The login response gives a 15-minute **access token**: it is saved in `accessToken` and sent as `Authorization: Bearer {{accessToken}}` by every request that needs it.\n- The **refresh token** is an HttpOnly cookie named `rt_<portal>` (`rt_customer`, `rt_driver`, `rt_operator`, `rt_admin`), scoped to `/api/v1/auth`. Postman keeps it in its **cookie jar** and sends it automatically to the refresh and logout requests - you cannot (and must not) copy it by hand. Open *Cookies* in Postman to inspect it.\n- `X-Auth-Portal` (`driver` | `operator` | `admin`) tells the shared password routes which app you are signing in to. The `portal` variable feeds it and is set again from the role after every sign-in.\n- Only one account is signed in at a time in this collection. To test another role, change `portal`/`email`/`password` and log in again.\n\n## Rules every request follows\n- Success responses: `{ success: true, statusCode, message, data, meta? }`. Errors: `{ success: false, statusCode, message, code, errorSources[] }`.\n- Auth endpoints accept **JSON only** (form bodies get `415`).\n- Test scripts fail loudly: a missing field, a wrong status or a missing id to save is a failed test, never a silent pass. A *skipped* test means the list was empty.\n\n## Safety\nUse a **local** backend and database only. Never run it against production or a hosted database. Requests that can send an e-mail/SMS or notify many users (marked in their description) must only be run when e-mail/SMS providers are disabled.\n\nSocket.IO events (live ride and SOS updates) are not covered by this collection.\n\nSee `docs/frontend/README.md` for the frontend integration guides.",
+    "description": "DeliGo TVDE ride-sharing backend: one request per API, grouped by the panel that uses it.\n\n> **WARNING - do not run the whole collection with the Collection Runner (or `newman run` on the whole file).** It is a set of workflows, not a test suite that runs top to bottom. A blind sequential run will:\n> - stop at every step that needs a **code you must supply** (`otp`: sign-up, password reset, administrator invitation) - the e-mail is not delivered to you locally, the code is in the server log;\n> - **create and change accounts** (Driver, Operator and administrator sign-ups, invitations, promo codes, support tickets) and leave the data in your database;\n> - **change account status** (*Block*, *Approve*, *Reject*, *Change a user's status*, *Logout from all devices*, *Change password*), so later requests may run as a suspended or signed-out account;\n> - **need specific seed data and a specific signed-in role** at each step (one signed-in account at a time: a request of another panel returns `403`, and the Fleet Manager and Admin *boundary* requests are *expected* to return `403` or fail when run as the wrong role);\n> - need a file chosen by hand in **Upload a single file** / **Upload several files** (Postman cannot ship a file inside the collection), and real provider tokens for the Google / Facebook / Apple sign-in.\n>\n> Run the **folder or workflow you are working on**, in the order its note gives, signed in as the right role.\n\n## Quick start\n1. **Import** this collection and the environment file `DeliGo-TVDE-Local.postman_environment.json`, then select the environment.\n2. Start the backend locally and **make the port match** (see *Port* below).\n3. Run **00 - Getting Started > Health check**.\n4. Prepare the test account for the panel you want to test (see *Local test accounts* below and the folder notes), set `portal`, `email` and `password` in the environment (never in the collection) and run **01 - Shared Authentication > Password sign-in > Login**. Customers use the code-based flow instead.\n5. Open the panel folder and run its requests top to bottom. Tokens and ids are saved automatically.\n\n## Port\n**Match the port.** `baseUrl` and `serverUrl` must point at the port the backend really listens on (`PORT` in its `.env`). The two defaults differ:\n\n| Where | Default |\n|---|---|\n| Backend: `.env.example` and the code default (`src/config/env.ts`) | `PORT=3000` -> `http://localhost:3000` |\n| This Postman collection and environment (unchanged) | `5000` -> `http://localhost:5000` |\n\nOut of the box they do **not** match. Pick one: set `PORT=5000` in the backend `.env`, **or** change the environment's `baseUrl` to `http://localhost:3000/api/v1` and `serverUrl` to `http://localhost:3000`. `baseUrl` ends with `/api/v1`; `serverUrl` has no path (only *Health check* uses it). A `connection refused` on *Health check* almost always means a port mismatch. Nothing here changes the backend port.\n\n## Local test accounts\nRun `npm run seed:dev` (local database only). It creates, among others: `superadmin@deligo.test` (SUPER_ADMIN), `customer@deligo.test` (CUSTOMER, code `123456`), `driver.ready@deligo.test` (DRIVER, approved, has an Operator), `driver.pending@deligo.test` (DRIVER, KYC under review), `operator.approved@deligo.test` and `fleet.pending@deligo.test` (both TVDE_OPERATOR; the second is **not** a Fleet Manager). Passwords are in `prisma/seed.dev.ts` and printed by the seed; they are never written in this collection.\nThere is **no seeded Admin** (sign in as the Super Admin and *Invite an administrator*) and **no seeded Fleet Manager** (needs an ACTIVE `OperatorMember` row; no API creates one). Details: `docs/frontend/README.md`.\n\n## How sign-in works\n- The login response gives a 15-minute **access token**: it is saved in `accessToken` and sent as `Authorization: Bearer {{accessToken}}` by every request that needs it.\n- The **refresh token** is an HttpOnly cookie named `rt_<portal>` (`rt_customer`, `rt_driver`, `rt_operator`, `rt_admin`), scoped to `/api/v1/auth`. Postman keeps it in its **cookie jar** and sends it automatically to the refresh and logout requests - you cannot (and must not) copy it by hand. Open *Cookies* in Postman to inspect it.\n- `X-Auth-Portal` (`driver` | `operator` | `admin`) tells the shared password routes which app you are signing in to. The `portal` variable feeds it and is set again from the role after every sign-in.\n- Only one account is signed in at a time in this collection. To test another role, change `portal`/`email`/`password` and log in again.\n\n## Rules every request follows\n- Success responses: `{ success: true, statusCode, message, data, meta? }`. Errors: `{ success: false, statusCode, message, code, errorSources[] }`.\n- Auth endpoints accept **JSON only** (form bodies get `415`).\n- Test scripts fail loudly: a missing field, a wrong status or a missing id to save is a failed test, never a silent pass. A *skipped* test means the list was empty.\n\n## Safety\nUse a **local** backend and database only. Never run it against production or a hosted database. Requests that can send an e-mail/SMS or notify many users (marked in their description) must only be run when e-mail/SMS providers are disabled.\n\nSocket.IO events (live ride and SOS updates) are not covered by this collection.\n\nSee `docs/frontend/README.md` for the frontend integration guides.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -58,7 +58,7 @@
                 "health"
               ]
             },
-            "description": "Is the server up? **Not under `/api/v1`**: it uses `serverUrl` (for example `http://localhost:5000`). Run this first.\n\n**Expected success:** `200`\n**Who can call it:** public (no access token).",
+            "description": "Is the server up? **Not under `/api/v1`**: it uses `serverUrl` (for example `http://localhost:5000`). Run this first. If it fails with *connection refused*, the port in `serverUrl` / `baseUrl` does not match the backend `PORT` (backend default 3000, this collection 5000; see the collection description).\n\n**Expected success:** `200`\n**Who can call it:** public (no access token).",
             "auth": {
               "type": "noauth"
             }
@@ -1494,6 +1494,18 @@
                       "  pm.test(\"data.message is a string\", () => {",
                       "    pm.expect(json.data.message).to.be.a('string').and.not.be.empty;",
                       "  });",
+                      "  pm.test('Set-Cookie clears the rt_<portal> refresh cookie of this portal (and no other portal)', () => {",
+                      "    const portal = pm.environment.get('portal');",
+                      "    pm.expect(portal, 'portal is not set: sign in first').to.be.oneOf(['customer', 'driver', 'operator', 'admin']);",
+                      "    const cookies = pm.response.headers.filter((h) => h.key.toLowerCase() === 'set-cookie').map((h) => h.value);",
+                      "    const mine = cookies.find((x) => x.startsWith('rt_' + portal + '='));",
+                      "    pm.expect(mine, 'no Set-Cookie for rt_' + portal).to.be.a('string');",
+                      "    pm.expect(mine, 'cookie value must be emptied').to.match(/^rt_[a-z]+=;/);",
+                      "    pm.expect(mine, 'cookie must expire in the past').to.match(/Expires=Thu, 01 Jan 1970/i);",
+                      "    pm.expect(mine, 'cookie path').to.include('Path=/api/v1/auth');",
+                      "    const others = cookies.filter((x) => /^rt_/.test(x) && !x.startsWith('rt_' + portal + '='));",
+                      "    pm.expect(others, 'another portal cookie was touched').to.eql([]);",
+                      "  });",
                       "  pm.environment.unset('accessToken');",
                       "}"
                     ]
@@ -1534,7 +1546,7 @@
                     "logout"
                   ]
                 },
-                "description": "**Cookie dependent.** Ends the current session: the refresh token is revoked, the access token is blacklisted and the portal cookie is cleared. Authentication is optional, so a client whose access token has expired can still log out with the cookie alone. Always answers `200`.\n\n> **Cookie dependent** - uses the HttpOnly `rt_<portal>` refresh cookie kept by Postman's cookie jar. See the *01 - Shared Authentication* folder notes.\n\n**Expected success:** `200`\n**Possible failures:** `400 AMBIGUOUS_PORTAL` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** any signed-in account."
+                "description": "**Cookie dependent.** Ends the current session: the refresh token is revoked, the access token is blacklisted and the portal cookie is cleared. Authentication is optional, so a client whose access token has expired can still log out with the cookie alone. Always answers `200`. The test checks the `Set-Cookie` header for `rt_<portal>` emptied and expired (HttpOnly cookies cannot be read by scripts).\n\n> **Cookie dependent** - uses the HttpOnly `rt_<portal>` refresh cookie kept by Postman's cookie jar. See the *01 - Shared Authentication* folder notes.\n\n**Expected success:** `200`\n**Possible failures:** `400 AMBIGUOUS_PORTAL` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** any signed-in account."
               },
               "response": []
             },
@@ -2427,7 +2439,7 @@
     },
     {
       "name": "03 - Driver Panel",
-      "description": "For **DRIVER** accounts (sign in with `portal=driver`).\n\n**Onboarding order:** Sign up (01) -> upload files (08, `uploadFolder=kyc-documents`) -> **KYC - submit all documents** -> wait for an Admin to approve (06) -> **Register my vehicle** (and photos, `vehicle-photos`) -> **Am I eligible?** -> go online with **Update my profile**. A newly self-registered Driver has no Operator association yet (no API creates one), so *Am I eligible?* lists `OPERATOR_ASSOCIATION_MISSING` and going online returns `403 DRIVER_NOT_ELIGIBLE`; use a Driver that an Operator already owns to test the ride requests. Rides: **Accept a ride** -> **Update ride status** three times (`DRIVER_ARRIVED`, `IN_PROGRESS`, `COMPLETED`).",
+      "description": "For **DRIVER** accounts (sign in with `portal=driver`).\n\n**Onboarding order:** Sign up (01) -> upload files (08, `uploadFolder=kyc-documents`) -> **KYC - submit all documents** -> wait for an Admin to approve (06) -> **Register my vehicle** (and photos, `vehicle-photos`) -> **Am I eligible?** -> go online with **Update my profile**. A newly self-registered Driver has no Operator association yet (no API creates one), so *Am I eligible?* lists `OPERATOR_ASSOCIATION_MISSING` and going online returns `403 DRIVER_NOT_ELIGIBLE`; use a Driver that an Operator already owns (the seeded `driver.ready@deligo.test`) to test the ride requests. Local testing can also skip the Operator rules with the opt-in backend flag `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` (never in production; `NODE_ENV=development` alone does not). Rides: **Accept a ride** -> **Update ride status** three times (`DRIVER_ARRIVED`, `IN_PROGRESS`, `COMPLETED`).",
       "item": [
         {
           "name": "Dashboard and eligibility",
@@ -3106,7 +3118,7 @@
                     "vehicles"
                   ]
                 },
-                "description": "Updates the Driver's own vehicle (any subset of the registration fields). A vehicle managed by an Operator cannot be edited by the Driver.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+                "description": "Updates the Driver's own vehicle (any subset of the registration fields). A vehicle managed by an Operator cannot be edited by the Driver.\n\n**Side effect:** any edit sets `approvalStatus` back to `PENDING_REVIEW` and clears `adminNote`; an Admin must approve the vehicle again (*06 - Admin Panel > Vehicle review*) before the Driver is eligible again.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             },
@@ -3168,7 +3180,7 @@
                     "photos"
                   ]
                 },
-                "description": "Attaches 1-5 photo URLs to the vehicle. Each URL must come from the upload API with `folder=vehicle-photos` (set `uploadFolder=vehicle-photos` and upload first).\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+                "description": "Attaches 1-5 photo URLs to the vehicle. Each URL must come from the upload API with `folder=vehicle-photos` (set `uploadFolder=vehicle-photos` and upload first).\n\n**Side effect:** saving photos also sets `approvalStatus` back to `PENDING_REVIEW` and clears `adminNote`; an Admin must approve the vehicle again before the Driver is eligible again.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             }
@@ -3292,6 +3304,16 @@
               "name": "Update ride status",
               "event": [
                 {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Remember which status this run sends: the test script checks the response against it.",
+                      "pm.variables.set('sentStatus', pm.environment.get('rideStatus'));"
+                    ]
+                  }
+                },
+                {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
@@ -3310,8 +3332,21 @@
                       "    pm.expect(json.statusCode).to.eql(pm.response.code);",
                       "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
                       "  });",
-                      "  pm.test(\"data is the update result\", () => {",
-                      "    pm.expect(json.data).to.be.an('object');",
+                      "  pm.test(\"data.ride.status equals the status sent\", () => {",
+                      "    const sent = pm.variables.get('sentStatus');",
+                      "    pm.expect(sent, 'the request did not send a status').to.be.oneOf(['DRIVER_ARRIVED', 'IN_PROGRESS', 'COMPLETED']);",
+                      "    pm.expect(json.data.ride.status).to.eql(sent);",
+                      "  });",
+                      "  pm.test(\"data.ride.id equals rideId\", () => {",
+                      "    pm.expect(json.data.ride.id).to.eql(pm.environment.get(\"rideId\"));",
+                      "  });",
+                      "  pm.test(\"data.fareBreakdown is null except for COMPLETED, where it carries the final fare\", () => {",
+                      "    if (pm.variables.get('sentStatus') === 'COMPLETED') {",
+                      "      pm.expect(json.data.fareBreakdown).to.be.an('object');",
+                      "      pm.expect(json.data.fareBreakdown.grandTotal).to.be.a('number');",
+                      "    } else {",
+                      "      pm.expect(json.data.fareBreakdown).to.eql(null);",
+                      "    }",
                       "  });",
                       "  const next = { DRIVER_ARRIVED: 'IN_PROGRESS', IN_PROGRESS: 'COMPLETED', COMPLETED: 'DRIVER_ARRIVED' }[pm.environment.get('rideStatus')];",
                       "  pm.test('rideStatus advanced to the next step', () => { pm.expect(next).to.be.a('string'); pm.environment.set('rideStatus', next); });",
@@ -3349,7 +3384,7 @@
                     "status"
                   ]
                 },
-                "description": "Moves the assigned ride forward: ACCEPTED -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -> `COMPLETED`. Run it once per step: the `rideStatus` variable moves on by itself after each success. Completion may carry the measured distance, duration, tolls and waiting time.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+                "description": "Moves the assigned ride forward: ACCEPTED -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -> `COMPLETED`. Run it once per step: the `rideStatus` variable moves on by itself after each success. The response is `{ ride, fareBreakdown }`; `fareBreakdown` is `null` until `COMPLETED`. Completion may carry the measured distance, duration, tolls and waiting time.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `403 FORBIDDEN`, `400 BAD_REQUEST` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             }
@@ -3746,7 +3781,7 @@
     },
     {
       "name": "05 - Fleet Manager Panel",
-      "description": "For **FLEET_MANAGER** accounts (sign in with `portal=operator`). A Fleet Manager acts for an Operator and can sign in only with an **ACTIVE** Operator membership (otherwise `403`).\n\nThe backend has **no Fleet-Manager-only business API yet**: a Fleet Manager uses the shared sign-in, session, notification, support and upload APIs. This folder holds only permission-boundary checks that must return `403`. Run them while signed in as a Fleet Manager.",
+      "description": "For **FLEET_MANAGER** accounts (sign in with `portal=operator`). A Fleet Manager acts for an Operator and can sign in only with an **ACTIVE** Operator membership (otherwise `403`). **There is no seeded Fleet Manager and no API that creates one**: insert the user and an ACTIVE `OperatorMember` row into your local database (see `docs/frontend/README.md`, *Local test accounts*).\n\nThe backend has **no Fleet-Manager-only business API yet**: a Fleet Manager uses the shared sign-in, session, notification, support and upload APIs. This folder holds only permission-boundary checks that must return `403`. Run them while signed in as a Fleet Manager.",
       "item": [
         {
           "name": "Permission boundaries",
@@ -5905,6 +5940,136 @@
               "response": []
             }
           ]
+        },
+        {
+          "name": "Permission boundaries (run as ADMIN)",
+          "description": "Negative checks for what an **ADMIN** may **not** do (only a SUPER_ADMIN may). Run them signed in as an ADMIN; both must answer `403`. A SUPER_ADMIN is allowed to do these things, so the checks fail by design for that role.",
+          "item": [
+            {
+              "name": "Admin cannot invite a Super Admin (expected 403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Admin cannot invite a Super Admin (expected 403)",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 403 (expected failure)', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status. Run this request signed in as an ADMIN (a SUPER_ADMIN is allowed to do this).' + serverSaid).to.eql(403);",
+                      "});",
+                      "if (pm.response.code === 403) {",
+                      "  pm.test('Error envelope: success=false, code=FORBIDDEN, errorSources[]', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(false);",
+                      "    pm.expect(json.statusCode).to.eql(403);",
+                      "    pm.expect(json.code).to.eql(\"FORBIDDEN\");",
+                      "    pm.expect(json.errorSources).to.be.an('array').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('The message names the Super Admin rule', () => { pm.expect(json.message).to.include('SUPER_ADMIN'); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Rui\",\n  \"lastName\": \"Almeida\",\n  \"email\": \"{{inviteEmail}}\",\n  \"role\": \"SUPER_ADMIN\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/admin/create",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "admin",
+                    "create"
+                  ]
+                },
+                "description": "Run as an **ADMIN** (not a SUPER_ADMIN). `POST /auth/admin/create` with `role: SUPER_ADMIN` is Super-Admin-only, so the answer must be `403 FORBIDDEN` (\"Only a SUPER_ADMIN can create another SUPER_ADMIN\"). The rule is checked before the e-mail is looked up, so no account is created. The positive case is *07 - Super Admin Panel > Invite a Super Admin*.\n\n**Why this extra request exists:** Permission boundary: only a SUPER_ADMIN may create another SUPER_ADMIN.\n\n**Expected result:** `403 FORBIDDEN`\n**Who can call it:** ADMIN, SUPER_ADMIN (a SUPER_ADMIN gets `201` and this test fails by design)."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin cannot change an administrator's status (expected 403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Admin cannot change an administrator's status (expected 403)",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 403 (expected failure)', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status. Run this request signed in as an ADMIN (a SUPER_ADMIN is allowed to do this).' + serverSaid).to.eql(403);",
+                      "});",
+                      "if (pm.response.code === 403) {",
+                      "  pm.test('Error envelope: success=false, code=FORBIDDEN, errorSources[]', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(false);",
+                      "    pm.expect(json.statusCode).to.eql(403);",
+                      "    pm.expect(json.code).to.eql(\"FORBIDDEN\");",
+                      "    pm.expect(json.errorSources).to.be.an('array').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('The message names the Super Admin rule', () => { pm.expect(json.message).to.include('SUPER_ADMIN'); });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"SUSPENDED\",\n  \"reason\": \"Permission boundary check\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/users/{{adminUserId}}/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "users",
+                    "{{adminUserId}}",
+                    "status"
+                  ]
+                },
+                "description": "Run as an **ADMIN** (not a SUPER_ADMIN), after *Administrator invitations > Invite an administrator* (it saves `adminUserId`). `PATCH /users/:userId/status` aimed at another **administrator** is Super-Admin-only, so the answer must be `403 FORBIDDEN` (\"Only a SUPER_ADMIN can change another administrator's account status.\"). The target is not changed. The positive case is *07 - Super Admin Panel > Change an administrator's status*.\n\n**Why this extra request exists:** Permission boundary: only a SUPER_ADMIN may suspend, deactivate or reactivate another administrator.\n\n**Expected result:** `403 FORBIDDEN`\n**Who can call it:** ADMIN, SUPER_ADMIN (a SUPER_ADMIN gets `200` and this test fails by design)."
+              },
+              "response": []
+            }
+          ]
         }
       ]
     },
@@ -7281,12 +7446,14 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:5000/api/v1",
-      "type": "string"
+      "type": "string",
+      "description": "Must match the backend PORT and end with /api/v1. Backend default (.env.example): 3000; this collection ships with 5000. See the collection description (Port)."
     },
     {
       "key": "serverUrl",
       "value": "http://localhost:5000",
-      "type": "string"
+      "type": "string",
+      "description": "Backend origin without a path (used only by Health check). Must use the same port as baseUrl."
     }
   ]
 }

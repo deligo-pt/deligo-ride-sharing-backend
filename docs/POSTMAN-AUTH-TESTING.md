@@ -4,10 +4,59 @@ This guide applies to the local TVDE backend. Never point it at production or ru
 
 ## Import and environment
 
+> **WARNING - do not run the whole collection with the Collection Runner (or `newman run` on the whole file).** It is a set of workflows, not a test suite that runs top to bottom. A blind sequential run will:
+> - stop at every step that needs a **code you must supply** (`otp`: sign-up, password reset, administrator invitation) - the e-mail is not delivered to you locally, the code is in the server log;
+> - **create and change accounts** (Driver, Operator and administrator sign-ups, invitations, promo codes, support tickets) and leave the data in your database;
+> - **change account status** (*Block*, *Approve*, *Reject*, *Change a user's status*, *Logout from all devices*, *Change password*), so later requests may run as a suspended or signed-out account;
+> - **need specific seed data and a specific signed-in role** at each step (one signed-in account at a time: a request of another panel returns `403`, and the Fleet Manager and Admin *boundary* requests are *expected* to return `403` or fail when run as the wrong role);
+> - need a file chosen by hand in **Upload a single file** / **Upload several files** (Postman cannot ship a file inside the collection), and real provider tokens for the Google / Facebook / Apple sign-in.
+>
+> Run the **folder or workflow you are working on**, in the order its note gives, signed in as the right role.
+
 1. Import `DeliGo Ride-Sharing API.postman_collection.json`.
 2. Import `DeliGo-TVDE-Local.postman_environment.json` and select it.
-3. Set `baseUrl` to `http://localhost:5000/api/v1` and `serverUrl` to `http://localhost:5000`.
-4. Replace variable placeholders with local development test data only. Do not commit real tokens or passwords.
+3. Make the port match (next section).
+4. Prepare a test account (see *Local test accounts*) and replace variable placeholders with local development test data only. Do not commit real tokens or passwords.
+
+### Port
+
+**Match the port.** `baseUrl` and `serverUrl` must point at the port the backend really listens on (`PORT` in its `.env`). The two defaults differ:
+
+| Where | Default |
+|---|---|
+| Backend: `.env.example` and the code default (`src/config/env.ts`) | `PORT=3000` -> `http://localhost:3000` |
+| This Postman collection and environment (unchanged) | `5000` -> `http://localhost:5000` |
+
+Out of the box they do **not** match. Pick one: set `PORT=5000` in the backend `.env`, **or** change the environment's `baseUrl` to `http://localhost:3000/api/v1` and `serverUrl` to `http://localhost:3000`. `baseUrl` ends with `/api/v1`; `serverUrl` has no path (only *Health check* uses it). A `connection refused` on *Health check* almost always means a port mismatch. Nothing here changes the backend port.
+
+### Local test accounts
+
+The development seed creates one account per role it can create. It writes to your **local** database only (it refuses a non-local `DATABASE_URL`) and deletes nothing:
+
+```bash
+npm run seed:dev        # or: pnpm run seed:dev   (NODE_ENV=development, migrations already applied)
+```
+
+The accounts and their passwords are defined in [`prisma/seed.dev.ts`](../prisma/seed.dev.ts) and printed at the end of the run. **These documents never repeat a password: copy it from that output.** A password applies only to an account the seed *created*; an account that already existed keeps its old password.
+
+| Seeded e-mail | Role | State | Use it for |
+|---|---|---|---|
+| `superadmin@deligo.test` | `SUPER_ADMIN` | Active | Sign in with `portal=admin`. The way to get an Admin: *Invite an administrator*. |
+| `customer@deligo.test` | `CUSTOMER` | Active | Code sign-in (no password). In development the code for `@deligo.test` addresses is `123456`. |
+| `driver.ready@deligo.test` | `DRIVER` | Active, KYC approved, vehicle approved, **active Operator association and vehicle assignment** | The ride flow (go online, accept, update status). Send its location first (*Update my live location*); the seed does not store one. |
+| `driver.pending@deligo.test` | `DRIVER` | Pending, KYC under review | The Admin KYC review requests. |
+| `operator.approved@deligo.test` | `TVDE_OPERATOR` | Active, application approved | The Operator panel after approval; it owns the ready Driver. |
+| `fleet.pending@deligo.test` | `TVDE_OPERATOR` (the name is historical: it is **not** a Fleet Manager) | Pending, application under review | The Admin onboarding-review requests (approve / reject an Operator). |
+
+The seed also creates the pricing rules, two zones and the promo code `WELCOME20` (20% off, capped at 5.00 EUR), so *Estimate fare*, *Request a ride* and *Validate a promo code* work.
+
+**Roles with no seeded account** - prepare one yourself:
+
+| Role | How to get a local test account |
+|---|---|
+| `ADMIN` | Sign in as the Super Admin and run **Invite an administrator** (`POST /auth/admin/create`, `role: ADMIN`) with an unused e-mail. With `NODE_ENV=development` and no SMTP credentials the server prints the invitation in its log (`inviteUrl`; the value after `token=`). Put it in `adminInviteToken` and run **Accept invitation - set password**, then sign in with `portal=admin`. |
+| `FLEET_MANAGER` | **No API creates one** (see the *Known gaps* in [frontend/README.md](frontend/README.md#known-gaps-and-cautions)). A Fleet Manager can sign in only with an **ACTIVE `OperatorMember` membership** of an Operator; without one the sign-in returns `403`. Create three rows in your **local** database by hand: a `User` (`role: FLEET_MANAGER`, `status: ACTIVE`, e-mail verified, a unique `referralCode`), a `CREDENTIALS` `Account` row holding a bcrypt hash of a password you choose, and an `OperatorMember` (`status: ACTIVE`, `tvdeOperatorId` of an approved Operator such as the seeded one). `mkUser` and `mkManager` in [`scripts/test-auth-review-fixes.ts`](../scripts/test-auth-review-fixes.ts) show the exact fields. |
+| New Driver / Operator | **Sign up** through the API (folder *01 - Shared Authentication*); the code is printed in the server log. A newly signed-up Driver has **no Operator association** (no API creates one), so it cannot go online until a row is created by hand, the way the seed does for `driver.ready@deligo.test` (see the *Known gaps* in [frontend/README.md](frontend/README.md#known-gaps-and-cautions)). |
 
 ## Authentication folder (start here)
 
@@ -89,6 +138,8 @@ Supported cookies:
 - Legacy `refreshToken` is read but not written.
 
 In Postman, cookie jars are used automatically; the collection never copies a refresh token into a variable. Send `X-Auth-Portal` on refresh/logout when more than one portal cookie exists.
+
+Test scripts cannot read an HttpOnly cookie (`pm.cookies` does not expose it), so the collection checks the `Set-Cookie` **response header** instead: *Login* and *Refresh* assert that `rt_<portal>=...` is set, and *Logout (current session)* asserts that the `rt_<portal>` cookie of the signed-in portal is emptied (`rt_<portal>=;`), already expired (`Expires=Thu, 01 Jan 1970`), has `Path=/api/v1/auth`, and that no other portal's cookie is touched. Use the same host name (`localhost` or `127.0.0.1`, not both) for sign-in and refresh: a host-only cookie is not shared between them.
 
 For a web-style refresh, send `{}` and let Postman include the matching cookie. For mobile-body testing, send `refreshToken` and `x-client-platform: mobile`; a new refresh token is returned in JSON and a portal cookie is also set.
 

@@ -679,7 +679,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
 ## E. Permission restrictions
 
-- A Customer sees and cancels only **their own** rides (others answer `404`).
+- A Customer sees only **their own** rides: `GET /rides/:id` on someone else's ride answers `404` (like a missing ride), while `POST /rides/:id/cancel`, `POST /rides/:id/share` and `POST /safety/sos` with that `rideId` answer `403`. The assigned Driver may also cancel and share the same ride. See [Ride ownership](SHARED-RESOURCES.md#ride-ownership-which-status-you-get).
 - Only Customers can search drivers, estimate, request rides, manage recurring profiles and validate promo codes.
 - A Customer cannot reach any Driver, Operator or Admin API (`403`).
 - Only one active ride at a time (`409`).

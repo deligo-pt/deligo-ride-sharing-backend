@@ -39,14 +39,16 @@ All errors share one JSON shape, produced by the backend's global error handler.
 | 401 | `INVALID_TOKEN`, `TOKEN_EXPIRED`, `TOKEN_NOT_ACTIVE` | Token problems from the JWT library. | Same as above. |
 | 403 | `FORBIDDEN` | Role not allowed, wrong portal, suspended / deactivated / inactive account, ownership rule. | Do **not** refresh; show "not allowed" or the `message`. |
 | 403 | `DRIVER_NOT_ELIGIBLE` | The driver cannot take rides; `errorSources[].path` = reason codes. | Show each reason ([DRIVER.md](DRIVER.md#eligibility-reason-codes)). |
-| 404 | `NOT_FOUND` | Unknown id, or someone else's resource (indistinguishable on purpose); unknown route (`message: "Route not found"`). | Show "not found"; check the URL. |
+| 404 | `NOT_FOUND` | Unknown id; **someone else's resource on some endpoints** (`GET /rides/:id`, notifications, sessions: indistinguishable from a missing one); unknown route (`message: "Route not found"`). | Show "not found"; check the URL. |
 | 404 | `PROFILE_NOT_FOUND` | The account has no profile. | Sign the user out. |
 | 409 | `CONFLICT` | Duplicate (e-mail, plate, NIF), or an active ride already exists. | Show `message`. |
+| 400 | `INVALID_JSON` | The request body is not valid JSON (any endpoint). | Programming error: fix the client. The message is fixed ("Request body is not valid JSON"); it never repeats the body. |
 | 413 | `FILE_TOO_LARGE` | File over 10 MB. | Tell the user the limit. |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | Auth endpoint called without `application/json`. | Programming error. |
+| 413 | `PAYLOAD_TOO_LARGE` | The JSON / form body is larger than 10 MB. | Programming error (uploads go through `POST /upload`). |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Auth endpoint called without `application/json`, **or** a body with an unsupported charset (anything but UTF-8) or `Content-Encoding`. | Programming error. |
 | 422 | `VALIDATION_ERROR` | Body / query / path failed validation. | Map `errorSources[].path` to form fields. |
 | 429 | `RATE_LIMIT_EXCEEDED` | Too many requests, code resend too fast, too many wrong codes. | Disable the action and show a countdown from the `Retry-After` header (seconds) or the `message`. |
-| 500 | `INTERNAL_SERVER_ERROR` | Unexpected server error. Includes a malformed JSON body (known gap). | Generic "something went wrong"; offer retry; log the request. |
+| 500 | `INTERNAL_SERVER_ERROR` | Unexpected server error. | Generic "something went wrong"; offer retry; log the request. |
 | 500 | `EMAIL_DELIVERY_FAILED` | Invitation e-mail could not be sent. | Offer retry. |
 | 503 | `RATE_LIMIT_UNAVAILABLE` | The rate-limit store is down (security routes fail closed). | Retry later. |
 
@@ -89,7 +91,9 @@ Status `429`, `code: RATE_LIMIT_EXCEEDED`, header `Retry-After: <seconds>`. Ever
 
 ## 7. Not-found errors (404)
 
-A resource that exists but belongs to someone else answers exactly like one that does not exist (rides, sessions, tickets, operators). Do not try to distinguish them. An unknown URL answers `404` with `message: "Route not found"`.
+On **some** endpoints a resource that exists but belongs to someone else answers exactly like one that does not exist: reading a ride (`GET /rides/:id`), a notification (`PATCH /notifications/:id/read`) or a session (`DELETE /auth/sessions/:sessionId`). Do not try to distinguish those.
+
+Other endpoints answer **`403 FORBIDDEN`** for someone else's resource instead: cancelling or sharing a ride ("You are not a participant in this ride."), SOS on a ride that is not yours, updating the status of a ride you do not drive, writing to a ticket that is not yours. The full ride table is in [SHARED-RESOURCES.md](SHARED-RESOURCES.md#ride-ownership-which-status-you-get). An unknown URL answers `404` with `message: "Route not found"`.
 
 ## 8. File upload errors
 

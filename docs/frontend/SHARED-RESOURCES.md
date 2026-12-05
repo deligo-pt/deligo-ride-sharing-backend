@@ -17,10 +17,27 @@ APIs used by more than one panel. Each has **one** entry here and one request in
 
 Notes for frontend developers:
 
-- A ride id that exists but belongs to someone else answers `404`, exactly like a missing one.
+- **Ride ownership is not answered the same way everywhere.** `GET /rides/:id` on someone else's ride is `404`; `cancel`, `share` and SOS on it are `403`. See [Ride ownership: which status you get](#ride-ownership-which-status-you-get).
 - **Uploads are a two-step flow:** upload the file, take `data.url` from the response, then send that URL in the business request (KYC documents, vehicle photos, Operator documents, avatar). Every business endpoint checks that the URL came from *our* storage **and from the right folder**, so pass `folder` correctly (`kyc-documents`, `vehicle-photos`, `vehicle-documents`, `avatars`, `fleet-documents`, `support-attachments`). Accepted types: JPEG, PNG, WEBP, PDF; max 10 MB per file; at most 30 uploads per minute. Do **not** set the `Content-Type` header yourself for `multipart/form-data`: the browser adds the boundary.
 - Notifications are paginated with `data.pagination` (see the [README](README.md#pagination-conventions-they-are-not-uniform)), and `data.unreadCount` is the badge value.
 - Support: there is no endpoint to delete an emergency contact or to list a single ticket by id yet.
+
+### Ride ownership: which status you get
+
+The ownership answer **differs per endpoint** (verified in `ride.service.ts` and on a live run with a second customer):
+
+| Call | Another user's ride | Who is allowed on a ride |
+|---|---|---|
+| `GET /rides` | not listed (the list is already scoped) | Customer: own rides. Driver: rides assigned to them. Admin / Super Admin: all. Any other role: `403`. |
+| `GET /rides/:id` | **`404 NOT_FOUND`**, exactly like a missing ride | Same scope as the list. |
+| `POST /rides/:id/cancel` | **`403 FORBIDDEN`** ("You are not a participant in this ride.") | The ride's Customer **and the assigned Driver**. A missing ride is `404`; a finished or cancelled ride is `400`. |
+| `POST /rides/:id/share` | **`403 FORBIDDEN`** (same message) | The ride's Customer and the assigned Driver. |
+| `POST /safety/sos` with `rideId` | **`403 FORBIDDEN`** ("You can only raise an emergency on your own ride.") | The ride's Customer and the assigned Driver. A missing ride is `404`. |
+| `PATCH /rides/:id/status` | **`403 FORBIDDEN`** ("You are not the assigned driver for this ride.") | Only the assigned Driver. |
+| `PATCH /rides/:id/accept` | n/a | A Driver, on a `REQUESTED` ride that has no driver yet (otherwise `400`). |
+| `PATCH /rides/:id/admin-cancel` | n/a | Admin / Super Admin, any ride. |
+
+So: **`404` hides the existence of a ride only on the two read calls**; the write calls answer `403`. Handle both in the UI ("not found" / "not allowed").
 
 # API reference
 
@@ -245,7 +262,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Query parameters** | None |
 | **Postman** | 08 - Shared Resources › Rides (shared) › Get one ride |
 
-One ride with its stops (`rideId`). A ride that exists but is outside the caller's scope answers exactly like a missing one (`404`).
+One ride with its stops (`rideId`). Here (and in the list) a ride outside the caller's scope answers exactly like a missing one (`404`). The write calls on a ride answer differently, see [Ride ownership](#ride-ownership-which-status-you-get).
 
 **Success response** - `200`
 

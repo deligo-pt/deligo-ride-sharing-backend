@@ -8,6 +8,7 @@ Postman folder: **03 - Driver Panel** (sign-up and sign-in: *01 - Shared Authent
 - **Role:** `DRIVER`.
 - **Capabilities:** sign-up/sign-in; KYC documents; vehicle registration and photos; eligibility check; availability and location; accept rides and move them through their statuses; trip history; reviews, support, notifications.
 - **Authentication:** Bearer access token + `X-Auth-Portal: driver` on password routes.
+- **Known backend gap - no Driver-Operator association API.** Dispatch eligibility requires an ACTIVE association with an approved Operator, but **no endpoint creates, accepts or ends one** (not for the Driver, not for the Operator, not for an Admin). A Driver who only signs up, passes KYC and registers a vehicle therefore stays ineligible (`OPERATOR_ASSOCIATION_MISSING`) and cannot go online or accept rides until the association is created outside the API (the development seed does this for `driver.ready@deligo.test`). See [Local testing without an Operator](#local-testing-without-an-operator).
 
 ## B. Authentication flow
 
@@ -617,6 +618,10 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
 Updates the Driver's own vehicle (any subset of the registration fields). A vehicle managed by an Operator cannot be edited by the Driver.
 
+> **Approval is reset by this call.** Every successful edit sets `approvalStatus` back to `PENDING_REVIEW` and clears `adminNote` and `reviewedAt` (verified in `vehicle.service.ts`), **even if the vehicle was `APPROVED` before**. Until an Admin approves it again (*Vehicle review* in the Admin panel) the Driver fails the eligibility check with `VEHICLE_NOT_APPROVED`: `GET /drivers/me/eligibility` returns `eligible: false` and `PATCH /rides/:id/accept` answers `403 DRIVER_NOT_ELIGIBLE`.
+>
+> **What the app should do:** after the call show the returned `approvalStatus` ("Your vehicle is being reviewed again"), warn the user **before** they save an edit that it will take the vehicle out of service until it is re-approved, and offer "Go online" only when `GET /drivers/me/eligibility` says `eligible: true`. The Driver is told about the decision by a notification. A vehicle managed by an Operator cannot be edited by the Driver at all (`403`), so this applies to self-registered vehicles.
+
 **Request body**
 
 ```json
@@ -694,6 +699,10 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | **Postman** | 03 - Driver Panel › Vehicle › Save vehicle photos |
 
 Attaches 1-5 photo URLs to the vehicle. Each URL must come from the upload API with `folder=vehicle-photos` (set `uploadFolder=vehicle-photos` and upload first).
+
+> **Approval is reset by this call.** Saving photos also sets `approvalStatus` back to `PENDING_REVIEW` and clears `adminNote` and `reviewedAt` (verified in `vehicle.service.ts`), **even if the vehicle was `APPROVED` before**. Until an Admin approves it again (*Vehicle review* in the Admin panel) the Driver fails the eligibility check with `VEHICLE_NOT_APPROVED`: `GET /drivers/me/eligibility` returns `eligible: false` and `PATCH /rides/:id/accept` answers `403 DRIVER_NOT_ELIGIBLE`.
+>
+> **What the app should do:** after the call show the returned `approvalStatus` ("Your vehicle is being reviewed again"), warn the user **before** they save an edit that it will take the vehicle out of service until it is re-approved, and offer "Go online" only when `GET /drivers/me/eligibility` says `eligible: true`. The Driver is told about the decision by a notification. A vehicle managed by an Operator cannot be edited by the Driver at all (`403`), so this applies to self-registered vehicles.
 
 **Request body**
 
@@ -833,15 +842,50 @@ Accepts a REQUESTED ride (`rideId`, created by a Customer). The Driver must be o
   "data": {
     "ride": {
       "id": "b7e1c4a0-2f3d-4e5a-9b6c-7d8e9f0a1b2c",
+      "customerId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+      "driverProfileId": "f4a5b6c7-d8e9-4f0a-9b2c-3d4e5f607182",
+      "vehicleClass": "ECONOMY",
+      "vehicleType": "Sedan",
       "status": "ACCEPTED",
       "pickupAddress": "Praça do Comércio, Lisboa",
+      "pickupLatitude": 38.7223,
+      "pickupLongitude": -9.1393,
       "dropoffAddress": "Aeroporto de Lisboa",
-      "vehicleType": "Sedan",
-      "estimatedFare": 8.75
+      "dropoffLatitude": 38.7742,
+      "dropoffLongitude": -9.1342,
+      "estimatedFare": "27.79",
+      "finalFare": null,
+      "estimatedDistance": 7.81,
+      "estimatedDuration": 16,
+      "distanceKm": null,
+      "durationMinutes": null,
+      "scheduledAt": null,
+      "requestedAt": "2026-12-03T09:00:00.000Z",
+      "acceptedAt": "2026-12-03T09:00:30.000Z",
+      "arrivedAt": null,
+      "startedAt": null,
+      "completedAt": null,
+      "cancelledAt": null,
+      "cancellationReason": null,
+      "isDeleted": false,
+      "deletedAt": null,
+      "createdAt": "2026-12-03T09:00:00.000Z",
+      "updatedAt": "2026-12-03T09:00:30.000Z",
+      "zoneSurcharges": [
+        {
+          "amount": 5,
+          "zoneId": "c7d8e9f0-a1b2-4c3d-8e5f-60718293a4b5",
+          "zoneName": "Lisbon Airport (LIS)"
+        }
+      ],
+      "promoDiscount": "0",
+      "promoCodeId": null
     }
   }
 }
 ```
+
+> **Note (verified against the code and a live run):** `data.ride` is the whole `Ride` row (no relations), now `status: "ACCEPTED"` with `driverProfileId` and `acceptedAt` set. **Decimal columns are serialised as strings** (`estimatedFare`, `finalFare`, `promoDiscount`: `"27.79"`); distances, durations, coordinates and `zoneSurcharges[].amount` are numbers. `finalFare`, `distanceKm`, `durationMinutes` and the later timestamps are `null` until the ride progresses. `vehicleClass` is the column default (`ECONOMY`) and is not derived from `vehicleType`: do not show it to users. To read the customer, fare breakdown or stops of the ride use `GET /rides/:id` (see [SHARED-RESOURCES.md](SHARED-RESOURCES.md)).
 
 **Error responses**
 
@@ -889,11 +933,137 @@ Moves the assigned ride forward: ACCEPTED -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -
   "success": true,
   "statusCode": 200,
   "message": "Ride status updated successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "ride": {
+      "id": "b7e1c4a0-2f3d-4e5a-9b6c-7d8e9f0a1b2c",
+      "customerId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+      "driverProfileId": "f4a5b6c7-d8e9-4f0a-9b2c-3d4e5f607182",
+      "vehicleClass": "ECONOMY",
+      "vehicleType": "Sedan",
+      "status": "DRIVER_ARRIVED",
+      "pickupAddress": "Praça do Comércio, Lisboa",
+      "pickupLatitude": 38.7223,
+      "pickupLongitude": -9.1393,
+      "dropoffAddress": "Aeroporto de Lisboa",
+      "dropoffLatitude": 38.7742,
+      "dropoffLongitude": -9.1342,
+      "estimatedFare": "27.79",
+      "finalFare": null,
+      "estimatedDistance": 7.81,
+      "estimatedDuration": 16,
+      "distanceKm": null,
+      "durationMinutes": null,
+      "scheduledAt": null,
+      "requestedAt": "2026-12-03T09:00:00.000Z",
+      "acceptedAt": "2026-12-03T09:00:30.000Z",
+      "arrivedAt": "2026-12-03T09:05:00.000Z",
+      "startedAt": null,
+      "completedAt": null,
+      "cancelledAt": null,
+      "cancellationReason": null,
+      "isDeleted": false,
+      "deletedAt": null,
+      "createdAt": "2026-12-03T09:00:00.000Z",
+      "updatedAt": "2026-12-03T09:05:00.000Z",
+      "zoneSurcharges": [
+        {
+          "amount": 5,
+          "zoneId": "c7d8e9f0-a1b2-4c3d-8e5f-60718293a4b5",
+          "zoneName": "Lisbon Airport (LIS)"
+        }
+      ],
+      "promoDiscount": "0",
+      "promoCodeId": null
+    },
+    "fareBreakdown": null
+  }
 }
 ```
 
-> **Note:** The result object of `RideService.updateRideStatus` requires verification.
+The example above is the answer to `DRIVER_ARRIVED` (and, with a different `status` and timestamp, to `IN_PROGRESS`). The answer to **`COMPLETED`** also carries the final fare:
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Ride status updated successfully",
+  "data": {
+    "ride": {
+      "id": "b7e1c4a0-2f3d-4e5a-9b6c-7d8e9f0a1b2c",
+      "customerId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+      "driverProfileId": "f4a5b6c7-d8e9-4f0a-9b2c-3d4e5f607182",
+      "vehicleClass": "ECONOMY",
+      "vehicleType": "Sedan",
+      "status": "COMPLETED",
+      "pickupAddress": "Praça do Comércio, Lisboa",
+      "pickupLatitude": 38.7223,
+      "pickupLongitude": -9.1393,
+      "dropoffAddress": "Aeroporto de Lisboa",
+      "dropoffLatitude": 38.7742,
+      "dropoffLongitude": -9.1342,
+      "estimatedFare": "27.79",
+      "finalFare": "22.05",
+      "estimatedDistance": 7.81,
+      "estimatedDuration": 16,
+      "distanceKm": 5.2,
+      "durationMinutes": 14,
+      "scheduledAt": null,
+      "requestedAt": "2026-12-03T09:00:00.000Z",
+      "acceptedAt": "2026-12-03T09:00:30.000Z",
+      "arrivedAt": "2026-12-03T09:05:00.000Z",
+      "startedAt": "2026-12-03T09:06:00.000Z",
+      "completedAt": "2026-12-03T09:20:00.000Z",
+      "cancelledAt": null,
+      "cancellationReason": null,
+      "isDeleted": false,
+      "deletedAt": null,
+      "createdAt": "2026-12-03T09:00:00.000Z",
+      "updatedAt": "2026-12-03T09:20:00.000Z",
+      "zoneSurcharges": [
+        {
+          "amount": 5,
+          "zoneId": "c7d8e9f0-a1b2-4c3d-8e5f-60718293a4b5",
+          "zoneName": "Lisbon Airport (LIS)"
+        }
+      ],
+      "promoDiscount": "0",
+      "promoCodeId": null
+    },
+    "fareBreakdown": {
+      "vehicleType": "Sedan",
+      "vehicleClass": "COMFORT",
+      "distanceKm": 5.2,
+      "estimatedDurationMinutes": 14,
+      "surgeMultiplier": 1,
+      "baseFare": 3,
+      "distanceFare": 10.4,
+      "timeFare": 2.1,
+      "subtotal": 15.5,
+      "surgeAmount": 0,
+      "serviceFee": 0.5,
+      "taxAmount": 1.05,
+      "zoneSurcharges": [
+        {
+          "amount": 5,
+          "zoneId": "c7d8e9f0-a1b2-4c3d-8e5f-60718293a4b5",
+          "zoneName": "Lisbon Airport (LIS)"
+        }
+      ],
+      "zoneSurchargeTotal": 5,
+      "promoCode": null,
+      "discountAmount": 0,
+      "grandTotal": 22.05
+    }
+  }
+}
+```
+
+> **Note (verified against the code and a live run):**
+> - `data` is always `{ ride, fareBreakdown }`. `ride` is the whole `Ride` row after the change (same columns as in *Accept a ride*), and `ride.status` equals the status you sent.
+> - `fareBreakdown` is `null` for `DRIVER_ARRIVED` and `IN_PROGRESS`. For `COMPLETED` it is the object shown (`FareBreakdown`): **all of its amounts are JSON numbers**, `zoneSurcharges` repeats the zone fees, `promoCode` / `discountAmount` reflect a redeemed promo code, and `grandTotal` equals `ride.finalFare`.
+> - **Decimal columns of `ride` are strings** (`estimatedFare`, `finalFare`, `promoDiscount`); do not mix them with the numeric `fareBreakdown` values without parsing. On completion `ride.distanceKm` and `ride.durationMinutes` are replaced by the values used for the final fare (the measured values you sent, or the defaults 1 km / 10 min when none are sent).
+> - `fareBreakdown.vehicleClass` comes from the pricing rule of the vehicle type; `ride.vehicleClass` is only the column default.
+> - Allowed moves: `ACCEPTED -> DRIVER_ARRIVED -> IN_PROGRESS -> COMPLETED`. Anything else is `400 BAD_REQUEST` ("Invalid ride status transition"). `COMPLETED` also adds one ride to the Driver's and the Customer's totals, sends the receipt and puts the Driver back online if still eligible.
 
 **Error responses**
 
@@ -953,6 +1123,8 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 4. `POST /kyc/documents` with **all five** documents. Poll `GET /kyc/status` / `GET /kyc/documents/me` until an Admin decides.
 5. After approval: `POST /vehicles` and `POST /vehicles/photos` (photos from folder `vehicle-photos`).
 6. `GET /drivers/me/eligibility` -> if `eligible` is false, show each `reasons[].message` (switch on `reasons[].code`).
+7. **Backend gap:** a newly registered Driver always gets `OPERATOR_ASSOCIATION_MISSING` here, because no API associates a Driver with an Operator yet. Show it as "Waiting for an Operator", do not offer "Go online", and do not treat it as a bug in the app. It is resolved outside the API today.
+8. If the Driver later edits the vehicle or its photos, the vehicle returns to `PENDING_REVIEW` and `VEHICLE_NOT_APPROVED` appears until an Admin approves it again.
 
 **Going online.** `PATCH /profile/me` with `{ "isAvailable": true }`. A `403 DRIVER_NOT_ELIGIBLE` carries the reasons in `errorSources[].path`. While online, send `PATCH /rides/location` periodically.
 
@@ -972,7 +1144,16 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 | Vehicle | `VEHICLE_ASSIGNMENT_MISSING`, `VEHICLE_ASSIGNMENT_NOT_ACTIVE`, `ASSIGNMENT_CONFLICT`, `VEHICLE_NOT_APPROVED`, `VEHICLE_SUSPENDED`, `VEHICLE_OPERATOR_MISMATCH`, `VEHICLE_DOCUMENT_MISSING`, `VEHICLE_DOCUMENT_EXPIRED`, `VEHICLE_DOCUMENT_EXPIRY_MISSING` |
 | Per request | `VEHICLE_TYPE_MISMATCH` (the driver's vehicle type does not fit the ride), `DRIVER_HAS_ACTIVE_RIDE` |
 
-Which codes can actually occur depends on the deployment's dispatch policy (in explicit development the Operator checks can be off).
+Which codes can actually occur depends on the deployment's dispatch policy (see below).
+
+### Local testing without an Operator
+
+The Operator rules (the whole *Operator* row above, plus `VEHICLE_OPERATOR_MISMATCH`) are **always on**. They can be skipped only with the backend environment variable `LOCAL_TEST_BYPASS_OPERATOR_RULES=true`:
+
+- It is an **opt-in local testing flag**, off by default. `NODE_ENV=development` alone does **not** disable the Operator checks (a development server still answers `OPERATOR_ASSOCIATION_MISSING`). The older `REQUIRE_OPERATOR_FOR_DISPATCH` variable is ignored.
+- With it on, the server prints a warning at start-up and skips the Operator association and Operator-status checks. KYC, document, vehicle-approval and every other check still apply.
+- **Never enable it in production.** The backend refuses to start with `NODE_ENV=production` and this flag set, but do not rely on that: keep it out of every shared or deployed environment's configuration.
+- Frontend developers do not set it. Use a seeded Driver instead (`driver.ready@deligo.test`, see the [README](README.md#local-test-accounts)), or ask the backend developer to enable the flag locally.
 
 ## E. Permission restrictions
 
@@ -980,7 +1161,11 @@ Which codes can actually occur depends on the deployment's dispatch policy (in e
 - **Driver-Operator association:** a Driver may be associated with an Operator; when the association is ACTIVE, a newly registered vehicle is created under that Operator (which must be `APPROVED`). **No API creates or ends an association yet** - it is read by the eligibility check only.
 - **Driver-vehicle assignment:** registering a vehicle creates the Driver's ACTIVE assignment. A vehicle managed by an Operator **cannot be edited by the Driver** (`403`). One ACTIVE vehicle per driver.
 - **Eligibility-controlled operations:** going online, being listed in nearby-driver searches and accepting a ride all re-check eligibility from the database. Going **offline** is always allowed.
-- A Driver sees only the rides they drive; `PATCH /rides/:id/status` works only on the assigned ride (`403` otherwise).
+- **Rides - what a Driver can do on someone else's ride** (see [SHARED-RESOURCES.md](SHARED-RESOURCES.md#ride-ownership-which-status-you-get) for the full table):
+  - `GET /rides` lists only rides assigned to this Driver; `GET /rides/:id` on any other ride answers `404` (same as a missing ride).
+  - `PATCH /rides/:id/status` works only on the assigned ride: `403 FORBIDDEN` otherwise.
+  - `POST /rides/:id/cancel` and `POST /rides/:id/share` are allowed for the **assigned Driver** (as well as the Customer) and answer `403` for any other ride; `POST /safety/sos` with a `rideId` is allowed on the Driver's own ride and answers `403` otherwise.
+  - `PATCH /rides/:id/accept` is the only call that takes a ride that is not yet assigned to the Driver (`REQUESTED` rides).
 
 ## F. Frontend developer notes
 

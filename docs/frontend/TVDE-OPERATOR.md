@@ -24,6 +24,31 @@ Postman folder: **04 - TVDE Operator Panel** (sign-in: *01 - Shared Authenticati
 
 ## C. API reference
 
+### The Operator record
+
+Every onboarding response is built from the `TvdeOperator` row (and, in steps 1 and 5, its documents). Nothing is hidden from the owner: internal review fields such as `adminNote`, `suspensionReason` and `reviewedById` are returned too (normally `null` for the owner) - do not show them in the UI.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id`, `userId` | uuid | The Operator record and its owner account. |
+| `tradingName`, `legalCompanyName`, `companyRegistrationNum` | string or null | Business names and registration number. |
+| `nif`, `imtLicenceNumber` | string or null | Tax number and IMT licence number (each unique among Operators). |
+| `licenceIssuedAt`, `licenceExpiresAt` | ISO date or null | Licence validity (not set by the onboarding calls). |
+| `contactEmail`, `contactPhone`, `photoUrl` | string or null | Contact data (step 2) and the photo (step 5). |
+| `latitude`, `longitude` | number or null | Location (step 3). |
+| `street`, `city`, `district`, `state`, `postalCode`, `country` | string or null | Address (step 3). |
+| `accountHolderName`, `iban` | string or null | Bank details (step 4). |
+| `signerType` | `MYSELF` \| `AUTHORIZED_REPRESENTATIVE` or null | Who signed (step 6). |
+| `representativeName`, `representativeEmail`, `representativePhone`, `representativeRole`, `representativeIdNumber` | string or null | Authorised representative (step 6). |
+| `signatureUrl` | string or null | The uploaded signature image (step 6). |
+| `termsAcceptedAt`, `privacyAcceptedAt` | ISO date or null | Set at submission (step 6). |
+| `status` | `DRAFT` \| `SUBMITTED` \| `UNDER_REVIEW` \| `APPROVED` \| `REJECTED` \| `SUSPENDED` \| `DEACTIVATED` | Application state. The steps can be edited only in `DRAFT` or `REJECTED`. |
+| `previousStatus`, `rejectionReason`, `suspensionReason`, `adminNote` | string or null | Review data written by an Admin. |
+| `submittedAt`, `reviewedAt`, `lastVerifiedAt`, `nextReverificationAt` | ISO date or null | Lifecycle timestamps. |
+| `reviewedById` | uuid or null | The reviewing Admin. |
+| `createdAt`, `updatedAt` | ISO date | Record timestamps. |
+| `documents[]` (steps 1 and 5 only) | array | `id`, `operatorId`, `type` (`COMPANY_REGISTRATION_CERTIFICATE`, `NIF_CERTIFICATE`, `IMT_LICENCE_CERTIFICATE`, `PROOF_OF_REGISTERED_ADDRESS`, `REPRESENTATIVE_AUTHORITY`, `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `IBAN_PROOF`, `OPERATOR_LIABILITY_INSURANCE`, `OTHER`), `fileUrl`, `version`, `isCurrent`, `status` (`SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`, `SUPERSEDED`), `issuedAt`, `expiresAt`, `uploadedById`, `submittedAt`, `reviewedById`, `reviewedAt`, `rejectionReason`, `createdAt`, `updatedAt`. |
+
 ### 1. Onboarding status
 
 | Field | Description |
@@ -47,24 +72,49 @@ Returns the Operator record and which onboarding steps are complete. Sign in wit
   "message": "Onboarding status retrieved successfully",
   "data": {
     "operator": {
-      "id": "<uuid>",
-      "userId": "<uuid>",
-      "status": "DRAFT",
+      "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+      "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
       "tradingName": "Lisboa Rides Lda",
-      "legalCompanyName": null,
-      "imtLicenceNumber": "IMT-12345",
+      "legalCompanyName": "Lisboa Rides, Lda.",
+      "companyRegistrationNum": null,
       "nif": "123456789",
-      "contactEmail": null,
-      "contactPhone": null,
+      "imtLicenceNumber": "IMT-12345",
+      "licenceIssuedAt": null,
+      "licenceExpiresAt": null,
+      "contactEmail": "contact@lisboarides.example",
+      "contactPhone": "+351211234567",
+      "photoUrl": null,
       "latitude": null,
       "longitude": null,
       "street": null,
+      "city": null,
+      "district": null,
+      "state": null,
       "postalCode": null,
       "country": null,
       "accountHolderName": null,
       "iban": null,
-      "photoUrl": null,
+      "signerType": null,
+      "representativeName": null,
+      "representativeEmail": null,
+      "representativePhone": null,
+      "representativeRole": null,
+      "representativeIdNumber": null,
+      "signatureUrl": null,
+      "termsAcceptedAt": null,
+      "privacyAcceptedAt": null,
+      "status": "DRAFT",
+      "previousStatus": null,
+      "rejectionReason": null,
+      "suspensionReason": null,
+      "adminNote": null,
       "submittedAt": null,
+      "reviewedAt": null,
+      "lastVerifiedAt": null,
+      "nextReverificationAt": null,
+      "reviewedById": null,
+      "createdAt": "2026-12-03T09:00:00.000Z",
+      "updatedAt": "2026-12-03T09:10:00.000Z",
       "documents": []
     },
     "completedSteps": {
@@ -78,7 +128,7 @@ Returns the Operator record and which onboarding steps are complete. Sign in wit
 }
 ```
 
-> **Note:** `operator` is the full `TvdeOperator` row plus its current `documents`; column list beyond the ones shown requires verification.
+> **Note (verified against the code and a live run):** `data.operator` is the whole `TvdeOperator` row (every column of the [record table](#the-operator-record)) plus `documents` (the **current** version of each uploaded document type; an empty array until step 5). `data.completedSteps` has five booleans. Columns not filled yet are `null`. The example is taken after step 2, so `business` is `true` and the rest are `false`.
 
 **Error responses**
 
@@ -127,11 +177,55 @@ Saves the trading name, IMT licence number and NIF (both must be unique among Op
   "success": true,
   "statusCode": 200,
   "message": "Business details updated successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "tradingName": "Lisboa Rides Lda",
+    "legalCompanyName": "Lisboa Rides, Lda.",
+    "companyRegistrationNum": null,
+    "nif": "123456789",
+    "imtLicenceNumber": "IMT-12345",
+    "licenceIssuedAt": null,
+    "licenceExpiresAt": null,
+    "contactEmail": "contact@lisboarides.example",
+    "contactPhone": "+351211234567",
+    "photoUrl": null,
+    "latitude": null,
+    "longitude": null,
+    "street": null,
+    "city": null,
+    "district": null,
+    "state": null,
+    "postalCode": null,
+    "country": null,
+    "accountHolderName": null,
+    "iban": null,
+    "signerType": null,
+    "representativeName": null,
+    "representativeEmail": null,
+    "representativePhone": null,
+    "representativeRole": null,
+    "representativeIdNumber": null,
+    "signatureUrl": null,
+    "termsAcceptedAt": null,
+    "privacyAcceptedAt": null,
+    "status": "DRAFT",
+    "previousStatus": null,
+    "rejectionReason": null,
+    "suspensionReason": null,
+    "adminNote": null,
+    "submittedAt": null,
+    "reviewedAt": null,
+    "lastVerifiedAt": null,
+    "nextReverificationAt": null,
+    "reviewedById": null,
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z"
+  }
 }
 ```
 
-> **Note:** The returned Operator record requires verification (`OperatorService.updateBusinessDetails`).
+> **Note (verified):** `data` is the **flat** `TvdeOperator` row (the same columns as `data.operator` in step 1) **without** `documents` and without `completedSteps`. `imtLicenceNumber` and `nif` are the values you sent (unique among Operators).
 
 **Error responses**
 
@@ -183,11 +277,55 @@ Saves the registered business address and coordinates.
   "success": true,
   "statusCode": 200,
   "message": "Location details updated successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "tradingName": "Lisboa Rides Lda",
+    "legalCompanyName": "Lisboa Rides, Lda.",
+    "companyRegistrationNum": null,
+    "nif": "123456789",
+    "imtLicenceNumber": "IMT-12345",
+    "licenceIssuedAt": null,
+    "licenceExpiresAt": null,
+    "contactEmail": "contact@lisboarides.example",
+    "contactPhone": "+351211234567",
+    "photoUrl": null,
+    "latitude": 38.7223,
+    "longitude": -9.1393,
+    "street": "Rua Augusta 100",
+    "city": "Lisboa",
+    "district": "Lisboa",
+    "state": "Lisboa",
+    "postalCode": "1100-053",
+    "country": "Portugal",
+    "accountHolderName": null,
+    "iban": null,
+    "signerType": null,
+    "representativeName": null,
+    "representativeEmail": null,
+    "representativePhone": null,
+    "representativeRole": null,
+    "representativeIdNumber": null,
+    "signatureUrl": null,
+    "termsAcceptedAt": null,
+    "privacyAcceptedAt": null,
+    "status": "DRAFT",
+    "previousStatus": null,
+    "rejectionReason": null,
+    "suspensionReason": null,
+    "adminNote": null,
+    "submittedAt": null,
+    "reviewedAt": null,
+    "lastVerifiedAt": null,
+    "nextReverificationAt": null,
+    "reviewedById": null,
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z"
+  }
 }
 ```
 
-> **Note:** Returned record requires verification.
+> **Note (verified):** `data` is the **flat** `TvdeOperator` row **without** `documents`. `latitude` and `longitude` are numbers.
 
 **Error responses**
 
@@ -230,11 +368,55 @@ Saves the payout account. The IBAN is normalised (spaces removed, upper-cased) a
   "success": true,
   "statusCode": 200,
   "message": "Bank details updated successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "tradingName": "Lisboa Rides Lda",
+    "legalCompanyName": "Lisboa Rides, Lda.",
+    "companyRegistrationNum": null,
+    "nif": "123456789",
+    "imtLicenceNumber": "IMT-12345",
+    "licenceIssuedAt": null,
+    "licenceExpiresAt": null,
+    "contactEmail": "contact@lisboarides.example",
+    "contactPhone": "+351211234567",
+    "photoUrl": null,
+    "latitude": 38.7223,
+    "longitude": -9.1393,
+    "street": "Rua Augusta 100",
+    "city": "Lisboa",
+    "district": "Lisboa",
+    "state": "Lisboa",
+    "postalCode": "1100-053",
+    "country": "Portugal",
+    "accountHolderName": "Lisboa Rides Lda",
+    "iban": "PT50000201231234567890154",
+    "signerType": null,
+    "representativeName": null,
+    "representativeEmail": null,
+    "representativePhone": null,
+    "representativeRole": null,
+    "representativeIdNumber": null,
+    "signatureUrl": null,
+    "termsAcceptedAt": null,
+    "privacyAcceptedAt": null,
+    "status": "DRAFT",
+    "previousStatus": null,
+    "rejectionReason": null,
+    "suspensionReason": null,
+    "adminNote": null,
+    "submittedAt": null,
+    "reviewedAt": null,
+    "lastVerifiedAt": null,
+    "nextReverificationAt": null,
+    "reviewedById": null,
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z"
+  }
 }
 ```
 
-> **Note:** Returned record requires verification.
+> **Note (verified):** `data` is the **flat** `TvdeOperator` row **without** `documents`. The `iban` is returned to its owner as saved.
 
 **Error responses**
 
@@ -284,11 +466,93 @@ Attaches uploaded documents. Every value must be a URL returned by the upload AP
   "success": true,
   "statusCode": 200,
   "message": "Documents updated successfully",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "tradingName": "Lisboa Rides Lda",
+    "legalCompanyName": "Lisboa Rides, Lda.",
+    "companyRegistrationNum": null,
+    "nif": "123456789",
+    "imtLicenceNumber": "IMT-12345",
+    "licenceIssuedAt": null,
+    "licenceExpiresAt": null,
+    "contactEmail": "contact@lisboarides.example",
+    "contactPhone": "+351211234567",
+    "photoUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+    "latitude": 38.7223,
+    "longitude": -9.1393,
+    "street": "Rua Augusta 100",
+    "city": "Lisboa",
+    "district": "Lisboa",
+    "state": "Lisboa",
+    "postalCode": "1100-053",
+    "country": "Portugal",
+    "accountHolderName": "Lisboa Rides Lda",
+    "iban": "PT50000201231234567890154",
+    "signerType": null,
+    "representativeName": null,
+    "representativeEmail": null,
+    "representativePhone": null,
+    "representativeRole": null,
+    "representativeIdNumber": null,
+    "signatureUrl": null,
+    "termsAcceptedAt": null,
+    "privacyAcceptedAt": null,
+    "status": "DRAFT",
+    "previousStatus": null,
+    "rejectionReason": null,
+    "suspensionReason": null,
+    "adminNote": null,
+    "submittedAt": null,
+    "reviewedAt": null,
+    "lastVerifiedAt": null,
+    "nextReverificationAt": null,
+    "reviewedById": null,
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z",
+    "documents": [
+      {
+        "id": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+        "operatorId": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+        "type": "COMPANY_REGISTRATION_CERTIFICATE",
+        "fileUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+        "version": 1,
+        "isCurrent": true,
+        "status": "SUBMITTED",
+        "issuedAt": null,
+        "expiresAt": null,
+        "uploadedById": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+        "submittedAt": "2026-12-03T09:10:00.000Z",
+        "reviewedById": null,
+        "reviewedAt": null,
+        "rejectionReason": null,
+        "createdAt": "2026-12-03T09:00:00.000Z",
+        "updatedAt": "2026-12-03T09:10:00.000Z"
+      },
+      {
+        "id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+        "operatorId": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+        "type": "IMT_LICENCE_CERTIFICATE",
+        "fileUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+        "version": 1,
+        "isCurrent": true,
+        "status": "SUBMITTED",
+        "issuedAt": null,
+        "expiresAt": null,
+        "uploadedById": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+        "submittedAt": "2026-12-03T09:10:00.000Z",
+        "reviewedById": null,
+        "reviewedAt": null,
+        "rejectionReason": null,
+        "createdAt": "2026-12-03T09:00:00.000Z",
+        "updatedAt": "2026-12-03T09:10:00.000Z"
+      }
+    ]
+  }
 }
 ```
 
-> **Note:** Returned record requires verification.
+> **Note (verified):** `data` is the `TvdeOperator` row **plus `documents`**: the current version of every document type uploaded so far, one object per type (`type`, `fileUrl`, `version`, `isCurrent`, `status: "SUBMITTED"`, ...). `photoUrl` is a column of the row itself, not a document. The example shows two of the six documents the sample request creates (`IMT_LICENCE_CERTIFICATE`, `COMPANY_REGISTRATION_CERTIFICATE`, `PROOF_OF_REGISTERED_ADDRESS`, `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `IBAN_PROOF`); a re-upload of a type creates version 2 and supersedes version 1.
 
 **Error responses**
 
@@ -336,11 +600,55 @@ Signs and submits the application for Admin review. All steps must be complete (
   "success": true,
   "statusCode": 200,
   "message": "Onboarding submitted for review",
-  "data": "<shape requires verification - see note below>"
+  "data": {
+    "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+    "userId": "a5b6c7d8-e9f0-4a1b-8c3d-4e5f60718293",
+    "tradingName": "Lisboa Rides Lda",
+    "legalCompanyName": "Lisboa Rides, Lda.",
+    "companyRegistrationNum": null,
+    "nif": "123456789",
+    "imtLicenceNumber": "IMT-12345",
+    "licenceIssuedAt": null,
+    "licenceExpiresAt": null,
+    "contactEmail": "contact@lisboarides.example",
+    "contactPhone": "+351211234567",
+    "photoUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+    "latitude": 38.7223,
+    "longitude": -9.1393,
+    "street": "Rua Augusta 100",
+    "city": "Lisboa",
+    "district": "Lisboa",
+    "state": "Lisboa",
+    "postalCode": "1100-053",
+    "country": "Portugal",
+    "accountHolderName": "Lisboa Rides Lda",
+    "iban": "PT50000201231234567890154",
+    "signerType": "MYSELF",
+    "representativeName": null,
+    "representativeEmail": null,
+    "representativePhone": null,
+    "representativeRole": null,
+    "representativeIdNumber": null,
+    "signatureUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+    "termsAcceptedAt": "2026-12-03T09:10:00.000Z",
+    "privacyAcceptedAt": "2026-12-03T09:10:00.000Z",
+    "status": "SUBMITTED",
+    "previousStatus": null,
+    "rejectionReason": null,
+    "suspensionReason": null,
+    "adminNote": null,
+    "submittedAt": "2026-12-03T09:10:00.000Z",
+    "reviewedAt": null,
+    "lastVerifiedAt": null,
+    "nextReverificationAt": null,
+    "reviewedById": null,
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z"
+  }
 }
 ```
 
-> **Note:** Returned record requires verification.
+> **Note (verified):** `data` is the **flat** `TvdeOperator` row **without** `documents`. `status` becomes `SUBMITTED` (not `UNDER_REVIEW`; an Admin moves it on), `submittedAt`, `termsAcceptedAt` and `privacyAcceptedAt` are set, and the application can no longer be edited until an Admin rejects it.
 
 **Error responses**
 

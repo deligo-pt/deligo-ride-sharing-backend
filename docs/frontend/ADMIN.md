@@ -1580,6 +1580,86 @@ Changes the fare rule of one vehicle type (`vehicleType`, set to `Sedan` in the 
 
 See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
 
+### Permission boundaries: what an Admin may not do
+
+The two requests below are negative checks (Postman folder *06 - Admin Panel › Permission boundaries (run as ADMIN)*). Run them signed in as an **ADMIN**. They are the only two actions the code reserves for a Super Admin.
+
+### Admin cannot invite a Super Admin (expected 403)
+
+| Field | Description |
+|---|---|
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/auth/admin/create` |
+| **Authentication** | Bearer access token |
+| **Permission** | `ADMIN`, `SUPER_ADMIN` (the **action** is Super-Admin-only) |
+| **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 06 - Admin Panel › Permission boundaries (run as ADMIN) › Admin cannot invite a Super Admin (expected 403) |
+
+An ADMIN may invite `ADMIN`s only. With `role: SUPER_ADMIN` the backend refuses before it looks at the e-mail, so nothing is created. The positive case is *Invite a Super Admin* in [SUPER-ADMIN.md](SUPER-ADMIN.md).
+
+> The same endpoint is also used by another panel with a different body or purpose (see the Postman collection).
+
+**Request body**
+
+```json
+{
+  "firstName": "Rui",
+  "lastName": "Almeida",
+  "email": "new.admin@example.com",
+  "role": "SUPER_ADMIN"
+}
+```
+
+**Expected result** - `403 FORBIDDEN` (this request exists to show the failure; there is no success response). The message is `Only a SUPER_ADMIN can create another SUPER_ADMIN`.
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 403 | `FORBIDDEN` | This is the expected result of this request (signed in as an ADMIN). A SUPER_ADMIN is allowed to do this, so the request answers `201` and its Postman test fails by design. |
+| 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
+### Admin cannot change an administrator's status (expected 403)
+
+| Field | Description |
+|---|---|
+| **Method** | `PATCH` |
+| **Endpoint** | `/api/v1/users/:userId/status` |
+| **Authentication** | Bearer access token |
+| **Permission** | `ADMIN`, `SUPER_ADMIN` (the **action** is Super-Admin-only) |
+| **Headers** | `Authorization: Bearer <accessToken>`<br>`Content-Type: application/json` |
+| **Query parameters** | None |
+| **Postman** | 06 - Admin Panel › Permission boundaries (run as ADMIN) › Admin cannot change an administrator's status (expected 403) |
+
+Aimed at another **administrator** (`adminUserId`, saved by *Invite an administrator*). An ADMIN may change the status of Customers and Drivers but not of another administrator; the target is not changed. The positive case is *Change an administrator's status* in [SUPER-ADMIN.md](SUPER-ADMIN.md).
+
+> The same endpoint is also used by another panel with a different body or purpose (see the Postman collection).
+
+**Request body**
+
+```json
+{
+  "status": "SUSPENDED",
+  "reason": "Permission boundary check"
+}
+```
+
+**Expected result** - `403 FORBIDDEN` (this request exists to show the failure; there is no success response). The message is `Only a SUPER_ADMIN can change another administrator's account status.`.
+
+**Error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 403 | `FORBIDDEN` | This is the expected result of this request (signed in as an ADMIN). A SUPER_ADMIN is allowed to do this, so the request answers `200` and its Postman test fails by design. |
+| 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
+| 422 | `VALIDATION_ERROR` | Request body, query or path parameter failed validation (`errorSources[]` lists each field). |
+
+See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
+
 ### APIs from other documents that an Admin can call
 
 | API | Method | Endpoint | Details |
@@ -1636,6 +1716,7 @@ See [API-ERROR-HANDLING.md](API-ERROR-HANDLING.md) for the shared error format.
   3. The last active Super Admin can never be suspended or deactivated, and nobody can change their own status.
 - `GET /users` can list only `CUSTOMER` and `DRIVER` accounts (`role` filter), not Operators or administrators.
 - The `accessLabel` of an admin profile (`SUPPORT` / `REGIONAL`) exists in the data but **no route enforces it**: every Admin can call every Admin API.
+- Both Super-Admin-only actions have a negative check in Postman (*Permission boundaries (run as ADMIN)*, documented above).
 - Approving an account is a KYC/onboarding decision; the status endpoint cannot approve a pending account.
 
 ## F. Frontend developer notes

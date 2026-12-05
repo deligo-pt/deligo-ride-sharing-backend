@@ -214,6 +214,8 @@ The complete list, with request/response details, is in [ADMIN.md](ADMIN.md):
 | Change **own** status | no | no |
 | Suspend / deactivate the last active Super Admin | n/a | no (`403`) |
 
+The two rows where an Admin gets `403` (inviting a Super Admin, changing another administrator's status) have Postman checks to run as an ADMIN: *06 - Admin Panel › Permission boundaries (run as ADMIN)* (see [ADMIN.md](ADMIN.md#permission-boundaries-what-an-admin-may-not-do)).
+
 ## F. Frontend developer notes
 
 - The role comes from the sign-in response / `GET /profile/me`, not from the token payload.
