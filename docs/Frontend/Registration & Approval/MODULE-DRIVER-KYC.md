@@ -59,7 +59,7 @@ Do not mix ids between the two paths: the unified path uses the **user** id, the
 |---|---|
 | Account | `USER_NOT_FOUND`, `USER_NOT_DRIVER`, `USER_NOT_ACTIVE`, `USER_SUSPENDED`, `DRIVER_PROFILE_MISSING`, `DRIVER_PROFILE_DELETED`, `DRIVER_SUSPENDED`, `DRIVER_BLOCKED`, `KYC_NOT_APPROVED` |
 | Documents | `DRIVER_DOCUMENTS_MISSING`, `DRIVER_DOCUMENTS_PENDING`, `DRIVER_DOCUMENTS_REJECTED`, `DRIVER_DOCUMENT_EXPIRED`, `DRIVER_DOCUMENT_EXPIRY_MISSING` |
-| Operator | `OPERATOR_ASSOCIATION_MISSING`, `OPERATOR_ASSOCIATION_PENDING`, `OPERATOR_ASSOCIATION_SUSPENDED`, `OPERATOR_ASSOCIATION_TERMINATED`, `OPERATOR_NOT_APPROVED`, `OPERATOR_SUSPENDED`, `OPERATOR_LICENCE_EXPIRED`, `OPERATOR_LICENCE_EXPIRY_MISSING` |
+| Operator | `OPERATOR_ASSOCIATION_MISSING`, `OPERATOR_ASSOCIATION_PENDING`, `OPERATOR_ASSOCIATION_REJECTED`, `OPERATOR_ASSOCIATION_SUSPENDED`, `OPERATOR_ASSOCIATION_TERMINATED`, `OPERATOR_NOT_APPROVED`, `OPERATOR_SUSPENDED`, `OPERATOR_LICENCE_MISSING`, `OPERATOR_LICENCE_EXPIRED`, `OPERATOR_LICENCE_EXPIRY_MISSING` |
 | Vehicle | `VEHICLE_ASSIGNMENT_MISSING`, `VEHICLE_ASSIGNMENT_NOT_ACTIVE`, `ASSIGNMENT_CONFLICT`, `VEHICLE_NOT_APPROVED`, `VEHICLE_SUSPENDED`, `VEHICLE_OPERATOR_MISMATCH`, `VEHICLE_DOCUMENT_MISSING`, `VEHICLE_DOCUMENT_EXPIRED`, `VEHICLE_DOCUMENT_EXPIRY_MISSING` |
 | Per request | `VEHICLE_TYPE_MISMATCH` (the driver's vehicle type does not fit the ride), `DRIVER_HAS_ACTIVE_RIDE` |
 
@@ -219,12 +219,17 @@ Evaluates dispatch eligibility from the database: KYC documents, Operator associ
         "code": "DRIVER_DOCUMENTS_MISSING",
         "message": "Driver KYC documents are missing"
       }
-    ]
+    ],
+    "warnings": []
   }
 }
 ```
 
 > **Note:** `message` is "Driver is eligible for dispatch" when `eligible` is true.
+>
+> `warnings` lists non-blocking gaps. `OPERATOR_ASSOCIATION_TERMINATION_REQUESTED` means a
+> termination was requested but the association is still operational until the other party or an
+> administrator confirms it.
 
 **Possible error responses**
 
@@ -1417,7 +1422,7 @@ A new Driver can go online only after all of these are true:
 1. The account exists (sign-up and code verification, see Authentication and Roles).
 2. KYC documents are submitted and approved.
 3. A vehicle is registered and approved (see Vehicle Management).
-4. The Driver has an active Operator association and an active vehicle assignment (no API creates the association today, see Fleet Management).
+4. The Driver has a live Operator association (`ACTIVE`, or `TERMINATION_REQUESTED` while the termination is pending) and an active vehicle assignment. The Driver accepts invitations through `/drivers/me/associations`; see Fleet Management and the Driver–Operator Association documentation.
 5. `GET /drivers/me/eligibility` answers `eligible: true`.
 
 ## Related Modules

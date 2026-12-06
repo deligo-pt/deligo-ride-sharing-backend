@@ -199,8 +199,19 @@ previous one remains in history.
 
 - `true` only when the Operator is `APPROVED`, has an IMT licence number, and its licence expiry is
   in the future (or missing only where the platform does not require the date).
-- `false` when the Operator is suspended, deactivated, rejected, unapproved, or the licence is
-  expired/missing.
+- `false` when the Operator is suspended, deactivated, rejected, unapproved, has no IMT licence
+  number, or the licence is expired/missing.
+
+The same rules are enforced by `GET /drivers/me/eligibility`:
+
+- `OPERATOR_NOT_APPROVED`
+- `OPERATOR_SUSPENDED`
+- `OPERATOR_LICENCE_MISSING`
+- `OPERATOR_LICENCE_EXPIRED`
+- `OPERATOR_LICENCE_EXPIRY_MISSING` (when the platform requires the date)
+
+A `TERMINATION_REQUESTED` association is still operational until confirmed, so it does not add a
+blocking reason; the API returns `OPERATOR_ASSOCIATION_TERMINATION_REQUESTED` in `warnings`.
 
 Association status is **not** changed automatically when an Operator is suspended or a licence
 expires. The Driver-eligibility service, however, blocks dispatch with:

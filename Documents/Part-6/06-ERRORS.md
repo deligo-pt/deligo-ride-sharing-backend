@@ -188,11 +188,15 @@ Returned by `GET /drivers/me/eligibility` (and ride flows):
 | `OPERATOR_ASSOCIATION_REJECTED` | The latest invitation/request was rejected. |
 | `OPERATOR_ASSOCIATION_SUSPENDED` | Association suspended. |
 | `OPERATOR_ASSOCIATION_TERMINATED` | Association ended. |
-| `OPERATOR_ASSOCIATION_TERMINATION_REQUESTED` | Warning only (Phase 4); still operational until confirmed. |
+| `OPERATOR_ASSOCIATION_TERMINATION_REQUESTED` | **Warning only** (`warnings`), still operational until confirmed. |
 | `OPERATOR_NOT_APPROVED` | Operator is not approved. |
 | `OPERATOR_SUSPENDED` | Operator suspended. |
+| `OPERATOR_LICENCE_MISSING` | Operator has no IMT licence number. |
 | `OPERATOR_LICENCE_EXPIRED` | Operator licence expired. |
 | `OPERATOR_LICENCE_EXPIRY_MISSING` | Policy requires an expiry date and it is missing. |
+
+`GET /drivers/me/eligibility` now returns both `reasons` (blocking) and `warnings` (non-blocking).
+`OPERATOR_ASSOCIATION_TERMINATION_REQUESTED` appears only in `warnings`.
 
 Association checks are only one part of eligibility: KYC, documents, vehicle approval, vehicle
 documents, vehicle assignment and active rides are also evaluated.

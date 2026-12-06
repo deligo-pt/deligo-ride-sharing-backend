@@ -40,7 +40,7 @@ This guide shows what the Driver panel can do and which module page documents ea
 | Availability | offline to online, and back | The Driver (needs eligibility to go online). Accepting a ride takes the Driver offline. |
 | Ride | `REQUESTED` -> `ACCEPTED` -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -> `COMPLETED` | The Driver accepts and updates the status step by step |
 
-A Driver can go online only after KYC and vehicle approval and with an active Operator association (see Fleet Management for the missing association API).
+A Driver can go online only after KYC and vehicle approval and with a live Operator association (see Fleet Management and the Driver–Operator Association documentation).
 
 ## A. Overview
 
@@ -48,7 +48,7 @@ A Driver can go online only after KYC and vehicle approval and with an active Op
 - **Role:** `DRIVER`.
 - **Capabilities:** sign-up/sign-in; KYC documents; vehicle registration and photos; eligibility check; availability and location; accept rides and move them through their statuses; trip history; reviews, support, notifications.
 - **Authentication:** Bearer access token + `X-Auth-Portal: driver` on password routes.
-- **Known backend gap - no Driver-Operator association API.** Dispatch eligibility requires an ACTIVE association with an approved Operator, but **no endpoint creates, accepts or ends one** (not for the Driver, not for the Operator, not for an Admin). A Driver who only signs up, passes KYC and registers a vehicle therefore stays ineligible (`OPERATOR_ASSOCIATION_MISSING`) and cannot go online or accept rides until the association is created outside the API (the development seed does this for `driver.ready@deligo.test`). See Local testing without an Operator (see Driver and KYC).
+- **Driver–Operator association.** An approved Operator (or an authorised Fleet Manager) invites the Driver; the Driver reviews the contract and accepts or rejects it at `PATCH /drivers/me/associations/:id/accept` or `…/reject`. A Driver may also request an Operator when `ALLOW_DRIVER_INITIATED_ASSOCIATION` is enabled. Suspension and termination are managed through the same association endpoints. A Driver with no live association stays ineligible with `OPERATOR_ASSOCIATION_MISSING`.
 
 ## B. Authentication flow
 
@@ -125,7 +125,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 4. `POST /kyc/documents` with **all five** documents. Poll `GET /kyc/status` / `GET /kyc/documents/me` until an Admin decides.
 5. `POST /vehicles` and `POST /vehicles/photos` (photos from folder `vehicle-photos`). The API allows this at any time, before or after KYC approval; only dispatch eligibility needs the KYC approval.
 6. `GET /drivers/me/eligibility` -> if `eligible` is false, show each `reasons[].message` (switch on `reasons[].code`).
-7. **Backend gap:** a newly registered Driver always gets `OPERATOR_ASSOCIATION_MISSING` here, because no API associates a Driver with an Operator yet. Show it as "Waiting for an Operator", do not offer "Go online", and do not treat it as a bug in the app. It is resolved outside the API today.
+7. **Association:** a Driver with no live association gets `OPERATOR_ASSOCIATION_MISSING`. Show "Waiting for an Operator" and wait for an invitation (`GET /drivers/me/associations`). An invitation can be accepted or rejected from the Driver panel; an approved Driver-initiated request is accepted the same way. Show `warnings[]` separately from blocking `reasons[]`.
 8. If the Driver later edits the vehicle or its photos, the vehicle returns to `PENDING_REVIEW` and `VEHICLE_NOT_APPROVED` appears until an Admin approves it again.
 
 **Going online.** `PATCH /profile/me` with `{ "isAvailable": true }`. A `403 DRIVER_NOT_ELIGIBLE` carries the reasons in `errorSources[].path`. While online, send `PATCH /rides/location` periodically.
@@ -137,7 +137,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 ## E. Permission restrictions
 
 - Driver-only APIs refuse every other role (`403`).
-- **Driver-Operator association:** a Driver may be associated with an Operator; when the association is ACTIVE, a newly registered vehicle is created under that Operator (which must be `APPROVED`). **No API creates or ends an association yet** - it is read by the eligibility check only.
+- **Driver–Operator association:** a Driver may have one live association with an Operator. When it is `ACTIVE` (or `TERMINATION_REQUESTED`), a newly registered vehicle is created under that Operator, which must be `APPROVED`. Driver endpoints: `GET /drivers/me/associations`, `PATCH …/:id/accept`, `…/:id/reject`, `…/:id/termination-request`, `…/:id/termination-confirm`, `…/:id/termination-decline`; `GET /drivers/me/available-operators` lists Operators for an optional Driver-initiated request.
 - **Driver-vehicle assignment:** registering a vehicle creates the Driver's ACTIVE assignment. A vehicle managed by an Operator **cannot be edited by the Driver** (`403`). One ACTIVE vehicle per driver.
 - **Eligibility-controlled operations:** going online, being listed in nearby-driver searches and accepting a ride all re-check eligibility from the database. Going **offline** is always allowed.
 - **Rides - what a Driver can do on someone else's ride** (see Ride ownership: which status you get (see Ride Management) for the full table):
