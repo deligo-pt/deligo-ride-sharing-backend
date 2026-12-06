@@ -10,7 +10,8 @@ Frontend-friendly documentation for the Driver–Operator association module.
 | [04 — Workflows](./04-WORKFLOWS.md) | Invitation, Driver request, acceptance, contract, suspension, termination, validity | ✅ Phase 3 |
 | [05 — Roles & Permissions](./05-ROLES-AND-PERMISSIONS.md) | Access matrix, Fleet Manager permissions, owner-only management, consent audit | ✅ Phase 3 |
 | [06 — Errors](./06-ERRORS.md) | Domain error codes, causes, fixes and eligibility reasons | ✅ Phase 3 |
-| 07 — Postman Collection | Updated collection and environment | ⏳ Phase 7 |
+| [07 — Testing](./07-TESTING.md) | Automated suite coverage, setup, safety guards and execution | ✅ Phase 6 |
+| 08 — Postman Collection | Updated collection and environment | ⏳ Phase 7 |
 
 ## Quick summary
 
