@@ -62,7 +62,7 @@ $env:ALLOW_HOSTED_DB_TEST='true'; npm run test:association
 The suite exits non-zero on the first failed assertion. A successful run ends with:
 
 ```text
-44 checks passed, 0 failed
+47 checks passed, 0 failed
 ```
 
 It can also be run directly:
@@ -87,7 +87,7 @@ npx ts-node scripts/test-driver-association.ts
 
 ## 5. Current automated coverage
 
-The suite contains 44 checks, covering every association status, both initiation directions, all
+The suite contains 47 checks, covering every association status, both initiation directions, all
 Fleet Manager permission gates, contract and consent rules, termination variants, operator licence
 activation checks, and eligibility. It is intentionally self-contained and can run in CI against a
 disposable development database.

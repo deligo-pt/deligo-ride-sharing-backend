@@ -84,7 +84,7 @@ Requires `ALLOW_DRIVER_INITIATED_ASSOCIATION=true`; otherwise
 | Endpoint | Field | Rule |
 |---|---|---|
 | `…/:id/confirm` | `note` | Optional, max 1000 |
-| `…/:id/reject` | `reason` | Required, 3–1000 |
+| `…/:id/reject` | `reason` | Required, 3–1000; allowed in `INVITED`, `PENDING_ACCEPTANCE` (cancels the invitation) or `PENDING_REVIEW` (rejects the request) |
 | `…/:id/contract` | contract fields | At least one contract field; same date/URL rules as the invitation |
 | `…/:id/contract` | `reason` | Optional, 3–1000 |
 | `…/:id/suspend` | `reason` | Required, 3–1000 |

@@ -375,6 +375,27 @@ async function main(): Promise<void> {
       assert.ok(data.drivers.some((driver: { id: string }) => driver.id === d1.profile.id));
     });
 
+    await test('the owner can list Fleet Manager members and permissions', async () => {
+      const data = ok(await call('GET', '/operator/members', operatorA.token), 'members');
+      const member = data.members.find(
+        (item: { id: string }) => item.id === fmLimited.membership.id,
+      );
+      assert.ok(member, 'the Fleet Manager membership must be listed');
+      assert.ok(member.permissions.includes('DRIVER_VIEW'));
+    });
+
+    await test('the Driver can list approved Operators', async () => {
+      const data = ok(
+        await call('GET', '/drivers/me/available-operators', d1.token),
+        'available operators',
+      );
+      assert.ok(
+        data.operators.some(
+          (operator: { id: string }) => operator.id === operatorA.operator.id,
+        ),
+      );
+    });
+
     await test('a Fleet Manager without DRIVER_INVITE cannot invite', async () => {
       const r = await call('POST', '/operator/associations', fmLimited.token, {
         driverProfileId: d1.profile.id,
@@ -424,6 +445,13 @@ async function main(): Promise<void> {
       const list = ok(await call('GET', '/drivers/me/associations', d1.token), 'driver list');
       assert.ok(list.associations.some((a: { id: string }) => a.id === id));
 
+      const detail = ok(
+        await call('GET', `/drivers/me/associations/${id}`, d1.token),
+        'driver detail',
+      );
+      assert.equal(detail.association.id, id);
+      assert.ok(Array.isArray(detail.association.history));
+
       const data = ok(
         await call('PATCH', `/drivers/me/associations/${id}/accept`, d1.token, { consent: true }),
         'accept',
@@ -465,6 +493,11 @@ async function main(): Promise<void> {
 
     await test('an admin can view but cannot confirm', async () => {
       const id = d1AssociationId;
+      const list = ok(await call('GET', '/associations?limit=100', admin.token), 'admin list');
+      assert.ok(
+        list.associations.some((association: { id: string }) => association.id === id),
+      );
+
       const detail = ok(await call('GET', `/associations/${id}`, admin.token), 'admin detail');
       assert.equal(detail.association.status, 'ACTIVE');
       assert.ok(
@@ -645,6 +678,27 @@ async function main(): Promise<void> {
         'driver reject',
       );
       assert.equal(data.association.status, 'REJECTED');
+    });
+
+    await test('the Operator can cancel an invitation before the Driver responds', async () => {
+      const invited = ok(
+        await call('POST', '/operator/associations', operatorA.token, {
+          driverProfileId: d5.profile.id,
+          ...signedContract(`CT-${RUN}-CANCEL`),
+        }),
+        'invite',
+      );
+      assert.equal(invited.association.status, 'PENDING_ACCEPTANCE');
+      const rejected = ok(
+        await call(
+          'PATCH',
+          `/operator/associations/${invited.association.id}/reject`,
+          operatorA.token,
+          { reason: 'Invitation sent by mistake' },
+        ),
+        'cancel invitation',
+      );
+      assert.equal(rejected.association.status, 'REJECTED');
     });
 
     await test('contract dates are validated', async () => {

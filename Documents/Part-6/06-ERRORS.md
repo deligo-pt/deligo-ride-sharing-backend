@@ -59,7 +59,8 @@ Common causes:
 | Attempt | Required status |
 |---|---|
 | Accept / reject invitation | `INVITED`, `PENDING_ACCEPTANCE` (legacy `PENDING` also accepted) |
-| Operator confirm / reject | `PENDING_REVIEW` |
+| Operator confirm | `PENDING_REVIEW` |
+| Operator reject / cancel invitation | `INVITED`, `PENDING_ACCEPTANCE`, `PENDING_REVIEW` |
 | Suspend | `ACTIVE` |
 | Reinstate | `SUSPENDED` |
 | Change contract | `INVITED`, `PENDING_ACCEPTANCE`, `PENDING_REVIEW` |

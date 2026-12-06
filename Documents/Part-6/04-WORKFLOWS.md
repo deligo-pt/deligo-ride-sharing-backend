@@ -74,6 +74,9 @@ invitations may be created but activation is refused (`OPERATOR_LICENCE_EXPIRY_M
    `PENDING_ACCEPTANCE`, and the Driver receives the invitation.
 6. The response contains the association and its history. Show `PENDING_ACCEPTANCE` as
    "Awaiting Driver".
+7. The Operator can still **cancel** the invitation while it is `INVITED`/`PENDING_ACCEPTANCE`
+   with `PATCH /operator/associations/:id/reject`; the Driver is notified and a new invitation can
+   be sent later.
 
 **If the Operator has no licence expiry date**, the invitation can still be created, but activation
 will fail until the Operator onboarding profile has a future `licenceExpiresAt`.

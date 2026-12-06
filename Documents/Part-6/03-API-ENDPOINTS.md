@@ -281,7 +281,7 @@ Roles: `TVDE_OPERATOR` or `FLEET_MANAGER`. A Fleet Manager needs the permission 
 | POST | `/operator/associations` | `DRIVER_INVITE` |
 | PATCH | `/operator/associations/:id/contract` | `DRIVER_INVITE` or `ASSOCIATION_REVIEW` |
 | PATCH | `/operator/associations/:id/confirm` | `ASSOCIATION_REVIEW` |
-| PATCH | `/operator/associations/:id/reject` | `ASSOCIATION_REVIEW` |
+| PATCH | `/operator/associations/:id/reject` (reject or cancel) | `ASSOCIATION_REVIEW` |
 | PATCH | `/operator/associations/:id/suspend` | `ASSOCIATION_SUSPEND` |
 | PATCH | `/operator/associations/:id/reinstate` | `ASSOCIATION_REINSTATE` |
 | PATCH | `/operator/associations/:id/termination-request` | `ASSOCIATION_TERMINATE` |
@@ -362,6 +362,10 @@ Driver consent present, contract complete (when required), no other live associa
 
 Body: `{ "reason": "Documents incomplete" }` (required). Result: `REJECTED`.
 
+- In `INVITED`/`PENDING_ACCEPTANCE` this **cancels an invitation** before the Driver responds.
+- In `PENDING_REVIEW` this rejects the request after Driver acceptance.
+- The Driver is notified either way; a new invitation can be sent later.
+
 ### PATCH `/operator/associations/:id/suspend`
 
 Body: `{ "reason": "Contract review" }` (required). Only `ACTIVE` → `SUSPENDED`. The Driver is
@@ -427,8 +431,8 @@ Body: `{ "reason": "Compliance decision" }` (required). Allowed from `ACTIVE`, `
 
 | Status | Driver can act | Operator can act | Meaning |
 |---|---|---|---|
-| `INVITED` | Accept / reject | View | Invitation created; notification not yet stored (transient). |
-| `PENDING_ACCEPTANCE` | Accept / reject | View, update contract | Waiting for Driver consent. |
+| `INVITED` | Accept / reject | View, cancel | Invitation created; notification not yet stored (transient). |
+| `PENDING_ACCEPTANCE` | Accept / reject | View, update contract, cancel | Waiting for Driver consent. |
 | `PENDING_REVIEW` | View | Confirm / reject / update contract | Waiting for Operator review (or Driver acceptance of an approved request). |
 | `ACTIVE` | Request termination | Suspend / request termination | Operational. |
 | `SUSPENDED` | Request termination | Reinstate / request termination | Temporarily disabled. |

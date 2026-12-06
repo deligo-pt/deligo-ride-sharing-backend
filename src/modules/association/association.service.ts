@@ -785,12 +785,17 @@ const rejectAssociation = async (
   const ctx = await AssociationAccess.getOperatorContext(actor);
   AssociationAccess.requirePermission(ctx, 'ASSOCIATION_REVIEW');
 
-  const row = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const current = await findForOperator(ctx, id, tx);
-    if (current.status !== 'PENDING_REVIEW') throw invalidState(current.status, 'reject');
+    // Before the Driver responds, the Operator can withdraw the invitation. After acceptance it
+    // is a review decision (reject the pending association).
+    const cancellable = current.status === 'INVITED' || current.status === 'PENDING_ACCEPTANCE';
+    if (!cancellable && current.status !== 'PENDING_REVIEW') {
+      throw invalidState(current.status, 'reject');
+    }
 
     const updated = await tx.driverOperatorAssociation.updateMany({
-      where: { id: current.id, status: 'PENDING_REVIEW' },
+      where: { id: current.id, status: current.status },
       data: {
         status: 'REJECTED',
         rejectedAt: new Date(),
@@ -801,19 +806,27 @@ const rejectAssociation = async (
 
     await addHistory(tx, current.id, actorFrom(actor), {
       action: 'REJECTED',
-      fromStatus: 'PENDING_REVIEW',
+      fromStatus: current.status,
       toStatus: 'REJECTED',
       reason: input.reason,
     });
 
-    return current;
+    return { row: current, cancelledInvitation: cancellable };
   });
 
-  notifyDriver(
-    row,
-    'Driver association rejected',
-    `${operatorName(row.tvdeOperator)} rejected the association request. Reason: ${input.reason}.`,
-  );
+  if (result.cancelledInvitation) {
+    notifyDriver(
+      result.row,
+      'Driver association invitation cancelled',
+      `${operatorName(result.row.tvdeOperator)} cancelled the association invitation. Reason: ${input.reason}.`,
+    );
+  } else {
+    notifyDriver(
+      result.row,
+      'Driver association rejected',
+      `${operatorName(result.row.tvdeOperator)} rejected the association request. Reason: ${input.reason}.`,
+    );
+  }
 
   return detailById(id);
 };
