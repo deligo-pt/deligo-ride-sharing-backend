@@ -133,7 +133,7 @@ These are separate entities with separate lifecycles (`prisma/schema/tvde.prisma
 | `TvdeOperator`              | The business. Linked one-to-one to its `TVDE_OPERATOR` user. Documents are versioned per type in `TvdeOperatorDocument`.                                   |
 | `OperatorMember`            | A Fleet Manager's membership of an Operator (`PENDING`, `ACTIVE`, `SUSPENDED`, `REMOVED`). An Operator has many; a user has one live membership at a time. |
 | `Vehicle`                   | Owned by an Operator (an Operator has many). Independent of any driver.                                                                                    |
-| `DriverOperatorAssociation` | Driver ↔ Operator: request, driver consent, operator approval, `ACTIVE`, `SUSPENDED`, `TERMINATED`, history kept. A driver has one live association.       |
+| `DriverOperatorAssociation` | Driver ↔ Operator: invitation/request, contract, driver consent, operator approval, `ACTIVE`, `SUSPENDED`, `TERMINATION_REQUESTED`, `TERMINATED`, plus full history. One live association per Driver. API: `/operator/associations`, `/drivers/me/associations`, `/associations` (admins); see `Documents/Part-6/`. |
 | `DriverVehicleAssignment`   | Driver ↔ Vehicle with history. One `ACTIVE` vehicle per driver and one `ACTIVE` driver per vehicle, enforced by the database.                              |
 
 Roles alone are not enough for operator-scoped routes: `requireActiveFleetMember` and `requireApprovedOperator` (`src/middlewares/operator.ts`) also check membership and Operator status.

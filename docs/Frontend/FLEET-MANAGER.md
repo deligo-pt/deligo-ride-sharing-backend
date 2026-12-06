@@ -21,7 +21,8 @@ This guide shows what the Fleet Manager panel can do and which module page docum
 | Notifications | Inbox and push token | Notifications |
 | Support | Tickets and emergency contacts | Support, Safety and SOS |
 | Uploads | Upload files | File Upload |
-| Drivers, vehicles, assignments | Not available | Fleet Management |
+| Drivers and associations | Available with the Operator's granted permissions (list Drivers, invite, review, suspend, reinstate, terminate) | Fleet Management |
+| Vehicles and assignments | Not available | Fleet Management |
 
 ## Status Transitions
 

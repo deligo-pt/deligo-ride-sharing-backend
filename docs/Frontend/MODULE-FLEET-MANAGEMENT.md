@@ -1,4 +1,4 @@
-# Fleet Management
+# Fleet Management — Driver–Operator Associations
 
 ## Navigation
 
@@ -8,99 +8,193 @@
 - Data Model
 - Membership and Sign-in
 - Permission Boundaries
-- APIs a Fleet Manager Can Use Today
-- Planned Capabilities Without an API
-- Related Modules and Frontend Implementation Notes
+- APIs
+- Association Workflow Summary
+- Eligibility and Operational Validity
+- Known Limitations
+- Related Modules
 
-Related Documentation: Operator Onboarding, Driver and KYC, Vehicle Management, Authentication and Roles, Fleet Manager Panel Guide, Common Workflows.
+Related Documentation: Driver and KYC, Vehicle Management, Operator Onboarding, Authentication and Roles, Common Workflows, and the full Part 6 package in [`Documents/Part-6`](../../Documents/Part-6/README.md).
 
 ## Module Purpose
 
-Fleet Management is the part of the platform where an approved TVDE Operator organises its people and cars: Fleet Managers who work for the Operator, Drivers associated with the Operator, and the vehicles assigned to those Drivers.
+Fleet Management is where an approved TVDE Operator organises its people: Fleet Managers who work
+for the Operator, Drivers associated with the Operator, and the vehicles assigned to those Drivers.
+
+Part 6 adds the missing **Driver–Operator association** API. A Driver must have a live association
+with an approved, licensed Operator before dispatch eligibility can pass.
 
 ## Current Status of the API
 
-**There is no Fleet Management business API today.** No route lets anyone create or change a Fleet Manager membership, a Driver-Operator association or a Driver-vehicle assignment, and no route lists an Operator's drivers or vehicles. The data model and some helpers exist in the backend, but no route uses them. This page documents what is real so that screens are not designed against endpoints that do not exist.
-
 | Capability | Status |
 |---|---|
-| Fleet Manager sign-in, refresh, logout, sessions, password recovery | Available (see Authentication and Roles) |
+| Fleet Manager sign-in, refresh, logout, sessions, password recovery | Available |
 | Shared APIs (profile, notifications, support, uploads) | Available |
-| Invite or create a Fleet Manager | Not available. No route creates a Fleet Manager account. `POST /auth/fleet-manager/signup` is deprecated and creates an **Operator** account. |
-| Create, suspend or remove a membership | Not available. Memberships can exist only as database records (for example from data migration or manual setup). |
-| Associate a Driver with an Operator | Not available. The association exists only as a database record (the development seed data creates some). |
-| List an Operator's drivers or vehicles | Not available |
-| Assign or unassign a vehicle for a Driver | Not available as a separate action. A vehicle is assigned automatically when a Driver registers it (see Vehicle Management). |
+| Invite/create a Fleet Manager account or membership | **Not available.** Memberships still require a database/migration step. |
+| Suspend/remove a Fleet Manager membership | **Not available.** |
+| Grant/revoke Fleet Manager association permissions | **Available** (owner-only `PATCH /operator/members/:id/permissions`) |
+| Invite a Driver / manage the association lifecycle | **Available** (Part 6) |
+| Driver-initiated association request | **Available behind `ALLOW_DRIVER_INITIATED_ASSOCIATION`** (off by default) |
+| List an Operator's Drivers | **Available** (`GET /operator/drivers`, permission-gated) |
+| List an Operator's associations | **Available** (`GET /operator/associations`) |
+| List an Operator's vehicles | Still not available as an Operator-scoped API |
+| Assign/unassign a vehicle to a Driver | Still not available as a separate action. A Driver's own registration creates the assignment automatically. |
 | Operator-scoped rides, finance or analytics | Not available |
 
-Needs backend confirmation: when these APIs are planned.
+Full request/response reference: [`Documents/Part-6/03-API-ENDPOINTS.md`](../../Documents/Part-6/03-API-ENDPOINTS.md).
+Workflows: [`Documents/Part-6/04-WORKFLOWS.md`](../../Documents/Part-6/04-WORKFLOWS.md).
 
 ## Panels That Use This Module
 
 | Panel | What it can do today |
 |---|---|
-| Fleet Manager Panel | Sign in (with an active membership), use the shared APIs. Nothing else. |
-| TVDE Operator Panel | Nothing here today. The Operator cannot invite managers or drivers through the API. |
-| Driver Panel | Is affected by its association and assignment: they decide whether the Driver passes the eligibility check (see Driver and KYC). |
-| Admin Panel and Super Admin Panel | No Fleet-specific API. Admins see the data only indirectly (for example the vehicle list and the Driver list). |
+| TVDE Operator Panel | Invite Drivers, review/confirm/reject, suspend/reinstate, request/confirm termination, manage Fleet Manager permissions, renew the IMT licence. |
+| Fleet Manager Panel | The same association actions, limited to the permissions the Operator granted, only for its own Operator. |
+| Driver Panel | See invitations, accept/reject, request termination, confirm/decline an Operator termination request. |
+| Admin Panel | List/inspect any association and force-suspend or force-terminate. Admins **cannot** approve or confirm. |
 
 ## Data Model
 
 | Record | Statuses | Meaning |
 |---|---|---|
-| Operator member | `PENDING`, `ACTIVE`, `SUSPENDED`, `REMOVED` | Links a Fleet Manager account to an Operator. Only `ACTIVE` gives access. |
-| Driver-Operator association | `PENDING`, `ACTIVE`, `SUSPENDED`, `REJECTED`, `TERMINATED` | Links a Driver to an Operator. An `ACTIVE` association is needed for dispatch when the backend requires an approved Operator (see Dispatch policy flags in Driver and KYC). |
-| Driver-vehicle assignment | `PENDING`, `ACTIVE`, `TERMINATED` | Links a Driver to a vehicle. A Driver and a vehicle can each have only one `ACTIVE` assignment. |
+| Operator member | `PENDING`, `ACTIVE`, `SUSPENDED`, `REMOVED` | Links a Fleet Manager to an Operator. Only `ACTIVE` gives access; `permissions` is the granted action list. |
+| Driver–Operator association | `INVITED`, `PENDING_ACCEPTANCE`, `PENDING_REVIEW`, `ACTIVE`, `SUSPENDED`, `TERMINATION_REQUESTED`, `REJECTED`, `TERMINATED` (+ legacy `PENDING`) | Contractual relationship between one Driver and one Operator. One live association per Driver. |
+| Driver–vehicle assignment | `PENDING`, `ACTIVE`, `TERMINATED` | Separate from the association. One active vehicle per Driver and per vehicle. |
+| Association history | — | Append-only audit of every action, actor, status change and reason. |
+
+The full schema is in [`Documents/Part-6/01-DATABASE-SCHEMA.md`](../../Documents/Part-6/01-DATABASE-SCHEMA.md).
 
 ## Membership and Sign-in
 
-- A Fleet Manager signs in with `X-Auth-Portal: operator`, the same portal as the Operator, and uses the cookie `rt_operator`.
-- Sign-in and token refresh succeed only while the account has an `ACTIVE` membership. Without a membership, or with a `PENDING`, `SUSPENDED` or `REMOVED` one, sign-in answers `403 FORBIDDEN` with the message "This account is not authorized to sign in to this app." This is the same answer as for any other account that may not use the app, so the UI cannot and should not say which case applies.
-- A wrong password still answers `401`. A refresh after the membership ended answers `401` ("Your access has changed. Please sign in again.").
-- The membership is checked at sign-in and refresh only, not on every request. An access token that is already issued keeps working until it expires (15 minutes) unless the sessions are revoked.
+- A Fleet Manager signs in with `X-Auth-Portal: operator` (same portal as the Operator) or the
+  legacy `/auth/fleet-manager/login`. The refresh cookie is `rt_operator`.
+- Sign-in/refresh requires an `ACTIVE` membership under an Operator.
+- The membership is checked at sign-in and refresh; an access token already issued stays valid
+  until it expires unless sessions are revoked.
+- The local seed creates `fleet.manager@deligo.test` with an `ACTIVE` membership of the approved
+  dev Operator and all association permissions.
 
 ## Permission Boundaries
 
 | Request | Result for a Fleet Manager |
 |---|---|
-| `GET /api/v1/operator/onboarding/status` and the other onboarding calls | `403 FORBIDDEN`. Onboarding is for the Operator owner (`TVDE_OPERATOR`) only. |
-| `GET /api/v1/users` and other Admin APIs | `403 FORBIDDEN`. |
-| `GET /api/v1/profile/me` | `200`, with `role: "FLEET_MANAGER"` and `profile: null`. |
-| `PATCH /api/v1/profile/me` | `400 PROFILE_UPDATE_FAILED`. Profile editing is not supported for this role. |
+| Operator onboarding routes | `403`. Onboarding is for the `TVDE_OPERATOR` owner. |
+| `GET /operator/drivers`, `GET /operator/associations` | Allowed with `DRIVER_VIEW`. |
+| Invite Driver, update contract | `DRIVER_INVITE` (contract also accepts `ASSOCIATION_REVIEW`). |
+| Confirm/reject | `ASSOCIATION_REVIEW`. |
+| Suspend/reinstate | `ASSOCIATION_SUSPEND` / `ASSOCIATION_REINSTATE`. |
+| Termination request / confirm | `ASSOCIATION_TERMINATE` / `ASSOCIATION_TERMINATION_CONFIRM`. |
+| Member list or permission changes | `403`; owner only. |
+| Admin APIs | `403`. |
 
-## APIs a Fleet Manager Can Use Today
+All Operator routes are scoped to the actor's Operator. Another Operator's association id answers
+`404`.
 
-All of these are documented in other pages.
+## APIs
 
-| Area | APIs | Page |
-|---|---|---|
-| Sign-in and sessions | Login, forgot and reset password, refresh, logout, logout all, list and revoke sessions, change password | Authentication and Roles |
-| Profile | Get my profile, save my push token | User and Profile, Notifications |
-| Notifications | List, mark one, mark all as read | Notifications |
-| Support | Create and list tickets, add a message, emergency contacts | Support, Safety and SOS |
-| Reviews | Reviews about me | Reviews and Ratings |
-| Files | Upload a single file, upload several files | File Upload |
+### Driver
 
-## Planned Capabilities Without an API
+| Method | Endpoint |
+|---|---|
+| GET | `/api/v1/drivers/me/available-operators` |
+| GET | `/api/v1/drivers/me/associations` |
+| GET | `/api/v1/drivers/me/associations/:id` |
+| POST | `/api/v1/drivers/me/associations` (feature flag) |
+| PATCH | `/api/v1/drivers/me/associations/:id/accept` |
+| PATCH | `/api/v1/drivers/me/associations/:id/reject` |
+| PATCH | `/api/v1/drivers/me/associations/:id/termination-request` |
+| PATCH | `/api/v1/drivers/me/associations/:id/termination-confirm` |
+| PATCH | `/api/v1/drivers/me/associations/:id/termination-decline` |
 
-The backend schema and helpers suggest the following features, but **none can be built until the endpoints exist**. Do not design screens that depend on them without confirming with the backend team.
+### Operator / Fleet Manager
 
-- Operator invites or removes a Fleet Manager.
-- Operator or Fleet Manager lists drivers and vehicles of the Operator.
-- Operator or Fleet Manager approves a Driver association and assigns vehicles.
-- Operator-scoped rides, earnings and reports.
+| Method | Endpoint |
+|---|---|
+| GET | `/api/v1/operator/drivers` |
+| GET | `/api/v1/operator/associations` |
+| GET | `/api/v1/operator/associations/:id` |
+| POST | `/api/v1/operator/associations` |
+| PATCH | `/api/v1/operator/associations/:id/contract` |
+| PATCH | `/api/v1/operator/associations/:id/confirm` |
+| PATCH | `/api/v1/operator/associations/:id/reject` |
+| PATCH | `/api/v1/operator/associations/:id/suspend` |
+| PATCH | `/api/v1/operator/associations/:id/reinstate` |
+| PATCH | `/api/v1/operator/associations/:id/termination-request` |
+| PATCH | `/api/v1/operator/associations/:id/termination-confirm` |
+| PATCH | `/api/v1/operator/associations/:id/termination-decline` |
+| GET | `/api/v1/operator/members` (owner only) |
+| PATCH | `/api/v1/operator/members/:memberId/permissions` (owner only) |
 
-The helper functions that would enforce "who may act for which Operator" and the two guard middlewares for approved Operators and active Fleet Managers are not used by any route today (Needs backend confirmation).
+### Admin
+
+| Method | Endpoint |
+|---|---|
+| GET | `/api/v1/associations` |
+| GET | `/api/v1/associations/:id` |
+| PATCH | `/api/v1/associations/:id/suspend` |
+| PATCH | `/api/v1/associations/:id/terminate` |
+
+## Association Workflow Summary
+
+```text
+Operator/FM invite
+      INVITED -> PENDING_ACCEPTANCE
+                     | Driver accepts (consent)
+                     v
+                PENDING_REVIEW
+                     | Operator confirms
+                     v
+                  ACTIVE
+                 /      \
+          suspend        termination request
+             v                    v
+         SUSPENDED        TERMINATION_REQUESTED
+             |                    |
+       reinstate          counterparty confirms
+             v                    v
+          ACTIVE             TERMINATED
+```
+
+Driver-initiated (flag on): `PENDING_REVIEW` → Operator approves → `PENDING_ACCEPTANCE` → Driver
+accepts → `ACTIVE`.
+
+- The Driver must explicitly consent before activation.
+- A signed contract (type, reference, start date, document, `SIGNED`) is required before activation
+  when `ASSOCIATION_REQUIRE_CONTRACT_ON_ACTIVATION=true` (default).
+- Changing the contract after consent resets consent and asks the Driver to accept again.
+- Termination does not delete the Driver account/profile, the association history or the vehicle
+  assignment.
+- Full details and edge cases: [`Documents/Part-6/04-WORKFLOWS.md`](../../Documents/Part-6/04-WORKFLOWS.md),
+  [`05-ROLES-AND-PERMISSIONS.md`](../../Documents/Part-6/05-ROLES-AND-PERMISSIONS.md),
+  [`06-ERRORS.md`](../../Documents/Part-6/06-ERRORS.md).
+
+## Eligibility and Operational Validity
+
+A live association (`ACTIVE`, or `TERMINATION_REQUESTED` while pending) is necessary but not
+sufficient: KYC, documents, vehicle approval, vehicle documents and the assignment must also pass.
+
+- `SUSPENDED` → `OPERATOR_ASSOCIATION_SUSPENDED`
+- Open invitation/request → `OPERATOR_ASSOCIATION_PENDING`
+- Closed latest → `OPERATOR_ASSOCIATION_REJECTED` / `OPERATOR_ASSOCIATION_TERMINATED`
+- No record → `OPERATOR_ASSOCIATION_MISSING`
+- `TERMINATION_REQUESTED` stays eligible and appears in `warnings`.
+
+`operatorOperational` in association responses is `false` when the Operator is not approved, has no
+IMT licence number, or its licence is expired/missing. The stored association status is not changed
+automatically; dispatch eligibility blocks with `OPERATOR_SUSPENDED`, `OPERATOR_NOT_APPROVED`,
+`OPERATOR_LICENCE_MISSING`, `OPERATOR_LICENCE_EXPIRED` or `OPERATOR_LICENCE_EXPIRY_MISSING`.
+
+## Known Limitations
+
+- No API creates/suspends/removes Fleet Manager **memberships**; only permissions can be managed.
+- No multiple simultaneous live associations (one per Driver, enforced by the database).
+- Driver-initiated requests are disabled by default.
+- No Operator-scoped vehicle list/assignment API.
+- Operator suspension/licence expiry is enforced at runtime; associations are not mass-updated.
 
 ## Related Modules
 
-- Operator Onboarding: the Operator that a Fleet Manager would work for.
-- Driver and KYC: eligibility depends on the association and the assignment.
-- Vehicle Management: a vehicle registered by a Driver with an active association is attached to that Operator, and the Operator must be approved.
-- Authentication and Roles: the portal, the membership check and sessions.
-
-## Frontend Implementation Notes
-
-- Show a neutral "Your account cannot use this app. Contact your Operator." message on a sign-in `403`.
-- After sign-in, load the profile (`role: "FLEET_MANAGER"`, `profile: null`) and build only the shared screens (notifications, support, files).
-- Handle `401` after a membership is suspended or removed: the refresh fails, so send the user to sign-in.
+- Operator Onboarding: licence dates and approval.
+- Driver and KYC: eligibility and documents.
+- Vehicle Management: the Driver's vehicle and assignment.
+- Authentication and Roles: portal, membership and sessions.

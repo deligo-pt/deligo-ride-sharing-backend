@@ -974,8 +974,9 @@ The legacy responses use the old profile shape (a flat `profile` object with the
 
 ## What Happens After Approval
 
-- The Operator can be named by Driver associations and vehicle assignments. No API creates them today (see Fleet Management).
-- A Driver's vehicle is created as "Operator managed" only when that Driver has an active association with an approved Operator (see Vehicle Management).
+- The Operator can be named by Driver associations and vehicle assignments. Driver associations are created through the Part 6 API (Operator/Fleet Manager invite → Driver accepts → Operator confirms); vehicle assignment APIs are still missing.
+- A Driver's vehicle is created as "Operator managed" only when that Driver has a live association with an approved Operator (see Vehicle Management).
+- The IMT licence dates captured here are what association activation validates. They can be renewed after approval with `PATCH /operator/licence`.
 
 ## Related Modules
 

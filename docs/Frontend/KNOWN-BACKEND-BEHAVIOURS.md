@@ -75,7 +75,7 @@ Behaviours of the current backend that a client could easily get wrong. This pag
 | `GET /drivers/me/eligibility` is not read-only: it records eligibility history and switches a no-longer-qualified Driver offline. | Driver and KYC |
 | A Driver can be reviewed through two Admin paths (user review and document review). They lead to the same states but use different ids (user id, document set id, driver profile id). | Driver and KYC |
 | Each Operator onboarding step replaces its whole data: an optional field that is left out is cleared. | Operator Onboarding |
-| No API creates Fleet Manager memberships, Driver-Operator associations or Driver-vehicle assignments (apart from the automatic assignment when a Driver registers a vehicle). | Fleet Management |
+| No API creates or removes Fleet Manager **memberships**, and no API assigns/unassigns a Driver-vehicle assignment separately (the assignment is created automatically when a Driver registers a vehicle). Driver–Operator **associations** now have a full API (Part 6); only the Owner can grant Fleet Manager association permissions. | Fleet Management |
 | An SOS alert with a `rideId` moves the ride to `EMERGENCY` but sends no `ride_status_updated` event. | Safety and SOS, Real-time Communication (Socket.IO) |
 | Admins cannot read the messages of a support ticket. A ticket's `rideId` is not checked against the creator's rides. | Support |
 | Socket rooms are not restored after a reconnect, events are not replayed, and `driver_location_update` does not update the Driver search index. | Real-time Communication (Socket.IO) |

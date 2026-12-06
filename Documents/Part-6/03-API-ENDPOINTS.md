@@ -448,3 +448,27 @@ Lists accept `page` (≥ 1) and `limit` (1–100). `meta`:
 ```json
 { "page": 1, "limit": 20, "total": 42, "totalPage": 3 }
 ```
+
+---
+
+## 7. Supporting endpoint — IMT licence dates
+
+`PATCH /operator/licence` — `TVDE_OPERATOR` only. This is the onboarding/renewal endpoint that makes
+association activation possible after approval.
+
+```json
+{
+  "licenceIssuedAt": "2025-01-01T00:00:00Z",
+  "licenceExpiresAt": "2027-12-31T00:00:00Z"
+}
+```
+
+- `licenceExpiresAt` required, future, and after `licenceIssuedAt`.
+- `licenceIssuedAt` optional; omitted keeps the stored value; cannot be in the future.
+- Requires an existing `imtLicenceNumber`.
+- `200` returns the flat `TvdeOperator` row.
+- Errors: `400` (no licence number / bad ordering), `404` (no Operator profile), `422` validation.
+- Full details: `docs/Frontend/Registration & Approval/MODULE-OPERATOR-ONBOARDING.md`.
+
+Field-level rules are in [08 — Validation Rules](./08-VALIDATION.md). The Postman requests are in
+[09 — Postman Collection](./09-POSTMAN.md).

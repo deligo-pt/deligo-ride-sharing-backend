@@ -617,7 +617,7 @@ Related Documentation: API Error Handling.
 ## Related Modules
 
 - Driver and KYC: eligibility needs an approved vehicle.
-- Fleet Management: Operator-owned vehicles and assignments (no API yet).
+- Fleet Management: Driver–Operator associations (Part 6); Operator-owned vehicle listing and assignment APIs are still missing.
 - File Upload: documents and photos.
 - Ride Management: the vehicle type decides which rides a Driver can accept.
 

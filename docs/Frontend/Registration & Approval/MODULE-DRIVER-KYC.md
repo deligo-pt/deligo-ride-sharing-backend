@@ -1429,7 +1429,7 @@ A new Driver can go online only after all of these are true:
 
 - Vehicle Management: the vehicle and its approval.
 - Operator Onboarding: the Operator side of the same review queue.
-- Fleet Management: Driver-Operator associations and assignments (not available in the API).
+- Fleet Management: Driver–Operator associations (available in the Part 6 API); vehicle assignments are still not a separate API.
 - File Upload: KYC document files (folder `kyc-documents`).
 - Notifications: review results.
 - Ride Management: eligibility is re-checked when a ride is accepted.
