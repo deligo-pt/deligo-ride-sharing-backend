@@ -21,6 +21,16 @@ router.patch(
   OperatorController.updateBusinessDetails,
 );
 
+// IMT licence dates can be recorded or renewed even after the onboarding profile is locked, so an
+// approved Operator can always satisfy the association-activation requirement.
+router.patch(
+  '/licence',
+  authenticate,
+  authorize('TVDE_OPERATOR'),
+  validateRequest(OperatorValidation.licenceDates),
+  OperatorController.updateLicenceDates,
+);
+
 router.patch(
   '/onboarding/location',
   authenticate,

@@ -3,6 +3,7 @@ import {
   BankDetailsInput,
   BusinessDetailsInput,
   DocumentsInput,
+  LicenceDatesInput,
   LocationDetailsInput,
   SubmitOnboardingInput,
 } from './operator.validation';
@@ -28,6 +29,24 @@ const updateBusinessDetails = catchAsync(async (req, res) => {
     statusCode: 200,
     success: true,
     message: 'Business details updated successfully',
+    data: result,
+  });
+});
+
+/**
+ * PATCH /api/v1/operator/licence
+ * Records or renews the IMT licence dates. Available before and after approval, because an
+ * approved Operator cannot edit the locked onboarding profile.
+ */
+const updateLicenceDates = catchAsync(async (req, res) => {
+  const result = await OperatorService.updateLicenceDates(
+    req.user!.id,
+    req.body as LicenceDatesInput,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'IMT licence dates updated successfully',
     data: result,
   });
 });
@@ -88,6 +107,7 @@ const submitOnboarding = catchAsync(async (req, res) => {
 export const OperatorController = {
   getOnboardingStatus,
   updateBusinessDetails,
+  updateLicenceDates,
   updateLocationDetails,
   updateBankDetails,
   updateDocuments,

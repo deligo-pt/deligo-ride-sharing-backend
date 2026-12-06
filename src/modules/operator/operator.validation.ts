@@ -1,16 +1,72 @@
 import { z } from 'zod';
 import { storedFileUrlSchema } from '../upload/upload.validation';
 
-const businessDetailsSchema = z.object({
-  tradingName: z.string().trim().min(1, 'Trading name is required'),
-  legalCompanyName: z.string().trim().optional(),
-  imtLicenceNumber: z.string().trim().min(1, 'IMT licence number is required'),
-  nif: z.string().trim().min(1, 'NIF is required'),
-  contactEmail: z.string().trim().email('Invalid contact email').optional().or(z.literal('')),
-  contactPhone: z.string().trim().optional(),
-});
+const isoDate = (field: string): z.ZodString =>
+  z
+    .string()
+    .datetime({ message: `${field} must be a valid ISO 8601 date (e.g. 2030-12-31T00:00:00Z)` });
+
+/**
+ * IMT licence validity. It is captured in onboarding and must be renewed through
+ * PATCH /operator/licence, which stays available after approval.
+ */
+const addLicenceDateIssues = (
+  data: { licenceIssuedAt?: string; licenceExpiresAt?: string },
+  ctx: z.RefinementCtx,
+): void => {
+  const now = Date.now();
+
+  const issuedAt = data.licenceIssuedAt ? new Date(data.licenceIssuedAt).getTime() : null;
+  if (issuedAt !== null && issuedAt > now) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['licenceIssuedAt'],
+      message: 'licenceIssuedAt cannot be in the future',
+    });
+  }
+
+  if (data.licenceExpiresAt) {
+    const expiresAt = new Date(data.licenceExpiresAt).getTime();
+    if (expiresAt <= now) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['licenceExpiresAt'],
+        message: 'licenceExpiresAt must be in the future',
+      });
+    }
+    if (issuedAt !== null && expiresAt <= issuedAt) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['licenceExpiresAt'],
+        message: 'licenceExpiresAt must be after licenceIssuedAt',
+      });
+    }
+  }
+};
+
+const businessDetailsSchema = z
+  .object({
+    tradingName: z.string().trim().min(1, 'Trading name is required'),
+    legalCompanyName: z.string().trim().optional(),
+    imtLicenceNumber: z.string().trim().min(1, 'IMT licence number is required'),
+    nif: z.string().trim().min(1, 'NIF is required'),
+    contactEmail: z.string().trim().email('Invalid contact email').optional().or(z.literal('')),
+    contactPhone: z.string().trim().optional(),
+    licenceIssuedAt: isoDate('licenceIssuedAt').optional(),
+    licenceExpiresAt: isoDate('licenceExpiresAt').optional(),
+  })
+  .superRefine(addLicenceDateIssues);
 
 export type BusinessDetailsInput = z.infer<typeof businessDetailsSchema>;
+
+const licenceDatesSchema = z
+  .object({
+    licenceIssuedAt: isoDate('licenceIssuedAt').optional(),
+    licenceExpiresAt: isoDate('licenceExpiresAt'),
+  })
+  .superRefine(addLicenceDateIssues);
+
+export type LicenceDatesInput = z.infer<typeof licenceDatesSchema>;
 
 const locationDetailsSchema = z.object({
   latitude: z
@@ -90,6 +146,7 @@ export type SubmitOnboardingInput = z.infer<typeof submitOnboardingSchema>;
 
 export const OperatorValidation = {
   businessDetails: { body: businessDetailsSchema },
+  licenceDates: { body: licenceDatesSchema },
   locationDetails: { body: locationDetailsSchema },
   bankDetails: { body: bankDetailsSchema },
   documents: { body: documentsSchema },
