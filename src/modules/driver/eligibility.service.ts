@@ -14,6 +14,11 @@ import { ACTIVE_DRIVER_RIDE_STATUSES } from '../ride/ride.constant';
  *
  * Eligibility only governs NEW dispatch. A ride that is already running is never touched by it:
  * revoking eligibility stops further offers, it does not cancel the current ride.
+ *
+ * Driver–Operator associations: the Driver needs a live association (ACTIVE, or
+ * TERMINATION_REQUESTED while the termination is pending) with an APPROVED Operator that has a
+ * licence number and a valid licence. SUSPENDED associations and open/rejected/terminated ones are
+ * not dispatchable. A pending termination request is reported as a warning, not a blocker.
  */
 
 type Db = TransactionClient;
@@ -62,11 +67,19 @@ const REASONS = {
   },
   OPERATOR_ASSOCIATION_PENDING: {
     scope: 'OPERATOR',
-    message: 'Driver association with an Operator is not yet approved',
+    message: 'Driver association with an Operator is not active yet',
+  },
+  OPERATOR_ASSOCIATION_REJECTED: {
+    scope: 'OPERATOR',
+    message: 'The latest Driver association request was rejected',
   },
   OPERATOR_ASSOCIATION_SUSPENDED: {
     scope: 'OPERATOR',
     message: 'Driver association with the Operator is suspended',
+  },
+  OPERATOR_ASSOCIATION_TERMINATION_REQUESTED: {
+    scope: 'OPERATOR',
+    message: 'A termination request is pending for the Driver association',
   },
   OPERATOR_ASSOCIATION_TERMINATED: {
     scope: 'OPERATOR',
@@ -74,6 +87,10 @@ const REASONS = {
   },
   OPERATOR_NOT_APPROVED: { scope: 'OPERATOR', message: 'Operator is not approved' },
   OPERATOR_SUSPENDED: { scope: 'OPERATOR', message: 'Operator is suspended' },
+  OPERATOR_LICENCE_MISSING: {
+    scope: 'OPERATOR',
+    message: 'Operator has no IMT TVDE licence number on file',
+  },
   OPERATOR_LICENCE_EXPIRED: { scope: 'OPERATOR', message: 'Operator licence has expired' },
   OPERATOR_LICENCE_EXPIRY_MISSING: {
     scope: 'OPERATOR',
@@ -220,14 +237,16 @@ const snapshotSelect = {
           taxIdExpiresAt: true,
         },
       },
+      // Every status is read so the verdict can distinguish an open invitation/request, a live
+      // association and a closed one. The partial unique indexes keep the live set at one row.
       operatorAssociations: {
-        where: { status: { in: ['ACTIVE', 'SUSPENDED', 'PENDING', 'TERMINATED'] } },
         orderBy: { updatedAt: 'desc' },
-        take: 10,
         select: {
           status: true,
           tvdeOperatorId: true,
-          tvdeOperator: { select: { status: true, licenceExpiresAt: true } },
+          tvdeOperator: {
+            select: { status: true, imtLicenceNumber: true, licenceExpiresAt: true },
+          },
         },
       },
       vehicleAssignments: {
@@ -393,15 +412,35 @@ const evaluateOperator = (
   now: Date,
 ): string | null => {
   const { reasons } = findings;
-  const live = associations.find((a) => a.status === 'ACTIVE' || a.status === 'SUSPENDED');
+  const live = associations.find(
+    (a) =>
+      a.status === 'ACTIVE' ||
+      a.status === 'SUSPENDED' ||
+      a.status === 'TERMINATION_REQUESTED',
+  );
 
   if (!live) {
-    if (associations.some((a) => a.status === 'PENDING')) {
+    const open = associations.some(
+      (a) =>
+        a.status === 'PENDING' ||
+        a.status === 'INVITED' ||
+        a.status === 'PENDING_ACCEPTANCE' ||
+        a.status === 'PENDING_REVIEW',
+    );
+
+    if (open) {
       reasons.push(reason('OPERATOR_ASSOCIATION_PENDING'));
-    } else if (associations.some((a) => a.status === 'TERMINATED')) {
-      reasons.push(reason('OPERATOR_ASSOCIATION_TERMINATED'));
     } else {
-      reasons.push(reason('OPERATOR_ASSOCIATION_MISSING'));
+      const latestClosed = associations.find(
+        (a) => a.status === 'REJECTED' || a.status === 'TERMINATED',
+      );
+      if (latestClosed?.status === 'REJECTED') {
+        reasons.push(reason('OPERATOR_ASSOCIATION_REJECTED'));
+      } else if (latestClosed) {
+        reasons.push(reason('OPERATOR_ASSOCIATION_TERMINATED'));
+      } else {
+        reasons.push(reason('OPERATOR_ASSOCIATION_MISSING'));
+      }
     }
     return null;
   }
@@ -411,10 +450,18 @@ const evaluateOperator = (
     return live.tvdeOperatorId;
   }
 
+  // A requested termination is not final: the association remains operational until the other
+  // party (or an administrator) confirms it. The UI is told about it as a warning, not a blocker.
+  if (live.status === 'TERMINATION_REQUESTED') {
+    findings.warnings.push(reason('OPERATOR_ASSOCIATION_TERMINATION_REQUESTED'));
+  }
+
   switch (live.tvdeOperator.status) {
     case 'APPROVED': {
-      const { licenceExpiresAt } = live.tvdeOperator;
-      if (licenceExpiresAt === null) {
+      const { imtLicenceNumber, licenceExpiresAt } = live.tvdeOperator;
+      if (!imtLicenceNumber) {
+        reasons.push(reason('OPERATOR_LICENCE_MISSING'));
+      } else if (licenceExpiresAt === null) {
         gap(findings, policy.requireOperatorLicenceExpiry, 'OPERATOR_LICENCE_EXPIRY_MISSING');
       } else if (isExpired(licenceExpiresAt, now)) {
         reasons.push(reason('OPERATOR_LICENCE_EXPIRED'));

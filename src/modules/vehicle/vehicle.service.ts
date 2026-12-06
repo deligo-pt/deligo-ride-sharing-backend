@@ -120,8 +120,13 @@ const createVehicle = async (userId: string, payload: CreateVehicleInput) => {
 
   await assertPlateIsFree(payload.licensePlate);
 
+  // TERMINATION_REQUESTED is still operational until the other party confirms, so a vehicle
+  // registered during that window belongs to the same Operator.
   const association = await prisma.driverOperatorAssociation.findFirst({
-    where: { driverProfileId: driverProfile.id, status: 'ACTIVE' },
+    where: {
+      driverProfileId: driverProfile.id,
+      status: { in: ['ACTIVE', 'TERMINATION_REQUESTED'] },
+    },
     select: { tvdeOperatorId: true },
   });
 
