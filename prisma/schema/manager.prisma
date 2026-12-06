@@ -5,6 +5,19 @@ enum OperatorMemberStatus {
   REMOVED
 }
 
+/// What a Fleet Manager may do for their Operator. The Operator owner implicitly holds every
+/// permission; a Fleet Manager holds only what the owner has granted. An empty list is the safe
+/// default (view nothing, act on nothing).
+enum FleetManagerPermission {
+  DRIVER_VIEW
+  DRIVER_INVITE
+  ASSOCIATION_REVIEW
+  ASSOCIATION_SUSPEND
+  ASSOCIATION_REINSTATE
+  ASSOCIATION_TERMINATE
+  ASSOCIATION_TERMINATION_CONFIRM
+}
+
 /// A Fleet Manager's membership of an Operator. An Operator can have many members. A User can
 /// have many rows over time (history is kept), but only one that is not REMOVED, which is enforced
 /// by a partial unique index in the migration, which Prisma cannot express.
@@ -19,6 +32,8 @@ model OperatorMember {
 
   status         OperatorMemberStatus  @default(PENDING)
   previousStatus OperatorMemberStatus?
+  /// Actions this member may perform for the Operator. Granted and revoked by the owner.
+  permissions FleetManagerPermission[] @default([])
 
   invitedById String?
   invitedBy   User?    @relation("OperatorMemberInviter", fields: [invitedById], references: [id], onDelete: SetNull)

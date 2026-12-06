@@ -102,6 +102,9 @@ model User {
   driverAssociationsApproved  DriverOperatorAssociation[] @relation("AssociationApprover")
   driverAssociationsSuspended DriverOperatorAssociation[] @relation("AssociationSuspender")
   driverAssociationsTerminated DriverOperatorAssociation[] @relation("AssociationTerminator")
+  driverAssociationsTerminationRequested DriverOperatorAssociation[] @relation("AssociationTerminationRequester")
+  driverAssociationsTerminationConfirmed DriverOperatorAssociation[] @relation("AssociationTerminationConfirmer")
+  associationHistoryEntries   DriverOperatorAssociationHistory[] @relation("AssociationHistoryActor")
   vehicleAssignmentsMade      DriverVehicleAssignment[]   @relation("AssignmentAssigner")
   vehicleAssignmentsEnded     DriverVehicleAssignment[]   @relation("AssignmentTerminator")
   notificationsReceived Notification[]

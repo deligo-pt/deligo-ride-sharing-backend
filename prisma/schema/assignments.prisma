@@ -1,14 +1,62 @@
 enum DriverOperatorAssociationStatus {
+  /// Legacy value written before the Part 6 workflow. The migration backfills these rows to
+  /// PENDING_ACCEPTANCE (Operator-initiated) or PENDING_REVIEW (Driver-initiated); new code never
+  /// writes it, and it is kept so the enum can be extended without a destructive type rebuild.
   PENDING
+  INVITED
+  PENDING_ACCEPTANCE
+  PENDING_REVIEW
   ACTIVE
   SUSPENDED
   REJECTED
+  TERMINATION_REQUESTED
   TERMINATED
 }
 
 enum AssociationInitiator {
   DRIVER
   OPERATOR
+}
+
+/// Which party a termination request (or a contract change) came from.
+enum AssociationParty {
+  DRIVER
+  OPERATOR
+}
+
+enum AssociationContractType {
+  EMPLOYMENT
+  SERVICE_PROVISION
+  PARTNERSHIP
+  OTHER
+}
+
+enum AssociationContractStatus {
+  NOT_PROVIDED
+  DRAFT
+  PENDING_SIGNATURE
+  SIGNED
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+/// Every state change of an association, appended in the same transaction as the change itself.
+/// This is the audit trail: who acted, from and to which status, when, and why.
+enum AssociationHistoryAction {
+  INVITED
+  NOTIFICATION_SENT
+  ACCEPTED
+  REJECTED
+  CONFIRMED
+  CONTRACT_UPDATED
+  SUSPENDED
+  REINSTATED
+  TERMINATION_REQUESTED
+  TERMINATION_CONFIRMED
+  TERMINATION_DECLINED
+  TERMINATED
+  EXPIRED
 }
 
 enum DriverVehicleAssignmentStatus {
@@ -18,13 +66,15 @@ enum DriverVehicleAssignmentStatus {
 }
 
 /// The relationship between a Driver and an Operator, with its own lifecycle:
-/// request (by either side) -> consent of the other side -> ACTIVE -> SUSPENDED / TERMINATED.
-/// It becomes ACTIVE only when both driverConsentAt and operatorApprovedAt are set. Closed rows
-/// (REJECTED, TERMINATED) are kept as history.
+/// Operator invitation (INVITED -> PENDING_ACCEPTANCE) or Driver request (PENDING_REVIEW) ->
+/// driver consent -> operator confirmation -> ACTIVE -> SUSPENDED / TERMINATION_REQUESTED ->
+/// TERMINATED. It becomes ACTIVE only when both driverConsentAt and operatorApprovedAt are set.
+/// Closed rows (REJECTED, TERMINATED) are kept as history.
 ///
 /// Invariants enforced by partial unique indexes in the migration, which Prisma cannot express:
-///  - a Driver has at most one ACTIVE or SUSPENDED association at a time;
-///  - a Driver has at most one PENDING request per Operator.
+///  - a Driver has at most one live association (ACTIVE, SUSPENDED or TERMINATION_REQUESTED);
+///  - a Driver has at most one open request per Operator
+///    (INVITED, PENDING_ACCEPTANCE or PENDING_REVIEW).
 model DriverOperatorAssociation {
   id String @id @default(uuid())
 
@@ -33,31 +83,59 @@ model DriverOperatorAssociation {
   tvdeOperatorId  String
   tvdeOperator    TvdeOperator  @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
 
-  status      DriverOperatorAssociationStatus @default(PENDING)
+  status      DriverOperatorAssociationStatus @default(PENDING_ACCEPTANCE)
   initiatedBy AssociationInitiator
 
   requestedById String?
   requestedBy   User?    @relation("AssociationRequester", fields: [requestedById], references: [id], onDelete: SetNull)
   requestedAt   DateTime @default(now())
 
-  driverConsentAt     DateTime?
-  operatorApprovedAt  DateTime?
+  driverConsentAt      DateTime?
+  operatorApprovedAt   DateTime?
   operatorApprovedById String?
-  operatorApprovedBy  User?     @relation("AssociationApprover", fields: [operatorApprovedById], references: [id], onDelete: SetNull)
+  operatorApprovedBy   User?     @relation("AssociationApprover", fields: [operatorApprovedById], references: [id], onDelete: SetNull)
 
   activatedAt      DateTime?
   suspendedAt      DateTime?
   suspendedById    String?
   suspendedBy      User?     @relation("AssociationSuspender", fields: [suspendedById], references: [id], onDelete: SetNull)
   suspensionReason String?
+  /// The live status to restore when a suspension is lifted or a termination request is declined.
+  previousStatus DriverOperatorAssociationStatus?
 
   rejectedAt      DateTime?
   rejectionReason String?
+
+  // Contractual relationship. Frozen once the association is ACTIVE; changes before activation
+  // clear the driver's consent and send the association back to PENDING_ACCEPTANCE.
+  contractType        AssociationContractType?
+  contractReference   String?
+  contractStartDate   DateTime?
+  contractEndDate     DateTime?
+  contractDocumentUrl String?
+  contractStatus      AssociationContractStatus @default(NOT_PROVIDED)
+  contractSignedAt    DateTime?
+  contractVersion     Int                       @default(1)
+
+  // Termination request / confirmation. A request is not final: TERMINATION_REQUESTED stays
+  // operationally valid until the other party (or an administrator) confirms it.
+  terminationRequestedAt      DateTime?
+  terminationRequestedById    String?
+  terminationRequestedBy      User?            @relation("AssociationTerminationRequester", fields: [terminationRequestedById], references: [id], onDelete: SetNull)
+  terminationRequestedByParty AssociationParty?
+  terminationRequestReason    String?
+  terminationConfirmedAt      DateTime?
+  terminationConfirmedById    String?
+  terminationConfirmedBy      User?            @relation("AssociationTerminationConfirmer", fields: [terminationConfirmedById], references: [id], onDelete: SetNull)
+  terminationRejectedAt       DateTime?
+  terminationRejectionReason  String?
 
   terminatedAt      DateTime?
   terminatedById    String?
   terminatedBy      User?     @relation("AssociationTerminator", fields: [terminatedById], references: [id], onDelete: SetNull)
   terminationReason String?
+
+  history DriverOperatorAssociationHistory[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -65,6 +143,35 @@ model DriverOperatorAssociation {
   @@index([driverProfileId, status])
   @@index([tvdeOperatorId, status])
   @@map("driver_operator_associations")
+}
+
+/// Append-only history and audit trail. A row is written in the same transaction as every
+/// association transition, so a status can never change without its actor and reason being
+/// recorded. Rows are never deleted or updated by the application.
+model DriverOperatorAssociationHistory {
+  id String @id @default(uuid())
+
+  associationId String
+  association   DriverOperatorAssociation @relation(fields: [associationId], references: [id], onDelete: Cascade)
+
+  action     AssociationHistoryAction
+  fromStatus DriverOperatorAssociationStatus?
+  toStatus   DriverOperatorAssociationStatus?
+
+  actorId   String?
+  actor     User?   @relation("AssociationHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+  /// The role the actor held when the action was taken, so a later role change does not rewrite
+  /// the audit trail.
+  actorRole String?
+
+  reason   String?
+  /// Structured context (contract snapshot, previous status, changed fields). Never secrets.
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([associationId, createdAt])
+  @@map("driver_operator_association_history")
 }
 
 /// Which Driver drives which Vehicle, with history. A Vehicle and a Driver outlive their
