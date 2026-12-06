@@ -5,7 +5,8 @@ Frontend-friendly documentation for the Driver–Operator association module.
 | Document | Contents | Status |
 |---|---|---|
 | [01 — Database Schema](./01-DATABASE-SCHEMA.md) | Tables, enums, fields, constraints, statuses, migration and legacy data | ✅ Phase 1 |
-| 02 — API Endpoints | Every endpoint, role and permission, request/response, error codes | ⏳ Phase 3 |
+| [02 — Configuration & Seed](./02-CONFIGURATION-AND-SEED.md) | Feature flags, defaults, dev accounts, Fleet Manager membership and permissions | ✅ Phase 2 |
+| 03 — API Endpoints | Every endpoint, role and permission, request/response, error codes | ⏳ Phase 3 |
 | 03 — Workflows | Operator/Fleet Manager invitation, Driver request, acceptance, suspension, termination | ⏳ Phase 3 |
 | 04 — Roles & Permissions | Operator owner, Fleet Manager permissions, Driver, Admin | ⏳ Phase 3 |
 | 05 — Errors | Error codes and troubleshooting | ⏳ Phase 3 |

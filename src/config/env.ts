@@ -97,6 +97,23 @@ const envObject = z.object({
    * Off by default: nothing collects that date yet. An expiry date that IS set is always enforced.
    */
   REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH: boolOptIn,
+  /**
+   * Whether a Driver may ask to be associated with an Operator (instead of waiting for an
+   * invitation). Off by default: it is a business/legal decision, not an implementation default.
+   */
+  ALLOW_DRIVER_INITIATED_ASSOCIATION: boolOptIn,
+  /**
+   * Whether a termination request must be confirmed by the other party. On by default: a Driver
+   * cannot end an Operator's association unilaterally, and vice versa. An administrator can still
+   * force-terminate.
+   */
+  ASSOCIATION_TERMINATION_REQUIRES_CONFIRMATION: boolOptIn,
+  /**
+   * Whether a NEW association needs a signed contract (type, reference, start date, document and
+   * SIGNED status) before it can be activated. On by default. Existing ACTIVE associations are
+   * never re-validated against this rule.
+   */
+  ASSOCIATION_REQUIRE_CONTRACT_ON_ACTIVATION: boolOptIn,
   /** A scheduled ride may still be dispatched this long after its pickup time, never later. */
   SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
   /** Wait between attempts while the customer still has another open ride. */

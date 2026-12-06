@@ -5,6 +5,7 @@ import {
   PrismaClient,
   DiscountType,
   DocumentStatus,
+  FleetManagerPermission,
   OperatorDocumentType,
   OperatorStatus,
   KycStatus,
@@ -179,6 +180,31 @@ const PENDING_OPERATOR: SeedAccount = {
   role: UserRole.TVDE_OPERATOR,
   status: UserStatus.PENDING_VERIFICATION,
 };
+
+/// A Fleet Manager appointed by the approved dev Operator. Part 6 gives the Operator owner the
+/// ability to grant these permissions; the seed grants all of them so every association action can
+/// be tried locally.
+const FLEET_MANAGER: SeedAccount = {
+  email: 'fleet.manager@deligo.test',
+  password: 'Fleet@123',
+  phone: '+15550009006',
+  referralCode: 'DEV-FLTMGR',
+  firstName: 'Fleet',
+  lastName: 'Manager',
+  role: UserRole.FLEET_MANAGER,
+  status: UserStatus.ACTIVE,
+  isPhoneVerified: true,
+};
+
+const FLEET_MANAGER_PERMISSIONS: FleetManagerPermission[] = [
+  'DRIVER_VIEW',
+  'DRIVER_INVITE',
+  'ASSOCIATION_REVIEW',
+  'ASSOCIATION_SUSPEND',
+  'ASSOCIATION_REINSTATE',
+  'ASSOCIATION_TERMINATE',
+  'ASSOCIATION_TERMINATION_CONFIRM',
+];
 
 const READY_DRIVER: SeedAccount = {
   email: 'driver.ready@deligo.test',
@@ -457,6 +483,50 @@ const seedAccounts = async (): Promise<void> => {
     });
   });
 
+  await seedAccount(FLEET_MANAGER, async (tx, user) => {
+    const operator = await tx.tvdeOperator.findFirst({
+      where: { user: { email: APPROVED_OPERATOR.email } },
+      select: { id: true, userId: true },
+    });
+    if (!operator) throw new SeedConflict('the approved dev Operator was not seeded.');
+
+    const existing = await tx.operatorMember.findFirst({
+      where: { userId: user.id, status: { not: 'REMOVED' } },
+      select: { id: true, tvdeOperatorId: true, permissions: true },
+    });
+
+    if (existing) {
+      if (existing.tvdeOperatorId !== operator.id) {
+        throw new SeedConflict('the dev Fleet Manager already belongs to another Operator.');
+      }
+      await tx.operatorMember.update({
+        where: { id: existing.id },
+        data: {
+          status: 'ACTIVE',
+          activatedAt: new Date(),
+          // Never overwrite a permission set the owner deliberately changed; only fill the safe
+          // empty default left by older seed runs.
+          permissions:
+            existing.permissions.length === 0
+              ? FLEET_MANAGER_PERMISSIONS
+              : existing.permissions,
+        },
+      });
+      return;
+    }
+
+    await tx.operatorMember.create({
+      data: {
+        userId: user.id,
+        tvdeOperatorId: operator.id,
+        status: 'ACTIVE',
+        invitedById: operator.userId,
+        activatedAt: new Date(),
+        permissions: FLEET_MANAGER_PERMISSIONS,
+      },
+    });
+  });
+
   await seedAccount(READY_DRIVER, async (tx, user) => {
     const operator = await tx.tvdeOperator.findFirst({
       where: { user: { email: APPROVED_OPERATOR.email } },
@@ -567,6 +637,7 @@ const printSummary = (): void => {
     PENDING_DRIVER,
     APPROVED_OPERATOR,
     PENDING_OPERATOR,
+    FLEET_MANAGER,
     TEST_CUSTOMER,
   ]) {
     console.log(`  ${account.email.padEnd(28)} ${account.password.padEnd(16)} ${account.role}`);
