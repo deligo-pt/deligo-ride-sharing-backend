@@ -246,6 +246,9 @@ Migration `20261206115600_driver_operator_association_backfill`:
 Migration `20261206122530_association_history_requested_actions` adds the `REQUESTED` and
 `OPERATOR_APPROVED` history actions used by the Driver-initiated flow.
 
+Migration `20261206150000_association_permissions_not_null` backfills any NULL permission array and
+makes `operator_members.permissions` `NOT NULL` (it defaults to an empty array).
+
 Existing `ACTIVE` associations are **not** modified and need no contract data. They remain valid
 and dispatchable according to the existing eligibility rules.
 

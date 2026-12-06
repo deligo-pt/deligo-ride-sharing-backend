@@ -52,7 +52,8 @@ Operators' association IDs answer `404` (not `403`) to avoid ID probing.
 The Operator owner (`TVDE_OPERATOR`) implicitly has all seven. Admins do not use these permissions;
 they have separate admin routes.
 
-An empty `permissions` array is the safe default: the Fleet Manager can do nothing.
+An empty `permissions` array is the safe default: the Fleet Manager can do nothing. The column is
+backed by a non-null array default (`{}`), so a membership can never hold `NULL` permissions.
 
 ---
 
