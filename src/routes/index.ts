@@ -3,6 +3,11 @@ import { authRouter } from '../modules/auth/auth.route';
 import { userRouter } from '../modules/user/user.route';
 import { profileRouter } from '../modules/profile/profile.route';
 import { driverRouter } from '../modules/driver/driver.route';
+import {
+  adminAssociationRouter,
+  driverAssociationRouter,
+  operatorAssociationRouter,
+} from '../modules/association/association.route';
 import { operatorRouter } from '../modules/operator/operator.route';
 import { legacyFleetRouter } from '../modules/operator/operator.legacy';
 import { kycRouter } from '../modules/kyc/kyc.route';
@@ -28,8 +33,12 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/auth', route: authRouter },
   { path: '/users', route: userRouter },
   { path: '/profile', route: profileRouter },
+  // More specific mounts come before /drivers and /operator so they are matched first.
+  { path: '/drivers/me', route: driverAssociationRouter },
   { path: '/drivers', route: driverRouter },
+  { path: '/operator', route: operatorAssociationRouter },
   { path: '/operator', route: operatorRouter },
+  { path: '/associations', route: adminAssociationRouter },
   // Deprecated alias of /operator (old name of the Operator onboarding routes).
   { path: '/fleet', route: legacyFleetRouter },
   { path: '/kyc', route: kycRouter },

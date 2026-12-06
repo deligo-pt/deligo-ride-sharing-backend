@@ -44,10 +44,12 @@ enum AssociationContractStatus {
 /// Every state change of an association, appended in the same transaction as the change itself.
 /// This is the audit trail: who acted, from and to which status, when, and why.
 enum AssociationHistoryAction {
+  REQUESTED
   INVITED
   NOTIFICATION_SENT
   ACCEPTED
   REJECTED
+  OPERATOR_APPROVED
   CONFIRMED
   CONTRACT_UPDATED
   SUSPENDED
