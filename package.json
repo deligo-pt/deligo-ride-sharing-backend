@@ -35,6 +35,7 @@
     "test:driver-eligibility": "ts-node scripts/test-driver-eligibility.ts",
     "test:eligibility-config": "ts-node scripts/test-eligibility-config.ts",
     "test:vehicle-eligibility": "ts-node scripts/test-vehicle-eligibility.ts",
+    "test:association": "ts-node scripts/test-driver-association.ts",
     "preview:fleet-managers": "ts-node scripts/preview-fleet-manager-mapping.ts",
     "test:all": "npm run test:rustfs && npm run test:admin && npm run test:driver && npm run test:google && npm run test:social && npm run test:e2e",
     "test": "npm run test:all"
