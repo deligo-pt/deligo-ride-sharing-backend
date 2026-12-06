@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "4805d5c5-a976-4c36-9720-7e62de45519b",
     "name": "DeliGo Ride-Sharing API",
-    "description": "DeliGo TVDE ride-sharing backend: one request per API, grouped by the panel that uses it.\n\n> **WARNING - do not run the whole collection with the Collection Runner (or `newman run` on the whole file).** It is a set of workflows, not a test suite that runs top to bottom. A blind sequential run will:\n> - stop at every step that needs a **code you must supply** (`otp`: sign-up, password reset, administrator invitation) - the e-mail is not delivered to you locally, the code is in the server log;\n> - **create and change accounts** (Driver, Operator and administrator sign-ups, invitations, promo codes, support tickets) and leave the data in your database;\n> - **change account status** (*Block*, *Approve*, *Reject*, *Change a user's status*, *Logout from all devices*, *Change password*), so later requests may run as a suspended or signed-out account;\n> - **need specific seed data and a specific signed-in role** at each step (one signed-in account at a time: a request of another panel returns `403`, and the Fleet Manager and Admin *boundary* requests are *expected* to return `403` or fail when run as the wrong role);\n> - need a file chosen by hand in **Upload a single file** / **Upload several files** (Postman cannot ship a file inside the collection), and real provider tokens for the Google / Facebook / Apple sign-in.\n>\n> Run the **folder or workflow you are working on**, in the order its note gives, signed in as the right role.\n\n## Quick start\n1. **Import** this collection and the environment file `DeliGo-TVDE-Local.postman_environment.json`, then select the environment.\n2. Start the backend locally and **make the port match** (see *Port* below).\n3. Run **00 - Getting Started > Health check**.\n4. Prepare the test account for the panel you want to test (see *Local test accounts* below and the folder notes), set `portal`, `email` and `password` in the environment (never in the collection) and run **01 - Shared Authentication > Password sign-in > Login**. Customers use the code-based flow instead.\n5. Open the panel folder and run its requests top to bottom. Tokens and ids are saved automatically.\n\n## Port\n**Match the port.** `baseUrl` and `serverUrl` must point at the port the backend really listens on (`PORT` in its `.env`). The two defaults differ:\n\n| Where | Default |\n|---|---|\n| Backend: `.env.example` and the code default (`src/config/env.ts`) | `PORT=3000` -> `http://localhost:3000` |\n| This Postman collection and environment (unchanged) | `5000` -> `http://localhost:5000` |\n\nOut of the box they do **not** match. Pick one: set `PORT=5000` in the backend `.env`, **or** change the environment's `baseUrl` to `http://localhost:3000/api/v1` and `serverUrl` to `http://localhost:3000`. `baseUrl` ends with `/api/v1`; `serverUrl` has no path (only *Health check* uses it). A `connection refused` on *Health check* almost always means a port mismatch. Nothing here changes the backend port.\n\n## Local test accounts\nRun `npm run seed:dev` (local database only). It creates, among others: `superadmin@deligo.test` (SUPER_ADMIN), `customer@deligo.test` (CUSTOMER, code `123456`), `driver.ready@deligo.test` (DRIVER, approved, has an Operator), `driver.pending@deligo.test` (DRIVER, KYC under review), `operator.approved@deligo.test` and `fleet.pending@deligo.test` (both TVDE_OPERATOR; the second is **not** a Fleet Manager). Passwords are in `prisma/seed.dev.ts` and printed by the seed; they are never written in this collection.\nThere is **no seeded Admin** (sign in as the Super Admin and *Invite an administrator*) and **no seeded Fleet Manager** (needs an ACTIVE `OperatorMember` row; no API creates one). Details: `docs/frontend/README.md`.\n\n## How sign-in works\n- The login response gives a 15-minute **access token**: it is saved in `accessToken` and sent as `Authorization: Bearer {{accessToken}}` by every request that needs it.\n- The **refresh token** is an HttpOnly cookie named `rt_<portal>` (`rt_customer`, `rt_driver`, `rt_operator`, `rt_admin`), scoped to `/api/v1/auth`. Postman keeps it in its **cookie jar** and sends it automatically to the refresh and logout requests - you cannot (and must not) copy it by hand. Open *Cookies* in Postman to inspect it.\n- `X-Auth-Portal` (`driver` | `operator` | `admin`) tells the shared password routes which app you are signing in to. The `portal` variable feeds it and is set again from the role after every sign-in.\n- Only one account is signed in at a time in this collection. To test another role, change `portal`/`email`/`password` and log in again.\n\n## Rules every request follows\n- Success responses: `{ success: true, statusCode, message, data, meta? }`. Errors: `{ success: false, statusCode, message, code, errorSources[] }`.\n- Auth endpoints accept **JSON only** (form bodies get `415`).\n- Test scripts fail loudly: a missing field, a wrong status or a missing id to save is a failed test, never a silent pass. A *skipped* test means the list was empty.\n\n## Safety\nUse a **local** backend and database only. Never run it against production or a hosted database. Requests that can send an e-mail/SMS or notify many users (marked in their description) must only be run when e-mail/SMS providers are disabled.\n\nSocket.IO events (live ride and SOS updates) are not covered by this collection.\n\nSee `docs/frontend/README.md` for the frontend integration guides.",
+    "description": "DeliGo TVDE ride-sharing backend: one request per API, grouped by the panel that uses it.\n\n> **WARNING - do not run the whole collection with the Collection Runner (or `newman run` on the whole file).** It is a set of workflows, not a test suite that runs top to bottom. A blind sequential run will:\n> - stop at every step that needs a **code you must supply** (`otp`: sign-up, password reset, administrator invitation) - the e-mail is not delivered to you locally, the code is in the server log;\n> - **create and change accounts** (Driver, Operator and administrator sign-ups, invitations, promo codes, support tickets) and leave the data in your database;\n> - **change account status** (*Block*, *Approve*, *Reject*, *Change a user's status*, *Logout from all devices*, *Change password*), so later requests may run as a suspended or signed-out account;\n> - **need specific seed data and a specific signed-in role** at each step (one signed-in account at a time: a request of another panel returns `403`, and the Fleet Manager and Admin *boundary* requests are *expected* to return `403` or fail when run as the wrong role);\n> - need a file chosen by hand in **Upload a single file** / **Upload several files** (Postman cannot ship a file inside the collection), and real provider tokens for the Google / Facebook / Apple sign-in.\n>\n> Run the **folder or workflow you are working on**, in the order its note gives, signed in as the right role.\n\n## Quick start\n1. **Import** this collection and the environment file `DeliGo-TVDE-Local.postman_environment.json`, then select the environment.\n2. Start the backend locally and **make the port match** (see *Port* below).\n3. Run **00 - Getting Started > Health check**.\n4. Prepare the test account for the panel you want to test (see *Local test accounts* below and the folder notes), set `portal`, `email` and `password` in the environment (never in the collection) and run **01 - Shared Authentication > Password sign-in > Login**. Customers use the code-based flow instead.\n5. Open the panel folder and run its requests top to bottom. Tokens and ids are saved automatically.\n\n## Port\n**Match the port.** `baseUrl` and `serverUrl` must point at the port the backend really listens on (`PORT` in its `.env`). The two defaults differ:\n\n| Where | Default |\n|---|---|\n| Backend: `.env.example` and the code default (`src/config/env.ts`) | `PORT=3000` -> `http://localhost:3000` |\n| This Postman collection and environment (unchanged) | `5000` -> `http://localhost:5000` |\n\nOut of the box they do **not** match. Pick one: set `PORT=5000` in the backend `.env`, **or** change the environment's `baseUrl` to `http://localhost:3000/api/v1` and `serverUrl` to `http://localhost:3000`. `baseUrl` ends with `/api/v1`; `serverUrl` has no path (only *Health check* uses it). A `connection refused` on *Health check* almost always means a port mismatch. Nothing here changes the backend port.\n\n## Local test accounts\nRun `npm run seed:dev` (local database only). It creates, among others: `superadmin@deligo.test` (SUPER_ADMIN), `customer@deligo.test` (CUSTOMER, code `123456`), `driver.ready@deligo.test` (DRIVER, approved, has an Operator), `driver.pending@deligo.test` (DRIVER, KYC under review), `operator.approved@deligo.test` and `fleet.pending@deligo.test` (both TVDE_OPERATOR; the second is **not** a Fleet Manager). Passwords are in `prisma/seed.dev.ts` and printed by the seed; they are never written in this collection.\nThere is **no seeded Admin** (sign in as the Super Admin and *Invite an administrator*). The seed does create a Fleet Manager, `fleet.manager@deligo.test`, with an ACTIVE membership of the approved dev Operator and all association permissions; memberships themselves still have no creation API. Details: `docs/frontend/README.md` and `Documents/Part-6/`.\n\n## How sign-in works\n- The login response gives a 15-minute **access token**: it is saved in `accessToken` and sent as `Authorization: Bearer {{accessToken}}` by every request that needs it.\n- The **refresh token** is an HttpOnly cookie named `rt_<portal>` (`rt_customer`, `rt_driver`, `rt_operator`, `rt_admin`), scoped to `/api/v1/auth`. Postman keeps it in its **cookie jar** and sends it automatically to the refresh and logout requests - you cannot (and must not) copy it by hand. Open *Cookies* in Postman to inspect it.\n- `X-Auth-Portal` (`driver` | `operator` | `admin`) tells the shared password routes which app you are signing in to. The `portal` variable feeds it and is set again from the role after every sign-in.\n- Only one account is signed in at a time in this collection. To test another role, change `portal`/`email`/`password` and log in again.\n\n## Rules every request follows\n- Success responses: `{ success: true, statusCode, message, data, meta? }`. Errors: `{ success: false, statusCode, message, code, errorSources[] }`.\n- Auth endpoints accept **JSON only** (form bodies get `415`).\n- Test scripts fail loudly: a missing field, a wrong status or a missing id to save is a failed test, never a silent pass. A *skipped* test means the list was empty.\n\n## Safety\nUse a **local** backend and database only. Never run it against production or a hosted database. Requests that can send an e-mail/SMS or notify many users (marked in their description) must only be run when e-mail/SMS providers are disabled.\n\nPart 6 Driver–Operator association workflows are in **09 - Part 6 Driver–Operator Association**; the same scenarios are covered automatically by `npm run test:association` (see `Documents/Part-6/07-TESTING.md`).\n\nSocket.IO events (live ride and SOS updates) are not covered by this collection.\n\nSee `docs/frontend/README.md` for the frontend integration guides.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -2439,7 +2439,7 @@
     },
     {
       "name": "03 - Driver Panel",
-      "description": "For **DRIVER** accounts (sign in with `portal=driver`).\n\n**Onboarding order:** Sign up (01) -> upload files (08, `uploadFolder=kyc-documents`) -> **KYC - submit all documents** -> wait for an Admin to approve (06) -> **Register my vehicle** (and photos, `vehicle-photos`) -> **Am I eligible?** -> go online with **Update my profile**. A newly self-registered Driver has no Operator association yet (no API creates one), so *Am I eligible?* lists `OPERATOR_ASSOCIATION_MISSING` and going online returns `403 DRIVER_NOT_ELIGIBLE`; use a Driver that an Operator already owns (the seeded `driver.ready@deligo.test`) to test the ride requests. Local testing can also skip the Operator rules with the opt-in backend flag `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` (never in production; `NODE_ENV=development` alone does not). Rides: **Accept a ride** -> **Update ride status** three times (`DRIVER_ARRIVED`, `IN_PROGRESS`, `COMPLETED`).",
+      "description": "For **DRIVER** accounts (sign in with `portal=driver`).\n\n**Onboarding order:** Sign up (01) -> upload files (08, `uploadFolder=kyc-documents`) -> **KYC - submit all documents** -> wait for an Admin to approve (06) -> **Register my vehicle** (and photos, `vehicle-photos`) -> **Am I eligible?** -> go online with **Update my profile**. A newly self-registered Driver has no Operator association yet, so *Am I eligible?* lists `OPERATOR_ASSOCIATION_MISSING` and going online returns `403 DRIVER_NOT_ELIGIBLE`. Use **09 - Part 6 Driver–Operator Association** to accept an Operator invitation (or use the seeded `driver.ready@deligo.test`) before testing ride requests. Local testing can also skip the Operator rules with the opt-in backend flag `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` (never in production; `NODE_ENV=development` alone does not). Rides: **Accept a ride** -> **Update ride status** three times (`DRIVER_ARRIVED`, `IN_PROGRESS`, `COMPLETED`).",
       "item": [
         {
           "name": "Dashboard and eligibility",
@@ -3774,6 +3774,62 @@
                 "description": "Signs and submits the application for Admin review. All steps must be complete (check *1. Onboarding status*): `tradingName`, `imtLicenceNumber`, `nif`; `latitude`, `longitude`, `street`, `postalCode`, `country`; `accountHolderName`, `iban`; `photoUrl`; and the six documents `imtLicenceCertificateUrl`, `representativeIdFrontUrl`, `representativeIdBackUrl`, `proofOfRegisteredAddressUrl`, `companyRegistrationCertificateUrl`, `ibanProofUrl`. If anything is missing the answer is `400 BAD_REQUEST` listing the missing fields. This request itself needs `signerType`, `signatureUrl`, `termsAccepted: true` and `privacyAccepted: true`. `signatureUrl` is an uploaded image. After submission an Admin approves it in the Admin panel (*KYC review*).\n\n**Expected success:** `200`\n**Possible failures:** `400 BAD_REQUEST`, `403 FORBIDDEN`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** TVDE_OPERATOR."
               },
               "response": []
+            },
+            {
+              "name": "Licence dates (renewal)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Licence dates (renewal)",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.licenceExpiresAt is an ISO date', () => {",
+                      "    pm.expect(json.data.licenceExpiresAt).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/licence",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "licence"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"licenceIssuedAt\": \"2025-01-01T00:00:00.000Z\",\n  \"licenceExpiresAt\": \"{{associationLicenceExpiresAt}}\"\n}"
+                },
+                "description": "Records or renews the IMT licence issue/expiry dates. Unlike onboarding, it remains available after approval. A future `licenceExpiresAt` is required for new Driver associations to activate.\n\n**Who:** TVDE_OPERATOR."
+              },
+              "response": []
             }
           ]
         }
@@ -3781,7 +3837,7 @@
     },
     {
       "name": "05 - Fleet Manager Panel",
-      "description": "For **FLEET_MANAGER** accounts (sign in with `portal=operator`). A Fleet Manager acts for an Operator and can sign in only with an **ACTIVE** Operator membership (otherwise `403`). **There is no seeded Fleet Manager and no API that creates one**: insert the user and an ACTIVE `OperatorMember` row into your local database (see `docs/frontend/README.md`, *Local test accounts*).\n\nThe backend has **no Fleet-Manager-only business API yet**: a Fleet Manager uses the shared sign-in, session, notification, support and upload APIs. This folder holds only permission-boundary checks that must return `403`. Run them while signed in as a Fleet Manager.",
+      "description": "For **FLEET_MANAGER** accounts (sign in with `portal=operator`). A Fleet Manager acts for an Operator and can sign in only with an **ACTIVE** Operator membership (otherwise `403`). The seed creates `fleet.manager@deligo.test` with an ACTIVE membership and all association permissions.\n\nAssociation actions are in **09 - Part 6 Driver–Operator Association → Operator / Fleet Manager** and are limited to the permissions the owner granted. This folder holds permission-boundary checks that must return `403`. Run them while signed in as a Fleet Manager.",
       "item": [
         {
           "name": "Permission boundaries",
@@ -7424,6 +7480,1640 @@
                   ]
                 },
                 "description": "Uploads up to **10** files (multipart field `files`, repeat the row) to one folder. If any file fails, none are kept.\n\n**Expected success:** `201`\n**Possible failures:** `400 NO_FILES`, `400 INVALID_FILE_TYPE`, `413 FILE_TOO_LARGE` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** any signed-in account."
+              },
+              "response": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09 - Part 6 Driver–Operator Association",
+      "description": "Driver–Operator association workflows. Sign in as the role named in each subfolder (see 01 - Shared Authentication) before running its requests. Requests mutate state; read the description and the expected statuses first. The seed creates `operator.approved@deligo.test`, `fleet.manager@deligo.test` (all association permissions) and two Drivers. Set `driverProfileId` from *List Drivers*, `associationId` from a create/list request, and upload a contract to the `association-contracts` folder before *Invite a Driver*. Full guide: `Documents/Part-6/`.",
+      "item": [
+        {
+          "name": "Driver",
+          "description": "Run while signed in as a DRIVER. `driver.ready@deligo.test` already has an ACTIVE association; use another Driver to create a new invitation. Driver-initiated requests need `ALLOW_DRIVER_INITIATED_ASSOCIATION=true`.",
+          "item": [
+            {
+              "name": "List approved Operators",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// List approved Operators",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.operators is an array', () => {",
+                      "    pm.expect(json.data.operators).to.be.an('array');",
+                      "  });",
+                      "  if (json.data?.operators?.[0]?.id) pm.environment.set('operatorId', json.data.operators[0].id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/available-operators",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "available-operators"
+                  ]
+                },
+                "description": "Lists Operators a Driver may request to join: APPROVED, with an IMT licence number and a future expiry date. Relationship flags show an existing live/open association.\n\n**Who:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "List my associations",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// List my associations",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.associations is an array', () => {",
+                      "    pm.expect(json.data.associations).to.be.an('array');",
+                      "  });",
+                      "  if (json.data?.associations?.[0]?.id) pm.environment.set('associationId', json.data.associations[0].id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/associations",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "associations"
+                  ]
+                },
+                "description": "Lists the signed-in Driver's associations (current and historical), newest first. Saves the first association id to `associationId`.\n\n**Who:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Get my association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Get my association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/associations/{{associationId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "associations",
+                    "{{associationId}}"
+                  ]
+                },
+                "description": "Returns one association with its full history. Only the Driver who owns it can read it (`404` otherwise).\n\n**Who:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Request an association (flag on)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Request an association (flag on)",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 201', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([201]);",
+                      "});",
+                      "if ([201].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is PENDING_REVIEW', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['PENDING_REVIEW']);",
+                      "  });",
+                      "  if (json.data?.association?.id) pm.environment.set('associationId', json.data.association.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/associations",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "associations"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operatorId\": \"{{operatorId}}\",\n  \"message\": \"I would like to join this Operator.\"\n}"
+                },
+                "description": "Driver-initiated request. Requires `ALLOW_DRIVER_INITIATED_ASSOCIATION=true`; otherwise `403 DRIVER_INITIATION_DISABLED`. The Operator then prepares the contract and approves it; the Driver accepts to activate.\n\n**Who:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Accept an invitation",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Accept an invitation",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is PENDING_REVIEW or ACTIVE', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['PENDING_REVIEW', 'ACTIVE']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/associations/{{associationId}}/accept",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "associations",
+                    "{{associationId}}",
+                    "accept"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"consent\": true\n}"
+                },
+                "description": "Records explicit consent (`consent` must be exactly `true`). Result is `PENDING_REVIEW` for an Operator invitation, or `ACTIVE` when the Operator already approved a Driver-initiated request. A complete signed contract is required.\n\n**Who:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Reject an invitation",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Reject an invitation",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is REJECTED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['REJECTED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/associations/{{associationId}}/reject",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "associations",
+                    "{{associationId}}",
+                    "reject"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Not interested right now\"\n}"
+                },
+                "description": "Rejects an `INVITED`/`PENDING_ACCEPTANCE` invitation. A new invitation can be sent later.\n\n**Who:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Request termination",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Request termination",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is TERMINATION_REQUESTED or TERMINATED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['TERMINATION_REQUESTED', 'TERMINATED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/associations/{{associationId}}/termination-request",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "associations",
+                    "{{associationId}}",
+                    "termination-request"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Moving to another Operator\"\n}"
+                },
+                "description": "Requests termination of an `ACTIVE`/`SUSPENDED` association. With confirmation enabled the result is `TERMINATION_REQUESTED` (still operational); with confirmation disabled it is `TERMINATED` immediately.\n\n**Who:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Confirm termination",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Confirm termination",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is TERMINATED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['TERMINATED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/associations/{{associationId}}/termination-confirm",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "associations",
+                    "{{associationId}}",
+                    "termination-confirm"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "description": "Confirms a termination requested by the Operator. The requesting party cannot confirm its own request (`403`).\n\n**Who:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Decline termination",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Decline termination",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is ACTIVE or SUSPENDED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['ACTIVE', 'SUSPENDED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/associations/{{associationId}}/termination-decline",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "associations",
+                    "{{associationId}}",
+                    "termination-decline"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"I still need this Operator\"\n}"
+                },
+                "description": "Declines an Operator termination request and restores the previous live status.\n\n**Who:** DRIVER."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Operator / Fleet Manager",
+          "description": "Run while signed in as the Operator owner or a Fleet Manager. The seeded `fleet.manager@deligo.test` has every permission; use the owner-only permission request to test restrictions.",
+          "item": [
+            {
+              "name": "List Drivers",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// List Drivers",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.drivers is an array', () => {",
+                      "    pm.expect(json.data.drivers).to.be.an('array');",
+                      "  });",
+                      "  if (json.data?.drivers?.[0]?.id) pm.environment.set('driverProfileId', json.data.drivers[0].id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/drivers",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "drivers"
+                  ]
+                },
+                "description": "Lists Drivers with their latest live/open association for the signed-in Operator and an `availableForInvitation` flag. Saves the first Driver profile id to `driverProfileId`.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `DRIVER_VIEW`."
+              },
+              "response": []
+            },
+            {
+              "name": "List associations",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// List associations",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.associations is an array', () => {",
+                      "    pm.expect(json.data.associations).to.be.an('array');",
+                      "  });",
+                      "  if (json.data?.associations?.[0]?.id) pm.environment.set('associationId', json.data.associations[0].id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations"
+                  ]
+                },
+                "description": "Lists the Operator's associations, newest first. Saves the first id to `associationId`.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `DRIVER_VIEW`."
+              },
+              "response": []
+            },
+            {
+              "name": "Get association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Get association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}"
+                  ]
+                },
+                "description": "Returns one association with its history. Another Operator's id answers `404`.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `DRIVER_VIEW`."
+              },
+              "response": []
+            },
+            {
+              "name": "Invite a Driver",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Invite a Driver",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 201', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([201]);",
+                      "});",
+                      "if ([201].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is PENDING_ACCEPTANCE or INVITED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['PENDING_ACCEPTANCE', 'INVITED']);",
+                      "  });",
+                      "  if (json.data?.association?.id) pm.environment.set('associationId', json.data.association.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"driverProfileId\": \"{{driverProfileId}}\",\n  \"message\": \"Welcome to the fleet.\",\n  \"contractType\": \"SERVICE_PROVISION\",\n  \"contractReference\": \"{{associationContractReference}}\",\n  \"contractStartDate\": \"2026-01-01T00:00:00.000Z\",\n  \"contractDocumentUrl\": \"{{associationContractUrl}}\",\n  \"contractStatus\": \"SIGNED\"\n}"
+                },
+                "description": "Creates an invitation with the contract details. Upload the contract first with `POST /upload` and `folder=association-contracts`, then put the returned URL in `associationContractUrl`. Result is `PENDING_ACCEPTANCE` once the notification is stored.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `DRIVER_INVITE`."
+              },
+              "response": []
+            },
+            {
+              "name": "Update the contract",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Update the contract",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is INVITED or PENDING_ACCEPTANCE or PENDING_REVIEW', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['INVITED', 'PENDING_ACCEPTANCE', 'PENDING_REVIEW']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}/contract",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}",
+                    "contract"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"contractType\": \"SERVICE_PROVISION\",\n  \"contractReference\": \"{{associationContractReference}}\",\n  \"contractStartDate\": \"2026-01-01T00:00:00.000Z\",\n  \"contractDocumentUrl\": \"{{associationContractUrl}}\",\n  \"contractStatus\": \"SIGNED\",\n  \"reason\": \"Contract details confirmed\"\n}"
+                },
+                "description": "Updates the contract while the association is pre-activation. Changing it after the Driver consented clears `driverConsentAt`, returns to `PENDING_ACCEPTANCE`, increments `contractVersion` and asks the Driver to accept again. Frozen once `ACTIVE`.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `DRIVER_INVITE` or `ASSOCIATION_REVIEW`."
+              },
+              "response": []
+            },
+            {
+              "name": "Confirm association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Confirm association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is ACTIVE or PENDING_ACCEPTANCE', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['ACTIVE', 'PENDING_ACCEPTANCE']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}/confirm",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}",
+                    "confirm"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "description": "Operator-initiated with Driver consent → `ACTIVE`. Driver-initiated without consent → `PENDING_ACCEPTANCE`; the Driver then accepts. Activation re-validates the Operator approval, IMT licence number and future expiry, and the signed contract.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_REVIEW`."
+              },
+              "response": []
+            },
+            {
+              "name": "Reject association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Reject association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is REJECTED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['REJECTED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}/reject",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}",
+                    "reject"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Documents incomplete\"\n}"
+                },
+                "description": "Rejects a request in `PENDING_REVIEW`. Reason is required.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_REVIEW`."
+              },
+              "response": []
+            },
+            {
+              "name": "Suspend association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Suspend association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is SUSPENDED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['SUSPENDED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}/suspend",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}",
+                    "suspend"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Contract review\"\n}"
+                },
+                "description": "Suspends an `ACTIVE` association, switches the Driver offline and blocks dispatch eligibility. The Driver account, profile, vehicle and history remain.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_SUSPEND`."
+              },
+              "response": []
+            },
+            {
+              "name": "Reinstate association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Reinstate association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is ACTIVE', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['ACTIVE']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}/reinstate",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}",
+                    "reinstate"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "description": "Restores a `SUSPENDED` association to `ACTIVE` after re-validating the Operator licence. The Driver is not automatically put online.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_REINSTATE`."
+              },
+              "response": []
+            },
+            {
+              "name": "Request termination",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Request termination",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is TERMINATION_REQUESTED or TERMINATED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['TERMINATION_REQUESTED', 'TERMINATED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}/termination-request",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}",
+                    "termination-request"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Fleet downsizing\"\n}"
+                },
+                "description": "Requests termination of an `ACTIVE`/`SUSPENDED` association. With confirmation enabled the result is `TERMINATION_REQUESTED`; otherwise `TERMINATED` immediately.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_TERMINATE`."
+              },
+              "response": []
+            },
+            {
+              "name": "Confirm termination",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Confirm termination",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is TERMINATED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['TERMINATED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}/termination-confirm",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}",
+                    "termination-confirm"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "description": "Confirms a termination requested by the Driver. The requesting party cannot confirm its own request.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_TERMINATION_CONFIRM`."
+              },
+              "response": []
+            },
+            {
+              "name": "Decline termination",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Decline termination",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is ACTIVE or SUSPENDED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['ACTIVE', 'SUSPENDED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/associations/{{associationId}}/termination-decline",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "associations",
+                    "{{associationId}}",
+                    "termination-decline"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Request declined\"\n}"
+                },
+                "description": "Declines a Driver termination request and restores the previous status.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_TERMINATION_CONFIRM`."
+              },
+              "response": []
+            },
+            {
+              "name": "List Fleet Manager members",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// List Fleet Manager members",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.members is an array', () => {",
+                      "    pm.expect(json.data.members).to.be.an('array');",
+                      "  });",
+                      "  if (json.data?.members?.[0]?.id) pm.environment.set('fleetManagerMemberId', json.data.members[0].id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/members",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "members"
+                  ]
+                },
+                "description": "Owner-only list of memberships and their granted permissions. Saves the first member id to `fleetManagerMemberId`.\n\n**Who:** TVDE_OPERATOR owner only."
+              },
+              "response": []
+            },
+            {
+              "name": "Update Fleet Manager permissions",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Update Fleet Manager permissions",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.member.permissions is an array', () => {",
+                      "    pm.expect(json.data.member.permissions).to.be.an('array');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/members/{{fleetManagerMemberId}}/permissions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "members",
+                    "{{fleetManagerMemberId}}",
+                    "permissions"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"permissions\": [\n    \"DRIVER_VIEW\",\n    \"DRIVER_INVITE\",\n    \"ASSOCIATION_REVIEW\",\n    \"ASSOCIATION_SUSPEND\",\n    \"ASSOCIATION_REINSTATE\",\n    \"ASSOCIATION_TERMINATE\",\n    \"ASSOCIATION_TERMINATION_CONFIRM\"\n  ]\n}"
+                },
+                "description": "Replaces a Fleet Manager's permission array. Valid values: `DRIVER_VIEW`, `DRIVER_INVITE`, `ASSOCIATION_REVIEW`, `ASSOCIATION_SUSPEND`, `ASSOCIATION_REINSTATE`, `ASSOCIATION_TERMINATE`, `ASSOCIATION_TERMINATION_CONFIRM`.\n\n**Who:** TVDE_OPERATOR owner only."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Admin oversight",
+          "description": "Run while signed in as an ADMIN or SUPER_ADMIN. Admins may view, force-suspend and force-terminate only; they cannot confirm an association.",
+          "item": [
+            {
+              "name": "List associations",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// List associations",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.associations is an array', () => {",
+                      "    pm.expect(json.data.associations).to.be.an('array');",
+                      "  });",
+                      "  if (json.data?.associations?.[0]?.id) pm.environment.set('associationId', json.data.associations[0].id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/associations",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "associations"
+                  ]
+                },
+                "description": "Global association list with optional `status`, `search`, `operatorId`, `driverProfileId`, `page`, `limit`. Saves the first id to `associationId`.\n\n**Who:** ADMIN or SUPER_ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Get association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Get association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/associations/{{associationId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "associations",
+                    "{{associationId}}"
+                  ]
+                },
+                "description": "Returns any association with its full history.\n\n**Who:** ADMIN or SUPER_ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Force-suspend association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Force-suspend association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is SUSPENDED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['SUSPENDED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/associations/{{associationId}}/suspend",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "associations",
+                    "{{associationId}}",
+                    "suspend"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Compliance check\"\n}"
+                },
+                "description": "Compliance suspension of an `ACTIVE` association. Admins cannot approve or confirm associations.\n\n**Who:** ADMIN or SUPER_ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Force-terminate association",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Force-terminate association",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.association is an object', () => {",
+                      "    pm.expect(json.data.association).to.be.an('object');",
+                      "  });",
+                      "  pm.test('association has id and status', () => {",
+                      "    pm.expect(json.data.association.id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.association.status).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('association status is TERMINATED', () => {",
+                      "    pm.expect(json.data.association.status).to.be.oneOf(['TERMINATED']);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/associations/{{associationId}}/terminate",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "associations",
+                    "{{associationId}}",
+                    "terminate"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Compliance decision\"\n}"
+                },
+                "description": "Compliance termination of a live association (`ACTIVE`, `SUSPENDED` or `TERMINATION_REQUESTED`). Reason is required.\n\n**Who:** ADMIN or SUPER_ADMIN."
               },
               "response": []
             }
