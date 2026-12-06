@@ -76,9 +76,12 @@ A new association must have a signed contract before it can become `ACTIVE`
 
 ### 2.6 `AssociationHistoryAction`
 
-`INVITED`, `NOTIFICATION_SENT`, `ACCEPTED`, `REJECTED`, `CONFIRMED`, `CONTRACT_UPDATED`,
-`SUSPENDED`, `REINSTATED`, `TERMINATION_REQUESTED`, `TERMINATION_CONFIRMED`,
-`TERMINATION_DECLINED`, `TERMINATED`, `EXPIRED`.
+`REQUESTED`, `INVITED`, `NOTIFICATION_SENT`, `ACCEPTED`, `REJECTED`, `OPERATOR_APPROVED`,
+`CONFIRMED`, `CONTRACT_UPDATED`, `SUSPENDED`, `REINSTATED`, `TERMINATION_REQUESTED`,
+`TERMINATION_CONFIRMED`, `TERMINATION_DECLINED`, `TERMINATED`, `EXPIRED`.
+
+`REQUESTED` is used when a Driver creates a request; `OPERATOR_APPROVED` is used when the Operator
+approves a Driver-initiated request and the Driver must still accept the final contract.
 
 ### 2.7 `FleetManagerPermission`
 
@@ -137,7 +140,7 @@ stored in `operator_members.permissions`. An empty array means no access.
 | `contractReference` | `TEXT?` | Contract number/reference. Required for a signed contract. |
 | `contractStartDate` | `TIMESTAMP?` | |
 | `contractEndDate` | `TIMESTAMP?` | Nullable (open-ended). If set, must be after the start date. |
-| `contractDocumentUrl` | `TEXT?` | URL returned by the upload module. |
+| `contractDocumentUrl` | `TEXT?` | URL returned by `POST /upload` with `folder=association-contracts`. |
 | `contractStatus` | enum | Default `NOT_PROVIDED`. |
 | `contractSignedAt` | `TIMESTAMP?` | Required when `contractStatus = SIGNED`. |
 | `contractVersion` | `INT` | Default `1`; incremented on each contract change. |
@@ -239,6 +242,9 @@ Migration `20261206115600_driver_operator_association_backfill`:
    - `initiatedBy = DRIVER` → `PENDING_REVIEW`
 2. Rebuilds the two partial unique indexes to include the new open/live statuses.
 3. Adds the termination-request and signed-contract check constraints.
+
+Migration `20261206122530_association_history_requested_actions` adds the `REQUESTED` and
+`OPERATOR_APPROVED` history actions used by the Driver-initiated flow.
 
 Existing `ACTIVE` associations are **not** modified and need no contract data. They remain valid
 and dispatchable according to the existing eligibility rules.
