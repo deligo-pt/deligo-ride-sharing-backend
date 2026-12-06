@@ -4,6 +4,7 @@ import {
   RejectUserInput,
   ReviewDocumentInput,
   ReviewKycInput,
+  SetOperatorLicenceExpiryInput,
   SubmitKycDocumentsInput,
 } from './kyc.validation';
 import { sendResponse } from '../../utils/sendResponse';
@@ -168,6 +169,20 @@ const unblockUser = catchAsync(async (req, res) => {
   });
 });
 
+const setOperatorLicenceExpiry = catchAsync(async (req, res) => {
+  const result = await KycService.setOperatorLicenceExpiry(
+    req.user!.id,
+    req.params.id as string,
+    req.body as SetOperatorLicenceExpiryInput,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: result.message,
+    data: result,
+  });
+});
+
 export const KycController = {
   getPendingProfiles,
   reviewProfile,
@@ -183,4 +198,5 @@ export const KycController = {
   rejectUser,
   blockUser,
   unblockUser,
+  setOperatorLicenceExpiry,
 };

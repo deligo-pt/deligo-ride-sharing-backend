@@ -67,7 +67,7 @@ Every onboarding response is built from the `TvdeOperator` row (and, in steps 1 
 | `id`, `userId` | uuid | The Operator record and its owner account. |
 | `tradingName`, `legalCompanyName`, `companyRegistrationNum` | string or null | Business names and registration number. |
 | `nif`, `imtLicenceNumber` | string or null | Tax number and IMT licence number (each unique among Operators). |
-| `licenceIssuedAt`, `licenceExpiresAt` | ISO date or null | Licence validity (not set by the onboarding calls). |
+| `licenceIssuedAt`, `licenceExpiresAt` | ISO date or null | Licence validity. **Not set by the onboarding calls**: an Operator cannot send or change either field (a value in an onboarding request body is ignored). Only an Admin sets `licenceExpiresAt`, with *Set an Operator's licence expiry* (Driver and KYC). `licenceExpiresAt` stays `null` until then. |
 | `contactEmail`, `contactPhone`, `photoUrl` | string or null | Contact data (step 2) and the photo (step 5). |
 | `latitude`, `longitude` | number or null | Location (step 3). |
 | `street`, `city`, `district`, `state`, `postalCode`, `country` | string or null | Address (step 3). |
@@ -81,7 +81,16 @@ Every onboarding response is built from the `TvdeOperator` row (and, in steps 1 
 | `submittedAt`, `reviewedAt`, `lastVerifiedAt`, `nextReverificationAt` | ISO date or null | Lifecycle timestamps. |
 | `reviewedById` | uuid or null | The reviewing Admin. |
 | `createdAt`, `updatedAt` | ISO date | Record timestamps. |
-| `documents[]` (steps 1 and 5 only) | array | `id`, `operatorId`, `type` (`COMPANY_REGISTRATION_CERTIFICATE`, `NIF_CERTIFICATE`, `IMT_LICENCE_CERTIFICATE`, `PROOF_OF_REGISTERED_ADDRESS`, `REPRESENTATIVE_AUTHORITY`, `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `IBAN_PROOF`, `OPERATOR_LIABILITY_INSURANCE`, `OTHER`), `fileUrl`, `version`, `isCurrent`, `status` (`SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`, `SUPERSEDED`), `issuedAt`, `expiresAt`, `uploadedById`, `submittedAt`, `reviewedById`, `reviewedAt`, `rejectionReason`, `createdAt`, `updatedAt`. |
+| `documents[]` (steps 1 and 5 only) | array | `id`, `operatorId`, `type` (`COMPANY_REGISTRATION_CERTIFICATE`, `NIF_CERTIFICATE`, `IMT_LICENCE_CERTIFICATE`, `PROOF_OF_REGISTERED_ADDRESS`, `REPRESENTATIVE_AUTHORITY`, `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `IBAN_PROOF`, `OPERATOR_LIABILITY_INSURANCE`, `OTHER`), `fileUrl`, `version`, `isCurrent`, `status` (`SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`, `SUPERSEDED`), `issuedAt`, `expiresAt`, `uploadedById`, `submittedAt`, `reviewedById`, `reviewedAt`, `rejectionReason`, `createdAt`, `updatedAt`. `expiresAt` is the expiry the Operator entered for that version of the document (see *Document expiry dates* in step 5). For `IMT_LICENCE_CERTIFICATE` the onboarding API never writes it, so new IMT versions have `null`; older migrated IMT rows may still hold a copied value, which the system does not use (see *Who sets the licence expiry*). `issuedAt` is never set by the API. |
+
+### Who sets the licence expiry
+
+The Operator uploads the IMT licence certificate in step 5, but never enters its expiry date. After the application is submitted, an Admin reads the date from the certificate and records it with `PATCH /api/v1/kyc/operators/:id/licence-expiry` (see *Set an Operator's licence expiry* in Driver and KYC). Notes for the Operator Panel:
+
+- `TvdeOperator.licenceExpiresAt` is the only licence expiry the system uses (it is what the dispatch eligibility check reads). `TvdeOperatorDocument.expiresAt` is not used for this licence: new IMT certificate versions created through the onboarding flow never write it. Historical rows migrated from the old data may contain a copied expiry value on an `IMT_LICENCE_CERTIFICATE` document row. Ignore it: it is not authoritative, and any future expiry reminder job must explicitly exclude `IMT_LICENCE_CERTIFICATE` document rows and read only `licenceExpiresAt`. (Only the other documents have an expiry the Operator can enter: see *Document expiry dates* in step 5.)
+- Submitting and approval do not need an expiry date. The Operator sees `licenceExpiresAt` in its own responses once an Admin has entered it, and `null` before that.
+- Do not show an IMT expiry input in the onboarding form. A `licenceExpiresAt` or `licenceIssuedAt` value sent in an onboarding request is dropped and the request still succeeds. `imtLicenceCertificateExpiresAt` on the documents request is refused with `422`.
+- An expired date blocks dispatch for the Operator's Drivers, so the licence must be kept current. **There is no renewal upload path yet.** Only an Operator in `DRAFT` or `REJECTED` can update onboarding documents or their expiry dates through the onboarding API; an `APPROVED` Operator cannot upload a renewed certificate or change a document expiry (`403`). Renewing after approval needs a separate workflow that does not exist yet, so do not offer a "renew" action to an approved Operator in the UI.
 
 ## API Index
 
@@ -581,7 +590,7 @@ Related Documentation: API Error Handling.
 | **Request headers** | `Authorization: Bearer <accessToken>`; `Content-Type: application/json` |
 | **Postman** | 04 - TVDE Operator Panel › Onboarding (run in order 1-6) › 5. Save documents |
 
-Attaches uploaded documents. Every value must be a URL returned by the upload API (upload first). Upload with `uploadFolder=fleet-documents` as a convention: the server only checks that the URL is from our storage and does **not** check the folder, so a URL from another folder is also accepted here. At least one field is required; you may send them over several calls. For a quick test the same `uploadedFileUrl` is used for each.
+Attaches uploaded documents, and optionally the expiry date of five of them. Every file value must be a URL returned by the upload API (upload first). Upload with `uploadFolder=fleet-documents` as a convention: the server only checks that the URL is from our storage and does **not** check the folder, so a URL from another folder is also accepted here. At least one field is required; you may send them over several calls. For a quick test the same `uploadedFileUrl` is used for each.
 
 **Request body**
 
@@ -593,15 +602,20 @@ Attaches uploaded documents. Every value must be a URL returned by the upload AP
   "representativeIdBackUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
   "proofOfRegisteredAddressUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
   "companyRegistrationCertificateUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
-  "ibanProofUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg"
+  "ibanProofUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
+  "representativeIdFrontExpiresAt": "2031-05-20T00:00:00Z",
+  "representativeIdBackExpiresAt": "2031-05-20T00:00:00Z",
+  "proofOfRegisteredAddressExpiresAt": "2027-03-01T00:00:00Z",
+  "companyRegistrationCertificateExpiresAt": "2027-06-30T00:00:00Z",
+  "ibanProofExpiresAt": "2030-01-31T00:00:00Z"
 }
 ```
 
-- All seven fields are optional individually, but at least one must be present.
+- Every field is optional individually, but at least one file URL or expiry date must be present. The expiry fields are optional; the sample sends them all only to show their format.
 
 **Documents and versions**
 
-- Each document field is one document type. Sending a URL for a type that already has a document stores it as a **new version** (`version` 2, 3, ...) and marks the previous one `SUPERSEDED`. Only the current version (`isCurrent: true`) is returned in `documents[]` and counts for `completedSteps.documents` and the submission check. Sending the same URL again for the current version changes nothing.
+- Each document field is one document type. Sending a URL for a type that already has a document stores it as a **new version** (`version` 2, 3, ...) and marks the previous one `SUPERSEDED`. Only the current version (`isCurrent: true`) is returned in `documents[]` and counts for `completedSteps.documents` and the submission check. Sending the same URL again, with the same expiry or none, changes nothing. A different expiry also creates a new version: see *Document expiry dates*.
 - A document's `status` is one of `SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`, `SUPERSEDED`. A new upload starts as `SUBMITTED`.
 - When you submit again after a rejection, the current documents that were `REJECTED` or `RESUBMISSION_REQUIRED` go back to `SUBMITTED` together with the application.
 
@@ -616,6 +630,33 @@ Attaches uploaded documents. Every value must be a URL returned by the upload AP
 | `representativeIdFrontUrl` | `REPRESENTATIVE_ID_FRONT` | Yes | File URL from the upload API. |
 | `representativeIdBackUrl` | `REPRESENTATIVE_ID_BACK` | Yes | File URL from the upload API. |
 | `ibanProofUrl` | `IBAN_PROOF` | Yes | File URL from the upload API. |
+| `representativeIdFrontExpiresAt` | `expiresAt` of `REPRESENTATIVE_ID_FRONT` | No | ISO 8601 UTC datetime. |
+| `representativeIdBackExpiresAt` | `expiresAt` of `REPRESENTATIVE_ID_BACK` | No | ISO 8601 UTC datetime. |
+| `proofOfRegisteredAddressExpiresAt` | `expiresAt` of `PROOF_OF_REGISTERED_ADDRESS` | No | ISO 8601 UTC datetime. |
+| `companyRegistrationCertificateExpiresAt` | `expiresAt` of `COMPANY_REGISTRATION_CERTIFICATE` | No | ISO 8601 UTC datetime. |
+| `ibanProofExpiresAt` | `expiresAt` of `IBAN_PROOF` | No | ISO 8601 UTC datetime. |
+| `imtLicenceCertificateExpiresAt` | none | Not accepted | Always `422`: the IMT licence expiry is entered by an Admin after reviewing the certificate (see *Who sets the licence expiry*). |
+
+**Document expiry dates**
+
+- Five documents can carry an optional expiry: `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `PROOF_OF_REGISTERED_ADDRESS`, `COMPANY_REGISTRATION_CERTIFICATE` and `IBAN_PROOF`. None of them requires one, and submitting does not need one.
+- The format is an ISO 8601 UTC datetime with a `Z`, for example `2031-05-20T00:00:00Z`. Date-only values, offsets such as `+01:00`, local times without `Z`, impossible dates, `null`, an empty string and non-strings are rejected with `422`. A date in the past is accepted: it is stored as entered, and the Admin reviews the document. The ID front and back are separate documents, so send the expiry for each side.
+- An expiry cannot be cleared. `null` is rejected; to change a date, send the new date, and to drop a wrong date, upload a new file.
+- **Versioning.** The expiry belongs to a version of a document, so a change of date is a new version:
+
+| Request | Result |
+|---|---|
+| New file URL, with an expiry | New version with that expiry. |
+| New file URL, no expiry | New version with `expiresAt: null`. The previous file's expiry is **never** carried over to a new file. |
+| Same file URL, different expiry | New version with the same file and the new expiry. |
+| Same file URL, same expiry | Nothing changes. |
+| Same file URL, no expiry sent | Nothing changes, and the existing expiry is kept. |
+| Expiry only, no URL | Applies to the file already on record (new version if the date differs). With no current document of that type the request is `400`: upload the document first. |
+
+  The dates are compared as exact instants, so `2030-01-15T00:00:00Z` and `2030-01-15T00:00:00.000Z` are the same. A request is applied as a whole: if one document in it fails, none of its changes are saved.
+- The previous version is kept as history with status `SUPERSEDED`, and keeps its own `expiresAt`, review fields and rejection reason. Only the current version is returned. A new version always starts as `SUBMITTED` with no review data, so a document that was `VERIFIED` is reviewed again when its date changes.
+- Only an Operator in `DRAFT` or `REJECTED` can send any of this, as before. After approval the Operator cannot change documents or dates through this API.
+- The expiry the Operator enters is self-declared and not verified, and an Admin cannot edit it.
 
 **Success response** - `200`
 
@@ -717,25 +758,28 @@ Attaches uploaded documents. Every value must be a URL returned by the upload AP
 | Status | `code` | When |
 |---|---|---|
 | 403 | `FORBIDDEN` | The onboarding profile cannot be modified in its current status. |
-| 422 | `VALIDATION_ERROR` | No document sent, or a URL that is not from the upload API. |
+| 400 | `BAD_REQUEST` | An expiry was sent for a document type that has no current document yet (and no URL for it in the same request). |
+| 422 | `VALIDATION_ERROR` | Nothing to save, a URL that is not from the upload API, an invalid or `null` expiry, or `imtLicenceCertificateExpiresAt`. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
 | 403 | `FORBIDDEN` | The signed-in role may not call this endpoint. |
 
 **Validation rules (backend)**
 
-- Every field is optional, but at least one must be sent (`422` otherwise). Each URL must point to the platform's file storage; the folder is not checked.
+- Every field is optional, but at least one file URL or expiry date must be sent (`422` otherwise). Each URL must point to the platform's file storage; the folder is not checked.
+- Each expiry must be an ISO 8601 UTC datetime (see *Document expiry dates*). Other keys in the body are ignored, except `imtLicenceCertificateExpiresAt`, which is refused.
 
 **Business rules (backend)**
 
-- Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise).
-- Each URL becomes a new version of its document type. The previous current version is kept as history with status `SUPERSEDED`. Sending the URL that is already current changes nothing.
+- Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise). The status is checked again under the account lock that Admin decisions use, so an update that is waiting while the Operator is submitted or blocked is refused (`403`) instead of being written over it.
+- Each URL, and each changed expiry, becomes a new version of its document type. The previous current version is kept as history with status `SUPERSEDED`. Sending the URL that is already current changes nothing.
 - The document types `NIF_CERTIFICATE`, `REPRESENTATIVE_AUTHORITY`, `OPERATOR_LIABILITY_INSURANCE` and `OTHER` exist in the data model but cannot be uploaded through this API.
 - You can send the fields in several calls; the response always lists the current documents.
 
 **Frontend integration notes (recommendations)**
 
 - Upload each file first (see File Upload), then send the returned URL. Save after each upload, or once per screen.
-- Show a document as "replaced" only when the URL changes.
+- Show a document as "replaced" only when the URL changes. A changed date also creates a new version, so show it as "updated".
+- Offer an expiry input only for the five supported documents, and not for the IMT licence certificate. Read the stored value from `expiresAt` of the document in `documents[]` (`GET .../onboarding/status` and this response). When the user replaces a file, ask for its expiry again: the old date is not kept for a new file.
 
 Related Documentation: API Error Handling.
 
@@ -897,7 +941,7 @@ The old `/api/v1/fleet/onboarding/*` routes (status, business, location, bank, d
 | `activityDocumentUrl` | `companyRegistrationCertificateUrl` |
 | `representativeId` (submit) | `representativeIdNumber` |
 
-The legacy responses use the old profile shape (a flat `profile` object with the old field names and the document URLs inline). The legacy `verificationStatus` is `PENDING_VERIFICATION` for `DRAFT` and `UNDER_REVIEW` for `SUBMITTED`; other values are unchanged.
+On `PATCH /api/v1/fleet/onboarding/documents` the new expiry field names (for example `ibanProofExpiresAt`) are accepted as they are and are not renamed; the legacy response does not show them. The legacy responses use the old profile shape (a flat `profile` object with the old field names and the document URLs inline). The legacy `verificationStatus` is `PENDING_VERIFICATION` for `DRAFT` and `UNDER_REVIEW` for `SUBMITTED`; other values are unchanged.
 
 ## What Happens After Approval
 

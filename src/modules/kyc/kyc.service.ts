@@ -3,32 +3,44 @@ import prisma, { type TransactionClient } from '../../config/db';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { AuthService } from '../auth/auth.service';
 import {
+  isoUtcDatetimeSchema,
   PendingKycQueryInput,
   RejectUserInput,
   ReviewDocumentInput,
   ReviewKycInput,
+  SetOperatorLicenceExpiryInput,
 } from './kyc.validation';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { deleteFromRustFSInBackground } from '../../utils/rustfs.util';
 import type {
   ApplyKycDecisionParams,
-  DocumentType,
   FlattenedKycDocuments,
   KycRequirementItem,
+  OperatorLicenceExpiryResponse,
   SingleDocumentPayload,
   UserKycActionResponse,
 } from './kyc.interface';
-import { KYC_OUTCOMES, REQUIRED_KYC_DOCUMENTS } from './kyc.constant';
+import {
+  EXPIRY_REQUIRED_TYPES,
+  KYC_OUTCOMES,
+  OPERATOR_LICENCE_EXPIRED_WARNING,
+  OPERATOR_LICENCE_EXPIRY_SETTABLE_STATUSES,
+  REQUIRED_KYC_DOCUMENTS,
+} from './kyc.constant';
 import { activeAssignmentArgs, withCurrentVehicle } from '../vehicle/vehicle.util';
 import { currentDocumentsInclude } from '../operator/operator.service';
 
 export const documentSelect = {
   id: true,
   drivingLicenseUrl: true,
+  drivingLicenseExpiresAt: true,
   nationalIdUrl: true,
+  nationalIdExpiresAt: true,
   driverSelfieUrl: true,
   proofOfAddressUrl: true,
+  proofOfAddressExpiresAt: true,
   taxIdUrl: true,
+  taxIdExpiresAt: true,
   verificationStatus: true,
   reviewNote: true,
   rejectionReason: true,
@@ -107,16 +119,25 @@ export interface ApplyKycDecisionResult {
   };
 }
 
+const assertRequiredExpiries = (documents: SingleDocumentPayload[]): void => {
+  for (const type of EXPIRY_REQUIRED_TYPES) {
+    const value = documents.find((d) => d.documentType === type)?.expiryDate;
+    if (!isoUtcDatetimeSchema.safeParse(value).success) {
+      throw new BadRequestError(
+        `expiryDate is required for ${type} and must be an ISO 8601 UTC datetime (e.g. 2030-12-31T00:00:00Z)`,
+        { documentType: type },
+      );
+    }
+  }
+};
+
 const buildFlattenedData = (documents: SingleDocumentPayload[]): FlattenedKycDocuments => {
+  assertRequiredExpiries(documents);
   const map = new Map(documents.map((d) => [d.documentType, d]));
-  const expiry = (type: DocumentType): Date | undefined => {
-    const value = map.get(type)?.expiryDate;
-    return value ? new Date(value) : undefined;
-  };
 
   return {
     drivingLicenseUrl: map.get('DRIVING_LICENSE')?.documentUrl as string,
-    drivingLicenseExpiresAt: expiry('DRIVING_LICENSE'),
+    drivingLicenseExpiresAt: new Date(map.get('DRIVING_LICENSE')?.expiryDate as string),
     nationalIdUrl: map.get('NATIONAL_ID')?.documentUrl as string,
     driverSelfieUrl: map.get('DRIVER_SELFIE')?.documentUrl as string,
     proofOfAddressUrl: map.get('PROOF_OF_ADDRESS')?.documentUrl as string,
@@ -162,8 +183,6 @@ const submitAllDocuments = async (
         rejectionReason: null,
         reviewedAt: null,
         ...flattenedData,
-        // A re-submission without an expiry clears the previously stored one.
-        drivingLicenseExpiresAt: flattenedData.drivingLicenseExpiresAt ?? null,
       },
     });
     await tx.driverProfile.update({
@@ -501,6 +520,7 @@ export const pendingKycSelect = {
       tradingName: true,
       legalCompanyName: true,
       imtLicenceNumber: true,
+      licenceExpiresAt: true,
       nif: true,
       contactEmail: true,
       contactPhone: true,
@@ -990,6 +1010,85 @@ const unblockUser = async (adminId: string, userId: string): Promise<UserKycActi
   };
 };
 
+const setOperatorLicenceExpiry = async (
+  adminId: string,
+  userId: string,
+  input: SetOperatorLicenceExpiryInput,
+): Promise<OperatorLicenceExpiryResponse> => {
+  const user = await prisma.user.findFirst({
+    where: { id: userId, isDeleted: false },
+    select: { id: true, role: true, tvdeOperatorProfile: { select: { id: true } } },
+  });
+
+  if (!user) {
+    throw new NotFoundError('User');
+  }
+
+  if (user.role !== 'TVDE_OPERATOR') {
+    throw new BadRequestError('Only a TVDE_OPERATOR account has a licence expiry date.');
+  }
+
+  if (!user.tvdeOperatorProfile) {
+    throw new NotFoundError('Operator profile');
+  }
+
+  const operatorId = user.tvdeOperatorProfile.id;
+  const licenceExpiresAt = new Date(input.licenceExpiresAt);
+
+  const { previous, updated } = await prisma.$transaction(async (tx) => {
+    // Same row lock the block, unblock and review actions take, so this cannot interleave with them.
+    await lockAccountStatus(tx, userId);
+
+    // The status is read under the lock: it may have changed since the lookup above.
+    const current = await tx.tvdeOperator.findUniqueOrThrow({
+      where: { id: operatorId },
+      select: { status: true, licenceExpiresAt: true },
+    });
+
+    if (current.status === 'DRAFT') {
+      throw new BadRequestError('Operator has not submitted onboarding yet.');
+    }
+    if (!OPERATOR_LICENCE_EXPIRY_SETTABLE_STATUSES.includes(current.status)) {
+      throw new ConflictError(
+        `The licence expiry cannot be set while the Operator is ${current.status}.`,
+      );
+    }
+
+    const row = await tx.tvdeOperator.update({
+      where: { id: operatorId },
+      data: { licenceExpiresAt },
+      select: {
+        id: true,
+        tradingName: true,
+        imtLicenceNumber: true,
+        status: true,
+        licenceExpiresAt: true,
+        updatedAt: true,
+      },
+    });
+
+    return { previous: current.licenceExpiresAt, updated: row };
+  });
+
+  // The update is already committed here. A failing log sink must not turn it into an error response.
+  try {
+    console.info(
+      `[kyc] Operator licence expiry set by admin ${adminId} for operator ${operatorId}: ` +
+        `${previous ? previous.toISOString() : 'none'} -> ${licenceExpiresAt.toISOString()}`,
+    );
+  } catch {
+    // Nothing useful to do: the change is saved and the caller must see that.
+  }
+
+  return {
+    message: 'Operator licence expiry updated successfully',
+    userId,
+    operator: { ...updated, licenceExpiresAt },
+    previousLicenceExpiresAt: previous,
+    warning: licenceExpiresAt.getTime() <= Date.now() ? OPERATOR_LICENCE_EXPIRED_WARNING : null,
+  };
+};
+
 export const KycService = {
   submitAllDocuments,
   getKycStatus,
@@ -1006,4 +1105,5 @@ export const KycService = {
   rejectUser,
   blockUser,
   unblockUser,
+  setOperatorLicenceExpiry,
 };

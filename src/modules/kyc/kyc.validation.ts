@@ -1,20 +1,39 @@
 import { z } from 'zod';
 import { storedFileUrlSchema } from '../upload/upload.validation';
-import { REQUIRED_DOCUMENT_TYPES } from './kyc.constant';
+import { EXPIRY_REQUIRED_TYPES, REQUIRED_DOCUMENT_TYPES } from './kyc.constant';
 import type { DocumentType } from './kyc.interface';
 
-const isoDatetime = z
+/**
+ * The one definition of a KYC expiry date: an ISO 8601 UTC datetime with a `Z` suffix and a real
+ * calendar date. Date-only values, offsets (+01:00) and local times are rejected. The request
+ * schema and the service-level guard both use it so the two cannot drift apart.
+ */
+export const isoUtcDatetimeSchema = z
   .string()
   .datetime({ message: 'Must be a valid ISO 8601 datetime (e.g. 2030-12-31T00:00:00Z)' })
-  .optional();
+  .refine((value) => !Number.isNaN(new Date(value).getTime()), {
+    message: 'Must be a real calendar date (e.g. 2030-12-31T00:00:00Z)',
+  });
 
-const kycDocumentSchema = z.object({
-  documentType: z.enum(REQUIRED_DOCUMENT_TYPES as [DocumentType, ...DocumentType[]], {
-    error: `documentType must be one of: ${REQUIRED_DOCUMENT_TYPES.join(', ')}`,
-  }),
-  documentUrl: storedFileUrlSchema('kyc-documents'),
-  expiryDate: isoDatetime,
-});
+const isoDatetime = isoUtcDatetimeSchema.optional();
+
+const kycDocumentSchema = z
+  .object({
+    documentType: z.enum(REQUIRED_DOCUMENT_TYPES as [DocumentType, ...DocumentType[]], {
+      error: `documentType must be one of: ${REQUIRED_DOCUMENT_TYPES.join(', ')}`,
+    }),
+    documentUrl: storedFileUrlSchema('kyc-documents'),
+    expiryDate: isoDatetime,
+  })
+  .superRefine((doc, ctx) => {
+    if (EXPIRY_REQUIRED_TYPES.includes(doc.documentType) && doc.expiryDate === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expiryDate'],
+        message: `expiryDate is required for ${doc.documentType} (ISO 8601 UTC datetime, e.g. 2030-12-31T00:00:00Z)`,
+      });
+    }
+  });
 
 const submitKycDocumentsSchema = z
   .object({
@@ -106,6 +125,17 @@ const RejectUserBodySchema = z.object({
 
 export type RejectUserInput = z.infer<typeof RejectUserBodySchema>;
 
+// `.strict()` is deliberate: an unknown field is rejected (422) instead of being silently dropped,
+// so a client cannot believe that `status`, `licenceIssuedAt` or any other field was accepted here.
+// This endpoint changes the licence expiry date and nothing else.
+const SetOperatorLicenceExpiryBodySchema = z
+  .object({
+    licenceExpiresAt: isoUtcDatetimeSchema,
+  })
+  .strict();
+
+export type SetOperatorLicenceExpiryInput = z.infer<typeof SetOperatorLicenceExpiryBodySchema>;
+
 export const KycValidation = {
   reviewProfile: { params: DriverProfileIdParamSchema, body: ReviewKycSchema },
   submitDocuments: { body: submitKycDocumentsSchema },
@@ -115,4 +145,5 @@ export const KycValidation = {
   rejectUser: { params: UserIdParamSchema, body: RejectUserBodySchema },
   blockUser: { params: UserIdParamSchema },
   unblockUser: { params: UserIdParamSchema },
+  setOperatorLicenceExpiry: { params: UserIdParamSchema, body: SetOperatorLicenceExpiryBodySchema },
 };

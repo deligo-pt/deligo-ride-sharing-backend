@@ -21,10 +21,6 @@ const SENSITIVE_KEYS: ReadonlySet<string> = new Set([
 
 const SENSITIVE_SUFFIXES = ['password', 'token', 'secret'] as const;
 
-/**
- * Personal data that has no business in an error log: it identifies a person, and the log outlives
- * the request. Used with `redactForLog`, never by the API-facing `redact` (which only hides secrets).
- */
 const PERSONAL_KEYS: ReadonlySet<string> = new Set([
   'email',
   'phone',

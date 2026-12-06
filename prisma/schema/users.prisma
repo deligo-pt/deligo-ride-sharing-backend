@@ -105,6 +105,7 @@ model User {
   vehicleAssignmentsMade      DriverVehicleAssignment[]   @relation("AssignmentAssigner")
   vehicleAssignmentsEnded     DriverVehicleAssignment[]   @relation("AssignmentTerminator")
   notificationsReceived Notification[]
+  expiryRemindersReceived ExpiryReminderDelivery[] @relation("ExpiryReminderRecipient")
   reviewsGiven          Review[]             @relation("ReviewAuthor")
   reviewsReceived       Review[]             @relation("ReviewTarget")
   tvdeOperatorsReviewed TvdeOperator[] @relation("TvdeOperatorReviewer")

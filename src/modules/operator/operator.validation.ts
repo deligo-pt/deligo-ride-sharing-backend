@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { storedFileUrlSchema } from '../upload/upload.validation';
+import { isoUtcDatetimeSchema } from '../kyc/kyc.validation';
 
 const businessDetailsSchema = z.object({
   tradingName: z.string().trim().min(1, 'Trading name is required'),
@@ -53,9 +54,24 @@ const documentsSchema = z
     proofOfRegisteredAddressUrl: storedFileUrlSchema().optional(),
     companyRegistrationCertificateUrl: storedFileUrlSchema().optional(),
     ibanProofUrl: storedFileUrlSchema().optional(),
+    // Optional expiry of each document, as an ISO 8601 UTC datetime. Omitted means "not supplied";
+    // null and the other malformed values are rejected, so an expiry can be replaced but not cleared.
+    representativeIdFrontExpiresAt: isoUtcDatetimeSchema.optional(),
+    representativeIdBackExpiresAt: isoUtcDatetimeSchema.optional(),
+    proofOfRegisteredAddressExpiresAt: isoUtcDatetimeSchema.optional(),
+    companyRegistrationCertificateExpiresAt: isoUtcDatetimeSchema.optional(),
+    ibanProofExpiresAt: isoUtcDatetimeSchema.optional(),
+    // There is no IMT expiry input here, and sending one is an error rather than being dropped, so
+    // the Operator is not told that a date was saved when it was not.
+    imtLicenceCertificateExpiresAt: z
+      .never({
+        error:
+          'The IMT licence expiry is not entered by the Operator. An Admin records it after reviewing the licence certificate.',
+      })
+      .optional(),
   })
   .refine((data) => Object.values(data).some((val) => val !== undefined && val !== ''), {
-    message: 'At least one document URL must be provided',
+    message: 'At least one document URL or expiry date must be provided',
   });
 
 export type DocumentsInput = z.infer<typeof documentsSchema>;

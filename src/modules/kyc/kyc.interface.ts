@@ -28,7 +28,7 @@ export interface ApplyKycDecisionParams {
 
 export interface FlattenedKycDocuments {
   drivingLicenseUrl: string;
-  drivingLicenseExpiresAt?: Date;
+  drivingLicenseExpiresAt: Date;
   nationalIdUrl: string;
   driverSelfieUrl: string;
   proofOfAddressUrl: string;
@@ -47,4 +47,21 @@ export interface UserKycActionResponse {
   userId: string;
   role: string;
   status: string;
+}
+
+export interface OperatorLicenceExpiryResponse {
+  message: string;
+  userId: string;
+  operator: {
+    id: string;
+    tradingName: string | null;
+    imtLicenceNumber: string | null;
+    status: string;
+    licenceExpiresAt: Date;
+    updatedAt: Date;
+  };
+  /** The value before this call; null when no expiry was on file. */
+  previousLicenceExpiresAt: Date | null;
+  /** Set when the new date is already in the past (it blocks dispatch at once); otherwise null. */
+  warning: string | null;
 }

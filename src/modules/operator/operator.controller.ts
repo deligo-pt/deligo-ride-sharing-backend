@@ -32,7 +32,6 @@ const updateBusinessDetails = catchAsync(async (req, res) => {
   });
 });
 
-/** PATCH /api/v1/operator/onboarding/location — Step 4 */
 const updateLocationDetails = catchAsync(async (req, res) => {
   const result = await OperatorService.updateLocationDetails(
     req.user!.id,
@@ -46,7 +45,6 @@ const updateLocationDetails = catchAsync(async (req, res) => {
   });
 });
 
-/** PATCH /api/v1/operator/onboarding/bank — Step 5 */
 const updateBankDetails = catchAsync(async (req, res) => {
   const result = await OperatorService.updateBankDetails(
     req.user!.id,
@@ -60,7 +58,6 @@ const updateBankDetails = catchAsync(async (req, res) => {
   });
 });
 
-/** PATCH /api/v1/operator/onboarding/documents — Step 6 */
 const updateDocuments = catchAsync(async (req, res) => {
   const result = await OperatorService.updateDocuments(req.user!.id, req.body as DocumentsInput);
   sendResponse(res, {
