@@ -124,14 +124,19 @@ Invitations require approval + a licence number. Activation additionally require
 The Operator's `licenceExpiresAt` is in the past. Activation is refused. Existing associations stop
 being dispatchable through the eligibility service (`OPERATOR_LICENCE_EXPIRED` reason).
 
+Renew the date with `PATCH /operator/licence`; the next eligibility check picks it up.
+
 ### `OPERATOR_LICENCE_EXPIRY_MISSING` — 409
 
-Activation was attempted while the Operator has no `licenceExpiresAt`. Capture the expiry date in
-Operator onboarding before activating new associations.
+Activation was attempted while the Operator has no `licenceExpiresAt`. Operators must supply it
+during onboarding (required before submission) and can record/renew it at any time with
+`PATCH /operator/licence`. Older Operators approved before this field existed must use that route
+before a new association can be activated.
 
 ### `OPERATOR_LICENCE_MISSING` — 409
 
-The Operator has no `imtLicenceNumber`.
+The Operator has no `imtLicenceNumber`. Add it in the onboarding business details before recording
+licence dates or activating associations.
 
 ### `DRIVER_NOT_ELIGIBLE` — 409
 
@@ -168,6 +173,8 @@ enum errors use `VALIDATION_ERROR` with `errorSources`.
 | `404` on an association the operator can see in the DB | Association belongs to another Operator | Use the correct Operator account; IDs are scoped. |
 | `409 OPERATOR_NOT_ELIGIBLE` when inviting | Operator not approved / no licence number | Complete onboarding and admin approval. |
 | `409 OPERATOR_LICENCE_EXPIRY_MISSING` on confirm | Operator has no licence expiry date | Capture `licenceExpiresAt` in onboarding (Part 6 onboarding fields). |
+| `409 OPERATOR_LICENCE_EXPIRY_MISSING` when confirming | Operator has no licence expiry date (often an Operator approved before Part 6) | Record it with `PATCH /operator/licence`, then confirm again. |
+| `400` at onboarding submit naming `licenceExpiresAt` | The business step has no future licence expiry | Save the licence dates in the business step or `PATCH /operator/licence`; then submit. |
 | `400 ASSOCIATION_CONTRACT_REQUIRED` when the Driver accepts | Operator sent the invitation without a signed contract | Operator updates the contract, then the Driver accepts again. |
 | Contract update unexpectedly returns the status to `PENDING_ACCEPTANCE` | The Driver had already consented; consent is reset by design | Driver must accept the new contract. |
 | `409 ASSOCIATION_INVALID_STATE` on confirm | Driver has not accepted yet, or the association is already active | Refresh; wait for `PENDING_REVIEW` with `driverConsentAt`. |

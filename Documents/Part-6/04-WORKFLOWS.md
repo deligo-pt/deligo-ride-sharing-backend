@@ -47,6 +47,14 @@ Driver request ──► PENDING_REVIEW ──Operator adds contract + approves�
 
 ## 1. Operator / Fleet Manager invites a Driver
 
+**Prerequisite — licence readiness.** The Operator must be `APPROVED` and have an IMT licence
+number with a **future** `licenceExpiresAt`. The dates are captured in Operator onboarding
+(`PATCH /operator/onboarding/business` with `licenceIssuedAt` / `licenceExpiresAt`, required before
+submitting onboarding). After approval, renew them with `PATCH /operator/licence`; this is the only
+onboarding-related route that remains available after the profile is locked. Without a future date,
+invitations may be created but activation is refused (`OPERATOR_LICENCE_EXPIRY_MISSING` /
+`OPERATOR_LICENCE_EXPIRED`).
+
 **Who:** `TVDE_OPERATOR` owner, or a `FLEET_MANAGER` with `DRIVER_INVITE`.
 
 1. Open the Operator's Driver list:

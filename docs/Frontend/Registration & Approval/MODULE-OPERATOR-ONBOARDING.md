@@ -67,7 +67,7 @@ Every onboarding response is built from the `TvdeOperator` row (and, in steps 1 
 | `id`, `userId` | uuid | The Operator record and its owner account. |
 | `tradingName`, `legalCompanyName`, `companyRegistrationNum` | string or null | Business names and registration number. |
 | `nif`, `imtLicenceNumber` | string or null | Tax number and IMT licence number (each unique among Operators). |
-| `licenceIssuedAt`, `licenceExpiresAt` | ISO date or null | Licence validity (not set by the onboarding calls). |
+| `licenceIssuedAt`, `licenceExpiresAt` | ISO date or null | IMT licence validity. Captured in step 2; `licenceExpiresAt` is required before submission and can be renewed through *Licence dates (renewal)* after approval. |
 | `contactEmail`, `contactPhone`, `photoUrl` | string or null | Contact data (step 2) and the photo (step 5). |
 | `latitude`, `longitude` | number or null | Location (step 3). |
 | `street`, `city`, `district`, `state`, `postalCode`, `country` | string or null | Address (step 3). |
@@ -93,6 +93,7 @@ Every onboarding response is built from the `TvdeOperator` row (and, in steps 1 
 | 4. Save bank details | PATCH | `/api/v1/operator/onboarding/bank` | TVDE Operator Panel |
 | 5. Save documents | PATCH | `/api/v1/operator/onboarding/documents` | TVDE Operator Panel |
 | 6. Submit for review | POST | `/api/v1/operator/onboarding/submit` | TVDE Operator Panel |
+| Licence dates (renewal) | PATCH | `/api/v1/operator/licence` | TVDE Operator Panel |
 
 ## API Reference
 
@@ -129,8 +130,8 @@ Returns the Operator record and which onboarding steps are complete. Sign in wit
       "companyRegistrationNum": null,
       "nif": "123456789",
       "imtLicenceNumber": "IMT-12345",
-      "licenceIssuedAt": null,
-      "licenceExpiresAt": null,
+      "licenceIssuedAt": "2025-01-01T00:00:00Z",
+      "licenceExpiresAt": "2027-12-31T00:00:00Z",
       "contactEmail": "contact@lisboarides.example",
       "contactPhone": "+351211234567",
       "photoUrl": null,
@@ -191,7 +192,7 @@ Returns the Operator record and which onboarding steps are complete. Sign in wit
 **Business rules (backend)**
 
 - `completedSteps` is computed on every call from the saved data, not stored:
-  - `business`: `tradingName`, `imtLicenceNumber` and `nif` are set.
+  - `business`: `tradingName`, `imtLicenceNumber`, `nif` and a future `licenceExpiresAt` are set.
   - `location`: `latitude`, `longitude`, `street`, `postalCode` and `country` are set.
   - `bank`: `accountHolderName` and `iban` are set.
   - `documents`: `photoUrl` is set **and** all six required documents (see *5. Save documents*) have a current version.
@@ -232,13 +233,16 @@ Saves the trading name, IMT licence number and NIF (the IMT licence number and t
   "legalCompanyName": "Lisboa Rides, Lda.",
   "imtLicenceNumber": "IMT-12345",
   "nif": "123456789",
+  "licenceIssuedAt": "2025-01-01T00:00:00Z",
+  "licenceExpiresAt": "2027-12-31T00:00:00Z",
   "contactEmail": "contact@lisboarides.example",
   "contactPhone": "+351211234567"
 }
 ```
 
 - Required: `tradingName`, `imtLicenceNumber`, `nif`.
-- Optional: `legalCompanyName`, `contactEmail` (e-mail or empty string), `contactPhone`.
+- Optional at save: `legalCompanyName`, `contactEmail` (e-mail or empty string), `contactPhone`, `licenceIssuedAt`, `licenceExpiresAt`.
+- `licenceExpiresAt` **must be supplied before step 6 can succeed** and must be in the future.
 
 **Request fields**
 
@@ -250,6 +254,8 @@ Saves the trading name, IMT licence number and NIF (the IMT licence number and t
 | `nif` | string | Yes | Trimmed, at least 1 character. Unique among Operators. The backend does not check the NIF format or check digit. |
 | `contactEmail` | string | No | A valid e-mail address, or an empty string. |
 | `contactPhone` | string | No | Trimmed. Not checked as a phone number. |
+| `licenceIssuedAt` | ISO date | No | Must not be in the future. If omitted, the stored value is unchanged. |
+| `licenceExpiresAt` | ISO date | Before submit | Must be in the future and after `licenceIssuedAt`. If omitted, the stored value is unchanged. |
 
 **Success response** - `200`
 
@@ -266,8 +272,8 @@ Saves the trading name, IMT licence number and NIF (the IMT licence number and t
     "companyRegistrationNum": null,
     "nif": "123456789",
     "imtLicenceNumber": "IMT-12345",
-    "licenceIssuedAt": null,
-    "licenceExpiresAt": null,
+    "licenceIssuedAt": "2025-01-01T00:00:00Z",
+    "licenceExpiresAt": "2027-12-31T00:00:00Z",
     "contactEmail": "contact@lisboarides.example",
     "contactPhone": "+351211234567",
     "photoUrl": null,
@@ -322,7 +328,9 @@ Saves the trading name, IMT licence number and NIF (the IMT licence number and t
 
 - Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise).
 - The call replaces the whole step: an optional field that is left out, or sent empty, is saved as empty (`null`). Send all values every time.
+- **Exception:** omitting `licenceIssuedAt` or `licenceExpiresAt` leaves the stored value unchanged. This lets older clients save the business step without wiping the licence dates.
 - A duplicate `imtLicenceNumber` or `nif` answers `409 CONFLICT`.
+- A past `licenceExpiresAt`, or an expiry before the issue date, answers `422 VALIDATION_ERROR`.
 
 **Frontend integration notes (recommendations)**
 
@@ -393,8 +401,8 @@ Saves the registered business address and coordinates.
     "companyRegistrationNum": null,
     "nif": "123456789",
     "imtLicenceNumber": "IMT-12345",
-    "licenceIssuedAt": null,
-    "licenceExpiresAt": null,
+    "licenceIssuedAt": "2025-01-01T00:00:00Z",
+    "licenceExpiresAt": "2027-12-31T00:00:00Z",
     "contactEmail": "contact@lisboarides.example",
     "contactPhone": "+351211234567",
     "photoUrl": null,
@@ -503,8 +511,8 @@ Saves the payout account. The IBAN is normalised (spaces removed, upper-cased) a
     "companyRegistrationNum": null,
     "nif": "123456789",
     "imtLicenceNumber": "IMT-12345",
-    "licenceIssuedAt": null,
-    "licenceExpiresAt": null,
+    "licenceIssuedAt": "2025-01-01T00:00:00Z",
+    "licenceExpiresAt": "2027-12-31T00:00:00Z",
     "contactEmail": "contact@lisboarides.example",
     "contactPhone": "+351211234567",
     "photoUrl": null,
@@ -632,8 +640,8 @@ Attaches uploaded documents. Every value must be a URL returned by the upload AP
     "companyRegistrationNum": null,
     "nif": "123456789",
     "imtLicenceNumber": "IMT-12345",
-    "licenceIssuedAt": null,
-    "licenceExpiresAt": null,
+    "licenceIssuedAt": "2025-01-01T00:00:00Z",
+    "licenceExpiresAt": "2027-12-31T00:00:00Z",
     "contactEmail": "contact@lisboarides.example",
     "contactPhone": "+351211234567",
     "photoUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
@@ -760,7 +768,7 @@ Signs and submits the application for Admin review. All steps must be complete (
 
 | Saved in | Required |
 |---|---|
-| Step 2, business details | `tradingName`, `imtLicenceNumber`, `nif` |
+| Step 2, business details | `tradingName`, `imtLicenceNumber`, `nif`, and a future `licenceExpiresAt` |
 | Step 3, business location | `latitude`, `longitude`, `street`, `postalCode`, `country` |
 | Step 4, bank details | `accountHolderName`, `iban` |
 | Step 5, documents | `photoUrl`, and the six documents `imtLicenceCertificateUrl` (IMT licence certificate), `representativeIdFrontUrl` (representative ID front), `representativeIdBackUrl` (representative ID back), `proofOfRegisteredAddressUrl` (proof of registered address), `companyRegistrationCertificateUrl` (company registration certificate), `ibanProofUrl` (IBAN proof) |
@@ -808,8 +816,8 @@ The rows for steps 2 to 5 are the same checks that set `completedSteps.business`
     "companyRegistrationNum": null,
     "nif": "123456789",
     "imtLicenceNumber": "IMT-12345",
-    "licenceIssuedAt": null,
-    "licenceExpiresAt": null,
+    "licenceIssuedAt": "2025-01-01T00:00:00Z",
+    "licenceExpiresAt": "2027-12-31T00:00:00Z",
     "contactEmail": "contact@lisboarides.example",
     "contactPhone": "+351211234567",
     "photoUrl": "https://storage.example.com/deligo/fleet-documents/1733000000000-document.jpg",
@@ -863,7 +871,9 @@ The rows for steps 2 to 5 are the same checks that set `completedSteps.business`
 **Business rules (backend)**
 
 - Allowed only while the status is `DRAFT` or `REJECTED` (`403` otherwise).
-- All earlier steps must be complete. Otherwise `400` with the message "Cannot submit onboarding. Missing required fields: ..." that lists every missing field name (for example `tradingName`, `iban`, `photoUrl`, `ibanProofUrl`).
+- All earlier steps must be complete. Otherwise `400` with the message "Cannot submit onboarding. Missing required fields: ..." that lists every missing field name (for example `tradingName`, `licenceExpiresAt`, `iban`, `photoUrl`, `ibanProofUrl`).
+- The IMT licence expiry must still be in the future when the application is submitted, and after its issue date. Otherwise `400` with a clear message.
+- This is the date later used by Driver-association activation; a missing or expired date blocks new associations until it is renewed through *Licence dates (renewal)*.
 
 **Side effects**
 
@@ -875,6 +885,69 @@ The rows for steps 2 to 5 are the same checks that set `completedSteps.business`
 
 - After success lock the form: further step calls answer `403` until an Admin rejects the application.
 - Poll or re-open *1. Onboarding status* to follow the review. The result also arrives as a notification (see Notifications).
+
+Related Documentation: API Error Handling.
+
+## Licence dates (renewal)
+
+Records or renews the IMT licence validity dates. Unlike the onboarding steps, this route stays
+available after approval, because the onboarding profile is locked in `SUBMITTED`/`UNDER_REVIEW`/
+`APPROVED` and an Operator must always be able to renew its licence.
+
+| Field | Description |
+|---|---|
+| **Method** | `PATCH` |
+| **Endpoint** | `/api/v1/operator/licence` |
+| **Purpose** | Save the IMT licence issue/expiry dates or renew the expiry. |
+| **Used by** | TVDE Operator Panel |
+| **Authentication** | Bearer access token |
+| **Required role** | `TVDE_OPERATOR` |
+| **Path parameters** | None |
+| **Query parameters** | None |
+| **Request headers** | `Authorization: Bearer <accessToken>`; `Content-Type: application/json` |
+| **Postman** | 04 - TVDE Operator Panel › Licence dates (renewal) |
+
+**Request body**
+
+```json
+{
+  "licenceIssuedAt": "2025-01-01T00:00:00Z",
+  "licenceExpiresAt": "2027-12-31T00:00:00Z"
+}
+```
+
+- `licenceExpiresAt` is required and must be in the future.
+- `licenceIssuedAt` is optional; if omitted, the stored issue date is kept. It cannot be in the
+  future, and the expiry must be after it.
+- The Operator must already have an `imtLicenceNumber`.
+
+**Success response** - `200`
+
+`data` is the flat `TvdeOperator` row (same shape as *2. Save business details*), with the new
+`licenceIssuedAt` / `licenceExpiresAt` values.
+
+**Possible error responses**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `BAD_REQUEST` | No IMT licence number on file, or expiry is not after the issue date. |
+| 422 | `VALIDATION_ERROR` | Missing `licenceExpiresAt`, past expiry, future issue date, or invalid ISO date. |
+| 404 | `NOT_FOUND` | The account has no Operator profile. |
+| 403 | `FORBIDDEN` | The signed-in role is not `TVDE_OPERATOR`. |
+| 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
+
+**Why it matters for associations:** an association can only become `ACTIVE` while the Operator is
+`APPROVED` and has an IMT licence number with a **future** expiry date. If the date is missing or
+expires, new Driver associations cannot be activated and existing ones stop being dispatchable
+(`OPERATOR_LICENCE_EXPIRED` / `OPERATOR_LICENCE_EXPIRY_MISSING`). Renew the date here; the change is
+picked up by the next eligibility check.
+
+**Frontend integration notes**
+
+- Show a renewal warning in the Operator dashboard well before `licenceExpiresAt`.
+- Do not treat this route as an onboarding step; it is available in every Operator status.
+- After renewal, association lists show `operatorOperational: true` again and eligibility no longer
+  reports the licence reasons (other blockers may remain).
 
 Related Documentation: API Error Handling.
 
