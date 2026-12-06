@@ -72,7 +72,12 @@ check(allPart6Requests.length === 27, `Expected 27 Part 6 requests, found ${allP
 
 const normalized = (request: PostmanRequest): string => {
   const method = request.method.toUpperCase();
-  const url = rawUrl(request).replace('{{baseUrl}}', '');
+  // Query strings are not part of the endpoint identity, and the standalone collection uses one id
+  // variable per Driver (associationAId, associationBId, ...).
+  const url = rawUrl(request)
+    .replace('{{baseUrl}}', '')
+    .split('?')[0]
+    .replace(/\{\{association[ABCD]Id\}\}/g, '{{associationId}}');
   return `${method} ${url}`;
 };
 
@@ -159,6 +164,76 @@ check(
   'Collection description must mention the Part 6 folder',
 );
 
+// Standalone executable collection used by the Newman workflow.
+const STANDALONE_COLLECTION_PATH = path.join(
+  ROOT,
+  'Documents',
+  'Part-6',
+  'Part-6-Driver-Operator-Association.postman_collection.json',
+);
+const STANDALONE_ENVIRONMENT_PATH = path.join(
+  ROOT,
+  'Documents',
+  'Part-6',
+  'Part-6-Local.postman_environment.json',
+);
+
+check(fs.existsSync(STANDALONE_COLLECTION_PATH), 'Missing the standalone Part 6 collection');
+check(fs.existsSync(STANDALONE_ENVIRONMENT_PATH), 'Missing the standalone Part 6 environment');
+
+if (fs.existsSync(STANDALONE_COLLECTION_PATH) && fs.existsSync(STANDALONE_ENVIRONMENT_PATH)) {
+  const standalone = JSON.parse(
+    fs.readFileSync(STANDALONE_COLLECTION_PATH, 'utf8'),
+  ) as PostmanCollection;
+  const standaloneEnvironment = JSON.parse(
+    fs.readFileSync(STANDALONE_ENVIRONMENT_PATH, 'utf8'),
+  ) as PostmanEnvironment;
+
+  check(standalone.item.length === 11, 'Standalone collection must have 11 folders');
+  const standaloneRequests = standalone.item.flatMap((group) => group.item ?? []);
+  check(
+    standaloneRequests.length === 71,
+    `Standalone collection must have 71 requests, found ${standaloneRequests.length}`,
+  );
+
+  const standaloneEndpoints = new Set(
+    standaloneRequests.map((item) => normalized(item.request as PostmanRequest)),
+  );
+  for (const endpoint of [...expected, 'PATCH /operator/licence']) {
+    check(
+      standaloneEndpoints.has(endpoint),
+      `Standalone collection is missing "${endpoint}"`,
+    );
+  }
+
+  for (const item of standaloneRequests) {
+    check(Boolean(item.request?.description), `Standalone request "${item.name}" has no description`);
+    const tests = item.event?.find((event) => event.listen === 'test');
+    check(Boolean(tests?.script.exec?.length), `Standalone request "${item.name}" has no test script`);
+    check(
+      Boolean(item.request && rawUrl(item.request).startsWith('{{baseUrl}}/')),
+      `Standalone request "${item.name}" must start with {{baseUrl}}/`,
+    );
+  }
+
+  const standaloneEnvKeys = new Set(
+    standaloneEnvironment.values.map((value) => value.key),
+  );
+  for (const item of standaloneRequests) {
+    for (const match of JSON.stringify(item).matchAll(/\{\{([^}]+)\}\}/g)) {
+      check(
+        standaloneEnvKeys.has(match[1]),
+        `Standalone collection uses {{${match[1]}}} but its environment has no such key`,
+      );
+    }
+  }
+
+  check(
+    standalone.info.schema.includes('v2.1.0'),
+    'Standalone collection must use the Postman v2.1.0 schema',
+  );
+}
+
 if (failures.length > 0) {
   console.error(`Postman verification failed (${failures.length}):`);
   for (const failure of failures) console.error(` - ${failure}`);
@@ -166,6 +241,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `Postman collection verified: ${allPart6Requests.length} Part 6 requests, ` +
-    `${expected.length} unique endpoints, licence renewal present, all variables defined.`,
+  `Postman collections verified: main ${allPart6Requests.length} Part 6 requests / ` +
+    `${expected.length} unique endpoints; standalone 71 executable requests / 11 folders; ` +
+    'licence renewal present; all variables defined.',
 );

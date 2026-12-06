@@ -37,6 +37,7 @@
     "test:vehicle-eligibility": "ts-node scripts/test-vehicle-eligibility.ts",
     "test:association": "ts-node scripts/test-driver-association.ts",
     "postman:verify": "ts-node scripts/verify-postman-collection.ts",
+    "test:postman:association": "ts-node scripts/run-part6-postman.ts",
     "preview:fleet-managers": "ts-node scripts/preview-fleet-manager-mapping.ts",
     "test:all": "npm run test:rustfs && npm run test:admin && npm run test:driver && npm run test:google && npm run test:social && npm run test:e2e",
     "test": "npm run test:all"

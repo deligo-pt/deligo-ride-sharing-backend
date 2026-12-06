@@ -91,3 +91,29 @@ The suite contains 47 checks, covering every association status, both initiation
 Fleet Manager permission gates, contract and consent rules, termination variants, operator licence
 activation checks, and eligibility. It is intentionally self-contained and can run in CI against a
 disposable development database.
+
+---
+
+## 6. Postman end-to-end (Newman)
+
+The standalone collection is executed with Newman:
+
+```powershell
+$env:ALLOW_HOSTED_DB_TEST='true'; npm run test:postman:association
+```
+
+The runner creates four temporary Drivers and a limited Fleet Manager, starts the API with the
+test-only Redis stand-in, runs
+`Documents/Part-6/Part-6-Driver-Operator-Association.postman_collection.json`, then removes the
+test data and restores the Operator licence dates.
+
+Latest result:
+
+```text
+requests    71   failed 0
+assertions 236   failed 0
+Part 6 Postman collection passed.
+```
+
+The main repository collection is also checked structurally by `npm run postman:verify`.
+Details: [09 — Postman Collection](./09-POSTMAN.md).

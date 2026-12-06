@@ -1,12 +1,22 @@
 # Part 6 — Postman Collection
 
-The repository collection now includes a dedicated **09 - Part 6 Driver–Operator Association**
-folder, plus the licence-renewal request in the Operator onboarding folder.
+There are two Postman artefacts for Part 6:
 
-Files:
+1. **The main repository collection** has a dedicated **09 - Part 6 Driver–Operator Association**
+   folder, plus the licence-renewal request in the Operator onboarding folder. It is a library of
+   requests grouped by panel and uses one `accessToken` at a time.
+2. **A standalone executable collection** runs the whole role-switching workflow with its own
+   tokens, and is executed by Newman in CI/local verification.
+
+Main files:
 
 - `DeliGo Ride-Sharing API.postman_collection.json`
 - `DeliGo-TVDE-Local.postman_environment.json`
+
+Standalone files (in this folder):
+
+- `Part-6-Driver-Operator-Association.postman_collection.json`
+- `Part-6-Local.postman_environment.json`
 
 ---
 
@@ -30,6 +40,38 @@ The collection is a set of workflows, not a top-to-bottom suite. Run one role's 
 signed in as that role.
 
 ---
+
+## 1a. Standalone executable collection
+
+The standalone collection contains **71 requests in 11 folders** and was designed to be run in one
+go. It logs in as the owner, the full-permission Fleet Manager, a `DRIVER_VIEW`-only Fleet Manager,
+four Drivers and the Admin; switches tokens per request; and walks every association status.
+
+Run it with the repository runner:
+
+```powershell
+$env:ALLOW_HOSTED_DB_TEST='true'; npm run test:postman:association
+```
+
+The runner:
+
+1. checks the seed accounts and the approved Operator;
+2. creates four temporary Drivers and one limited Fleet Manager;
+3. starts the API in-process with the test-only Redis stand-in;
+4. runs the collection with **Newman**;
+5. removes the test data and restores the Operator licence dates.
+
+Latest result:
+
+```text
+requests    71   failed 0
+assertions 236   failed 0
+Part 6 Postman collection passed.
+```
+
+For manual use, run `npm run seed:dev`, import both standalone files, create the four Driver accounts
+and the `DRIVER_VIEW`-only Fleet Manager (the environment contains placeholder e-mails), adjust
+`baseUrl`, then execute the folders in order. The runner is the easier and repeatable way.
 
 ## 2. Environment variables
 
@@ -140,7 +182,7 @@ npm run postman:verify
 Expected output:
 
 ```text
-Postman collection verified: 27 Part 6 requests, 27 unique endpoints, licence renewal present, all variables defined.
+Postman collections verified: main 27 Part 6 requests / 27 unique endpoints; standalone 71 executable requests / 11 folders; licence renewal present; all variables defined.
 ```
 
 The verifier checks:
@@ -154,8 +196,9 @@ The verifier checks:
   `PATCH /operator/licence`;
 - the collection description mentions the Part 6 folder.
 
-The same behaviours are covered automatically by `npm run test:association`
-(see [07 — Testing](./07-TESTING.md)).
+The same behaviours are covered automatically by `npm run test:association` (API-level) and
+`npm run test:postman:association` (the standalone collection through Newman). See
+[07 — Testing](./07-TESTING.md).
 
 ---
 
