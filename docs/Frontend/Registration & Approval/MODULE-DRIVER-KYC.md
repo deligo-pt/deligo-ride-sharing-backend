@@ -40,6 +40,12 @@ Driver `kycStatus` values: `NOT_SUBMITTED`, `PENDING_DOCS`, `UNDER_REVIEW`, `APP
 
 Approval and rejection never lift a suspension or deactivation: those accounts answer `409`.
 
+All approve and reject routes also answer `409 CONFLICT` in these cases. Show the `message` to the Admin.
+
+- **Rejecting an approved Driver.** An approval cannot be withdrawn by rejecting it. To stop a Driver for a compliance or fraud concern, use *Block a Driver / Operator*. Hide the *Reject* action for an approved Driver.
+- **Approving an expired document.** The Driver must submit a valid one.
+- **Approving or rejecting while the Driver has private documents** (see *submit one private document* below), which these routes cannot show.
+
 ## Admin Review Paths
 
 The backend offers two ways to review a Driver. Both lead to the same states, and both notify the Driver.
@@ -693,7 +699,7 @@ Submits **all five** documents at once (no partial submissions). Each `documentU
 **Business rules (backend)**
 
 - Needs a driver profile (`404`). A `SUSPENDED` or `DEACTIVATED` account is refused with `409`.
-- Resubmission replaces the previous set. The older files are removed from storage in the background (unless re-used).
+- Resubmission replaces the set these endpoints return. The older files and a version history are kept; these endpoints do not return the older URLs.
 
 **Side effects**
 
@@ -707,6 +713,101 @@ Submits **all five** documents at once (no partial submissions). Each `documentU
 - Do not show the inner `data.message` (it says "7 documents").
 
 Related Documentation: API Error Handling.
+
+### KYC - upload a private document file
+
+`POST /api/v1/driver-documents/uploads` (Driver only, `multipart/form-data`)
+
+> **Do not switch the KYC screens to private documents yet.** Ride eligibility cannot read them, so a Driver onboarded this way cannot be activated or receive rides. Keep using `POST /upload` and `POST /kyc/documents` until the backend announces otherwise. `POST /upload` is unchanged and stays in use for everything else.
+
+| Field | Value |
+| --- | --- |
+| `file` | One JPEG, PNG, WEBP or PDF, at most 10 MB. The content must match the type. |
+| `documentType` | `DRIVING_LICENCE`, `IDENTITY_DOCUMENT`, `DRIVER_SELFIE`, `PROOF_OF_ADDRESS` or `TAX_ID` |
+| `role` | `FRONT` or `BACK` for the licence and identity document; `SINGLE` for the other three |
+
+Note the spelling: `DRIVING_LICENCE` and `IDENTITY_DOCUMENT` here, not the `DRIVING_LICENSE` and `NATIONAL_ID` used by `POST /kyc/documents`. The selfie must be an image.
+
+Response `201`, `data`: `storageKey`, `documentType`, `role`, `mimeType`, `sizeBytes`, `contentSha256`. There is no URL. Submit the `storageKey` with *submit one private document*; the file can then be viewed through the download endpoint.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `NO_FILE`, `INVALID_FILE_TYPE`, `INVALID_FILE_CONTENT` | Missing file, disallowed type, or content that does not match |
+| 400 / 422 | | Wrong `documentType`, `role` or an extra field |
+| 401 / 403 | | Not signed in, account not usable, or not a Driver |
+| 404 | | No driver profile |
+| 413 | `FILE_TOO_LARGE` | Over 10 MB |
+| 429 | `RATE_LIMIT_EXCEEDED` | More than 30 uploads a minute |
+| 503 | `PRIVATE_STORAGE_UNAVAILABLE` | Private storage is not configured or not reachable |
+
+### KYC - get a private document download link
+
+`GET /api/v1/driver-documents/files/:fileId/download-url` (the owning Driver, Admin or Super Admin)
+
+`fileId` is the `files[].id` returned by *submit one private document* and *private documents awaiting review*, not a `storageKey`.
+
+Response `200`, `data`: `url`, `expiresAt`. The link works for 120 seconds by default (never more than 300) and anyone holding it can open the file until then, so request it when the user opens the file and do not store, log or share it. PDFs download as attachments; images open inline. Every link issued to an admin is audit-logged.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 401 / 403 | | Not signed in, account not usable, or another role |
+| 404 | `NOT_FOUND` | No such file, or it is not yours |
+| 409 | `LEGACY_FILE` | An older file with no private copy: use the existing KYC document endpoints |
+| 422 | `VALIDATION_ERROR` | `fileId` is not an id |
+| 429 | `RATE_LIMIT_EXCEEDED` | More than 60 links a minute |
+| 503 | `PRIVATE_STORAGE_UNAVAILABLE` | Private storage or its public address is not configured |
+
+### KYC - submit one private document
+
+`POST /api/v1/driver-documents` (Driver only, JSON). Not for production screens yet: see the warning above.
+
+```json
+{
+  "documentType": "DRIVING_LICENCE",
+  "expiresAt": "2031-12-31T00:00:00Z",
+  "files": [
+    { "role": "FRONT", "storageKey": "<from upload>" },
+    { "role": "BACK", "storageKey": "<from upload>" }
+  ]
+}
+```
+
+The licence and identity document need exactly `FRONT` and `BACK`; the other three need exactly `SINGLE`. Each key must be your own upload for that type and side, not submitted before. `expiresAt` is required for the licence.
+
+Response `201`, `data`:
+
+- `record`: `id`, `driverProfileId`, `type`, `version`, `status` (`SUBMITTED`), `isCurrent` (`false`), `expiresAt`, `submittedAt`, `reviewedAt`, `rejectionReason`, `files` (`id`, `role`, `mimeType`, `sizeBytes`).
+- `approvalHeld`: `true` when the Driver is already approved. The new document then stays pending and the approved one stays in force.
+- `legacyProjection`: `outcome` and `problems`. `RECONCILIATION_REQUIRED` means the documents cannot appear in the older KYC endpoints.
+
+It does not change an approved Driver. A Driver still onboarding moves to `kycStatus` `PENDING_DOCS`, then `UNDER_REVIEW` once all five are in.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `UNKNOWN_FILE` | The key is not your upload for this type and side |
+| 409 | `CONFLICT` | File already submitted, or the account is suspended or deactivated |
+| 422 | `VALIDATION_ERROR` | Wrong files for the type, or a missing licence expiry |
+| 429 | `RATE_LIMIT_EXCEEDED` | Shares the upload limit of 30 a minute |
+| 503 | `PRIVATE_STORAGE_UNAVAILABLE` | Private storage is not available |
+
+### KYC - private documents awaiting review
+
+`GET /api/v1/driver-documents/records/pending?page=1&limit=20` (Admin). `data.items` are records as above plus `userId` and `approvalHeld`, oldest first, with the usual `meta`. These do not appear in the older review lists as files.
+
+### KYC - review one private document
+
+`PATCH /api/v1/driver-documents/records/:recordId/review` (Admin)
+
+Body: `{ "decision": "APPROVED" }` or `{ "decision": "REJECTED", "rejectionReason": "5 to 500 characters" }`.
+
+Response `200`, `data`: `outcome` (`APPLIED` or `UNCHANGED` for a repeat), `record`, `approvalHeld`, `legacyProjection`. A decision affects that one document. Approval does not activate the account.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 404 | `NOT_FOUND` | No such document |
+| 409 | `APPROVAL_HELD` | The Driver is already approved: approving would stop their rides. Disable *Approve* when `approvalHeld` is `true`; rejecting is allowed |
+| 409 | `CONFLICT` | Already decided otherwise, expired, a file missing, a newer version exists, a legacy document, or the Driver is suspended |
+| 422 | `VALIDATION_ERROR` | Missing or short `rejectionReason` |
 
 ### KYC - my submitted documents
 

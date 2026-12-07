@@ -1,283 +1,218 @@
-import http from 'http';
+// Local-only guard first: a throwaway local database, a local Redis (DB 14), and no real e-mail,
+// SMS, storage or push. Run it with `npm run test:e2e` against a throwaway database only.
+import './helpers/isolated-redis-db';
+import { network } from './helpers/local-only-env';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import http from 'node:http';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 
-async function runTests() {
-  console.log('🚀 Starting Deligo Auth E2E Test Suite...\n');
+/**
+ * End-to-end over HTTP for the Driver account lifecycle, against the current routes:
+ *   POST /auth/driver/signup -> /auth/driver/resend-otp -> /auth/driver/verify-otp
+ *   POST /auth/driver/login -> /auth/refresh-token -> /auth/logout, then GET /profile/me with the old token.
+ *
+ * It replaces the earlier /auth/signup/* script (those routes no longer exist; sign-up is per
+ * portal, and password sign-in has no phone variant). The address is on `@deligo.test`, the
+ * development test domain: no code is ever sent to it.
+ */
+
+interface ApiBody {
+  success?: boolean;
+  code?: string;
+  message?: string;
+  details?: { remainingAttempts?: number };
+  data?: {
+    authSessionId?: string;
+    user?: { id: string; role: string; status: string; email: string };
+    tokens?: { accessToken: string; refreshToken?: string };
+  };
+}
+
+const KNOWN_OTP = '789123';
+const sha256 = (value: string): string => crypto.createHash('sha256').update(value).digest('hex');
+
+async function runTests(): Promise<void> {
+  console.log('🚀 Starting Deligo Auth E2E Test Suite (Driver lifecycle)...\n');
 
   const app = createApp();
   const server = http.createServer(app);
-
-  await new Promise<void>((resolve) => {
-    server.listen(0, () => resolve());
-  });
-
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 3000;
-  const baseUrl = `http://127.0.0.1:${port}/api/v1/auth`;
+  const apiUrl = `http://127.0.0.1:${port}/api/v1`;
+  const baseUrl = `${apiUrl}/auth`;
 
-  let signupSessionId: string;
-  const testEmail = `test.user.${Date.now()}@deligo-test.com`;
-  const testPhone = `+35191${Math.floor(1000000 + Math.random() * 9000000)}`;
+  const post = async (
+    path: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<{ status: number; json: ApiBody }> => {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, json: (await res.json()) as ApiBody };
+  };
+
+  const testEmail = `e2e.driver.${Date.now()}@deligo.test`;
   const testPassword = 'StrongPassword123!';
+  let authSessionId = '';
   let createdUserId = '';
   let exitCode = 0;
 
   try {
-    console.log('▶ Test 1: POST /signup/initiate');
-    const initRes = await fetch(`${baseUrl}/signup/initiate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: testEmail,
-        password: testPassword,
-      }),
+    console.log('▶ Test 1: POST /auth/driver/signup');
+    const init = await post('/driver/signup', { email: testEmail, password: testPassword });
+    assert.equal(init.status, 200, `signup failed: ${JSON.stringify(init.json)}`);
+    assert.ok(init.json.success);
+    authSessionId = init.json.data?.authSessionId ?? '';
+    assert.ok(authSessionId, 'the response carries authSessionId');
+    const sessionKey = `auth:session:${authSessionId}`;
+    const sessionRaw = await redis.get(sessionKey);
+    assert.ok(sessionRaw, 'the OTP session is in Redis');
+    const sessionObj = JSON.parse(sessionRaw) as { flowType: string; otp: { codeHash: string } };
+    assert.equal(sessionObj.flowType, 'DRIVER');
+    console.log(`  ✅ Session initiated: ${authSessionId}, TTL ${await redis.ttl(sessionKey)}s`);
+
+    console.log('\n▶ Test 2: POST /auth/driver/resend-otp straight away (cooldown)');
+    const cooldown = await post('/driver/resend-otp', { authSessionId, email: testEmail });
+    assert.equal(cooldown.status, 429, `expected 429, got ${cooldown.status}`);
+    console.log('  ✅ Cooldown enforced (429)');
+
+    console.log('\n▶ Test 3: POST /auth/driver/verify-otp with a wrong code');
+    const wrong = await post('/driver/verify-otp', {
+      authSessionId,
+      email: testEmail,
+      otp: '000000',
     });
+    assert.equal(wrong.status, 400, `expected 400, got ${wrong.status}`);
+    assert.equal(wrong.json.code, 'BAD_REQUEST');
+    console.log(`  ✅ Wrong code rejected, remaining: ${wrong.json.details?.remainingAttempts}`);
 
-    const initJson = (await initRes.json()) as any;
-    if (!initJson.success) {
-      throw new Error(`Signup initiate failed: ${JSON.stringify(initJson)}`);
-    }
-
-    signupSessionId = initJson.data.signupSessionId;
-    console.log(
-      `  ✅ Session initiated: ID = ${signupSessionId}, channel = ${initJson.data.channel}`,
-    );
-
-    const sessionRaw = await redis.get(`signup:session:${signupSessionId}`);
-    if (!sessionRaw) {
-      throw new Error('Redis session was not found!');
-    }
-    const sessionObj = JSON.parse(sessionRaw);
-    console.log(
-      '  ✅ Redis session verified. TTL remaining:',
-      await redis.ttl(`signup:session:${signupSessionId}`),
-    );
-
-    console.log(
-      '\n▶ Test 2: POST /signup/resend-otp with channel switching to PHONE (cooldown check)',
-    );
-    const cooldownRes = await fetch(`${baseUrl}/signup/resend-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        signupSessionId,
-        channel: 'PHONE',
-      }),
+    console.log('\n▶ Test 4: POST /auth/driver/verify-otp with the right code');
+    // The real code was only ever mailed, and mail is disabled here: put a known code in its place.
+    sessionObj.otp.codeHash = sha256(KNOWN_OTP);
+    await redis.set(sessionKey, JSON.stringify(sessionObj), 'KEEPTTL');
+    const verify = await post('/driver/verify-otp', {
+      authSessionId,
+      email: testEmail,
+      otp: KNOWN_OTP,
     });
-    const cooldownJson = (await cooldownRes.json()) as any;
-    void cooldownJson;
-    if (cooldownRes.status !== 429) {
-      throw new Error(`Expected 429 for immediate resend, got: ${cooldownRes.status}`);
-    }
-    console.log('  ✅ Cooldown guard enforced (429 RateLimitError)');
+    assert.equal(verify.status, 201, `verify failed: ${JSON.stringify(verify.json)}`);
+    const created = verify.json.data?.user;
+    assert.ok(created, 'the response carries the user');
+    createdUserId = created.id;
+    assert.equal(created.role, 'DRIVER');
+    assert.equal(created.status, 'PENDING_VERIFICATION', 'a new Driver is not ACTIVE yet');
+    assert.ok(verify.json.data?.tokens?.accessToken, 'a session is issued so KYC can be submitted');
 
-    console.log('\n▶ Test 3: POST /signup/verify-otp with wrong OTP');
-    const wrongOtpRes = await fetch(`${baseUrl}/signup/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        signupSessionId,
-        otp: '000000',
-      }),
-    });
-    const wrongOtpJson = (await wrongOtpRes.json()) as any;
-    if (wrongOtpRes.status !== 400 || wrongOtpJson.code !== 'BAD_REQUEST') {
-      throw new Error(`Expected 400 for wrong OTP, got: ${wrongOtpRes.status}`);
-    }
-    console.log(
-      `  ✅ Wrong OTP rejected: ${wrongOtpJson.message}, remaining: ${wrongOtpJson.details?.remainingAttempts}`,
-    );
-
-    console.log('\n▶ Test 4: POST /signup/verify-otp with valid OTP');
-    const crypto = await import('crypto');
-    const knownOtp = '789123';
-    const knownHash = crypto.createHash('sha256').update(knownOtp).digest('hex');
-    sessionObj.otp.codeHash = knownHash;
-    await redis.set(`signup:session:${signupSessionId}`, JSON.stringify(sessionObj), 'KEEPTTL');
-
-    const verifyRes = await fetch(`${baseUrl}/signup/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        signupSessionId,
-        otp: knownOtp,
-      }),
-    });
-
-    const verifyJson = (await verifyRes.json()) as any;
-    if (!verifyJson.success) {
-      throw new Error(`Verify OTP failed: ${JSON.stringify(verifyJson)}`);
-    }
-
-    createdUserId = verifyJson.data.user.id;
-    const initialAccessToken = verifyJson.data.tokens.accessToken;
-    void initialAccessToken;
-
-    console.log(`  ✅ User verified & created! User ID: ${createdUserId}`);
-    console.log(`  ✅ Unique referral code generated: ${verifyJson.data.user.referralCode}`);
-    console.log(`  ✅ isEmailVerified: ${verifyJson.data.user.isEmailVerified}`);
-
-    const userInDb = await prisma.user.findUnique({
+    const inDb = await prisma.user.findUniqueOrThrow({
       where: { id: createdUserId },
-      include: { account: true, customerProfile: true, wallet: true, sessions: true },
+      include: { account: true, driverProfile: true, customerProfile: true, wallet: true },
     });
-    if (
-      !userInDb ||
-      !userInDb.customerProfile ||
-      !userInDb.wallet ||
-      userInDb.account.length === 0
-    ) {
-      throw new Error('Database atomic transaction verification failed!');
-    }
-    console.log('  ✅ User, Account, CustomerProfile, and Wallet verified in PostgreSQL');
+    assert.equal(inDb.status, 'PENDING_VERIFICATION');
+    assert.equal(inDb.isEmailVerified, true);
+    assert.ok(inDb.driverProfile, 'DriverProfile exists');
+    assert.equal(inDb.driverProfile.kycStatus, 'NOT_SUBMITTED');
+    assert.equal(inDb.driverProfile.isAvailable, false);
+    assert.equal(inDb.customerProfile, null, 'a Driver gets no CustomerProfile');
+    assert.ok(inDb.wallet, 'wallet exists');
+    assert.ok(inDb.account.length > 0, 'credentials account exists');
+    assert.equal(await redis.get(sessionKey), null, 'the OTP session is single-use');
+    console.log('  ✅ User, Account, DriverProfile (NOT_SUBMITTED) and Wallet created atomically');
 
-    const sessionAfter = await redis.get(`signup:session:${signupSessionId}`);
-    if (sessionAfter) {
-      throw new Error('Signup session was not deleted from Redis after verification!');
-    }
-    console.log('  ✅ Redis signup session deleted post-verification');
+    console.log('\n▶ Test 5: POST /auth/driver/login with the email');
+    const login = await post('/driver/login', {
+      email: testEmail,
+      password: testPassword,
+      rememberMe: true,
+    });
+    assert.equal(login.status, 200, `login failed: ${JSON.stringify(login.json)}`);
+    assert.equal(login.json.data?.user?.email, testEmail);
+    console.log('  ✅ A Driver can sign in while PENDING_VERIFICATION');
 
-    console.log('\n▶ Test 5: POST /login with email identifier');
-    const loginEmailRes = await fetch(`${baseUrl}/login`, {
+    console.log('\n▶ Test 6: POST /auth/driver/login with a wrong password');
+    const bad = await post('/driver/login', { email: testEmail, password: 'WrongPassword!' });
+    assert.equal(bad.status, 401, `expected 401, got ${bad.status}`);
+    console.log('  ✅ Invalid credentials return 401');
+
+    console.log('\n▶ Test 7: POST /auth/refresh-token (rotation)');
+    const login2 = await post('/driver/login', {
+      email: testEmail,
+      password: testPassword,
+      includeRefreshToken: true,
+    });
+    assert.equal(login2.status, 200, JSON.stringify(login2.json));
+    const firstRefresh = login2.json.data?.tokens?.refreshToken;
+    assert.ok(firstRefresh, 'a refresh token was returned');
+    const rotated = await post('/refresh-token', {
+      refreshToken: firstRefresh,
+      includeRefreshToken: true,
+    });
+    assert.equal(rotated.status, 200, JSON.stringify(rotated.json));
+    const rotatedRefresh = rotated.json.data?.tokens?.refreshToken;
+    const rotatedAccess = rotated.json.data?.tokens?.accessToken;
+    assert.ok(rotatedRefresh && rotatedAccess);
+    console.log('  ✅ Refresh token rotated');
+
+    console.log('\n▶ Test 8: reusing the old refresh token (breach detection)');
+    const reuse = await post('/refresh-token', { refreshToken: firstRefresh });
+    assert.equal(reuse.status, 401, `expected 401, got ${reuse.status}`);
+    console.log('  ✅ Reuse of a rotated token is rejected');
+
+    console.log('\n▶ Test 9: POST /auth/logout');
+    const logout = await fetch(`${baseUrl}/logout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: testEmail,
-        password: testPassword,
-        rememberMe: true,
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rotatedAccess}` },
+      body: JSON.stringify({ refreshToken: rotatedRefresh }),
     });
-    const loginEmailJson = (await loginEmailRes.json()) as any;
-    if (!loginEmailJson.success) {
-      throw new Error(`Login with email failed: ${JSON.stringify(loginEmailJson)}`);
-    }
-    console.log(`  ✅ Login with email succeeded. User: ${loginEmailJson.data.user.email}`);
+    assert.equal(logout.status, 200, `logout failed: ${logout.status}`);
+    console.log('  ✅ Logout succeeded');
 
-    await prisma.user.update({
-      where: { id: createdUserId },
-      data: { phone: testPhone, isPhoneVerified: true },
+    console.log('\n▶ Test 10: the logged-out access token is refused');
+    const afterLogout = await fetch(`${apiUrl}/profile/me`, {
+      headers: { Authorization: `Bearer ${rotatedAccess}` },
     });
-    await prisma.account.updateMany({
-      where: { userId: createdUserId },
-      data: { phone: testPhone },
-    });
+    const afterBody = (await afterLogout.json()) as ApiBody;
+    assert.equal(afterLogout.status, 401, JSON.stringify(afterBody));
+    assert.match(String(afterBody.message), /revoked/i);
+    console.log('  ✅ A revoked access token is rejected by the auth middleware');
 
-    console.log('\n▶ Test 6: POST /login with phone (contactNumber)');
-    const loginPhoneRes = await fetch(`${baseUrl}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contactNumber: testPhone,
-        password: testPassword,
-        rememberMe: false,
-        includeRefreshToken: true,
-      }),
-    });
-    const loginPhoneJson = (await loginPhoneRes.json()) as any;
-    if (!loginPhoneJson.success) {
-      throw new Error(`Login with phone failed: ${JSON.stringify(loginPhoneJson)}`);
-    }
-    const currentRefreshToken = loginPhoneJson.data.tokens.refreshToken;
-    console.log('  ✅ Login with phone succeeded.');
+    assert.equal(network.blockedRequests, 0, 'no outgoing HTTP call was attempted');
+    assert.equal(network.blockedStorageCalls, 0, 'no storage call was attempted');
 
-    console.log('\n▶ Test 7: POST /login with invalid password');
-    const loginFailRes = await fetch(`${baseUrl}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: testEmail,
-        password: 'WrongPassword!',
-      }),
-    });
-    if (loginFailRes.status !== 401) {
-      throw new Error(`Expected 401 for wrong password, got ${loginFailRes.status}`);
-    }
-    console.log('  ✅ Invalid credentials correctly returned 401 Unauthorized');
-
-    console.log('\n▶ Test 8: POST /refresh-token (Token Rotation)');
-    const refreshRes = await fetch(`${baseUrl}/refresh-token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        refreshToken: currentRefreshToken,
-        includeRefreshToken: true,
-      }),
-    });
-    const refreshJson = (await refreshRes.json()) as any;
-    if (!refreshJson.success) {
-      throw new Error(`Refresh token failed: ${JSON.stringify(refreshJson)}`);
-    }
-    const rotatedRefreshToken = refreshJson.data.tokens.refreshToken;
-    const rotatedAccessToken = refreshJson.data.tokens.accessToken;
-    console.log('  ✅ Refresh token rotated successfully');
-
-    console.log('\n▶ Test 9: Re-using old refresh token (Breach detection)');
-    const reuseRes = await fetch(`${baseUrl}/refresh-token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        refreshToken: currentRefreshToken,
-      }),
-    });
-    if (reuseRes.status !== 401) {
-      throw new Error(`Expected 401 for token reuse breach, got: ${reuseRes.status}`);
-    }
-    console.log('  ✅ Old token reuse rejected as security breach');
-
-    console.log('\n▶ Test 10: POST /logout');
-    const logoutRes = await fetch(`${baseUrl}/logout`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${rotatedAccessToken}`,
-      },
-      body: JSON.stringify({
-        refreshToken: rotatedRefreshToken,
-      }),
-    });
-    const logoutJson = (await logoutRes.json()) as any;
-    if (!logoutJson.success) {
-      throw new Error(`Logout failed: ${JSON.stringify(logoutJson)}`);
-    }
-    console.log('  ✅ Logout successful');
-
-    console.log('\n▶ Test 11: Authenticate with blacklisted Access Token');
-    const testBlacklistRes = await fetch(`http://127.0.0.1:${port}/api/v1/profile/me`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${rotatedAccessToken}`,
-      },
-    });
-    const blacklistJson = (await testBlacklistRes.json()) as any;
-    if (testBlacklistRes.status !== 401 || !blacklistJson.message.includes('revoked')) {
-      throw new Error(`Expected 401 revoked token, got: ${JSON.stringify(blacklistJson)}`);
-    }
-    console.log(
-      '  ✅ Blacklisted Access Token rejected by auth middleware (Token has been revoked)',
-    );
-
-    console.log('\n🎉 ALL 11 TESTS PASSED SUCCESSFULLY! 🎉\n');
+    console.log('\n🎉 ALL 10 E2E TESTS PASSED SUCCESSFULLY! 🎉\n');
   } catch (err) {
     console.error('\n❌ E2E TEST FAILED:', err);
     exitCode = 1;
   } finally {
-    if (createdUserId) {
-      console.log('🧹 Cleaning up test user from DB...');
-      try {
-        await prisma.wallet.deleteMany({ where: { userId: createdUserId } });
-        await prisma.customerProfile.deleteMany({ where: { userId: createdUserId } });
-        await prisma.account.deleteMany({ where: { userId: createdUserId } });
+    console.log('🧹 Cleaning up test records and Redis keys...');
+    try {
+      if (createdUserId) {
         await prisma.session.deleteMany({ where: { userId: createdUserId } });
-        await prisma.user.update({
-          where: { id: createdUserId },
-          data: { isDeleted: true, deletedAt: new Date() },
-        });
-        console.log('  ✅ Test user marked as deleted');
-      } catch (err) {
-        console.warn('  ⚠️ Cleanup warning:', (err as Error).message);
+        await prisma.wallet.deleteMany({ where: { userId: createdUserId } });
+        await prisma.driverProfile.deleteMany({ where: { userId: createdUserId } });
+        await prisma.account.deleteMany({ where: { userId: createdUserId } });
+        await prisma.user.deleteMany({ where: { id: createdUserId } });
       }
+      const keys = [
+        `otp:cooldown:${testEmail}`,
+        `otp:hourly:${testEmail}`,
+        ...(authSessionId
+          ? [`auth:session:${authSessionId}`, `auth:otp:attempts:${authSessionId}`]
+          : []),
+      ];
+      if (createdUserId) {
+        const [, found] = await redis.scan('0', 'MATCH', `*${createdUserId}*`, 'COUNT', 1000);
+        keys.push(...found);
+      }
+      await redis.del(...keys);
+    } catch (err) {
+      console.warn('  ⚠️ Cleanup warning:', (err as Error).message);
     }
 
     server.close();

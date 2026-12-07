@@ -9,6 +9,7 @@ import { NotificationService } from './modules/notification/notification.service
 import { initSocketServer } from './sockets';
 import { rideWorker } from './queues/ride.worker';
 import { ensureRustFSBucketExists } from './utils/rustfs.util';
+import { ensurePrivateBucketExists } from './utils/private-storage.util';
 import { seedSuperAdmin } from './seed/superadmin';
 
 // Server Entry Point
@@ -25,6 +26,7 @@ async function bootstrap(): Promise<void> {
 
   // 2. Ensure object storage bucket exists
   await ensureRustFSBucketExists();
+  await ensurePrivateBucketExists();
 
   // 3. Seed Super Admin
   await seedSuperAdmin(prisma, config);

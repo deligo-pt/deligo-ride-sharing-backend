@@ -17,6 +17,7 @@ import { analyticsRouter } from '../modules/analytics/analytics.route';
 import { financeRouter } from '../modules/finance/finance.route';
 import { pricingRouter } from '../modules/pricing/pricing.route';
 import { uploadRouter } from '../modules/upload/upload.route';
+import { driverDocumentRouter } from '../modules/driver-document/driver-document.route';
 
 interface ModuleRoute {
   path: string;
@@ -44,6 +45,7 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/finances', route: financeRouter },
   { path: '/pricing', route: pricingRouter },
   { path: '/upload', route: uploadRouter },
+  { path: '/driver-documents', route: driverDocumentRouter },
 ];
 
 const router: Router = Router();

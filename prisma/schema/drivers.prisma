@@ -39,14 +39,22 @@ model DriverProfile {
   currentLatitude       Float?
   currentLongitude      Float?
 
+  dateOfBirth                 DateTime? @db.Date
+  nationality                 String?   @db.VarChar(2)
+  nif                         String?   @unique @db.VarChar(20)
+  imtDriverRegistrationNumber String?   @db.VarChar(50)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   isDeleted Boolean   @default(false)
   deletedAt DateTime?
 
-  document DriverDocument?
-  rides    Ride[]          @relation("DriverRides")
+  document        DriverDocument?
+  documentRecords DriverDocumentRecord[]
+  address         DriverAddress?
+  registration    DriverRegistration?
+  rides           Ride[]                 @relation("DriverRides")
 
   operatorAssociations DriverOperatorAssociation[]
   vehicleAssignments   DriverVehicleAssignment[]

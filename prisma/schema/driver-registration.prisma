@@ -1,0 +1,100 @@
+enum DriverRegistrationMethod {
+  SELF
+  OPERATOR_INVITED
+}
+
+enum DriverRegistrationStatus {
+  DRAFT
+  SUBMITTED
+  COMPLETED
+  CANCELLED
+}
+
+enum DriverInvitationContactType {
+  EMAIL
+}
+
+enum DriverInvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+model DriverAddress {
+  id              String        @id @default(uuid())
+  driverProfileId String        @unique
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  streetName     String  @db.VarChar(255)
+  buildingNumber String  @db.VarChar(32)
+  addressLine2   String? @db.VarChar(255)
+  postalCode     String  @db.VarChar(16)
+  city           String  @db.VarChar(120)
+  municipality   String? @db.VarChar(120)
+  district       String? @db.VarChar(120)
+  countryCode    String  @db.VarChar(2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("driver_addresses")
+}
+
+model DriverRegistration {
+  id              String        @id @default(uuid())
+  driverProfileId String        @unique
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+
+  method DriverRegistrationMethod
+  status DriverRegistrationStatus @default(DRAFT)
+
+  initiatedByUserId String
+  initiatedBy       User   @relation("DriverRegistrationInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+
+  invitationId String?           @unique
+  invitation   DriverInvitation? @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+
+  submittedAt DateTime?
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([initiatedByUserId])
+  @@map("driver_registrations")
+}
+
+model DriverInvitation {
+  id String @id @default(uuid())
+
+  tvdeOperatorId String
+  tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
+  invitedById    String
+  invitedBy      User         @relation("DriverInvitationInviter", fields: [invitedById], references: [id], onDelete: Restrict)
+
+  contactType  DriverInvitationContactType @default(EMAIL)
+  contactValue String
+  tokenHash    String                      @unique
+
+  status    DriverInvitationStatus @default(PENDING)
+  expiresAt DateTime
+
+  acceptedUserId String?
+  acceptedUser   User?     @relation("DriverInvitationAcceptor", fields: [acceptedUserId], references: [id], onDelete: Restrict)
+  acceptedAt     DateTime?
+
+  registration DriverRegistration?
+  association  DriverOperatorAssociation?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tvdeOperatorId, status])
+  @@index([status, expiresAt])
+  @@index([contactValue, status])
+  @@index([invitedById])
+  @@index([acceptedUserId])
+  @@map("driver_invitations")
+}

@@ -207,7 +207,9 @@ const main = async (): Promise<void> => {
   await test('service rejects a missing licence expiry and writes nothing', async () => {
     const driver = await makeDriver();
     // Bypass the schema: the service must defend itself.
-    const documents = (withoutLicenceExpiry('v1') as SingleDocumentPayload[]).map((d) => ({ ...d }));
+    const documents = (withoutLicenceExpiry('v1') as SingleDocumentPayload[]).map((d) => ({
+      ...d,
+    }));
     await assert.rejects(
       () => KycService.submitAllDocuments(driver.userId, documents),
       (err: unknown) => err instanceof BadRequestError && err.statusCode === 400,
@@ -306,7 +308,10 @@ const main = async (): Promise<void> => {
     assert.equal(state.document?.drivingLicenseUrl, fileUrl('driving_license-v2'));
     assert.equal(state.document?.verificationStatus, 'PENDING');
     assert.equal(state.kycStatus, 'UNDER_REVIEW');
-    assert.equal(await prisma.driverDocument.count({ where: { driverProfileId: driver.profileId } }), 1);
+    assert.equal(
+      await prisma.driverDocument.count({ where: { driverProfileId: driver.profileId } }),
+      1,
+    );
   });
 
   await test('re-submission with the same expiry and a new file is accepted', async () => {
@@ -322,6 +327,9 @@ const main = async (): Promise<void> => {
 };
 
 const cleanup = async (): Promise<void> => {
+  const owned = { driverProfile: { userId: { in: userIds } } };
+  await prisma.driverDocumentFile.deleteMany({ where: { documentRecord: owned } });
+  await prisma.driverDocumentRecord.deleteMany({ where: owned });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 };
 

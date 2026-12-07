@@ -1,3 +1,6 @@
+// Local-only guard first: it refuses any database that is not a throwaway local one, any non-local Redis,
+// and blocks e-mail, SMS, storage and push before src/ opens a connection. Redis DB 14 is used.
+import './helpers/isolated-redis-db';
 import http from 'http';
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';

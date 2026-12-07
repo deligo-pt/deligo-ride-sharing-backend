@@ -80,6 +80,7 @@ const reviewDocument = catchAsync(async (req, res) => {
   const updated = await KycService.reviewDocument(
     req.params.id as string,
     req.body as ReviewDocumentInput,
+    req.user!.id,
   );
   sendResponse(res, {
     statusCode: 200,
@@ -103,6 +104,7 @@ const reviewProfile = catchAsync(async (req, res) => {
   const result = await KycService.reviewDriverKyc(
     req.params.driverProfileId as string,
     req.body as ReviewKycInput,
+    req.user!.id,
   );
   sendResponse(res, {
     statusCode: 200,

@@ -95,6 +95,9 @@ export const config = {
     accessKey: env.RUSTFS_ACCESS_KEY,
     secretKey: env.RUSTFS_SECRET_KEY,
     bucket: env.RUSTFS_BUCKET,
+    privateBucket: env.RUSTFS_PRIVATE_BUCKET,
+    signingEndpoint: env.RUSTFS_SIGNING_ENDPOINT,
+    signedUrlTtlSeconds: env.RUSTFS_SIGNED_URL_TTL_SECONDS,
     publicUrl: env.RUSTFS_PUBLIC_URL,
     allowedUrlHosts: (env.UPLOAD_ALLOWED_URL_HOSTS ?? '')
       .split(',')

@@ -157,7 +157,11 @@ async function run(): Promise<void> {
   await test('before any submission the document is still null (unchanged)', async () => {
     const status = await call('GET', '/kyc/status', driverToken);
     assert.equal(status.status, 200);
-    assert.deepEqual(status.body.data, { isComplete: false, isFullyApproved: false, document: null });
+    assert.deepEqual(status.body.data, {
+      isComplete: false,
+      isFullyApproved: false,
+      document: null,
+    });
     const mine = await call('GET', '/kyc/documents/me', driverToken);
     assert.equal(mine.status, 200);
     assert.equal(mine.body.data, null);
@@ -173,7 +177,7 @@ async function run(): Promise<void> {
       JSON.stringify(rejected.body).includes('expiryDate is required for DRIVING_LICENSE'),
       'the error names the missing licence expiry',
     );
-    assert.equal((await prisma.driverDocument.count({ where: { driverProfileId: profile.id } })), 0);
+    assert.equal(await prisma.driverDocument.count({ where: { driverProfileId: profile.id } }), 0);
   });
 
   await test('POST /kyc/documents response carries the licence expiry', async () => {
@@ -261,7 +265,13 @@ async function run(): Promise<void> {
         ['document', 'id', 'licenseNumber', 'user'],
         `${path}: row keys`,
       );
-      assert.deepEqual(Object.keys(row.user).sort(), ['email', 'firstName', 'id', 'lastName', 'status']);
+      assert.deepEqual(Object.keys(row.user).sort(), [
+        'email',
+        'firstName',
+        'id',
+        'lastName',
+        'status',
+      ]);
       const document = assertDocumentShape(row.document, path);
       assert.equal(document.drivingLicenseExpiresAt, LICENCE_EXPIRY);
       assert.equal(document.taxIdExpiresAt, null);
@@ -310,6 +320,9 @@ async function run(): Promise<void> {
 }
 
 const cleanup = async (): Promise<void> => {
+  const owned = { driverProfile: { userId: { in: userIds } } };
+  await prisma.driverDocumentFile.deleteMany({ where: { documentRecord: owned } });
+  await prisma.driverDocumentRecord.deleteMany({ where: owned });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 };
 

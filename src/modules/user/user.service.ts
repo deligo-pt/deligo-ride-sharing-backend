@@ -8,6 +8,7 @@ import { NotificationService, logNotificationFailure } from '../notification/not
 import type { ListUsersQuery, UpdateUserStatusInput } from './user.validation';
 import { activeAssignmentArgs, flattenCurrentVehicle } from '../vehicle/vehicle.util';
 import { isAdminRole } from '../../utils/roles';
+import { restoreDriverStanding } from '../kyc/kyc.transition';
 
 const saveFcmToken = async (userId: string, fcmToken: string): Promise<{ message: string }> => {
   await prisma.$transaction([
@@ -166,10 +167,17 @@ const updateUserStatus = async (
           'Only a suspended or deactivated account can be reactivated here. Accounts waiting for verification are approved through KYC review.',
         );
       }
-      // An onboarding account goes back to where it was, not past its review.
-      nextStatus = ONBOARDING_ROLES.has(user.role)
-        ? (user.previousStatus ?? 'PENDING_VERIFICATION')
-        : 'ACTIVE';
+      if (user.role === 'DRIVER') {
+        // A Driver is restored from the standing recorded when it was suspended, and only to
+        // ACTIVE if KYC and the document are both APPROVED. Anything else goes back to review.
+        const restored = await restoreDriverStanding(tx, user);
+        nextStatus = restored.userStatus;
+      } else {
+        // An onboarding account goes back to where it was, not past its review.
+        nextStatus = ONBOARDING_ROLES.has(user.role)
+          ? (user.previousStatus ?? 'PENDING_VERIFICATION')
+          : 'ACTIVE';
+      }
     }
 
     const result = await tx.user.update({

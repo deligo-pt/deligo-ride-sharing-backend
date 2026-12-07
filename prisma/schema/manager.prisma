@@ -5,9 +5,13 @@ enum OperatorMemberStatus {
   REMOVED
 }
 
-/// A Fleet Manager's membership of an Operator. An Operator can have many members. A User can
-/// have many rows over time (history is kept), but only one that is not REMOVED, which is enforced
-/// by a partial unique index in the migration, which Prisma cannot express.
+enum OperatorMemberPermission {
+  DRIVER_INVITE
+  ASSOCIATION_MANAGE
+  CONTRACT_UPLOAD
+  CONTRACT_ACCEPT
+}
+
 model OperatorMember {
   id String @id @default(uuid())
 
@@ -19,6 +23,8 @@ model OperatorMember {
 
   status         OperatorMemberStatus  @default(PENDING)
   previousStatus OperatorMemberStatus?
+
+  permissions OperatorMemberPermission[] @default([])
 
   invitedById String?
   invitedBy   User?    @relation("OperatorMemberInviter", fields: [invitedById], references: [id], onDelete: SetNull)
@@ -40,10 +46,6 @@ model OperatorMember {
   @@map("operator_members")
 }
 
-/// The legacy fleet_manager_profiles row of a user that the Sprint 1 migration did NOT turn into an
-/// Operator (no IMT licence number and NIF on file, so it may be an individual manager). The whole
-/// old row is kept as JSON so that nothing is lost; drop the table once these accounts have been
-/// reviewed by hand.
 model LegacyFleetManagerProfile {
   userId String @id
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)

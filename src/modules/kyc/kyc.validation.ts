@@ -64,11 +64,18 @@ const submitKycDocumentsSchema = z
 
 export type SubmitKycDocumentsInput = z.infer<typeof submitKycDocumentsSchema>;
 
+/**
+ * The one definition of a reason an administrator gives (a rejection, a suspension) and of a review
+ * note, shared by every review route so the same input is accepted or refused the same way.
+ */
+export const reviewReasonSchema = z.string().trim().min(5).max(500);
+const reviewNoteSchema = z.string().trim().max(500);
+
 const reviewDocumentBodySchema = z
   .object({
     verificationStatus: z.enum(['APPROVED', 'REJECTED', 'SUSPENDED', 'TEMPORARILY_BLOCKED']),
-    reviewNote: z.string().optional(),
-    rejectionReason: z.string().optional(),
+    reviewNote: reviewNoteSchema.optional(),
+    rejectionReason: reviewReasonSchema.optional(),
   })
   .refine((data) => data.verificationStatus === 'APPROVED' || !!data.rejectionReason, {
     message: 'rejectionReason is required when rejecting, suspending, or blocking a document',
@@ -83,9 +90,9 @@ const ReviewKycSchema = z
       error: 'kycStatus must be APPROVED or REJECTED',
     }),
 
-    rejectionReason: z.string().min(10).max(500).optional(),
+    rejectionReason: reviewReasonSchema.optional(),
 
-    reviewNote: z.string().max(500).optional(),
+    reviewNote: reviewNoteSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.kycStatus === 'REJECTED' && !data.rejectionReason) {
@@ -120,7 +127,7 @@ const PendingKycQuerySchema = z.object({
 export type PendingKycQueryInput = z.infer<typeof PendingKycQuerySchema>;
 
 const RejectUserBodySchema = z.object({
-  rejectionReason: z.string().trim().min(5).max(500),
+  rejectionReason: reviewReasonSchema,
 });
 
 export type RejectUserInput = z.infer<typeof RejectUserBodySchema>;

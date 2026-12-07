@@ -317,3 +317,22 @@ export const uploadRateLimiter: RequestHandler = createRateLimiter({
   message: 'Too many uploads. Please slow down.',
   onRedisFailure: 'open',
 });
+
+export const driverDocumentDownloadRateLimiter: RequestHandler = createRateLimiter({
+  name: 'driver-document-download',
+  windowSeconds: 60,
+  max: 60,
+  keys: (req) => [req.user ? `user:${req.user.id}` : `ip:${clientIp(req)}`],
+  message: 'Too many download requests. Please slow down.',
+  onRedisFailure: 'open',
+});
+
+/** Counted apart from `/upload`, so KYC uploads never use up the shared upload allowance. */
+export const driverDocumentUploadRateLimiter: RequestHandler = createRateLimiter({
+  name: 'driver-document-upload',
+  windowSeconds: 60,
+  max: 30,
+  keys: (req) => [req.user ? `user:${req.user.id}` : `ip:${clientIp(req)}`],
+  message: 'Too many uploads. Please slow down.',
+  onRedisFailure: 'open',
+});
