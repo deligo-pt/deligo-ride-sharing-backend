@@ -75,6 +75,32 @@ All reports are in this folder.
 | Part 7 (standalone, seeded temp data) | `Documents/Part-7/Part-7-Vehicle-Management.postman_collection.json` | 40 | 85 | 0 |
 | Integrated root collection — role logins + Part 7 | `DeliGo Ride-Sharing API.postman_collection.json` | 42 | 96 | 0 |
 | Driver registration subset — pending Driver login + GET/PUT registration | root collection subset | 3 | 11 | 0 |
+| Full backend smoke — public, all role logins, customer/driver/operator/Fleet Manager/Admin/Super Admin read-only, permission boundaries | generated from existing root collection requests | 59 | 241 | 0 |
+| **Total** | | **215** | **669** | **0** |
+
+### 5.1 Full backend smoke composition
+
+The smoke run is assembled from the **existing root collection requests**, with each request using
+its role token:
+
+- `00 - Getting Started` (health, API root)
+- `01a - Role Logins` (7 roles)
+- Customer code sign-in (request code + verify), find nearby drivers, estimate fare, validate promo,
+  list recurring profiles
+- Driver: dashboard, eligibility, history, KYC requirements/status/documents, registration status,
+  private documents, own vehicle, profile, rides, notifications, reviews, emergency contacts,
+  support tickets
+- Operator: onboarding status, operator vehicles, driver list, association list, Fleet Manager
+  members
+- Fleet Manager: the same operator-scoped lists with `fmToken`
+- Expected-403 boundaries: read-only Fleet Manager, limited Fleet Manager vehicle create, ADMIN
+  cannot invite SUPER_ADMIN
+- Admin: users, all KYC/document/registration review queues, vehicles, promos, SOS, analytics,
+  finance, pricing, global associations
+- Super Admin: user list
+
+It is read-only by design. The state-changing Part 6 and Part 7 workflows are covered by their
+standalone suites (71 and 40 requests). Report: `full-backend-smoke-newman.html` / `.json`.
 
 Files:
 
@@ -82,6 +108,7 @@ Files:
 - `part7-newman.html`, `part7-newman.json`
 - `integrated-root-newman.html`, `integrated-root-newman.json`
 - `driver-registration-newman.html`, `driver-registration-newman.json`
+- `full-backend-smoke-newman.html`, `full-backend-smoke-newman.json`
 
 Newman runners now write the HTML and JSON reports automatically:
 
@@ -99,3 +126,6 @@ npm run test:postman:vehicle
   messages because they use an in-memory S3 substitute; both suites pass.
 - `test:driver-eligibility` logs `Unique constraint failed` lines on purpose — they are the test
   cases that prove the database refuses a second active ride.
+- The root collection was rebuilt from the raw Git blobs on 2026-12-08 after a non-ASCII
+  encoding issue (the Part 6 folder en dash and accented request bodies). The checked-in file now
+  contains no replacement/garble characters.

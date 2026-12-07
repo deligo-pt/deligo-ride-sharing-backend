@@ -2668,7 +2668,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"pickupLat\": 38.7223,\n  \"pickupLng\": -9.1393,\n  \"dropoffLat\": 38.7742,\n  \"dropoffLng\": -9.1342,\n  \"pickupAddress\": \"Pra├ºa do Com├⌐rcio, Lisboa\",\n  \"dropoffAddress\": \"Aeroporto de Lisboa\",\n  \"vehicleType\": \"Sedan\",\n  \"estimatedFare\": {{estimatedFare}}\n}",
+                  "raw": "{\n  \"pickupLat\": 38.7223,\n  \"pickupLng\": -9.1393,\n  \"dropoffLat\": 38.7742,\n  \"dropoffLng\": -9.1342,\n  \"pickupAddress\": \"Praça do Comércio, Lisboa\",\n  \"dropoffAddress\": \"Aeroporto de Lisboa\",\n  \"vehicleType\": \"Sedan\",\n  \"estimatedFare\": {{estimatedFare}}\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -2750,7 +2750,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"vehicleType\": \"Sedan\",\n  \"pickupAddress\": \"Pra├ºa do Com├⌐rcio, Lisboa\",\n  \"pickupLat\": 38.7223,\n  \"pickupLng\": -9.1393,\n  \"dropoffAddress\": \"Aeroporto de Lisboa\",\n  \"dropoffLat\": 38.7742,\n  \"dropoffLng\": -9.1342,\n  \"daysOfWeek\": [\n    1,\n    2,\n    3,\n    4,\n    5\n  ],\n  \"timeOfDay\": \"08:30\",\n  \"startDate\": \"{{recurringStart}}\",\n  \"endDate\": \"{{recurringEnd}}\"\n}",
+                  "raw": "{\n  \"vehicleType\": \"Sedan\",\n  \"pickupAddress\": \"Praça do Comércio, Lisboa\",\n  \"pickupLat\": 38.7223,\n  \"pickupLng\": -9.1393,\n  \"dropoffAddress\": \"Aeroporto de Lisboa\",\n  \"dropoffLat\": 38.7742,\n  \"dropoffLng\": -9.1342,\n  \"daysOfWeek\": [\n    1,\n    2,\n    3,\n    4,\n    5\n  ],\n  \"timeOfDay\": \"08:30\",\n  \"startDate\": \"{{recurringStart}}\",\n  \"endDate\": \"{{recurringEnd}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -3531,7 +3531,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"firstName\": \"Jo├úo\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"{{uploadedFileUrl}}\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3┬║ Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
+                  "raw": "{\n  \"firstName\": \"João\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"{{uploadedFileUrl}}\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3º Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -9013,8 +9013,8 @@
       ]
     },
     {
-      "name": "09 - Part 6 DriverΓÇôOperator Association",
-      "description": "DriverΓÇôOperator association workflows. Sign in as the role named in each subfolder (see 01 - Shared Authentication) before running its requests. Requests mutate state; read the description and the expected statuses first. The seed creates `operator.approved@deligo.test`, `fleet.manager@deligo.test` (all association permissions) and two Drivers. Set `driverProfileId` from *List Drivers*, `associationId` from a create/list request, and upload a contract to the `association-contracts` folder before *Invite a Driver*. Full guide: `Documents/Part-6/`.\n\nRun the matching login in **01a - Role Logins (Part 6 & 7)** first: Driver requests use the Driver login, Operator/Fleet Manager requests use the Operator or Fleet Manager login, and Admin requests use the ADMIN or SUPER_ADMIN login. The login sets `accessToken`, which every request in this folder sends.",
+      "name": "09 - Part 6 Driver–Operator Association",
+      "description": "Driver–Operator association workflows. Sign in as the role named in each subfolder (see 01 - Shared Authentication) before running its requests. Requests mutate state; read the description and the expected statuses first. The seed creates `operator.approved@deligo.test`, `fleet.manager@deligo.test` (all association permissions) and two Drivers. Set `driverProfileId` from *List Drivers*, `associationId` from a create/list request, and upload a contract to the `association-contracts` folder before *Invite a Driver*. Full guide: `Documents/Part-6/`.\n\nRun the matching login in **01a - Role Logins (Part 6 & 7)** first: Driver requests use the Driver login, Operator/Fleet Manager requests use the Operator or Fleet Manager login, and Admin requests use the ADMIN or SUPER_ADMIN login. The login sets `accessToken`, which every request in this folder sends.",
       "item": [
         {
           "name": "Driver",
@@ -9910,7 +9910,7 @@
                   "mode": "raw",
                   "raw": "{}"
                 },
-                "description": "Operator-initiated with Driver consent ΓåÆ `ACTIVE`. Driver-initiated without consent ΓåÆ `PENDING_ACCEPTANCE`; the Driver then accepts. Activation re-validates the Operator approval, IMT licence number and future expiry, and the signed contract.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_REVIEW`."
+                "description": "Operator-initiated with Driver consent → `ACTIVE`. Driver-initiated without consent → `PENDING_ACCEPTANCE`; the Driver then accepts. Activation re-validates the Operator approval, IMT licence number and future expiry, and the signed contract.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_REVIEW`."
               },
               "response": []
             },

@@ -5,7 +5,7 @@
     },
     "item": [
       {
-        "id": "c44f7ead-09ef-4484-8dcc-5b3087faef87",
+        "id": "ed37c59e-2f94-4862-8d46-b1963133bb84",
         "name": "Login",
         "description": {
           "content": "Pending Driver login",
@@ -13,11 +13,11 @@
         },
         "item": [
           {
-            "id": "f3b0dde9-a181-48b0-b5d2-c3da57c630b2",
+            "id": "7415b6dd-5309-42fd-9677-d57473744698",
             "name": "Login - DRIVER (pending, registration-safe)",
             "request": {
               "description": {
-                "content": "Signs in driver.pending@deligo.test, whose identity is not locked by an approved KYC, so the registration Save request can run.",
+                "content": "Signs in the approved, eligible Driver (`driver.ready@deligo.test`). Saves `driverToken` and `accessToken`.",
                 "type": "text/plain"
               },
               "url": {
@@ -61,7 +61,7 @@
               {
                 "listen": "test",
                 "script": {
-                  "id": "c8391db7-6bc0-408d-b745-45ce1d4793a4",
+                  "id": "34acf32b-df1e-46e0-b801-d43bf00fa0ba",
                   "type": "text/javascript",
                   "exec": [
                     "// Role login: Login - DRIVER",
@@ -84,7 +84,7 @@
                     "  });",
                     "}"
                   ],
-                  "_lastExecutionId": "46c254fd-b028-4c09-bd21-e6c27cb158e6"
+                  "_lastExecutionId": "de4a0ccf-7594-4b5c-ba25-7e72da7e2854"
                 }
               }
             ]
@@ -93,7 +93,7 @@
         "event": []
       },
       {
-        "id": "61d60e1d-ac26-43c2-af3b-44bc285b2144",
+        "id": "b8e223bb-d185-4513-b6d6-7047aa485f29",
         "name": "03 - Driver Registration (self-registration)",
         "description": {
           "content": "Get then Save only.",
@@ -101,7 +101,7 @@
         },
         "item": [
           {
-            "id": "0dfed803-f270-4046-8518-18c999352740",
+            "id": "7986af62-7430-4004-81fc-d535dfed8a89",
             "name": "Get my registration",
             "request": {
               "description": {
@@ -126,7 +126,7 @@
               {
                 "listen": "test",
                 "script": {
-                  "id": "d904d198-ce9d-4a08-a9a2-5b29701811e9",
+                  "id": "b66d2f55-850b-44a7-b249-6704185c6853",
                   "type": "text/javascript",
                   "exec": [
                     "// Get my registration",
@@ -152,13 +152,13 @@
                     "    else { pm.test.skip('driverRegistrationId was left unchanged: no registration yet'); } }",
                     "}"
                   ],
-                  "_lastExecutionId": "1395b889-c550-40b9-97c9-33bb550566b2"
+                  "_lastExecutionId": "601408a4-9726-4dd8-ad6e-bc50c95d5d87"
                 }
               }
             ]
           },
           {
-            "id": "c0d538d5-336a-412b-85a9-6fdc275d80c2",
+            "id": "e75c20b0-887f-4b9a-af79-b7d2f39832c4",
             "name": "Save my registration (details and address)",
             "request": {
               "description": {
@@ -185,7 +185,7 @@
               "method": "PUT",
               "body": {
                 "mode": "raw",
-                "raw": "{\n  \"firstName\": \"Jo├úo\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"{{uploadedFileUrl}}\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3┬║ Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
+                "raw": "{\n  \"firstName\": \"João\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"{{uploadedFileUrl}}\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3º Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
                 "options": {
                   "raw": {
                     "language": "json"
@@ -198,7 +198,7 @@
               {
                 "listen": "test",
                 "script": {
-                  "id": "8bbf7842-f129-46fa-aa45-0406cf95241c",
+                  "id": "336be228-1713-41a5-99fd-24fb2732314e",
                   "type": "text/javascript",
                   "exec": [
                     "// Save my registration (details and address)",
@@ -224,7 +224,7 @@
                     "    else { pm.test.skip('driverRegistrationId was left unchanged: no registration yet'); } }",
                     "}"
                   ],
-                  "_lastExecutionId": "c7f7c159-bd12-4c5f-8cd2-f67130610d37"
+                  "_lastExecutionId": "9f17afc6-bcb5-43e0-97cf-67f7899ee456"
                 }
               }
             ]
@@ -269,7 +269,7 @@
       "name": "DeliGo - Driver Registration (Newman subset)",
       "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
       "description": {
-        "content": "Role login for a pending Driver + GET/PUT /driver-registrations/me. Submit/Cancel are covered by scripts/test-driver-registration*.ts.",
+        "content": "Role login for a pending Driver + GET/PUT /driver-registrations/me.",
         "type": "text/plain"
       }
     }
@@ -329,7 +329,7 @@
       },
       {
         "type": "any",
-        "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6ImFmMjk3ZTA4LTJkMTktNGQ3NS1hOTAyLWFiZWNhYTc3YmU3ZCIsImp0aSI6ImZiZmUwZThjLWY2M2ItNGIzYy04ZTkzLWJmZTVmZWEzYTg1MyIsImlhdE1zIjoxNzk2NjY1ODI5NTAyLCJpYXQiOjE3OTY2NjU4MjksImV4cCI6MTc5NjY2NjcyOX0.LAv8x1rYlkfK7Kgo5AQOkyRrtC7eh0tc16AYd8JcA0Y",
+        "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6Ijg3YzZmNGUzLWQyMjYtNDM5Yi04MzAyLTA3ZjZhY2FmNmYxZCIsImp0aSI6IjQxZDQ3YjEzLWQ1YTctNDY0ZS1hMGUyLWNlYjhlOTFkNDY3NyIsImlhdE1zIjoxNzk2NjcwMTE5OTQwLCJpYXQiOjE3OTY2NzAxMTksImV4cCI6MTc5NjY3MTAxOX0.dy-u9lobUH0rPJU6dGCa6ac7X5eyjBI1yqpZeZdesHo",
         "key": "accessToken"
       },
       {
@@ -464,7 +464,7 @@
       },
       {
         "type": "any",
-        "value": "468f01ff-3797-47f8-a010-019f91188d25",
+        "value": "8406babc-816e-4be3-92d6-861ca9f5ae0e",
         "key": "driverRegistrationId"
       },
       {
@@ -609,6 +609,16 @@
       },
       {
         "type": "any",
+        "value": "driver.free@deligo.test",
+        "key": "driverFreeEmail"
+      },
+      {
+        "type": "any",
+        "value": "Driver@123",
+        "key": "driverFreePassword"
+      },
+      {
+        "type": "any",
         "value": "driver.pending@deligo.test",
         "key": "driverPendingEmail"
       },
@@ -669,13 +679,18 @@
       },
       {
         "type": "any",
-        "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6ImFmMjk3ZTA4LTJkMTktNGQ3NS1hOTAyLWFiZWNhYTc3YmU3ZCIsImp0aSI6ImZiZmUwZThjLWY2M2ItNGIzYy04ZTkzLWJmZTVmZWEzYTg1MyIsImlhdE1zIjoxNzk2NjY1ODI5NTAyLCJpYXQiOjE3OTY2NjU4MjksImV4cCI6MTc5NjY2NjcyOX0.LAv8x1rYlkfK7Kgo5AQOkyRrtC7eh0tc16AYd8JcA0Y",
+        "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6Ijg3YzZmNGUzLWQyMjYtNDM5Yi04MzAyLTA3ZjZhY2FmNmYxZCIsImp0aSI6IjQxZDQ3YjEzLWQ1YTctNDY0ZS1hMGUyLWNlYjhlOTFkNDY3NyIsImlhdE1zIjoxNzk2NjcwMTE5OTQwLCJpYXQiOjE3OTY2NzAxMTksImV4cCI6MTc5NjY3MTAxOX0.dy-u9lobUH0rPJU6dGCa6ac7X5eyjBI1yqpZeZdesHo",
         "key": "driverToken"
       },
       {
         "type": "any",
         "value": "",
         "key": "driverPendingToken"
+      },
+      {
+        "type": "any",
+        "value": "",
+        "key": "driverFreeToken"
       },
       {
         "type": "any",
@@ -699,12 +714,12 @@
       },
       {
         "type": "any",
-        "value": "P7-ROOT-672319",
+        "value": "P7-ROOT-091770",
         "key": "vehiclePlate"
       },
       {
         "type": "any",
-        "value": "1HGCM82633A672319",
+        "value": "1HGCM82633A091770",
         "key": "vehicleVin"
       },
       {
@@ -750,7 +765,7 @@
     ]
   },
   "globals": {
-    "id": "01af38ba-8344-44e7-85c7-18831f051820",
+    "id": "4c03a3fa-4a45-4efc-9b9f-e1a81fa8e2ec",
     "values": []
   },
   "run": {
@@ -802,10 +817,10 @@
       }
     },
     "timings": {
-      "responseAverage": 413,
-      "responseMin": 123,
-      "responseMax": 794,
-      "responseSd": 281.39059448863367,
+      "responseAverage": 243,
+      "responseMin": 62,
+      "responseMax": 554,
+      "responseSd": 220.89363956438402,
       "dnsAverage": 0,
       "dnsMin": 0,
       "dnsMax": 0,
@@ -814,8 +829,8 @@
       "firstByteMin": 0,
       "firstByteMax": 0,
       "firstByteSd": 0,
-      "started": 1796665828754,
-      "completed": 1796665830251
+      "started": 1796670119393,
+      "completed": 1796670120343
     },
     "executions": [
       {
@@ -828,15 +843,15 @@
           "eof": false,
           "bof": true,
           "cr": false,
-          "ref": "b521b39a-6a54-4934-ab05-9d4334e80a5d",
-          "httpRequestId": "b8ad2062-bd0f-4099-8301-1a6cf1d21391"
+          "ref": "2247c866-5ed4-40eb-a899-e612726ef3d5",
+          "httpRequestId": "d8708b25-d7b0-46a0-a149-9ab4eea2f633"
         },
         "item": {
-          "id": "f3b0dde9-a181-48b0-b5d2-c3da57c630b2",
+          "id": "7415b6dd-5309-42fd-9677-d57473744698",
           "name": "Login - DRIVER (pending, registration-safe)",
           "request": {
             "description": {
-              "content": "Signs in driver.pending@deligo.test, whose identity is not locked by an approved KYC, so the registration Save request can run.",
+              "content": "Signs in the approved, eligible Driver (`driver.ready@deligo.test`). Saves `driverToken` and `accessToken`.",
               "type": "text/plain"
             },
             "url": {
@@ -880,7 +895,7 @@
             {
               "listen": "test",
               "script": {
-                "id": "c8391db7-6bc0-408d-b745-45ce1d4793a4",
+                "id": "34acf32b-df1e-46e0-b801-d43bf00fa0ba",
                 "type": "text/javascript",
                 "exec": [
                   "// Role login: Login - DRIVER",
@@ -903,14 +918,14 @@
                   "  });",
                   "}"
                 ],
-                "_lastExecutionId": "46c254fd-b028-4c09-bd21-e6c27cb158e6"
+                "_lastExecutionId": "de4a0ccf-7594-4b5c-ba25-7e72da7e2854"
               }
             }
           ]
         },
         "request": {
           "description": {
-            "content": "Signs in driver.pending@deligo.test, whose identity is not locked by an approved KYC, so the registration Save request can run.",
+            "content": "Signs in the approved, eligible Driver (`driver.ready@deligo.test`). Saves `driverToken` and `accessToken`.",
             "type": "text/plain"
           },
           "url": {
@@ -954,7 +969,7 @@
             },
             {
               "key": "Postman-Token",
-              "value": "35c11d00-4620-48ff-9b63-3190ecd38027",
+              "value": "7d5a222a-17ab-4014-95d3-51efebc5a581",
               "system": true
             },
             {
@@ -994,7 +1009,7 @@
           }
         },
         "response": {
-          "id": "6b3a5e76-784f-4741-ab10-07f8850e3094",
+          "id": "7b2078af-d570-4c1b-9b16-8e2dc9fb4fd0",
           "status": "OK",
           "code": 200,
           "header": [
@@ -1072,7 +1087,7 @@
             },
             {
               "key": "Set-Cookie",
-              "value": "rt_driver=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJzZXNzaW9uSWQiOiJhZjI5N2UwOC0yZDE5LTRkNzUtYTkwMi1hYmVjYWE3N2JlN2QiLCJqdGkiOiJhNmIxNTdmMi03ZjVjLTRjODMtYjE3My00ODQ3MWNlYjJlMGMiLCJpYXQiOjE3OTY2NjU4MjksImV4cCI6MTc5Njc1MjIyOX0.fVjjvno8WdqPKnAGowzg6wsuxJsYEGCa45a_-CSoFzQ; Max-Age=86400; Path=/api/v1/auth; Expires=Tue, 08 Dec 2026 17:50:29 GMT; HttpOnly; SameSite=Lax"
+              "value": "rt_driver=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJzZXNzaW9uSWQiOiI4N2M2ZjRlMy1kMjI2LTQzOWItODMwMi0wN2Y2YWNhZjZmMWQiLCJqdGkiOiIzNThhODU2Ny05MDkzLTRhMzAtOTU2NC0wNjJmNjY5M2RhOGYiLCJpYXQiOjE3OTY2NzAxMTksImV4cCI6MTc5Njc1NjUxOX0.Z1dGxQ0t0pr_tSBm99bAEiZwuLF71j8diqCZQp00X00; Max-Age=86400; Path=/api/v1/auth; Expires=Tue, 08 Dec 2026 19:01:59 GMT; HttpOnly; SameSite=Lax"
             },
             {
               "key": "Content-Type",
@@ -1084,11 +1099,11 @@
             },
             {
               "key": "ETag",
-              "value": "W/\"385-1aie3qwz0sXZFzhj/vUMkkQZxXs\""
+              "value": "W/\"385-oRal0FDpVw2eZZ5PukkNavMQFec\""
             },
             {
               "key": "Date",
-              "value": "Mon, 07 Dec 2026 17:50:29 GMT"
+              "value": "Mon, 07 Dec 2026 19:01:59 GMT"
             },
             {
               "key": "Connection",
@@ -1753,53 +1768,53 @@
               73,
               54,
               73,
-              109,
-              70,
-              109,
-              77,
               106,
-              107,
+              103,
               51,
+              89,
+              122,
               90,
-              84,
-              65,
-              52,
-              76,
-              84,
-              74,
-              107,
-              77,
-              84,
-              107,
-              116,
+              109,
               78,
               71,
+              85,
+              122,
+              76,
+              87,
               81,
-              51,
+              121,
+              77,
+              106,
+              89,
+              116,
               78,
-              83,
-              49,
-              104,
-              79,
-              84,
+              68,
+              77,
+              53,
+              89,
+              105,
+              48,
+              52,
+              77,
+              122,
               65,
               121,
               76,
-              87,
-              70,
-              105,
+              84,
+              65,
+              51,
               90,
-              87,
-              78,
+              106,
+              90,
               104,
               89,
-              84,
-              99,
-              51,
-              89,
+              50,
+              70,
               109,
-              85,
-              51,
+              78,
+              109,
+              89,
+              120,
               90,
               67,
               73,
@@ -1813,54 +1828,54 @@
               73,
               54,
               73,
-              109,
-              90,
-              105,
-              90,
-              109,
-              85,
-              119,
-              90,
-              84,
-              104,
               106,
-              76,
-              87,
+              81,
+              120,
+              90,
+              68,
+              81,
+              51,
               89,
-              50,
-              77,
-              50,
-              73,
-              116,
-              78,
-              71,
-              73,
-              122,
-              89,
-              121,
-              48,
-              52,
-              90,
-              84,
-              107,
-              122,
-              76,
-              87,
-              74,
-              109,
-              90,
-              84,
-              86,
-              109,
-              90,
-              87,
+              106,
               69,
               122,
+              76,
+              87,
+              81,
+              49,
               89,
               84,
-              103,
+              99,
+              116,
+              78,
+              68,
+              89,
+              48,
+              90,
+              83,
               49,
+              104,
               77,
+              71,
+              85,
+              121,
+              76,
+              87,
+              78,
+              108,
+              89,
+              106,
+              104,
+              108,
+              79,
+              84,
+              70,
+              107,
+              78,
+              68,
+              89,
+              51,
+              78,
               121,
               73,
               115,
@@ -1882,16 +1897,16 @@
               50,
               78,
               106,
-              89,
-              49,
-              79,
-              68,
-              73,
-              53,
-              78,
+              99,
+              119,
+              77,
               84,
-              65,
-              121,
+              69,
+              53,
+              79,
+              84,
+              81,
+              119,
               76,
               67,
               74,
@@ -1909,11 +1924,11 @@
               89,
               50,
               78,
-              106,
-              85,
-              52,
+              122,
+              65,
+              120,
               77,
-              106,
+              84,
               107,
               115,
               73,
@@ -1931,58 +1946,58 @@
               78,
               106,
               89,
-              50,
-              78,
-              106,
-              99,
-              121,
+              51,
+              77,
+              84,
+              65,
+              120,
               79,
               88,
               48,
               46,
-              76,
-              65,
-              118,
-              56,
-              120,
-              49,
-              114,
-              89,
-              108,
-              107,
-              102,
-              75,
-              55,
-              75,
-              103,
-              111,
-              53,
-              65,
-              81,
-              79,
-              107,
-              121,
-              82,
-              114,
-              116,
-              67,
-              55,
-              101,
-              104,
-              48,
-              116,
-              99,
-              49,
-              54,
-              65,
-              89,
               100,
-              56,
-              74,
-              99,
-              65,
+              121,
+              45,
+              117,
+              57,
+              108,
+              111,
+              98,
+              85,
+              72,
               48,
-              89,
+              114,
+              80,
+              74,
+              85,
+              54,
+              100,
+              71,
+              67,
+              97,
+              54,
+              97,
+              99,
+              55,
+              88,
+              53,
+              101,
+              121,
+              106,
+              66,
+              73,
+              49,
+              121,
+              113,
+              112,
+              90,
+              101,
+              90,
+              100,
+              101,
+              115,
+              72,
+              111,
               34,
               44,
               34,
@@ -2006,10 +2021,10 @@
             ]
           },
           "cookie": [],
-          "responseTime": 794,
+          "responseTime": 554,
           "responseSize": 901
         },
-        "id": "f3b0dde9-a181-48b0-b5d2-c3da57c630b2",
+        "id": "7415b6dd-5309-42fd-9677-d57473744698",
         "assertions": [
           {
             "assertion": "Status code is 200",
@@ -2027,15 +2042,15 @@
       },
       {
         "cursor": {
-          "ref": "95688fa8-015c-4bac-9561-6238243d1a81",
+          "ref": "11c80cda-26e9-4c14-bac9-a63504accafc",
           "length": 3,
           "cycles": 1,
           "position": 1,
           "iteration": 0,
-          "httpRequestId": "a6301199-b09b-449d-88ce-502f119ed940"
+          "httpRequestId": "bfd43495-5221-48ec-bc31-47dbdb7399dd"
         },
         "item": {
-          "id": "0dfed803-f270-4046-8518-18c999352740",
+          "id": "7986af62-7430-4004-81fc-d535dfed8a89",
           "name": "Get my registration",
           "request": {
             "description": {
@@ -2060,7 +2075,7 @@
             {
               "listen": "test",
               "script": {
-                "id": "d904d198-ce9d-4a08-a9a2-5b29701811e9",
+                "id": "b66d2f55-850b-44a7-b249-6704185c6853",
                 "type": "text/javascript",
                 "exec": [
                   "// Get my registration",
@@ -2086,7 +2101,7 @@
                   "    else { pm.test.skip('driverRegistrationId was left unchanged: no registration yet'); } }",
                   "}"
                 ],
-                "_lastExecutionId": "1395b889-c550-40b9-97c9-33bb550566b2"
+                "_lastExecutionId": "601408a4-9726-4dd8-ad6e-bc50c95d5d87"
               }
             }
           ]
@@ -2114,7 +2129,7 @@
           "header": [
             {
               "key": "Authorization",
-              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6ImFmMjk3ZTA4LTJkMTktNGQ3NS1hOTAyLWFiZWNhYTc3YmU3ZCIsImp0aSI6ImZiZmUwZThjLWY2M2ItNGIzYy04ZTkzLWJmZTVmZWEzYTg1MyIsImlhdE1zIjoxNzk2NjY1ODI5NTAyLCJpYXQiOjE3OTY2NjU4MjksImV4cCI6MTc5NjY2NjcyOX0.LAv8x1rYlkfK7Kgo5AQOkyRrtC7eh0tc16AYd8JcA0Y",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6Ijg3YzZmNGUzLWQyMjYtNDM5Yi04MzAyLTA3ZjZhY2FmNmYxZCIsImp0aSI6IjQxZDQ3YjEzLWQ1YTctNDY0ZS1hMGUyLWNlYjhlOTFkNDY3NyIsImlhdE1zIjoxNzk2NjcwMTE5OTQwLCJpYXQiOjE3OTY2NzAxMTksImV4cCI6MTc5NjY3MTAxOX0.dy-u9lobUH0rPJU6dGCa6ac7X5eyjBI1yqpZeZdesHo",
               "system": true
             },
             {
@@ -2134,7 +2149,7 @@
             },
             {
               "key": "Postman-Token",
-              "value": "d2f47971-c8cc-448d-820b-c526f74ef429",
+              "value": "654107e3-d355-455e-a15b-cae70543152e",
               "system": true
             },
             {
@@ -2159,14 +2174,14 @@
             "bearer": [
               {
                 "type": "string",
-                "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6ImFmMjk3ZTA4LTJkMTktNGQ3NS1hOTAyLWFiZWNhYTc3YmU3ZCIsImp0aSI6ImZiZmUwZThjLWY2M2ItNGIzYy04ZTkzLWJmZTVmZWEzYTg1MyIsImlhdE1zIjoxNzk2NjY1ODI5NTAyLCJpYXQiOjE3OTY2NjU4MjksImV4cCI6MTc5NjY2NjcyOX0.LAv8x1rYlkfK7Kgo5AQOkyRrtC7eh0tc16AYd8JcA0Y",
+                "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6Ijg3YzZmNGUzLWQyMjYtNDM5Yi04MzAyLTA3ZjZhY2FmNmYxZCIsImp0aSI6IjQxZDQ3YjEzLWQ1YTctNDY0ZS1hMGUyLWNlYjhlOTFkNDY3NyIsImlhdE1zIjoxNzk2NjcwMTE5OTQwLCJpYXQiOjE3OTY2NzAxMTksImV4cCI6MTc5NjY3MTAxOX0.dy-u9lobUH0rPJU6dGCa6ac7X5eyjBI1yqpZeZdesHo",
                 "key": "token"
               }
             ]
           }
         },
         "response": {
-          "id": "c083d7d6-dfbb-4a06-828d-f9342132246f",
+          "id": "45a26e3c-6c52-4074-9c37-d1215d113757",
           "status": "OK",
           "code": 200,
           "header": [
@@ -2232,11 +2247,11 @@
             },
             {
               "key": "RateLimit-Remaining",
-              "value": "110"
+              "value": "118"
             },
             {
               "key": "RateLimit-Reset",
-              "value": "30"
+              "value": "60"
             },
             {
               "key": "Cache-Control",
@@ -2248,7 +2263,7 @@
             },
             {
               "key": "ETag",
-              "value": "W/\"64e-pVSxYqq50NNtmt6CmtH/LWa+PfI\""
+              "value": "W/\"534-Cl35j/X0ng0NoqEBI5JvWEFbJTo\""
             },
             {
               "key": "Content-Encoding",
@@ -2256,7 +2271,7 @@
             },
             {
               "key": "Date",
-              "value": "Mon, 07 Dec 2026 17:50:29 GMT"
+              "value": "Mon, 07 Dec 2026 19:02:00 GMT"
             },
             {
               "key": "Connection",
@@ -2590,10 +2605,18 @@
               104,
               34,
               58,
-              110,
-              117,
-              108,
-              108,
+              34,
+              49,
+              57,
+              57,
+              48,
+              45,
+              48,
+              53,
+              45,
+              50,
+              48,
+              34,
               44,
               34,
               110,
@@ -2609,10 +2632,10 @@
               121,
               34,
               58,
-              110,
-              117,
-              108,
-              108,
+              34,
+              80,
+              84,
+              34,
               44,
               34,
               110,
@@ -2620,10 +2643,17 @@
               102,
               34,
               58,
-              110,
-              117,
-              108,
-              108,
+              34,
+              49,
+              50,
+              51,
+              52,
+              53,
+              54,
+              55,
+              56,
+              57,
+              34,
               44,
               34,
               105,
@@ -2655,10 +2685,17 @@
               114,
               34,
               58,
-              110,
-              117,
-              108,
-              108,
+              34,
+              73,
+              77,
+              84,
+              45,
+              49,
+              50,
+              51,
+              52,
+              53,
+              34,
               125,
               44,
               34,
@@ -2847,310 +2884,6 @@
               117,
               114,
               101,
-              32,
-              105,
-              115,
-              32,
-              114,
-              101,
-              113,
-              117,
-              105,
-              114,
-              101,
-              100,
-              34,
-              125,
-              44,
-              123,
-              34,
-              112,
-              97,
-              116,
-              104,
-              34,
-              58,
-              34,
-              112,
-              101,
-              114,
-              115,
-              111,
-              110,
-              97,
-              108,
-              73,
-              110,
-              102,
-              111,
-              46,
-              100,
-              97,
-              116,
-              101,
-              79,
-              102,
-              66,
-              105,
-              114,
-              116,
-              104,
-              34,
-              44,
-              34,
-              109,
-              101,
-              115,
-              115,
-              97,
-              103,
-              101,
-              34,
-              58,
-              34,
-              100,
-              97,
-              116,
-              101,
-              79,
-              102,
-              66,
-              105,
-              114,
-              116,
-              104,
-              32,
-              105,
-              115,
-              32,
-              114,
-              101,
-              113,
-              117,
-              105,
-              114,
-              101,
-              100,
-              34,
-              125,
-              44,
-              123,
-              34,
-              112,
-              97,
-              116,
-              104,
-              34,
-              58,
-              34,
-              112,
-              101,
-              114,
-              115,
-              111,
-              110,
-              97,
-              108,
-              73,
-              110,
-              102,
-              111,
-              46,
-              110,
-              97,
-              116,
-              105,
-              111,
-              110,
-              97,
-              108,
-              105,
-              116,
-              121,
-              34,
-              44,
-              34,
-              109,
-              101,
-              115,
-              115,
-              97,
-              103,
-              101,
-              34,
-              58,
-              34,
-              110,
-              97,
-              116,
-              105,
-              111,
-              110,
-              97,
-              108,
-              105,
-              116,
-              121,
-              32,
-              105,
-              115,
-              32,
-              114,
-              101,
-              113,
-              117,
-              105,
-              114,
-              101,
-              100,
-              34,
-              125,
-              44,
-              123,
-              34,
-              112,
-              97,
-              116,
-              104,
-              34,
-              58,
-              34,
-              112,
-              101,
-              114,
-              115,
-              111,
-              110,
-              97,
-              108,
-              73,
-              110,
-              102,
-              111,
-              46,
-              110,
-              105,
-              102,
-              34,
-              44,
-              34,
-              109,
-              101,
-              115,
-              115,
-              97,
-              103,
-              101,
-              34,
-              58,
-              34,
-              110,
-              105,
-              102,
-              32,
-              105,
-              115,
-              32,
-              114,
-              101,
-              113,
-              117,
-              105,
-              114,
-              101,
-              100,
-              34,
-              125,
-              44,
-              123,
-              34,
-              112,
-              97,
-              116,
-              104,
-              34,
-              58,
-              34,
-              112,
-              101,
-              114,
-              115,
-              111,
-              110,
-              97,
-              108,
-              73,
-              110,
-              102,
-              111,
-              46,
-              105,
-              109,
-              116,
-              68,
-              114,
-              105,
-              118,
-              101,
-              114,
-              82,
-              101,
-              103,
-              105,
-              115,
-              116,
-              114,
-              97,
-              116,
-              105,
-              111,
-              110,
-              78,
-              117,
-              109,
-              98,
-              101,
-              114,
-              34,
-              44,
-              34,
-              109,
-              101,
-              115,
-              115,
-              97,
-              103,
-              101,
-              34,
-              58,
-              34,
-              105,
-              109,
-              116,
-              68,
-              114,
-              105,
-              118,
-              101,
-              114,
-              82,
-              101,
-              103,
-              105,
-              115,
-              116,
-              114,
-              97,
-              116,
-              105,
-              111,
-              110,
-              78,
-              117,
-              109,
-              98,
-              101,
-              114,
               32,
               105,
               115,
@@ -3891,10 +3624,10 @@
             ]
           },
           "cookie": [],
-          "responseTime": 123,
-          "responseSize": 1614
+          "responseTime": 62,
+          "responseSize": 1332
         },
-        "id": "0dfed803-f270-4046-8518-18c999352740",
+        "id": "7986af62-7430-4004-81fc-d535dfed8a89",
         "assertions": [
           {
             "assertion": "Status code is 200",
@@ -3916,15 +3649,15 @@
       },
       {
         "cursor": {
-          "ref": "4d568030-db47-4c44-b26e-797a58cd2875",
+          "ref": "baeb4080-fdb0-4d2c-84d1-5ccd9726dc14",
           "length": 3,
           "cycles": 1,
           "position": 2,
           "iteration": 0,
-          "httpRequestId": "02212702-7fe4-4398-8a02-f08444f9db15"
+          "httpRequestId": "6af29894-81b5-4dcf-b481-91b49661b9fa"
         },
         "item": {
-          "id": "c0d538d5-336a-412b-85a9-6fdc275d80c2",
+          "id": "e75c20b0-887f-4b9a-af79-b7d2f39832c4",
           "name": "Save my registration (details and address)",
           "request": {
             "description": {
@@ -3951,7 +3684,7 @@
             "method": "PUT",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"firstName\": \"Jo├úo\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"{{uploadedFileUrl}}\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3┬║ Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
+              "raw": "{\n  \"firstName\": \"João\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"{{uploadedFileUrl}}\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3º Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3964,7 +3697,7 @@
             {
               "listen": "test",
               "script": {
-                "id": "8bbf7842-f129-46fa-aa45-0406cf95241c",
+                "id": "336be228-1713-41a5-99fd-24fb2732314e",
                 "type": "text/javascript",
                 "exec": [
                   "// Save my registration (details and address)",
@@ -3990,7 +3723,7 @@
                   "    else { pm.test.skip('driverRegistrationId was left unchanged: no registration yet'); } }",
                   "}"
                 ],
-                "_lastExecutionId": "c7f7c159-bd12-4c5f-8cd2-f67130610d37"
+                "_lastExecutionId": "9f17afc6-bcb5-43e0-97cf-67f7899ee456"
               }
             }
           ]
@@ -4022,7 +3755,7 @@
             },
             {
               "key": "Authorization",
-              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6ImFmMjk3ZTA4LTJkMTktNGQ3NS1hOTAyLWFiZWNhYTc3YmU3ZCIsImp0aSI6ImZiZmUwZThjLWY2M2ItNGIzYy04ZTkzLWJmZTVmZWEzYTg1MyIsImlhdE1zIjoxNzk2NjY1ODI5NTAyLCJpYXQiOjE3OTY2NjU4MjksImV4cCI6MTc5NjY2NjcyOX0.LAv8x1rYlkfK7Kgo5AQOkyRrtC7eh0tc16AYd8JcA0Y",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6Ijg3YzZmNGUzLWQyMjYtNDM5Yi04MzAyLTA3ZjZhY2FmNmYxZCIsImp0aSI6IjQxZDQ3YjEzLWQ1YTctNDY0ZS1hMGUyLWNlYjhlOTFkNDY3NyIsImlhdE1zIjoxNzk2NjcwMTE5OTQwLCJpYXQiOjE3OTY2NzAxMTksImV4cCI6MTc5NjY3MTAxOX0.dy-u9lobUH0rPJU6dGCa6ac7X5eyjBI1yqpZeZdesHo",
               "system": true
             },
             {
@@ -4042,7 +3775,7 @@
             },
             {
               "key": "Postman-Token",
-              "value": "d9cf1806-0612-4ba9-8dea-e3d2d07a3213",
+              "value": "1321c246-fcde-47e4-a283-3d302da8c226",
               "system": true
             },
             {
@@ -4062,14 +3795,14 @@
             },
             {
               "key": "Content-Length",
-              "value": "507",
+              "value": "500",
               "system": true
             }
           ],
           "method": "PUT",
           "body": {
             "mode": "raw",
-            "raw": "{\n  \"firstName\": \"Jo├úo\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"http://localhost:9001/deligo-ride-sharing/avatars/sample.png\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3┬║ Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
+            "raw": "{\n  \"firstName\": \"João\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"http://localhost:9001/deligo-ride-sharing/avatars/sample.png\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3º Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
             "options": {
               "raw": {
                 "language": "json"
@@ -4081,14 +3814,14 @@
             "bearer": [
               {
                 "type": "string",
-                "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6ImFmMjk3ZTA4LTJkMTktNGQ3NS1hOTAyLWFiZWNhYTc3YmU3ZCIsImp0aSI6ImZiZmUwZThjLWY2M2ItNGIzYy04ZTkzLWJmZTVmZWEzYTg1MyIsImlhdE1zIjoxNzk2NjY1ODI5NTAyLCJpYXQiOjE3OTY2NjU4MjksImV4cCI6MTc5NjY2NjcyOX0.LAv8x1rYlkfK7Kgo5AQOkyRrtC7eh0tc16AYd8JcA0Y",
+                "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YTZkOWU4Yi0zYmRkLTQ2MjgtODRhZC02OWZkMjllMWRjZGUiLCJlbWFpbCI6ImRyaXZlci5wZW5kaW5nQGRlbGlnby50ZXN0Iiwicm9sZSI6IkRSSVZFUiIsInNlc3Npb25JZCI6Ijg3YzZmNGUzLWQyMjYtNDM5Yi04MzAyLTA3ZjZhY2FmNmYxZCIsImp0aSI6IjQxZDQ3YjEzLWQ1YTctNDY0ZS1hMGUyLWNlYjhlOTFkNDY3NyIsImlhdE1zIjoxNzk2NjcwMTE5OTQwLCJpYXQiOjE3OTY2NzAxMTksImV4cCI6MTc5NjY3MTAxOX0.dy-u9lobUH0rPJU6dGCa6ac7X5eyjBI1yqpZeZdesHo",
                 "key": "token"
               }
             ]
           }
         },
         "response": {
-          "id": "4227c32c-7932-4ea6-9a5d-3f15c5e163dd",
+          "id": "d2999c48-cf18-45f1-bcf8-09f77b9bdd3c",
           "status": "OK",
           "code": 200,
           "header": [
@@ -4154,11 +3887,11 @@
             },
             {
               "key": "RateLimit-Remaining",
-              "value": "109"
+              "value": "117"
             },
             {
               "key": "RateLimit-Reset",
-              "value": "30"
+              "value": "60"
             },
             {
               "key": "Cache-Control",
@@ -4170,7 +3903,7 @@
             },
             {
               "key": "ETag",
-              "value": "W/\"651-xqZHbXktGBMswda8XWNiQ6C72Iw\""
+              "value": "W/\"64a-nlQFd4sw/ercHw+PxZZxmBbHxek\""
             },
             {
               "key": "Content-Encoding",
@@ -4178,7 +3911,7 @@
             },
             {
               "key": "Date",
-              "value": "Mon, 07 Dec 2026 17:50:30 GMT"
+              "value": "Mon, 07 Dec 2026 19:02:00 GMT"
             },
             {
               "key": "Connection",
@@ -4296,42 +4029,42 @@
               34,
               58,
               34,
+              56,
               52,
+              48,
               54,
-              56,
-              102,
-              48,
-              49,
-              102,
-              102,
+              98,
+              97,
+              98,
+              99,
               45,
-              51,
-              55,
-              57,
-              55,
+              56,
+              49,
+              54,
+              101,
               45,
               52,
-              55,
-              102,
-              56,
+              98,
+              101,
+              51,
               45,
-              97,
-              48,
-              49,
-              48,
-              45,
-              48,
-              49,
               57,
-              102,
-              57,
-              49,
-              49,
-              56,
-              56,
-              100,
               50,
+              100,
+              54,
+              45,
+              56,
+              54,
+              49,
+              99,
+              97,
+              57,
+              102,
               53,
+              97,
+              101,
+              48,
+              101,
               34,
               44,
               34,
@@ -4430,17 +4163,17 @@
               55,
               84,
               49,
-              55,
+              57,
               58,
-              53,
               48,
+              50,
               58,
-              51,
+              48,
               48,
               46,
-              49,
-              53,
-              57,
+              50,
+              55,
+              52,
               90,
               34,
               44,
@@ -4469,17 +4202,17 @@
               55,
               84,
               49,
-              55,
+              57,
               58,
-              53,
               48,
+              50,
               58,
-              51,
+              48,
               48,
               46,
-              49,
-              53,
-              57,
+              50,
+              55,
+              52,
               90,
               34,
               125,
@@ -4581,11 +4314,8 @@
               34,
               74,
               111,
-              226,
-              148,
-              156,
               195,
-              186,
+              163,
               111,
               34,
               44,
@@ -4932,12 +4662,8 @@
               58,
               34,
               51,
-              226,
-              148,
-              172,
-              226,
-              149,
-              145,
+              194,
+              186,
               32,
               69,
               115,
@@ -5816,10 +5542,10 @@
             ]
           },
           "cookie": [],
-          "responseTime": 322,
-          "responseSize": 1617
+          "responseTime": 113,
+          "responseSize": 1610
         },
-        "id": "c0d538d5-336a-412b-85a9-6fdc275d80c2",
+        "id": "e75c20b0-887f-4b9a-af79-b7d2f39832c4",
         "assertions": [
           {
             "assertion": "Status code is 200",
@@ -5841,7 +5567,7 @@
       }
     ],
     "transfers": {
-      "responseTotal": 4132
+      "responseTotal": 3843
     },
     "failures": [],
     "error": null

@@ -92,7 +92,23 @@ was reset afterwards.
 **Resolution:** ran `npm run seed:dev` against the throwaway database, then re-ran:
 **55 / 55 passed**.
 
-## 8. Expected / non-failures
+## 8. Full end-to-end regression (2026-12-08)
+
+These were found while running the complete Postman regression. None was a backend defect; all
+were fixed in the test assets.
+
+| Symptom | Cause | Resolution |
+|---|---|---|
+| Part 6 folder displayed as `DriverΓÇôOperator`; request bodies showed `Jo�o` / `3�º` | The root collection was rebuilt through PowerShell native output, which decoded UTF-8 as the OEM code page | Rebuilt from the raw Git blobs with Node (`git show` buffers); checked the file has **0** replacement/garble characters |
+| Smoke run: `List associations` under Admin returned `403` | The helper selected the operator `List associations` request with the same name instead of the Admin oversight request | Selected by subfolder path (`Admin oversight / List associations`) |
+| Smoke run: “Pagination meta exists” failed for `List my Operator vehicles` | The smoke environment still had `vehiclePlate=P7-MANUAL-0001`, so the search matched no vehicle | Set the smoke-only `vehiclePlate` to the seeded `AA-12-BB` |
+| Smoke run: customer `request-otp` returned `429` | The local OTP cooldown/hourly counters from the previous smoke run were still in Redis | Cleared local `otp:*` and `rl:*` keys; this is expected limiter behaviour, not a code bug |
+
+Re-ran the smoke: **59 requests / 241 assertions / 0 failed**. Re-ran the root integrated workflow:
+**42 / 96 / 0**. Re-ran Part 6: **71 / 236 / 0**. Part 7: **40 / 85 / 0**. Registration subset:
+**3 / 11 / 0**.
+
+## 9. Expected / non-failures
 
 | Output | Why it is not a failure |
 |---|---|

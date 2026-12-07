@@ -264,9 +264,28 @@ Full details: `Documents/Postman-Testing/FAILED-TESTS-AND-RESOLUTIONS.md`.
 | Newman Part 7 | ✅ 40 requests / 85 assertions / 0 failed |
 | Newman integrated root (logins + Part 7) | ✅ 42 requests / 96 assertions / 0 failed |
 | Newman driver registration subset | ✅ 3 requests / 11 assertions / 0 failed |
+| Newman full backend smoke (public + all roles + read-only panels + boundaries) | ✅ 59 requests / 241 assertions / 0 failed |
 
 Detailed counts and commands: `Documents/Postman-Testing/TEST-EXECUTION-SUMMARY.md`.
 Reports: `Documents/Postman-Testing/*.html` and `*.json`.
+
+### 8.1 Full end-to-end regression (2026-12-08)
+
+All existing Postman assets were executed again after the merge:
+
+- Part 6 standalone: 71 requests / 236 assertions / 0 failed.
+- Part 7 standalone: 40 requests / 85 assertions / 0 failed.
+- Integrated root collection (7 role logins + Part 7 lifecycle): 42 / 96 / 0.
+- Driver registration subset: 3 / 11 / 0.
+- Full backend smoke built from the existing root requests (public, customer OTP, Driver,
+  Operator, Fleet Manager, expected-403 boundaries, Admin and Super Admin read-only):
+  59 / 241 / 0.
+- Total: **215 requests / 669 assertions / 0 failed**.
+
+The regression caught one packaging defect: the root collection had been rebuilt through a
+PowerShell pipeline that corrupted non-ASCII characters (the Part 6 folder en dash and accented
+request bodies). It was rebuilt from the raw Git blobs, verified to contain no replacement/garble
+characters, and re-tested. Details: `Documents/Postman-Testing/FAILED-TESTS-AND-RESOLUTIONS.md`.
 
 ---
 
@@ -278,10 +297,13 @@ Reports: `Documents/Postman-Testing/*.html` and `*.json`.
   - `09 - Part 6 Driver–Operator Association` — 27 requests
   - `10 - Part 7 Vehicle Management` — 35 requests across 4 workflow folders
   - licence-renewal request inside the Operator onboarding folder
+  - rebuilt from raw Git blobs after the regression found non-ASCII encoding corruption; the
+    checked-in file now has no replacement/garble characters
 - `DeliGo-TVDE-Local.postman_environment.json`
   - all dev variables plus Part 6/7 ids, role accounts/tokens and vehicle/contract defaults
   - local seed credentials only (no real secrets)
 - Manual guide: `Documents/Postman-Testing/README.md`
+- Full regression evidence: `Documents/Postman-Testing/full-backend-smoke-newman.html` / `.json`
 
 ---
 

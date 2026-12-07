@@ -27,8 +27,8 @@
     <h3>Newman Report</h3>
     <div class="row">
         <div class="col-md-3">Collection</div><div class="col-md-9">DeliGo - Driver Registration (Newman subset)</div>
-        <div class="col-md-3">Description</div><div class="col-md-9">Role login for a pending Driver + GET/PUT /driver-registrations/me. Submit/Cancel are covered by scripts/test-driver-registration*.ts.&nbsp;</div>
-        <div class="col-md-3">Time</div><div class="col-md-9">Mon Dec 07 2026 23:50:30 GMT+0600 (Bangladesh Standard Time)</div>
+        <div class="col-md-3">Description</div><div class="col-md-9">Role login for a pending Driver + GET/PUT /driver-registrations/me.&nbsp;</div>
+        <div class="col-md-3">Time</div><div class="col-md-9">Tue Dec 08 2026 01:02:00 GMT+0600 (Bangladesh Standard Time)</div>
         <div class="col-md-3">Exported with</div><div class="col-md-9">Newman v6.2.3</div>
         <div class="col-md-12">&nbsp;</div>
         <div class="col-md-4">&nbsp;</div><div class="col-md-4"><strong>Total</strong></div><div class="col-md-4"><strong>Failed</strong></div>
@@ -40,9 +40,9 @@
           <div class="col-md-4">Assertions</div><div class="col-md-4">11</div><div class="col-md-4">0</div>
 
         <div class="col-md-12">&nbsp;</div>
-        <div class="col-md-6">Total run duration</div><div class="col-md-6">1497ms</div>
-        <div class="col-md-6">Total data received</div><div class="col-md-6">4.04KB (approx)</div>
-        <div class="col-md-6">Average response time</div><div class="col-md-6">413ms</div>
+        <div class="col-md-6">Total run duration</div><div class="col-md-6">950ms</div>
+        <div class="col-md-6">Total data received</div><div class="col-md-6">3.75KB (approx)</div>
+        <div class="col-md-6">Average response time</div><div class="col-md-6">243ms</div>
 
         <div class="col-md-12">&nbsp;</div>
         <div class="col-md-3"><strong>Total Failures</strong></div><div class="col-md-6"><strong>0</strong></div>
@@ -50,21 +50,21 @@
 
     <br/><h4>Requests</h4>
 
-        <div class="panel-group" id="collapse-folder-c44f7ead-09ef-4484-8dcc-5b3087faef87" role="tablist" aria-multiselectable="true">
-            <div role="tab" id="folderHead-c44f7ead-09ef-4484-8dcc-5b3087faef87">
-                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-c44f7ead-09ef-4484-8dcc-5b3087faef87" aria-controls="collapseOne"><strong>Login</strong></a></h4>
+        <div class="panel-group" id="collapse-folder-ed37c59e-2f94-4862-8d46-b1963133bb84" role="tablist" aria-multiselectable="true">
+            <div role="tab" id="folderHead-ed37c59e-2f94-4862-8d46-b1963133bb84">
+                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-ed37c59e-2f94-4862-8d46-b1963133bb84" aria-controls="collapseOne"><strong>Login</strong></a></h4>
             </div>
             <br/>
-            <div id="folderData-c44f7ead-09ef-4484-8dcc-5b3087faef87" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-c44f7ead-09ef-4484-8dcc-5b3087faef87">
-                    <div class="panel-group" id="collapse-request-f3b0dde9-a181-48b0-b5d2-c3da57c630b2" role="tablist" aria-multiselectable="true">
+            <div id="folderData-ed37c59e-2f94-4862-8d46-b1963133bb84" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-ed37c59e-2f94-4862-8d46-b1963133bb84">
+                    <div class="panel-group" id="collapse-request-7415b6dd-5309-42fd-9677-d57473744698" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-f3b0dde9-a181-48b0-b5d2-c3da57c630b2">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-f3b0dde9-a181-48b0-b5d2-c3da57c630b2" aria-controls="collapseOne">Login - DRIVER (pending, registration-safe)</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-7415b6dd-5309-42fd-9677-d57473744698">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-7415b6dd-5309-42fd-9677-d57473744698" aria-controls="collapseOne">Login - DRIVER (pending, registration-safe)</a></h4>
                             </div>
             
-                            <div id="requestData-f3b0dde9-a181-48b0-b5d2-c3da57c630b2" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-f3b0dde9-a181-48b0-b5d2-c3da57c630b2">
+                            <div id="requestData-7415b6dd-5309-42fd-9677-d57473744698" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-7415b6dd-5309-42fd-9677-d57473744698">
                                 <div class="panel-body">
-                                            <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Signs in driver.pending@deligo.test, whose identity is not locked by an approved KYC, so the registration Save request can run.</div>
+                                            <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Signs in the approved, eligible Driver (&#x60;driver.ready@deligo.test&#x60;). Saves &#x60;driverToken&#x60; and &#x60;accessToken&#x60;.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
@@ -73,7 +73,7 @@
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">794ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">554ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">901B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -98,19 +98,19 @@
                     </div>
             </div>
         </div>
-        <div class="panel-group" id="collapse-folder-61d60e1d-ac26-43c2-af3b-44bc285b2144" role="tablist" aria-multiselectable="true">
-            <div role="tab" id="folderHead-61d60e1d-ac26-43c2-af3b-44bc285b2144">
-                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-61d60e1d-ac26-43c2-af3b-44bc285b2144" aria-controls="collapseOne"><strong>03 - Driver Registration (self-registration)</strong></a></h4>
+        <div class="panel-group" id="collapse-folder-b8e223bb-d185-4513-b6d6-7047aa485f29" role="tablist" aria-multiselectable="true">
+            <div role="tab" id="folderHead-b8e223bb-d185-4513-b6d6-7047aa485f29">
+                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-b8e223bb-d185-4513-b6d6-7047aa485f29" aria-controls="collapseOne"><strong>03 - Driver Registration (self-registration)</strong></a></h4>
             </div>
             <br/>
-            <div id="folderData-61d60e1d-ac26-43c2-af3b-44bc285b2144" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-61d60e1d-ac26-43c2-af3b-44bc285b2144">
-                    <div class="panel-group" id="collapse-request-0dfed803-f270-4046-8518-18c999352740" role="tablist" aria-multiselectable="true">
+            <div id="folderData-b8e223bb-d185-4513-b6d6-7047aa485f29" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-b8e223bb-d185-4513-b6d6-7047aa485f29">
+                    <div class="panel-group" id="collapse-request-7986af62-7430-4004-81fc-d535dfed8a89" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-0dfed803-f270-4046-8518-18c999352740">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-0dfed803-f270-4046-8518-18c999352740" aria-controls="collapseOne">Get my registration</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-7986af62-7430-4004-81fc-d535dfed8a89">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-7986af62-7430-4004-81fc-d535dfed8a89" aria-controls="collapseOne">Get my registration</a></h4>
                             </div>
             
-                            <div id="requestData-0dfed803-f270-4046-8518-18c999352740" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-0dfed803-f270-4046-8518-18c999352740">
+                            <div id="requestData-7986af62-7430-4004-81fc-d535dfed8a89" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-7986af62-7430-4004-81fc-d535dfed8a89">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">The saved details, address, checklist (&#x60;missingItems&#x60;) and document states. &#x60;registration&#x60; is &#x60;null&#x60; until the first save: reading creates nothing.
             
@@ -125,8 +125,8 @@
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">123ms</div><br/>
-                                    <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.58KB</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">62ms</div><br/>
+                                    <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.3KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
                                     <br/><div class="col-md-4">Total passed tests</div><div class="col-md-8">4</div>
@@ -148,13 +148,13 @@
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-c0d538d5-336a-412b-85a9-6fdc275d80c2" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-e75c20b0-887f-4b9a-af79-b7d2f39832c4" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-c0d538d5-336a-412b-85a9-6fdc275d80c2">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-c0d538d5-336a-412b-85a9-6fdc275d80c2" aria-controls="collapseOne">Save my registration (details and address)</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-e75c20b0-887f-4b9a-af79-b7d2f39832c4">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-e75c20b0-887f-4b9a-af79-b7d2f39832c4" aria-controls="collapseOne">Save my registration (details and address)</a></h4>
                             </div>
             
-                            <div id="requestData-c0d538d5-336a-412b-85a9-6fdc275d80c2" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-c0d538d5-336a-412b-85a9-6fdc275d80c2">
+                            <div id="requestData-e75c20b0-887f-4b9a-af79-b7d2f39832c4" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-e75c20b0-887f-4b9a-af79-b7d2f39832c4">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Creates the registration (&#x60;DRAFT&#x60;) or updates it. Every field is optional; a field left out is not changed, and &#x60;address&#x60; replaces the whole address. Do not send &#x60;null&#x60; or &#x60;&quot;&quot;&#x60; for a personal field: leave the key out.
             
@@ -173,8 +173,8 @@
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">322ms</div><br/>
-                                    <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.58KB</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">113ms</div><br/>
+                                    <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.57KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
                                     <br/><div class="col-md-4">Total passed tests</div><div class="col-md-8">4</div>
