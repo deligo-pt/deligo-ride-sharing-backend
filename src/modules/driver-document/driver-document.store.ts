@@ -7,6 +7,7 @@
 import type { DriverDocument, Prisma } from '@prisma/client';
 import type { TransactionClient } from '../../config/db';
 import { expiryInstant, type DocumentVersion, type SubmissionPlan } from './driver-document.policy';
+import { projectLegacyDocument, type LegacyProjectionResult } from './driver-document.projection';
 import {
   planLegacyReview,
   planLegacySubmission,
@@ -43,10 +44,13 @@ export const createVersion = async (
     uploadedById: string;
     submittedAt: Date;
     reconciliationReason?: string | null;
+    documentNumber?: string | null;
+    issuedAt?: Date | null;
     files: Omit<Prisma.DriverDocumentFileCreateWithoutDocumentRecordInput, 'uploadedBy'>[];
   },
 ) => {
   const { uploadedById, submittedAt, reconciliationReason, files } = details;
+  const { documentNumber = null, issuedAt = null } = details;
   return tx.driverDocumentRecord.create({
     data: {
       driverProfileId: version.driverProfileId,
@@ -56,6 +60,8 @@ export const createVersion = async (
       isCurrent: version.isCurrent,
       expiresAt: version.expiresAt === null ? null : expiryInstant(version.expiresAt),
       submittedAt,
+      documentNumber,
+      issuedAt,
       uploadedById,
       reconciliationRequired: Boolean(reconciliationReason),
       reconciliationReason: reconciliationReason ?? null,
@@ -63,6 +69,29 @@ export const createVersion = async (
     },
     include: { files: true },
   });
+};
+
+/**
+ * Brings the legacy row, which EligibilityService and the expiry reminders read, up to date with
+ * the versions, creating it once every document has one. When the projection cannot be built the
+ * stored row is left exactly as it is.
+ */
+export const writeLegacyProjection = async (
+  tx: TransactionClient,
+  driverProfileId: string,
+  existing: DriverDocument | null,
+  now: Date,
+): Promise<LegacyProjectionResult> => {
+  const history = await loadHistory(tx, driverProfileId);
+  const result = projectLegacyDocument({ history, existing, now });
+  if (result.outcome === 'PROJECTED') {
+    await tx.driverDocument.upsert({
+      where: { driverProfileId },
+      create: { driverProfileId, ...result.projection },
+      update: result.projection,
+    });
+  }
+  return result;
 };
 
 export const recordLegacySubmission = async (

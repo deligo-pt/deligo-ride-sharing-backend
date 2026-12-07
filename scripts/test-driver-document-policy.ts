@@ -498,11 +498,63 @@ test('a calendar-date expiry is stored as the instant it lapses', () => {
   );
   assert.equal(project(history).drivingLicenseExpiresAt?.toISOString(), '2031-07-15T23:00:00.000Z');
 });
-test('a private file never becomes a URL, and its key never appears', () => {
+const privateVersion = (type: Type, version = 2, over: Partial<DocumentVersion> = {}) =>
+  record(type, version, {
+    files: [{ id: `${type}-file-v${version}`, ...privateFile() }],
+    ...over,
+  });
+const privateVerified = (type: Type, version = 2, over: Partial<DocumentVersion> = {}) =>
+  privateVersion(type, version, {
+    status: 'VERIFIED',
+    isCurrent: true,
+    reviewedAt: REVIEWED,
+    ...over,
+  });
+
+test('a private file is projected as a reference to the file, never a key or URL', () => {
+  const history = MANDATORY_DOCUMENT_TYPES.map((type) => privateVerified(type, 1));
+  const row = project(history);
+  assert.equal(row.taxIdUrl, 'private-document:TAX_ID-file-v1');
+  assert.equal(row.verificationStatus, 'APPROVED');
+  assert.doesNotMatch(JSON.stringify(row), /driver-documents|secret|https:/);
+});
+test('a private file with no row id cannot be projected', () => {
   const history = withRecord(allVerified(), verified('TAX_ID', 1, { files: [privateFile()] }));
-  needsReconciliation(history, 'PRIVATE_FILE_HAS_NO_URL', 'TAX_ID');
-  const result = projectLegacyDocument({ history, existing: project(allVerified()), now: NOW });
-  assert.doesNotMatch(JSON.stringify(result), /driver-documents|secret|https:/);
+  needsReconciliation(history, 'PRIVATE_FILE_HAS_NO_REFERENCE', 'TAX_ID');
+});
+test('an approved row keeps a slot until its private replacement is verified', () => {
+  const stored = project(allVerified());
+  // Records the old flow cannot verify (flagged) or never made at all are kept from the row.
+  const flagged = record('DRIVING_LICENCE', 1, {
+    reconciliationRequired: true,
+    reviewedAt: REVIEWED,
+  });
+  for (const status of ['SUBMITTED', 'REJECTED'] as const) {
+    const row = project([flagged, privateVersion('DRIVING_LICENCE', 2, { status })], stored);
+    assert.deepEqual(row, stored, status);
+  }
+  const row = project([flagged, privateVerified('DRIVING_LICENCE')], stored);
+  assert.equal(row.drivingLicenseUrl, 'private-document:DRIVING_LICENCE-file-v2');
+  assert.equal(row.taxIdUrl, stored.taxIdUrl);
+  assert.equal(row.verificationStatus, 'APPROVED');
+});
+test('a rejected row stays rejected until a document it shows changes', () => {
+  const history = MANDATORY_DOCUMENT_TYPES.map((type) => privateVerified(type, 1));
+  const rejectedRow: LegacyDocumentProjection = {
+    ...project(history),
+    verificationStatus: 'REJECTED',
+    rejectionReason: 'Profile refused',
+  };
+  const pendingToo = [...history, privateVersion('TAX_ID')];
+  assert.deepEqual(project(pendingToo, rejectedRow), rejectedRow);
+
+  const renewed = [
+    ...history.filter((r) => r.type !== 'TAX_ID'),
+    privateVersion('TAX_ID', 1, { status: 'VERIFIED' }),
+    privateVerified('TAX_ID'),
+  ];
+  const row = project(renewed, rejectedRow);
+  assert.deepEqual([row.verificationStatus, row.rejectionReason], ['APPROVED', null]);
 });
 test('front and back files are not guessed between', () => {
   const files = [
@@ -659,6 +711,22 @@ test('KYC review cannot approve over a private document', () => {
     () => planLegacyReview(history, legacyRow(legacyHistory()), 'APPROVE', reviewer),
     ConflictError,
   );
+});
+test('KYC review approves private documents only once all those shown are verified', () => {
+  const pendingHistory = MANDATORY_DOCUMENT_TYPES.map((type) => privateVersion(type, 1));
+  const row = project(pendingHistory) as Parameters<typeof planLegacyReview>[1];
+  assert.throws(
+    () => planLegacyReview(pendingHistory, row, 'APPROVE', reviewer),
+    /not verified: DRIVING_LICENCE/,
+  );
+  assert.deepEqual(
+    planLegacyReview(pendingHistory, row, 'REJECT', reviewer).map((c) => c.status),
+    Array(5).fill('REJECTED'),
+  );
+
+  const done = MANDATORY_DOCUMENT_TYPES.map((type) => privateVerified(type, 1));
+  assert.deepEqual(planLegacyReview(done, row, 'APPROVE', reviewer), []);
+  assert.deepEqual(planLegacyReview(done, row, 'REJECT', reviewer), []);
 });
 test('a driver with no versions is reviewed as before', () => {
   for (const decision of ['APPROVE', 'REJECT'] as const) {

@@ -92,9 +92,9 @@ Server errors (5xx) are also persisted, redacted and non-blocking, to the `error
 
 ## 🔐 Authentication
 
-> 📘 **Building the customer app (Web or Mobile)?** Read [Customer Authentication, Profile & Contact Verification](docs/customer-auth.md).
+> 📘 **Building a frontend or mobile app?** Start with the [registration and sign-in guides](docs/README.md), one per panel.
 
-Sign-in is handled **by this service** (`src/modules/auth/`). It verifies one-time codes and social provider tokens, checks passwords (hashed with `bcrypt`), and issues its own JWTs. The endpoint reference, including driver, operator, fleet manager and admin sign-in, is in [docs/Auth.md](docs/Auth.md) (written in Bengali).
+Sign-in is handled **by this service** (`src/modules/auth/`). It verifies one-time codes and social provider tokens, checks passwords (hashed with `bcrypt`), and issues its own JWTs. Endpoints and headers are in [docs/shared-auth-and-errors.md](docs/shared-auth-and-errors.md).
 
 | Who                   | How they sign in                                                                 |
 | :-------------------- | :------------------------------------------------------------------------------- |

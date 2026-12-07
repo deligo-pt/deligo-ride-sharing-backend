@@ -153,6 +153,8 @@ async function main(): Promise<void> {
     assert.equal(put.Bucket, 'private-bucket');
     assert.equal(put.Key, data.storageKey);
     assert.equal(put.ContentType, 'image/png');
+    // What a download will answer with: the signed link does not override it.
+    assert.equal(put.ContentDisposition, 'inline; filename="driving-licence-front.png"');
     assert.deepEqual(put.Body, PNG);
     assert.deepEqual(put.Metadata, {
       'uploaded-by': d.user.id,
@@ -199,6 +201,11 @@ async function main(): Promise<void> {
         files: [{ bytes, type }],
       });
       assert.equal(res.status, 201, `${documentType}: ${res.text}`);
+      assert.match(
+        storage.puts.at(-1)!.ContentDisposition!,
+        type === 'application/pdf' ? /^attachment;/ : /^inline;/,
+        documentType,
+      );
     }
   });
 

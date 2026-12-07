@@ -77,7 +77,13 @@ async function main(): Promise<void> {
   });
 
   await test('an upload keeps its bytes, content type and metadata', async () => {
-    await storage.putPrivateObject({ key, body, contentType: 'application/pdf', metadata });
+    await storage.putPrivateObject({
+      key,
+      body,
+      contentType: 'application/pdf',
+      contentDisposition: 'attachment; filename="tax-id-single.pdf"',
+      metadata,
+    });
     assert.deepEqual(await readBack(), body);
     const head = await rustfsClient.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
     assert.equal(head.ContentType, 'application/pdf');
@@ -105,20 +111,14 @@ async function main(): Promise<void> {
   });
 
   await test('a submission can read back what was uploaded, and sees a missing file as missing', async () => {
-    assert.deepEqual(await storage.headPrivateObject(key), {
-      contentType: 'application/pdf',
-      sizeBytes: body.length,
-      metadata,
-    });
+    const { lastModified, ...head } = (await storage.headPrivateObject(key))!;
+    assert.deepEqual(head, { contentType: 'application/pdf', sizeBytes: body.length, metadata });
+    // The submission window is measured from this.
+    assert.ok(Math.abs(Date.now() - lastModified!.getTime()) < 60_000);
     assert.equal(await storage.headPrivateObject(`${key}.missing`), null);
   });
 
-  const sign = () =>
-    storage.signPrivateDownloadUrl({
-      key,
-      contentType: 'application/pdf',
-      contentDisposition: 'attachment; filename="tax-id-single.pdf"',
-    });
+  const sign = () => storage.signPrivateDownloadUrl(key);
   const denied = async (url: string, label: string): Promise<void> => {
     const res = await fetch(url);
     assert.ok([400, 401, 403].includes(res.status), `${label} answered ${res.status}`);
@@ -126,7 +126,12 @@ async function main(): Promise<void> {
   };
 
   await test('a signed link returns the exact file and headers', async () => {
-    const res = await fetch((await sign()).url);
+    const { url } = await sign();
+    assert.deepEqual(
+      [...new URL(url).searchParams].filter(([name]) => /^response-|checksum/i.test(name)),
+      [['response-cache-control', 'no-store']],
+    );
+    const res = await fetch(url);
     assert.equal(res.status, 200, String(res.status));
     assert.deepEqual(Buffer.from(await res.arrayBuffer()), body);
     assert.equal(res.headers.get('content-type'), 'application/pdf');
@@ -134,7 +139,7 @@ async function main(): Promise<void> {
       res.headers.get('content-disposition'),
       'attachment; filename="tax-id-single.pdf"',
     );
-    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
   });
 
   await test('an altered link is refused: signature, key, lifetime, method', async () => {
@@ -167,6 +172,40 @@ async function main(): Promise<void> {
     assert.equal((await fetch(url)).status, 200);
     await new Promise((resolve) => setTimeout(resolve, expiresAt.getTime() - Date.now() + 2000));
     await denied(url, 'expired link');
+  });
+
+  await test('the cleanup can list by prefix, page by page, and delete one object', async () => {
+    const prefix = `driver-documents/list-${crypto.randomBytes(4).toString('hex')}/`;
+    const keys = ['a', 'b', 'c'].map((name) => `${prefix}${name}.pdf`);
+    for (const key of keys) {
+      await storage.putPrivateObject({
+        key,
+        body,
+        contentType: 'application/pdf',
+        contentDisposition: 'attachment',
+        metadata: {},
+      });
+    }
+
+    const found: string[] = [];
+    let token: string | undefined;
+    let pages = 0;
+    do {
+      const page = await storage.listPrivateObjects(prefix, token, 2);
+      for (const object of page.objects) {
+        assert.ok(object.lastModified instanceof Date);
+        found.push(object.key);
+      }
+      token = page.nextToken;
+      pages += 1;
+    } while (token);
+    assert.deepEqual(found.sort(), keys);
+    assert.equal(pages, 2);
+
+    assert.ok((await storage.headPrivateObject(keys[0]))?.lastModified instanceof Date);
+    await storage.deletePrivateObject(keys[0]);
+    assert.equal(await storage.headPrivateObject(keys[0]), null);
+    assert.ok(await storage.headPrivateObject(keys[1]));
   });
 
   console.log(`\n✅ ${passed} private bucket tests passed`);

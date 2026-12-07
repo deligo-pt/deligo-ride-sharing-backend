@@ -55,10 +55,15 @@ const uploadDocumentFile = async (
   const storageKey = `driver-documents/${profile.id}/${documentType}/${randomUUID()}.${FILE_EXTENSIONS[mimeType]}`;
   const contentSha256 = createHash('sha256').update(file.buffer).digest('hex');
 
+  // How the file opens later. A PDF is saved rather than rendered.
+  const disposition = mimeType === 'application/pdf' ? 'attachment' : 'inline';
+  const name = `${documentType}-${role}`.toLowerCase().replace(/_/g, '-');
+
   await putPrivateObject({
     key: storageKey,
     body: file.buffer,
     contentType: mimeType,
+    contentDisposition: `${disposition}; filename="${name}.${FILE_EXTENSIONS[mimeType]}"`,
     metadata: {
       'uploaded-by': userId,
       'document-type': documentType,
@@ -91,7 +96,6 @@ const createDownloadUrl = async (
       id: true,
       role: true,
       storageKey: true,
-      mimeType: true,
       documentRecord: {
         select: {
           id: true,
@@ -130,15 +134,7 @@ const createDownloadUrl = async (
     throw new NotFoundError('Document file');
   }
 
-  const extension = file.storageKey.slice(file.storageKey.lastIndexOf('.') + 1);
-  const name = `${record.type}-${file.role}`.toLowerCase().replace(/_/g, '-');
-  const disposition = file.mimeType === 'application/pdf' ? 'attachment' : 'inline';
-
-  const link = await signPrivateDownloadUrl({
-    key: file.storageKey,
-    contentType: file.mimeType ?? undefined,
-    contentDisposition: `${disposition}; filename="${name}.${/^[a-z]+$/.test(extension) ? extension : 'bin'}"`,
-  });
+  const link = await signPrivateDownloadUrl(file.storageKey);
 
   if (asAdmin) {
     auditAdminDocumentDownload({

@@ -16,15 +16,43 @@ export interface StoredPut {
   Key: string;
   Body: Buffer;
   ContentType: string;
+  ContentDisposition?: string;
   Metadata?: Record<string, string>;
+  LastModified?: Date;
 }
 
-export const storage = { puts: [] as StoredPut[], fail: false };
+export const storage = {
+  puts: [] as StoredPut[],
+  fail: false,
+  /** Every delete asked for, whether or not the object existed. */
+  deletes: [] as { Bucket: string; Key: string }[],
+};
 
 (S3Client.prototype as unknown as { send: unknown }).send = async (command: {
   constructor: { name: string };
-  input: StoredPut;
+  input: StoredPut & { Prefix?: string; MaxKeys?: number; ContinuationToken?: string };
 }) => {
+  if (command.constructor.name === 'ListObjectsV2Command') {
+    const { Bucket, Prefix = '', MaxKeys = 1000, ContinuationToken } = command.input;
+    // The token is the last key of the previous page, so deleting between pages skips nothing.
+    const found = storage.puts
+      .filter((put) => put.Bucket === Bucket && put.Key.startsWith(Prefix))
+      .filter((put) => !ContinuationToken || put.Key > ContinuationToken)
+      .sort((a, b) => (a.Key < b.Key ? -1 : 1));
+    const page = found.slice(0, MaxKeys);
+    return {
+      Contents: page.map((put) => ({ Key: put.Key, LastModified: put.LastModified })),
+      IsTruncated: found.length > page.length,
+      NextContinuationToken: page.at(-1)?.Key,
+    };
+  }
+  if (command.constructor.name === 'DeleteObjectCommand') {
+    if (storage.fail) throw new Error('secret-internal-endpoint refused the connection');
+    const { Bucket, Key } = command.input;
+    storage.deletes.push({ Bucket, Key });
+    storage.puts = storage.puts.filter((put) => put.Bucket !== Bucket || put.Key !== Key);
+    return {};
+  }
   if (command.constructor.name === 'HeadObjectCommand') {
     const found = storage.puts.find((put) => put.Key === command.input.Key);
     if (!found) {
@@ -33,6 +61,7 @@ export const storage = { puts: [] as StoredPut[], fail: false };
     return {
       ContentType: found.ContentType,
       ContentLength: found.Body.length,
+      LastModified: found.LastModified,
       Metadata: found.Metadata,
     };
   }
@@ -40,6 +69,6 @@ export const storage = { puts: [] as StoredPut[], fail: false };
     throw new Error(`fake storage does not support ${command.constructor.name}`);
   }
   if (storage.fail) throw new Error('secret-internal-endpoint refused the connection');
-  storage.puts.push(command.input);
+  storage.puts.push({ ...command.input, LastModified: new Date() });
   return {};
 };

@@ -3,9 +3,13 @@ import { catchAsync } from '../../utils/catchAsync';
 import { BadRequestError } from '../../utils/errors';
 import { sendResponse } from '../../utils/sendResponse';
 import { DriverDocumentService } from './driver-document.service';
+import { DriverDocumentQueryService } from './driver-document.query.service';
 import { DriverDocumentVersionService } from './driver-document.version.service';
 import type {
+  DriverRecordsQuery,
+  HistoryQuery,
   PendingVersionsQuery,
+  ReconcileInput,
   ReviewVersionInput,
   SubmitDocumentInput,
   UploadDocumentFileInput,
@@ -86,7 +90,68 @@ const reviewVersion = catchAsync(async (req, res) => {
   });
 });
 
+const getMyDocuments = catchAsync(async (req, res) => {
+  const result = await DriverDocumentQueryService.getMyDocuments(req.user!.id);
+  res.setHeader('Cache-Control', 'no-store');
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Documents retrieved successfully',
+    data: result,
+  });
+});
+
+const getMyHistory = catchAsync(async (req, res) => {
+  const { items, meta } = await DriverDocumentQueryService.getMyHistory(
+    req.user!.id,
+    req.query as unknown as HistoryQuery,
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Document history retrieved successfully',
+    meta,
+    data: { items },
+  });
+});
+
+const getDriverRecords = catchAsync(async (req, res) => {
+  const { meta, ...data } = await DriverDocumentQueryService.getDriverRecords(
+    req.params.driverProfileId as string,
+    req.query as unknown as DriverRecordsQuery,
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Driver documents retrieved successfully',
+    meta,
+    data,
+  });
+});
+
+const reconcileRecord = catchAsync(async (req, res) => {
+  const result = await DriverDocumentVersionService.reconcileRecord(
+    req.user!.id,
+    req.params.recordId as string,
+    req.body as ReconcileInput,
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message:
+      result.outcome === 'UNCHANGED' ? 'Nothing to reconcile' : 'Document reconciled successfully',
+    data: result,
+  });
+});
+
 export const DriverDocumentController = {
+  getMyDocuments,
+  getMyHistory,
+  getDriverRecords,
+  reconcileRecord,
   uploadFile,
   getDownloadUrl,
   submitDocument,

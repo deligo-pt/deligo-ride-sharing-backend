@@ -104,6 +104,13 @@ test('an approved submission cannot be rejected: suspension is the way to stop a
   assert.equal(suspend(approved).target.userStatus, 'SUSPENDED');
 });
 
+test('documents verified one by one do not stop a driver awaiting the decision being rejected', () => {
+  for (const kycStatus of ['UNDER_REVIEW', 'PENDING_DOCS'] as const) {
+    const p = plan({ ...base, kycStatus, documentStatus: 'APPROVED' }, 'REJECT');
+    assert.deepEqual([p.target.kycStatus, p.target.documentStatus], ['REJECTED', 'REJECTED']);
+  }
+});
+
 test('rejecting a rejected submission changes nothing', () => {
   assert.equal(plan(rejected, 'REJECT').outcome, 'UNCHANGED');
 });

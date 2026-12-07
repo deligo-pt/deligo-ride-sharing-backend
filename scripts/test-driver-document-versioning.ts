@@ -293,15 +293,18 @@ async function main(): Promise<void> {
         [data.record.version, data.record.isCurrent, data.record.status],
         [1, false, 'SUBMITTED'],
       );
-      assert.equal(data.legacyProjection.outcome, 'RECONCILIATION_REQUIRED');
-      assert.equal(data.approvalHeld, false);
+      // The row is created only once every document has a version.
+      assert.equal(
+        data.legacyProjection.outcome,
+        index === ALL.length - 1 ? 'PROJECTED' : 'RECONCILIATION_REQUIRED',
+      );
       assert.ok(!JSON.stringify(data).includes('driver-documents/'), 'a key was returned');
       assert.equal(
         (await readDriver(fresh.user.id)).kyc,
         index === ALL.length - 1 ? 'UNDER_REVIEW' : 'PENDING_DOCS',
       );
     }
-    assert.equal(await legacyRow(fresh), null);
+    assert.equal((await legacyRow(fresh))!.verificationStatus, 'PENDING');
   });
   await test('the required sides are enforced, and a file must be what it was uploaded as', async () => {
     const d = await driver();
@@ -363,15 +366,14 @@ async function main(): Promise<void> {
     assert.ok(!JSON.stringify(data).includes('driver-documents/'));
     assert.ok(!data.items.some((item: any) => item.driverProfileId === old.profileId));
   });
-  await test('approval makes it current but neither approves the legacy row nor activates', async () => {
+  await test('approving every version approves the legacy row but does not activate', async () => {
     for (const row of await records(fresh)) {
       const res = await review(row.id, 'APPROVED');
       assert.equal(res.status, 200, res.text);
-      assert.equal(res.body.data.legacyProjection.outcome, 'RECONCILIATION_REQUIRED');
+      assert.equal(res.body.data.legacyProjection.outcome, 'PROJECTED');
     }
     for (const type of ALL) assert.equal(await history(fresh, type), '1:VERIFIED*', type);
-    assert.equal(await legacyRow(fresh), null);
-    await expectStanding(fresh.user.id, 'PENDING_VERIFICATION/UNDER_REVIEW/none');
+    await expectStanding(fresh.user.id, 'PENDING_VERIFICATION/UNDER_REVIEW/APPROVED');
   });
   await test('repeating a decision is a no-op, and a verified version cannot be rejected', async () => {
     const [row] = await records(fresh);
@@ -404,24 +406,43 @@ async function main(): Promise<void> {
   });
 
   section('An approved, working driver');
-  await test('a pending private renewal changes nothing about the driver', async () => {
+  await test('a pending or rejected private renewal changes nothing about the driver', async () => {
     const d = await approvedOldDriver();
     const before = [await readDriver(d.user.id), await legacyRow(d)];
     const data = await submitPrivate(d, 'TAX_ID');
-    assert.equal(data.approvalHeld, true);
     assert.equal(data.record.version, 2);
     assert.equal(await history(d, 'TAX_ID'), '1:VERIFIED*,2:SUBMITTED');
-    assert.deepEqual([await readDriver(d.user.id), await legacyRow(d)], before);
-
-    const res = await review(data.record.id, 'APPROVED');
-    assert.equal(res.status, 409, res.text);
-    assert.equal(res.body.code, 'APPROVAL_HELD');
-    assert.equal(await history(d, 'TAX_ID'), '1:VERIFIED*,2:SUBMITTED');
-    assert.deepEqual([await readDriver(d.user.id), await legacyRow(d)], before);
+    assert.deepEqual(await readDriver(d.user.id), before[0]);
+    assert.deepEqual(
+      { ...(await legacyRow(d)), updatedAt: null },
+      { ...before[1], updatedAt: null },
+    );
 
     assert.equal((await review(data.record.id, 'REJECTED')).status, 200);
     assert.equal(await history(d, 'TAX_ID'), '1:VERIFIED*,2:REJECTED');
-    assert.deepEqual([await readDriver(d.user.id), await legacyRow(d)], before);
+    assert.deepEqual(await readDriver(d.user.id), before[0]);
+    assert.deepEqual(
+      { ...(await legacyRow(d)), updatedAt: null },
+      { ...before[1], updatedAt: null },
+    );
+  });
+  await test('an approved private renewal replaces that slot only, and the driver stays active', async () => {
+    const d = await approvedOldDriver();
+    const before = (await legacyRow(d))!;
+    const standing = await readDriver(d.user.id);
+    const { record } = await submitPrivate(d, 'TAX_ID');
+    const res = await review(record.id, 'APPROVED');
+    assert.equal(res.status, 200, res.text);
+    const row = (await legacyRow(d))!;
+    assert.equal(row.taxIdUrl, `private-document:${record.files[0].id}`);
+    assert.deepEqual(
+      [row.verificationStatus, row.drivingLicenseUrl, row.nationalIdUrl, row.driverSelfieUrl],
+      ['APPROVED', before.drivingLicenseUrl, before.nationalIdUrl, before.driverSelfieUrl],
+    );
+    assert.deepEqual(
+      { ...(await readDriver(d.user.id)), reviewedAt: standing.reviewedAt },
+      standing,
+    );
   });
   await test('an expired document stays ineligible while its replacement is pending', async () => {
     const d = await approvedOldDriver();

@@ -36,6 +36,8 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../utils/error
 export type DocumentExpiry = Date | string;
 
 export interface DocumentFileRef {
+  /** The file row's id. Needed to refer to a private file. */
+  id?: string;
   role: DriverDocumentFileRole;
   storageKey: string | null;
   legacyUrl: string | null;
@@ -107,6 +109,26 @@ export const isAwaitingReview = (status: DocumentVerificationStatus): boolean =>
   AWAITING_REVIEW.has(status);
 
 export const isRefused = (status: DocumentVerificationStatus): boolean => REFUSED.has(status);
+
+// ---- private files -------------------------------------------------------------------------------
+
+export const isPrivateVersion = (record: DocumentVersion): boolean =>
+  record.files.some((file) => file.storageKey !== null);
+
+/**
+ * What the legacy row holds in a URL column for a private document: not a URL and not a storage
+ * key, only the file row's id, which `GET /driver-documents/files/:fileId/download-url` accepts.
+ */
+export const PRIVATE_REF_PREFIX = 'private-document:';
+
+export const isPrivateRef = (value: string | null | undefined): boolean =>
+  value?.startsWith(PRIVATE_REF_PREFIX) ?? false;
+
+/** The reference to a private version (its front, or its only file), or null when it has none. */
+export const privateRefOf = (record: DocumentVersion): string | null => {
+  const file = record.files.find((f) => f.storageKey !== null && f.role !== 'BACK');
+  return file?.id ? `${PRIVATE_REF_PREFIX}${file.id}` : null;
+};
 
 // ---- expiry --------------------------------------------------------------------------------------
 

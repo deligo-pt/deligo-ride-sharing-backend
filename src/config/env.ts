@@ -77,6 +77,11 @@ const envObject = z.object({
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z.string().url('RUSTFS_SIGNING_ENDPOINT must be a valid URL').optional(),
   ),
+  /** How long an upload no document refers to is kept before the cleanup may delete it. */
+  DRIVER_DOCUMENT_ORPHAN_RETENTION_HOURS: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.coerce.number().int().min(2).max(8760).default(24),
+  ),
   /** Lifetime of a private download link. */
   RUSTFS_SIGNED_URL_TTL_SECONDS: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),

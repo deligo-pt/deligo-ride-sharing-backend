@@ -27,3 +27,24 @@ export const auditAdminDocumentDownload = (entry: AdminDocumentDownload): void =
     })}`,
   );
 };
+
+export interface DocumentReconciliation {
+  actorId: string;
+  documentRecordId: string;
+  driverProfileId: string;
+  documentType: DriverDocumentType;
+  /** Names only: the values are kept on the record. */
+  changedFields: string[];
+  becameCurrent: boolean;
+  legacyRowUpdated: boolean;
+}
+
+export const auditDocumentReconciliation = (entry: DocumentReconciliation): void => {
+  console.info(
+    `[AUDIT] ${JSON.stringify({
+      event: 'driver_document.reconciled',
+      at: new Date().toISOString(),
+      ...entry,
+    })}`,
+  );
+};

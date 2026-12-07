@@ -241,6 +241,12 @@ const NO_INFRA = new Set([
 
 /** Write data to a throwaway local PostgreSQL and a local Redis. The guard must be their first import. */
 const INTEGRATION = new Set([
+  'test-driver-document-activation',
+  'test-driver-document-cleanup',
+  'test-driver-document-backfill',
+  'test-driver-document-api',
+  'test-driver-registration',
+  'test-driver-registration-e2e',
   'test-admin-auth',
   'test-auth-e2e',
   'test-auth-hardening',
@@ -279,7 +285,11 @@ const OPT_IN_URL = new Set([
 ]);
 
 /** Not tests: operator tooling that is not part of any test command. */
-const TOOLING = new Set(['preview-fleet-manager-mapping']);
+const TOOLING = new Set([
+  'backfill-driver-documents',
+  'cleanup-driver-document-uploads',
+  'preview-fleet-manager-mapping',
+]);
 
 const GUARD_IMPORT =
   /^import\s+(?:[^'"]*\sfrom\s+)?['"]\.\/helpers\/(local-only-env|isolated-redis-db)['"]/;

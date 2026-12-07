@@ -40,6 +40,32 @@ router.post(
   DriverDocumentController.submitDocument,
 );
 
+router.get('/me', authenticate, authorize('DRIVER'), DriverDocumentController.getMyDocuments);
+
+router.get(
+  '/me/history',
+  authenticate,
+  authorize('DRIVER'),
+  validateRequest(DriverDocumentValidation.history),
+  DriverDocumentController.getMyHistory,
+);
+
+router.get(
+  '/drivers/:driverProfileId',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(DriverDocumentValidation.driverRecords),
+  DriverDocumentController.getDriverRecords,
+);
+
+router.patch(
+  '/records/:recordId/reconcile',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(DriverDocumentValidation.reconcile),
+  DriverDocumentController.reconcileRecord,
+);
+
 router.get(
   '/records/pending',
   authenticate,

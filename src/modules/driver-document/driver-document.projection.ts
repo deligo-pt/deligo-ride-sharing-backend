@@ -8,8 +8,12 @@
  * Per document type the row shows the current version; with no current version, the newest one.
  * So a replacement that is pending or rejected does not disturb a verified document.
  *
- * A URL is only ever copied from a record's `legacyUrl`. Nothing is derived from a storage key, so
- * a document held in private storage cannot be projected.
+ * A URL column gets a record's `legacyUrl`, or for a private document an opaque reference to the
+ * file row (never anything derived from the storage key).
+ *
+ * Once a driver has any private version, a slot the stored row already fills is kept as it is
+ * unless a private version replaces it: the URL-based flow writes the row itself, and its licence
+ * and identity versions can never be VERIFIED, so they cannot be rebuilt from the records.
  */
 import type { DocumentStatus, DriverDocument, DriverDocumentType } from '@prisma/client';
 import { SUSPENDED_DOCUMENT_STATUSES } from '../kyc/kyc.policy';
@@ -20,9 +24,12 @@ import {
   expiryInstant,
   isAwaitingReview,
   isExpired,
+  isPrivateVersion,
   isRefused,
   latestVersion,
+  privateRefOf,
   requiresExpiry,
+  versionsOfType,
   type DocumentVersion,
 } from './driver-document.policy';
 
@@ -58,7 +65,7 @@ export type ProjectionProblemCode =
   | 'RECORD_FLAGGED'
   | 'INCONSISTENT_STATUS'
   | 'NO_FILE'
-  | 'PRIVATE_FILE_HAS_NO_URL'
+  | 'PRIVATE_FILE_HAS_NO_REFERENCE'
   | 'SEVERAL_FILES'
   | 'EXPIRY_MISSING'
   | 'EXPIRY_NOT_REPRESENTABLE'
@@ -72,15 +79,79 @@ export interface ProjectionProblem {
 }
 
 export type LegacyProjectionResult =
-  | { outcome: 'PROJECTED'; projection: LegacyDocumentProjection }
+  | {
+      outcome: 'PROJECTED';
+      projection: LegacyDocumentProjection;
+      /** A shown document is refused: the driver has something left to resubmit. */
+      hasRejectedDocument: boolean;
+    }
   | { outcome: 'RECONCILIATION_REQUIRED'; problems: ProjectionProblem[] };
 
 interface Selected {
   type: DriverDocumentType;
-  record: DocumentVersion;
   url: string;
   expiresAt: Date | null;
+  status: 'APPROVED' | 'PENDING' | 'REJECTED';
+  reviewedAt: Date | null;
+  rejectionReason: string | null;
 }
+
+/** The row's status before any suspension. */
+const baseStatus = (row: LegacyDocumentProjection): DocumentStatus =>
+  SUSPENDED_DOCUMENT_STATUSES.has(row.verificationStatus)
+    ? (row.previousVerificationStatus ?? 'PENDING')
+    : row.verificationStatus;
+
+/** A slot the stored row keeps, with the standing of the URL it holds. */
+const keptSlot = (
+  history: readonly DocumentVersion[],
+  type: DriverDocumentType,
+  existing: LegacyDocumentProjection,
+  url: string,
+): Selected => {
+  const record = versionsOfType(history, type)
+    .filter((r) => r.files.some((file) => file.legacyUrl === url))
+    .at(-1);
+  const base = baseStatus(existing);
+  let status: Selected['status'] =
+    base === 'APPROVED' || base === 'REJECTED' ? base : ('PENDING' as const);
+  if (record && base !== 'APPROVED') {
+    // `reviewedAt` on a version still awaiting review: accepted in KYC review, never VERIFIED.
+    status = isRefused(record.status)
+      ? 'REJECTED'
+      : record.isCurrent || record.reviewedAt
+        ? 'APPROVED'
+        : 'PENDING';
+  }
+  const { expiry } = LEGACY_COLUMNS[type];
+  return {
+    type,
+    url,
+    expiresAt: expiry === null ? null : existing[expiry],
+    status,
+    reviewedAt: status === 'PENDING' ? null : existing.reviewedAt,
+    rejectionReason: status === 'REJECTED' ? existing.rejectionReason : null,
+  };
+};
+
+/** The private version that takes over a slot the row already fills, or null to keep the slot. */
+const privateReplacement = (
+  history: readonly DocumentVersion[],
+  type: DriverDocumentType,
+  existing: LegacyDocumentProjection,
+): DocumentVersion | null => {
+  const versions = versionsOfType(history, type);
+  const current = currentVersion(history, type);
+  // A later URL-based submission has already rewritten the slot an older current version held.
+  const outdated =
+    current !== null && versions.some((r) => !isPrivateVersion(r) && r.version > current.version);
+  if (current && !outdated) return isPrivateVersion(current) ? current : null;
+
+  const latest = latestVersion(history, type);
+  if (!latest || !isPrivateVersion(latest)) return null;
+  // Nothing unverified ever takes the place of an approved document.
+  return baseStatus(existing) === 'APPROVED' ? null : latest;
+};
 
 const selectForType = (
   history: readonly DocumentVersion[],
@@ -88,24 +159,38 @@ const selectForType = (
   existing: LegacyDocumentProjection | null,
   now: Date,
 ): Selected | ProjectionProblemCode => {
+  const columns = LEGACY_COLUMNS[type];
   const current = currentVersion(history, type);
-  const record = current ?? latestVersion(history, type);
+  let record = current ?? latestVersion(history, type);
+
+  const storedUrl = existing?.[columns.url] ?? null;
+  if (existing && storedUrl !== null && history.some(isPrivateVersion)) {
+    const replacement = privateReplacement(history, type, existing);
+    if (!replacement) return keptSlot(history, type, existing, storedUrl);
+    record = replacement;
+  }
+
   if (!record) return 'NO_DOCUMENT';
   if (record.reconciliationRequired) return 'RECORD_FLAGGED';
-  if (!current && !isAwaitingReview(record.status) && !isRefused(record.status)) {
+  const shownAsCurrent = record.isCurrent;
+  if (!shownAsCurrent && !isAwaitingReview(record.status) && !isRefused(record.status)) {
     return 'INCONSISTENT_STATUS';
   }
 
   if (record.files.length === 0) return 'NO_FILE';
-  if (record.files.some((file) => file.storageKey !== null)) return 'PRIVATE_FILE_HAS_NO_URL';
-  // The legacy column holds one URL: which of a front and a back is meant would be a guess.
-  const url = record.files.length === 1 ? record.files[0].legacyUrl : null;
-  if (url === null) return 'SEVERAL_FILES';
+  let url: string | null;
+  if (isPrivateVersion(record)) {
+    url = privateRefOf(record);
+    if (url === null) return 'PRIVATE_FILE_HAS_NO_REFERENCE';
+  } else {
+    // The legacy column holds one URL: which of a front and a back is meant would be a guess.
+    url = record.files.length === 1 ? record.files[0].legacyUrl : null;
+    if (url === null) return 'SEVERAL_FILES';
+  }
 
-  const columns = LEGACY_COLUMNS[type];
   const expiresAt = record.expiresAt === null ? null : expiryInstant(record.expiresAt);
 
-  if (current) {
+  if (shownAsCurrent) {
     if (expiresAt === null && requiresExpiry(type)) return 'EXPIRY_MISSING';
     const expired = isExpired(record.expiresAt, now);
     if (record.status === 'EXPIRED' && !expired) return 'INCONSISTENT_STATUS';
@@ -118,21 +203,27 @@ const selectForType = (
   const storedExpiry = columns.expiry === null ? null : (existing?.[columns.expiry] ?? null);
   if (
     storedExpiry !== null &&
-    existing?.[columns.url] === url &&
+    storedUrl === url &&
     storedExpiry.getTime() !== expiresAt?.getTime()
   ) {
     return 'EXPIRY_CONFLICT';
   }
 
-  return { type, record, url, expiresAt };
+  const status = shownAsCurrent ? 'APPROVED' : isRefused(record.status) ? 'REJECTED' : 'PENDING';
+  return {
+    type,
+    url,
+    expiresAt,
+    status,
+    reviewedAt: record.reviewedAt,
+    rejectionReason: record.rejectionReason,
+  };
 };
 
 /** The status of the documents themselves, before any suspension. */
 const documentsStatus = (selected: readonly Selected[]): DocumentStatus => {
-  if (selected.every(({ record }) => record.isCurrent)) return 'APPROVED';
-  return selected.some(({ record }) => !record.isCurrent && isRefused(record.status))
-    ? 'REJECTED'
-    : 'PENDING';
+  if (selected.some((slot) => slot.status === 'REJECTED')) return 'REJECTED';
+  return selected.every((slot) => slot.status === 'APPROVED') ? 'APPROVED' : 'PENDING';
 };
 
 const reviewFields = (
@@ -143,14 +234,12 @@ const reviewFields = (
     status === 'APPROVED'
       ? selected
       : status === 'REJECTED'
-        ? selected.filter(({ record }) => !record.isCurrent && isRefused(record.status))
+        ? selected.filter((slot) => slot.status === 'REJECTED')
         : [];
-  const times = decided.flatMap(({ record }) =>
-    record.reviewedAt ? [record.reviewedAt.getTime()] : [],
-  );
+  const times = decided.flatMap((slot) => (slot.reviewedAt ? [slot.reviewedAt.getTime()] : []));
   const reasons =
     status === 'REJECTED'
-      ? decided.flatMap(({ record }) => (record.rejectionReason ? [record.rejectionReason] : []))
+      ? decided.flatMap((slot) => (slot.rejectionReason ? [slot.rejectionReason] : []))
       : [];
 
   return {
@@ -199,7 +288,19 @@ export const projectLegacyDocument = (input: {
   }
   if (problems.length > 0) return { outcome: 'RECONCILIATION_REQUIRED', problems };
 
-  const status = documentsStatus(selected);
+  const computed = documentsStatus(selected);
+  const sameDocuments =
+    existing !== null &&
+    history.some(isPrivateVersion) &&
+    selected.every(({ type, url }) => existing[LEGACY_COLUMNS[type].url] === url);
+  // A rejected row stays rejected (a rejection of the driver's whole set may name no version) until
+  // a document it shows changes, which for a replacement of a verified one means its approval.
+  const standingRejection =
+    sameDocuments && existing.verificationStatus === 'REJECTED' && computed !== 'REJECTED';
+  // An approval of the same documents keeps when it was given.
+  const standingApproval =
+    sameDocuments && existing.verificationStatus === 'APPROVED' && computed === 'APPROVED';
+  const status = standingRejection ? 'REJECTED' : computed;
 
   // Lifting a suspension restores the recorded status. It must not restore an approval that the
   // documents no longer support.
@@ -221,6 +322,7 @@ export const projectLegacyDocument = (input: {
 
   return {
     outcome: 'PROJECTED',
+    hasRejectedDocument: computed === 'REJECTED',
     projection: {
       drivingLicenseUrl: url('DRIVING_LICENCE'),
       drivingLicenseExpiresAt: expiry('DRIVING_LICENCE'),
@@ -233,7 +335,9 @@ export const projectLegacyDocument = (input: {
       taxIdExpiresAt: expiry('TAX_ID'),
       ...applySuspensionOverlay(existing, {
         verificationStatus: status,
-        ...reviewFields(selected, status),
+        ...(standingRejection || standingApproval
+          ? { rejectionReason: existing.rejectionReason, reviewedAt: existing.reviewedAt }
+          : reviewFields(selected, status)),
       }),
     },
   };

@@ -1,33 +1,49 @@
 /**
  * Submission and review of privately stored documents, one document at a time.
  *
- * The legacy `DriverDocument` row is never written here. It holds URLs, a private file has none, and
- * EligibilityService reads that row. So until a future change lets eligibility read the versions:
- *  - while the row is APPROVED (the driver can be working), approving a private version is held,
- *    because the row could then no longer truthfully stay approved;
- *  - otherwise a version can be approved, but the row is not approved and the account is not
- *    activated by it.
- * Responses carry the projection outcome, so the gap is visible rather than silent.
+ * Every change is projected onto the legacy `DriverDocument` row in the same transaction, because
+ * EligibilityService reads that row. A replacement reaches it only once VERIFIED. Verifying all the
+ * documents does not activate the account: that stays with the KYC review routes.
  */
-import type { DriverDocumentFileRole, DriverDocumentType, Prisma } from '@prisma/client';
+import type {
+  DocumentStatus,
+  DriverDocumentFileRole,
+  DriverDocumentType,
+  Prisma,
+} from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { AuthService } from '../auth/auth.service';
+import { config } from '../../config';
 import { SUSPENDED_DOCUMENT_STATUSES } from '../kyc/kyc.policy';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
-import { AppError, BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
 import { headPrivateObject, requirePrivateBucket } from '../../utils/private-storage.util';
 import {
-  assessMandatoryDocuments,
+  currentVersion,
+  isPrivateVersion,
   planApproval,
   planRejection,
   planSubmission,
   type DocumentPlan,
 } from './driver-document.policy';
-import { projectLegacyDocument, type ProjectionProblem } from './driver-document.projection';
-import { isPrivateVersion } from './driver-document.legacy';
-import { applyChanges, createVersion, loadHistory } from './driver-document.store';
+import {
+  projectLegacyDocument,
+  type LegacyProjectionResult,
+  type ProjectionProblem,
+} from './driver-document.projection';
+import {
+  applyChanges,
+  createVersion,
+  loadHistory,
+  writeLegacyProjection,
+} from './driver-document.store';
+import { planReconciliation } from './driver-document.legacy';
+import { auditDocumentReconciliation } from './driver-document.audit';
+import { presentForAdmin, recordSelect } from './driver-document.query.service';
+import { latestSubmittableUploadAge } from './driver-document.cleanup';
 import type {
   PendingVersionsQuery,
+  ReconcileInput,
   ReviewVersionInput,
   SubmitDocumentInput,
 } from './driver-document.validation';
@@ -41,6 +57,8 @@ const versionSelect = {
   status: true,
   isCurrent: true,
   expiresAt: true,
+  documentNumber: true,
+  issuedAt: true,
   submittedAt: true,
   reviewedAt: true,
   rejectionReason: true,
@@ -56,8 +74,6 @@ export interface LegacyProjectionSummary {
 
 export interface VersionResult {
   record: VersionView;
-  /** Approval of private documents is on hold for this driver. */
-  approvalHeld: boolean;
   legacyProjection: LegacyProjectionSummary;
 }
 
@@ -78,27 +94,39 @@ const lockDriver = async (tx: TransactionClient, userId: string, action: string)
   return { profile, row: profile.document };
 };
 
+const assertDocumentsNotSuspended = (
+  row: { verificationStatus: DocumentStatus } | null,
+  action: string,
+): void => {
+  if (row && SUSPENDED_DOCUMENT_STATUSES.has(row.verificationStatus)) {
+    throw new ConflictError(
+      `Cannot ${action}: the documents are suspended. Unblock the driver first.`,
+    );
+  }
+};
+
 const describe = async (
   tx: TransactionClient,
   recordId: string,
-  driver: Awaited<ReturnType<typeof lockDriver>>,
-  now: Date,
-): Promise<VersionResult> => {
-  const history = await loadHistory(tx, driver.profile.id);
-  const projection = projectLegacyDocument({ history, existing: driver.row, now });
-  return {
-    record: await tx.driverDocumentRecord.findUniqueOrThrow({
-      where: { id: recordId },
-      select: versionSelect,
-    }),
-    approvalHeld: driver.row?.verificationStatus === 'APPROVED',
-    // The problems only: a projection would carry URLs, and nothing is written from it here.
-    legacyProjection: {
-      outcome: projection.outcome,
-      problems: projection.outcome === 'PROJECTED' ? [] : projection.problems,
-    },
-  };
-};
+  projection: LegacyProjectionResult,
+): Promise<VersionResult> => ({
+  record: await tx.driverDocumentRecord.findUniqueOrThrow({
+    where: { id: recordId },
+    select: versionSelect,
+  }),
+  // The outcome and the problems only: the row itself is read through the KYC endpoints.
+  legacyProjection: {
+    outcome: projection.outcome,
+    problems: projection.outcome === 'PROJECTED' ? [] : projection.problems,
+  },
+});
+
+/** Every document is on the row and none of them is refused: nothing is left to upload. */
+const isSubmissionComplete = (projection: LegacyProjectionResult): boolean =>
+  projection.outcome === 'PROJECTED' && !projection.hasRejectedDocument;
+
+/** The statuses from which a driver's own documents move the profile into the review queue. */
+const ONBOARDING_KYC_STATUSES = new Set(['NOT_SUBMITTED', 'PENDING_DOCS', 'REJECTED']);
 
 /**
  * The upload endpoint put the owner, type, side and checksum on the object, so none of them is
@@ -127,6 +155,15 @@ const readUploadedFile = async (
     stored.metadata['file-role'] !== file.role
   ) {
     throw unknown();
+  }
+  // The orphan cleanup may delete an older upload that nothing refers to yet.
+  const age = stored.lastModified ? Date.now() - stored.lastModified.getTime() : Infinity;
+  if (age >= latestSubmittableUploadAge()) {
+    throw new BadRequestError(
+      `The ${file.role} upload is older than ${config.rustfs.orphanRetentionHours - 1} hours. Upload the file again.`,
+      undefined,
+      'UPLOAD_EXPIRED',
+    );
   }
   return {
     role: file.role,
@@ -174,22 +211,23 @@ const submitDocument = async (
     const record = await createVersion(tx, plan.create, {
       uploadedById: userId,
       submittedAt: now,
+      documentNumber: input.documentNumber,
+      issuedAt: input.issuedAt ? new Date(input.issuedAt) : null,
       files,
     });
+    const projection = await writeLegacyProjection(tx, profile.id, driver.row, now);
 
     // A driver still onboarding moves into the review queue; an approved one is left alone.
-    if (['NOT_SUBMITTED', 'PENDING_DOCS', 'REJECTED'].includes(driver.profile.kycStatus)) {
-      const { submissionComplete } = assessMandatoryDocuments(
-        await loadHistory(tx, profile.id),
-        now,
-      );
+    if (ONBOARDING_KYC_STATUSES.has(driver.profile.kycStatus)) {
       await tx.driverProfile.update({
         where: { id: profile.id },
-        data: { kycStatus: submissionComplete ? 'UNDER_REVIEW' : 'PENDING_DOCS' },
+        data: {
+          kycStatus: isSubmissionComplete(projection) ? 'UNDER_REVIEW' : 'PENDING_DOCS',
+        },
       });
     }
 
-    return describe(tx, record.id, driver, now);
+    return describe(tx, record.id, projection);
   });
 };
 
@@ -204,12 +242,7 @@ const getPendingVersions = async ({ page, limit }: PendingVersionsQuery) => {
     prisma.driverDocumentRecord.count({ where }),
     prisma.driverDocumentRecord.findMany({
       where,
-      select: {
-        ...versionSelect,
-        driverProfile: {
-          select: { userId: true, document: { select: { verificationStatus: true } } },
-        },
-      },
+      select: { ...versionSelect, driverProfile: { select: { userId: true } } },
       orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
       skip: (page - 1) * limit,
       take: limit,
@@ -221,7 +254,6 @@ const getPendingVersions = async ({ page, limit }: PendingVersionsQuery) => {
     items: rows.map(({ driverProfile, ...record }) => ({
       ...record,
       userId: driverProfile.userId,
-      approvalHeld: driverProfile.document?.verificationStatus === 'APPROVED',
     })),
     meta: { page, limit, total, totalPages, totalPage: totalPages },
   };
@@ -242,11 +274,7 @@ const reviewVersion = async (
 
   const result = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'review this document');
-    if (driver.row && SUSPENDED_DOCUMENT_STATUSES.has(driver.row.verificationStatus)) {
-      throw new ConflictError(
-        'Cannot review: the documents are suspended. Unblock the driver first.',
-      );
-    }
+    assertDocumentsNotSuspended(driver.row, 'review');
     const now = new Date();
     const history = await loadHistory(tx, driver.profile.id);
     const target = history.find((record) => record.id === recordId);
@@ -263,31 +291,36 @@ const reviewVersion = async (
         ? planApproval(history, recordId, review)
         : planRejection(history, recordId, { ...review, reason: input.rejectionReason ?? '' });
 
-    if (plan.outcome === 'APPLIED') {
-      if (input.decision === 'APPROVED' && driver.row?.verificationStatus === 'APPROVED') {
-        throw new AppError(
-          'Approval is on hold: ride eligibility cannot read private documents yet, so approving ' +
-            'this would stop an approved driver receiving rides. The document stays pending.',
-          409,
-          'APPROVAL_HELD',
-        );
-      }
-      await applyChanges(tx, plan.changes);
+    if (plan.outcome === 'UNCHANGED') {
+      const projection = projectLegacyDocument({ history, existing: driver.row, now });
+      return { ...(await describe(tx, recordId, projection)), outcome: plan.outcome };
+    }
 
-      // A refused document sends an onboarding driver back to act. An approved driver is untouched.
+    await applyChanges(tx, plan.changes);
+    const projection = await writeLegacyProjection(tx, driver.profile.id, driver.row, now);
+
+    const { kycStatus } = driver.profile;
+    if (input.decision === 'REJECTED') {
+      // A refused document sends an onboarding driver back to act, unless a verified version of it
+      // still stands. An approved driver is untouched.
       if (
-        input.decision === 'REJECTED' &&
         driver.row?.verificationStatus !== 'APPROVED' &&
-        (driver.profile.kycStatus === 'UNDER_REVIEW' || driver.profile.kycStatus === 'PENDING_DOCS')
+        !currentVersion(history, target.type) &&
+        (kycStatus === 'UNDER_REVIEW' || kycStatus === 'PENDING_DOCS')
       ) {
         await tx.driverProfile.update({
           where: { id: driver.profile.id },
           data: { kycStatus: 'REJECTED' },
         });
       }
+    } else if (ONBOARDING_KYC_STATUSES.has(kycStatus) && isSubmissionComplete(projection)) {
+      await tx.driverProfile.update({
+        where: { id: driver.profile.id },
+        data: { kycStatus: 'UNDER_REVIEW' },
+      });
     }
 
-    return { ...(await describe(tx, recordId, driver, now)), outcome: plan.outcome };
+    return { ...(await describe(tx, recordId, projection)), outcome: plan.outcome };
   });
 
   if (result.outcome === 'APPLIED') {
@@ -309,7 +342,86 @@ const reviewVersion = async (
   return result;
 };
 
+/** Clears a reconciliation flag. See `planReconciliation` for what it may change. */
+const reconcileRecord = async (reviewerId: string, recordId: string, input: ReconcileInput) => {
+  const owner = await prisma.driverDocumentRecord.findUnique({
+    where: { id: recordId },
+    select: { driverProfile: { select: { userId: true } } },
+  });
+  if (!owner) throw new NotFoundError('Document version');
+
+  const { plan, record } = await prisma.$transaction(async (tx) => {
+    const driver = await lockDriver(tx, owner.driverProfile.userId, 'reconcile this document');
+    assertDocumentsNotSuspended(driver.row, 'reconcile');
+    const now = new Date();
+    const history = await loadHistory(tx, driver.profile.id);
+    const details = await tx.driverDocumentRecord.findUniqueOrThrow({
+      where: { id: recordId },
+      select: {
+        id: true,
+        documentNumber: true,
+        issuedAt: true,
+        reviewedById: true,
+        reconciliationReason: true,
+      },
+    });
+    const planned = planReconciliation(
+      history,
+      details,
+      driver.row,
+      {
+        documentNumber: input.documentNumber,
+        issuedAt: input.issuedAt ? new Date(input.issuedAt) : undefined,
+        expiresAt: input.expiresAt ? new Date(input.expiresAt) : undefined,
+        note: input.reconciliationNote,
+      },
+      { reviewedById: reviewerId, now },
+    );
+
+    if (planned.outcome === 'APPLIED') {
+      // First, so there are never two current versions.
+      if (planned.demote) {
+        await tx.driverDocumentRecord.update({
+          where: { id: planned.demote },
+          data: { isCurrent: false },
+        });
+      }
+      await tx.driverDocumentRecord.update({ where: { id: recordId }, data: planned.data });
+      if (planned.rowExpiry) {
+        await tx.driverDocument.update({
+          where: { driverProfileId: driver.profile.id },
+          data: planned.rowExpiry,
+        });
+      }
+    }
+
+    return {
+      plan: planned,
+      record: await tx.driverDocumentRecord.findUniqueOrThrow({
+        where: { id: recordId },
+        select: recordSelect,
+      }),
+    };
+  });
+
+  const legacyRowUpdated = plan.outcome === 'APPLIED' && plan.rowExpiry !== null;
+  if (plan.outcome === 'APPLIED') {
+    auditDocumentReconciliation({
+      actorId: reviewerId,
+      documentRecordId: recordId,
+      driverProfileId: record.driverProfileId,
+      documentType: record.type,
+      changedFields: plan.changedFields,
+      becameCurrent: plan.becameCurrent,
+      legacyRowUpdated,
+    });
+  }
+
+  return { outcome: plan.outcome, record: presentForAdmin(record, new Date()), legacyRowUpdated };
+};
+
 export const DriverDocumentVersionService = {
+  reconcileRecord,
   submitDocument,
   getPendingVersions,
   reviewVersion,

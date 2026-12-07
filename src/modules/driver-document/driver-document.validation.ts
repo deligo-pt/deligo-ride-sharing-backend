@@ -32,6 +32,8 @@ const submitBodySchema = z
       error: `documentType must be one of: ${Object.values(DriverDocumentType).join(', ')}`,
     }),
     expiresAt: isoUtcDatetimeSchema.optional(),
+    documentNumber: z.string().trim().min(1).max(64).optional(),
+    issuedAt: isoUtcDatetimeSchema.optional(),
     files: z
       .array(
         z.strictObject({
@@ -42,7 +44,20 @@ const submitBodySchema = z
       .min(1)
       .max(2),
   })
-  .superRefine(({ documentType, expiresAt, files }, ctx) => {
+  .superRefine(({ documentType, expiresAt, issuedAt, files }, ctx) => {
+    if (issuedAt !== undefined) {
+      const issued = new Date(issuedAt).getTime();
+      if (issued > Date.now()) {
+        ctx.addIssue({ code: 'custom', path: ['issuedAt'], message: 'issuedAt is in the future' });
+      }
+      if (expiresAt !== undefined && new Date(expiresAt).getTime() <= issued) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['expiresAt'],
+          message: 'expiresAt must be after issuedAt',
+        });
+      }
+    }
     const required = REQUIRED_FILE_ROLES[documentType];
     const roles = files.map((file) => file.role);
     if (roles.length !== required.length || !required.every((role) => roles.includes(role))) {
@@ -78,6 +93,44 @@ const reviewBodySchema = z
     message: 'rejectionReason is required when rejecting',
   });
 
+const paging = {
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+};
+
+const typeFilter = z
+  .enum(DriverDocumentType, {
+    error: `type must be one of: ${Object.values(DriverDocumentType).join(', ')}`,
+  })
+  .optional();
+
+const historyQuerySchema = z.object({ type: typeFilter, ...paging });
+
+const driverRecordsQuerySchema = z.object({
+  type: typeFilter,
+  reconciliationRequired: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+  ...paging,
+});
+
+const driverParamsSchema = z.strictObject({
+  driverProfileId: z.uuid('driverProfileId must be a driver profile id'),
+});
+
+const reconcileBodySchema = z
+  .strictObject({
+    reconciliationNote: reviewReasonSchema.optional(),
+    documentNumber: z.string().trim().min(1).max(64).optional(),
+    issuedAt: isoUtcDatetimeSchema.optional(),
+    expiresAt: isoUtcDatetimeSchema.optional(),
+  })
+  .refine((body) => !body.issuedAt || new Date(body.issuedAt).getTime() <= Date.now(), {
+    path: ['issuedAt'],
+    message: 'issuedAt is in the future',
+  });
+
 const pendingQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -87,6 +140,9 @@ export type UploadDocumentFileInput = z.infer<typeof uploadBodySchema>;
 export type SubmitDocumentInput = z.infer<typeof submitBodySchema>;
 export type ReviewVersionInput = z.infer<typeof reviewBodySchema>;
 export type PendingVersionsQuery = z.infer<typeof pendingQuerySchema>;
+export type HistoryQuery = z.infer<typeof historyQuerySchema>;
+export type DriverRecordsQuery = z.infer<typeof driverRecordsQuerySchema>;
+export type ReconcileInput = z.infer<typeof reconcileBodySchema>;
 
 export const DriverDocumentValidation = {
   upload: { body: uploadBodySchema },
@@ -94,4 +150,7 @@ export const DriverDocumentValidation = {
   submit: { body: submitBodySchema },
   pending: { query: pendingQuerySchema },
   review: { params: recordParamsSchema, body: reviewBodySchema },
+  history: { query: historyQuerySchema },
+  driverRecords: { params: driverParamsSchema, query: driverRecordsQuerySchema },
+  reconcile: { params: recordParamsSchema, body: reconcileBodySchema },
 };

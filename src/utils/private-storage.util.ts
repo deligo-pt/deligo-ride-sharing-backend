@@ -1,14 +1,17 @@
 /**
  * Storage in the PRIVATE bucket (`RUSTFS_PRIVATE_BUCKET`), used only by Driver Documents. The one
- * URL it hands out is a short-lived signed download link; it sets no bucket policy or ACL, and
- * deletes nothing. Everything else keeps using `rustfs.util.ts` and the public bucket; never pass a
- * private key to its functions. Never log a key or a signed URL.
+ * URL it hands out is a short-lived signed download link; it sets no bucket policy or ACL. The only
+ * delete is `deletePrivateObject`, for the orphaned upload cleanup. Everything else keeps using
+ * `rustfs.util.ts` and the public bucket; never pass a private key to its functions. Never log a key
+ * or a signed URL.
  */
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -34,6 +37,8 @@ export const putPrivateObject = async (object: {
   key: string;
   body: Buffer;
   contentType: string;
+  /** Stored on the object, so a download link does not have to carry it. */
+  contentDisposition: string;
   metadata: Record<string, string>;
 }): Promise<void> => {
   const bucket = requirePrivateBucket();
@@ -44,6 +49,7 @@ export const putPrivateObject = async (object: {
         Key: object.key,
         Body: object.body,
         ContentType: object.contentType,
+        ContentDisposition: object.contentDisposition,
         Metadata: object.metadata,
       }),
     );
@@ -57,6 +63,7 @@ export const putPrivateObject = async (object: {
 export interface PrivateObjectInfo {
   contentType: string | undefined;
   sizeBytes: number | undefined;
+  lastModified: Date | undefined;
   metadata: Record<string, string>;
 }
 
@@ -68,12 +75,57 @@ export const headPrivateObject = async (key: string): Promise<PrivateObjectInfo 
     return {
       contentType: head.ContentType,
       sizeBytes: head.ContentLength,
+      lastModified: head.LastModified,
       metadata: head.Metadata ?? {},
     };
   } catch (err) {
     const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
     if (status === 404) return null;
     console.error('❌ Private storage lookup failed:', (err as Error).name);
+    throw privateStorageUnavailable();
+  }
+};
+
+export interface PrivateObjectPage {
+  objects: { key: string; lastModified: Date | undefined }[];
+  /** Absent on the last page. */
+  nextToken: string | undefined;
+}
+
+/** One page of what is stored under a prefix. */
+export const listPrivateObjects = async (
+  prefix: string,
+  token?: string,
+  pageSize = 500,
+): Promise<PrivateObjectPage> => {
+  const bucket = requirePrivateBucket();
+  try {
+    const page = await rustfsClient.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: prefix,
+        ContinuationToken: token,
+        MaxKeys: pageSize,
+      }),
+    );
+    return {
+      objects: (page.Contents ?? []).flatMap(({ Key, LastModified }) =>
+        Key ? [{ key: Key, lastModified: LastModified }] : [],
+      ),
+      nextToken: page.IsTruncated ? page.NextContinuationToken : undefined,
+    };
+  } catch (err) {
+    console.error('❌ Private storage listing failed:', (err as Error).name);
+    throw privateStorageUnavailable();
+  }
+};
+
+export const deletePrivateObject = async (key: string): Promise<void> => {
+  const bucket = requirePrivateBucket();
+  try {
+    await rustfsClient.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  } catch (err) {
+    console.error('❌ Private storage delete failed:', (err as Error).name);
     throw privateStorageUnavailable();
   }
 };
@@ -91,7 +143,9 @@ const signingClient = (endpoint: string): S3Client => {
         region,
         credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
         forcePathStyle: true,
-        // Otherwise the link asks the storage server for checksums the caller will not verify.
+        // Otherwise the link asks the storage server for checksums the caller will not verify, and
+        // carries the checksum of an empty request body.
+        requestChecksumCalculation: 'WHEN_REQUIRED',
         responseChecksumValidation: 'WHEN_REQUIRED',
       }),
     };
@@ -99,12 +153,14 @@ const signingClient = (endpoint: string): S3Client => {
   return signer.client;
 };
 
-/** A link that reads one private object until it expires. It cannot be revoked before then. */
-export const signPrivateDownloadUrl = async (object: {
-  key: string;
-  contentType?: string;
-  contentDisposition: string;
-}): Promise<{ url: string; expiresAt: Date }> => {
+/**
+ * A link that reads one private object until it expires. It cannot be revoked before then. The
+ * content type and disposition are the ones stored with the object at upload. `Cache-Control` has to
+ * be asked for in the link, because RustFS (1.0.0-beta.10) does not return a stored one.
+ */
+export const signPrivateDownloadUrl = async (
+  key: string,
+): Promise<{ url: string; expiresAt: Date }> => {
   const bucket = requirePrivateBucket();
   const { signingEndpoint, signedUrlTtlSeconds } = config.rustfs;
   if (!signingEndpoint) throw privateStorageUnavailable();
@@ -114,13 +170,7 @@ export const signPrivateDownloadUrl = async (object: {
   try {
     const url = await getSignedUrl(
       signingClient(signingEndpoint),
-      new GetObjectCommand({
-        Bucket: bucket,
-        Key: object.key,
-        ResponseContentType: object.contentType,
-        ResponseContentDisposition: object.contentDisposition,
-        ResponseCacheControl: 'private, no-store',
-      }),
+      new GetObjectCommand({ Bucket: bucket, Key: key, ResponseCacheControl: 'no-store' }),
       { expiresIn: signedUrlTtlSeconds, signingDate },
     );
     return { url, expiresAt: new Date(signingDate.getTime() + signedUrlTtlSeconds * 1000) };

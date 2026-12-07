@@ -2,9 +2,9 @@
 
 A guide for Web and Mobile (React Native / Flutter) developers building the **customer** app.
 
-- **Base URL (local):** `http://localhost:5000/api/v1`. All paths below start with `/api/v1`.
+- **Base URL (local):** `http://localhost:3000/api/v1`. All paths below start with `/api/v1`.
 - **Request body:** JSON with `Content-Type: application/json` (file upload is the exception).
-- Driver, fleet manager and admin sign-in are not covered here.
+- Driver, operator and admin sign-in are in their own guides ([index](README.md)).
 
 ---
 
@@ -106,7 +106,7 @@ Always send the header instead of relying on 2 or 3. Logout returns no tokens, s
 
 | Property   | Value                                                        |
 | ---------- | ------------------------------------------------------------ |
-| Name       | `refreshToken`                                               |
+| Name       | `rt_customer`                                                |
 | `HttpOnly` | Yes                                                          |
 | `Path`     | `/api/v1/auth` (the browser sends it only to auth endpoints) |
 | `SameSite` | `Lax` by default (server setting `SAMESITE_COOKIE`)          |
@@ -115,6 +115,7 @@ Always send the header instead of relying on 2 or 3. Logout returns no tokens, s
 
 - If your web app and the API are on **different sites**, a `Lax` cookie is not sent with your requests. Ask the backend team to set `SAMESITE_COOKIE=none` (this needs HTTPS). Browsers that block third-party cookies may still block it.
 - Your web origin must exactly match an entry in the server's `CORS_ORIGIN` setting. A development server with nothing set allows `http://localhost:3000` and `http://localhost:5173`. A blocked origin gets a `500` response without CORS headers, so the browser shows a CORS/network error.
+- If the same browser may also hold a driver, operator or admin session, send `X-Auth-Portal: customer` on refresh and logout, otherwise refresh answers `400 AMBIGUOUS_PORTAL`.
 - The only request headers allowed cross-origin are `Content-Type`, `Authorization`, `X-Client-Platform`, `X-Platform` and `X-Auth-Portal`.
 - If the cookie is in the request and the body has no `refreshToken`, a refresh **never** returns the refresh token in JSON.
 
@@ -529,7 +530,7 @@ An expired access token returns `401` with code `UNAUTHORIZED` (not a special "t
 | `401` `This session was logged out. Please sign in again.`                                               | Logged out                                                                               |
 | `401` `Session has been revoked. Please sign in again.`                                                  | Revoked by the server                                                                    |
 | `401` (expired or invalid token)                                                                         | Sign in again                                                                            |
-| `403` `User account is suspended or inactive`                                                            | Show the message and sign out                                                            |
+| `403` (account suspended, deactivated or inactive)                                                        | Show the message and sign out                                                            |
 
 #### Logout
 
@@ -800,12 +801,12 @@ Create them with `npm run seed:dev` on a local database (see the [README](../REA
 
 ```bash
 # 1. Request a code
-curl -s -X POST http://localhost:5000/api/v1/auth/customer/request-otp \
+curl -s -X POST http://localhost:3000/api/v1/auth/customer/request-otp \
   -H 'Content-Type: application/json' \
   -d '{"contactNumber":"+351910000007"}'
 
 # 2. Verify it as a mobile client (paste the authSessionId from step 1)
-curl -s -X POST http://localhost:5000/api/v1/auth/customer/verify-otp \
+curl -s -X POST http://localhost:3000/api/v1/auth/customer/verify-otp \
   -H 'Content-Type: application/json' \
   -H 'x-client-platform: mobile' \
   -d '{"authSessionId":"PASTE_ID","contactNumber":"+351910000007","otp":"123456"}'
@@ -833,7 +834,7 @@ Use the HTTP status and `code` first. Several different errors share a code, so 
 | `409`  | `CONFLICT`                                         | Email or phone already used; verified contact can't be replaced; social email belongs to an existing account                                                            | Don't retry the same value. Show the message; offer another contact or sign-in method. For a verified contact, reload the profile                       |
 | `422`  | `VALIDATION_ERROR`                                 | Missing or badly formatted field, non-Portuguese phone, `phone` sent in profile update, lowercase social `preferredLanguage`                                            | Show each `errorSources[].message` next to the field in `errorSources[].path`                                                                           |
 | `429`  | `RATE_LIMIT_EXCEEDED`                              | Cooldown, send limit, too many wrong codes, or too many requests                                                                                                        | Don't retry automatically. Disable the button. If the session ended (5 wrong codes), start again; otherwise wait                                        |
-| `502`  | `OTP_EMAIL_DELIVERY_FAILED`, `SMS_DELIVERY_FAILED` | The email or SMS provider did not accept the message                                                                                                                    | Show "We couldn't send the code. Please try again." (the email error message can contain technical details). After a failed **resend**, wait 60 seconds |
+| `502`  | `OTP_EMAIL_DELIVERY_FAILED`, `SMS_DELIVERY_FAILED` | The email or SMS provider did not accept the message                                                                                                                    | Show "We couldn't send the code. Please try again.". After a failed **resend**, wait 60 seconds |
 | `413`  | `FILE_TOO_LARGE`                                   | Uploaded file is over 10 MB                                                                                                                                             | Ask for a smaller file                                                                                                                                  |
 | `500`  | `INTERNAL_SERVER_ERROR`                            | Server error, or a web origin blocked by CORS                                                                                                                           | Show a general error. In local web development, check `CORS_ORIGIN`                                                                                     |
 

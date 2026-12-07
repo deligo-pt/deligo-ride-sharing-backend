@@ -81,7 +81,13 @@ const test = async (name: string, fn: () => void | Promise<void>): Promise<void>
   console.log(`  ✅ ${name}`);
 };
 
-const object = { key: 'k', body: Buffer.from('x'), contentType: 'image/png', metadata: {} };
+const object = {
+  key: 'k',
+  body: Buffer.from('x'),
+  contentType: 'image/png',
+  contentDisposition: 'inline; filename="a.png"',
+  metadata: {},
+};
 
 async function main(): Promise<void> {
   console.log('🧪 Private storage tests\n');
@@ -223,26 +229,23 @@ async function main(): Promise<void> {
     for (const ttl of [120, 300]) {
       settings.rustfs.signedUrlTtlSeconds = ttl;
       const before = Date.now();
-      const { url, expiresAt } = await signPrivateDownloadUrl({
-        key: 'driver-documents/p/TAX_ID/a.pdf',
-        contentType: 'application/pdf',
-        contentDisposition: 'attachment; filename="tax-id-single.pdf"',
-      });
+      const { url, expiresAt } = await signPrivateDownloadUrl('driver-documents/p/TAX_ID/a.pdf');
       const parsed = new URL(url);
       assert.equal(parsed.origin, 'https://files.example.test');
       assert.equal(parsed.pathname, '/private-bucket/driver-documents/p/TAX_ID/a.pdf');
       assert.equal(parsed.searchParams.get('X-Amz-Expires'), String(ttl));
       assert.match(parsed.searchParams.get('X-Amz-Signature')!, /^[0-9a-f]{64}$/);
-      assert.equal(parsed.searchParams.get('response-content-type'), 'application/pdf');
-      assert.equal(parsed.searchParams.get('response-cache-control'), 'private, no-store');
-      assert.equal(parsed.searchParams.get('x-amz-checksum-mode'), null);
+      assert.deepEqual(
+        [...parsed.searchParams].filter(([name]) => /^response-|checksum/i.test(name)),
+        [['response-cache-control', 'no-store']],
+      );
       assert.ok(Math.abs(expiresAt.getTime() - before - ttl * 1000) <= 1500, 'expiresAt');
     }
     assert.equal(sent.length, 0, 'signing sent a request');
   });
 
   await test('no signing address or bucket means no link, never the internal address', async () => {
-    const sign = () => signPrivateDownloadUrl({ key: 'k', contentDisposition: 'inline' });
+    const sign = () => signPrivateDownloadUrl('k');
     settings.rustfs.signingEndpoint = undefined;
     await assert.rejects(sign(), { statusCode: 503, code: 'PRIVATE_STORAGE_UNAVAILABLE' });
     settings.rustfs.signingEndpoint = 'https://files.example.test';
@@ -252,7 +255,7 @@ async function main(): Promise<void> {
 
   await test('log redaction hides keys, document numbers and signatures', async () => {
     const key = 'driver-documents/3f2a/DRIVING_LICENCE/9c1e.jpg';
-    const { url } = await signPrivateDownloadUrl({ key, contentDisposition: 'inline' });
+    const { url } = await signPrivateDownloadUrl(key);
     const signature = new URL(url).searchParams.get('X-Amz-Signature')!;
     const leaks = [signature, 'X-Amz-Credential=ak', key, '9c1e.jpg', 'AB-998877', 'IMT-5544'];
     const clean = (value: unknown, label: string): string => {

@@ -147,24 +147,20 @@ async function main(): Promise<void> {
     assert.equal(url.origin, 'http://files.test:9000');
     assert.equal(url.pathname, `/private-bucket/${file.storageKey}`);
     assert.equal(url.searchParams.get('X-Amz-Expires'), '120');
-    assert.equal(
-      url.searchParams.get('response-content-disposition'),
-      'inline; filename="driving-licence-front.jpg"',
+    assert.deepEqual(
+      [...url.searchParams.keys()].filter((name) => name.startsWith('response-')),
+      ['response-cache-control'],
     );
     const left = new Date(res.body.data!.expiresAt).getTime() - Date.now();
     assert.ok(left > 110_000 && left <= 120_000, `expires in ${left} ms`);
     assert.equal(auditEntries().length, before);
   });
 
-  await test('a pending driver reads their own file; a PDF is an attachment', async () => {
+  await test('a pending driver reads their own file', async () => {
     const pending = await driver('PENDING_VERIFICATION');
     const pdf = await mkFile(pending, { mimeType: 'application/pdf' });
     const res = await get(pdf.id, pending.token);
     assert.equal(res.status, 200, res.text);
-    assert.match(
-      new URL(res.body.data!.url).searchParams.get('response-content-disposition')!,
-      /^attachment;/,
-    );
   });
 
   await test("another driver's file looks exactly like a missing one", async () => {

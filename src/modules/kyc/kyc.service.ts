@@ -30,7 +30,8 @@ import { activeAssignmentArgs, withCurrentVehicle } from '../vehicle/vehicle.uti
 import { currentDocumentsInclude } from '../operator/operator.service';
 import type { DriverKycAction } from './kyc.policy';
 import { transitionDriverKyc, type DriverTransitionResult } from './kyc.transition';
-import { RECORD_TYPE_BY_KYC_TYPE } from '../driver-document/driver-document.policy';
+import { isPrivateRef, RECORD_TYPE_BY_KYC_TYPE } from '../driver-document/driver-document.policy';
+import { LEGACY_COLUMNS } from '../driver-document/driver-document.projection';
 import { recordLegacySubmission } from '../driver-document/driver-document.store';
 
 export const documentSelect = {
@@ -150,6 +151,23 @@ const buildFlattenedData = (documents: SingleDocumentPayload[]): FlattenedKycDoc
   };
 };
 
+/**
+ * The old flow sets only the licence date on the row. Where the slot it replaces held a private
+ * document, that document's expiry date must not stay behind on the new file.
+ */
+const replacedPrivateExpiries = (
+  row: DriverDocument | null,
+  documents: SingleDocumentPayload[],
+): Prisma.DriverDocumentUncheckedUpdateInput =>
+  Object.fromEntries(
+    documents.flatMap(({ documentType, expiryDate }) => {
+      const { url, expiry } = LEGACY_COLUMNS[RECORD_TYPE_BY_KYC_TYPE[documentType]];
+      return expiry && isPrivateRef(row?.[url])
+        ? [[expiry, expiryDate ? new Date(expiryDate) : null]]
+        : [];
+    }),
+  );
+
 const submitAllDocuments = async (
   userId: string,
   documents: SingleDocumentPayload[],
@@ -188,6 +206,10 @@ const submitAllDocuments = async (
       })),
     });
 
+    const existing = await tx.driverDocument.findUnique({
+      where: { driverProfileId: driverProfile.id },
+    });
+
     const document = await tx.driverDocument.upsert({
       where: { driverProfileId: driverProfile.id },
       create: {
@@ -202,6 +224,7 @@ const submitAllDocuments = async (
         rejectionReason: null,
         reviewedAt: null,
         ...flattenedData,
+        ...replacedPrivateExpiries(existing, documents),
       },
     });
     await tx.driverProfile.update({

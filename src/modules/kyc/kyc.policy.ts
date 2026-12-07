@@ -119,8 +119,11 @@ const planReview = (
   ) {
     return unchanged(state);
   }
-  // An approved set is not withdrawn by rejecting it: a compliance concern is a suspension.
-  if (state.documentStatus === 'APPROVED') {
+  // An approved set is not withdrawn by rejecting it: a compliance concern is a suspension. Private
+  // documents are verified one by one, so a Driver still awaiting the decision can have an approved
+  // set and may be rejected.
+  const awaitingDecision = state.kycStatus === 'UNDER_REVIEW' || state.kycStatus === 'PENDING_DOCS';
+  if (state.documentStatus === 'APPROVED' && !awaitingDecision) {
     throw new ConflictError(
       `Cannot ${actionLabel}: the documents are already approved. To stop this driver for a compliance or fraud concern, suspend the account.`,
     );
