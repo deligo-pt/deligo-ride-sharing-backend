@@ -129,10 +129,10 @@ Renew the date with `PATCH /operator/licence`; the next eligibility check picks 
 
 ### `OPERATOR_LICENCE_EXPIRY_MISSING` — 409
 
-Activation was attempted while the Operator has no `licenceExpiresAt`. Operators must supply it
-during onboarding (required before submission) and can record/renew it at any time with
-`PATCH /operator/licence`. Older Operators approved before this field existed must use that route
-before a new association can be activated.
+Activation was attempted while the Operator has no `licenceExpiresAt`. The Operator records/renews
+it at any time with `PATCH /operator/licence` (onboarding itself does not accept the dates); it is
+required before submitting onboarding. Older Operators approved before this field existed must use
+that route before a new association can be activated.
 
 ### `OPERATOR_LICENCE_MISSING` — 409
 
@@ -173,9 +173,9 @@ enum errors use `VALIDATION_ERROR` with `errorSources`.
 | `403` on `/operator/members` | Caller is not the `TVDE_OPERATOR` owner | Use the owner account. |
 | `404` on an association the operator can see in the DB | Association belongs to another Operator | Use the correct Operator account; IDs are scoped. |
 | `409 OPERATOR_NOT_ELIGIBLE` when inviting | Operator not approved / no licence number | Complete onboarding and admin approval. |
-| `409 OPERATOR_LICENCE_EXPIRY_MISSING` on confirm | Operator has no licence expiry date | Capture `licenceExpiresAt` in onboarding (Part 6 onboarding fields). |
+| `409 OPERATOR_LICENCE_EXPIRY_MISSING` on confirm | Operator has no licence expiry date | Record it with `PATCH /operator/licence` (onboarding does not accept the dates). |
 | `409 OPERATOR_LICENCE_EXPIRY_MISSING` when confirming | Operator has no licence expiry date (often an Operator approved before Part 6) | Record it with `PATCH /operator/licence`, then confirm again. |
-| `400` at onboarding submit naming `licenceExpiresAt` | The business step has no future licence expiry | Save the licence dates in the business step or `PATCH /operator/licence`; then submit. |
+| `400` at onboarding submit naming `licenceExpiresAt` | No future licence expiry has been recorded | Call `PATCH /operator/licence` with a future date, then submit. |
 | `400 ASSOCIATION_CONTRACT_REQUIRED` when the Driver accepts | Operator sent the invitation without a signed contract | Operator updates the contract, then the Driver accepts again. |
 | Contract update unexpectedly returns the status to `PENDING_ACCEPTANCE` | The Driver had already consented; consent is reset by design | Driver must accept the new contract. |
 | `409 ASSOCIATION_INVALID_STATE` on confirm | Driver has not accepted yet, or the association is already active | Refresh; wait for `PENDING_REVIEW` with `driverConsentAt`. |

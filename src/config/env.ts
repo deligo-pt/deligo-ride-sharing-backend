@@ -64,6 +64,29 @@ const envObject = z.object({
   RUSTFS_ACCESS_KEY: z.string().min(1, 'RUSTFS_ACCESS_KEY must be set'),
   RUSTFS_SECRET_KEY: z.string().min(1, 'RUSTFS_SECRET_KEY must be set'),
   RUSTFS_BUCKET: z.string().min(1, 'RUSTFS_BUCKET must be set'),
+  /** Private bucket for Driver Documents. Unset (or blank): that upload answers 503. */
+  RUSTFS_PRIVATE_BUCKET: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().optional(),
+  ),
+  /**
+   * Storage address as CLIENTS reach it; download links are signed for this host. There is no
+   * fallback to RUSTFS_ENDPOINT. Unset (or blank): private downloads answer 503.
+   */
+  RUSTFS_SIGNING_ENDPOINT: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().url('RUSTFS_SIGNING_ENDPOINT must be a valid URL').optional(),
+  ),
+  /** How long an upload no document refers to is kept before the cleanup may delete it. */
+  DRIVER_DOCUMENT_ORPHAN_RETENTION_HOURS: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.coerce.number().int().min(2).max(8760).default(24),
+  ),
+  /** Lifetime of a private download link. */
+  RUSTFS_SIGNED_URL_TTL_SECONDS: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.coerce.number().int().min(1).max(300).default(120),
+  ),
   UPLOAD_ALLOWED_URL_HOSTS: z.string().optional(),
   RUSTFS_PUBLIC_URL: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
@@ -148,11 +171,25 @@ const envSchema = envObject.superRefine((data, ctx) => {
     });
   }
 
+  // In every environment: private documents must never land in the shared, public bucket.
+  if (data.RUSTFS_PRIVATE_BUCKET === data.RUSTFS_BUCKET) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['RUSTFS_PRIVATE_BUCKET'],
+      message: 'RUSTFS_PRIVATE_BUCKET must differ from RUSTFS_BUCKET',
+    });
+  }
+
   if (data.NODE_ENV !== 'production') return;
 
   const fail = (path: keyof typeof data, message: string): void => {
     ctx.addIssue({ code: 'custom', path: [path], message });
   };
+
+  // A download link is a bearer credential for an identity document: never over plain HTTP.
+  if (data.RUSTFS_SIGNING_ENDPOINT && !/^https:\/\//i.test(data.RUSTFS_SIGNING_ENDPOINT)) {
+    fail('RUSTFS_SIGNING_ENDPOINT', 'RUSTFS_SIGNING_ENDPOINT must use https in production');
+  }
 
   // Without these, sign-in codes and admin invitations cannot be delivered.
   for (const key of [

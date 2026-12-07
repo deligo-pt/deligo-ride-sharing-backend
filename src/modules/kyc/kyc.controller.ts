@@ -4,6 +4,7 @@ import {
   RejectUserInput,
   ReviewDocumentInput,
   ReviewKycInput,
+  SetOperatorLicenceExpiryInput,
   SubmitKycDocumentsInput,
 } from './kyc.validation';
 import { sendResponse } from '../../utils/sendResponse';
@@ -79,6 +80,7 @@ const reviewDocument = catchAsync(async (req, res) => {
   const updated = await KycService.reviewDocument(
     req.params.id as string,
     req.body as ReviewDocumentInput,
+    req.user!.id,
   );
   sendResponse(res, {
     statusCode: 200,
@@ -102,6 +104,7 @@ const reviewProfile = catchAsync(async (req, res) => {
   const result = await KycService.reviewDriverKyc(
     req.params.driverProfileId as string,
     req.body as ReviewKycInput,
+    req.user!.id,
   );
   sendResponse(res, {
     statusCode: 200,
@@ -168,6 +171,20 @@ const unblockUser = catchAsync(async (req, res) => {
   });
 });
 
+const setOperatorLicenceExpiry = catchAsync(async (req, res) => {
+  const result = await KycService.setOperatorLicenceExpiry(
+    req.user!.id,
+    req.params.id as string,
+    req.body as SetOperatorLicenceExpiryInput,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: result.message,
+    data: result,
+  });
+});
+
 export const KycController = {
   getPendingProfiles,
   reviewProfile,
@@ -183,4 +200,5 @@ export const KycController = {
   rejectUser,
   blockUser,
   unblockUser,
+  setOperatorLicenceExpiry,
 };

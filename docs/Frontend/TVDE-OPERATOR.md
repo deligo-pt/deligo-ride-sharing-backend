@@ -18,7 +18,7 @@ This guide shows what the TVDE Operator panel can do and which module page docum
 | Feature | What the Operator can do | Module page |
 |---|---|---|
 | Sign-up and sign-in | Sign up with e-mail and password, sign in, password recovery, sessions | Authentication and Roles |
-| Onboarding | Business details (including IMT licence dates), address, bank details, documents, signed submission | Operator Onboarding |
+| Onboarding | Business details (IMT licence number), address, bank details, documents, signed submission; IMT dates via `PATCH /operator/licence` | Operator Onboarding |
 | Licence renewal | Update the IMT licence issue/expiry dates before they expire | Operator Onboarding |
 | Uploads | Photo, documents and signature | File Upload |
 | Profile | Read the profile (editing is not supported for this role) | User and Profile |

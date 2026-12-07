@@ -1,0 +1,112 @@
+/// Which kind of record the expiry date belongs to. The source is polymorphic, so `ownerId` is
+/// deliberately not a foreign key: DRIVER_DOCUMENT -> DriverProfile.id, OPERATOR_DOCUMENT and
+/// OPERATOR_LICENCE -> TvdeOperator.id.
+enum ExpiryReminderSourceType {
+  DRIVER_DOCUMENT
+  OPERATOR_DOCUMENT
+  OPERATOR_LICENCE
+}
+
+/// The logical document. Representative ID front and back are separate kinds because each has its
+/// own row and its own expiry date. IMT_LICENCE is read from TvdeOperator.licenceExpiresAt only,
+/// never from a TvdeOperatorDocument row.
+enum ExpiryReminderDocumentKind {
+  DRIVING_LICENCE
+  REPRESENTATIVE_ID_FRONT
+  REPRESENTATIVE_ID_BACK
+  PROOF_OF_REGISTERED_ADDRESS
+  COMPANY_REGISTRATION_CERTIFICATE
+  IBAN_PROOF
+  IMT_LICENCE
+}
+
+/// Why this user receives the reminder (not whether they may: that is decided when it is sent).
+enum ExpiryReminderRecipientReason {
+  DRIVER_SELF
+  OPERATOR_OWNER
+  FLEET_MANAGER
+}
+
+enum ExpiryReminderChannel {
+  PUSH
+  EMAIL
+}
+
+/// PENDING -> SENDING -> SENT | RETRY_WAIT (then SENDING again) | FAILED. SKIPPED (the channel is
+/// unavailable, e.g. no push token or unverified email) and CANCELLED (stale or no longer
+/// applicable when re-checked) are terminal too. Transitions are made by later steps.
+enum ExpiryReminderDeliveryStatus {
+  PENDING
+  SENDING
+  RETRY_WAIT
+  SENT
+  SKIPPED
+  CANCELLED
+  FAILED
+}
+
+/// One channel delivery of one reminder milestone to one recipient. PostgreSQL is the source of
+/// truth for what must be, and has been, sent; a queue only triggers delivery.
+///
+/// Identity (the unique constraint) is the logical reminder: source type, owner, document kind,
+/// Lisbon expiry date, milestone, recipient and channel. It deliberately excludes `sourceRowId`,
+/// because Operator documents get a new row id on every version: re-uploading a document with the
+/// same expiry date must not resend a milestone that was already sent, while a changed expiry
+/// date is a new identity and starts its reminders over.
+///
+/// Only machine-readable codes are stored: no email address, push token, document URL or message
+/// text. Rows are meant to be kept 12 months; `createdAt` and `expiryLocalDate` support that. No
+/// job deletes them yet.
+model ExpiryReminderDelivery {
+  id String @id @default(uuid())
+
+  sourceType   ExpiryReminderSourceType
+  ownerId      String
+  documentKind ExpiryReminderDocumentKind
+
+  /// The expiry date in Europe/Lisbon. A calendar date: it carries no time or zone.
+  expiryLocalDate DateTime @db.Date
+  /// The stored UTC expiry instant this row was created for, compared with the live value before
+  /// sending.
+  expiryInstant   DateTime
+  /// The document row or version that held the expiry when this row was created. Tracing only:
+  /// no foreign key, and null for OPERATOR_LICENCE (it lives on the Operator itself).
+  sourceRowId     String?
+
+  /// 30, 15, 7, 1 or 0 (the expiry date itself). Enforced by the application, so the set can
+  /// change without a migration.
+  milestone Int
+
+  recipientUserId String
+  recipientUser   User                          @relation("ExpiryReminderRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  recipientReason ExpiryReminderRecipientReason
+  channel         ExpiryReminderChannel
+  /// The recipient's language when the row was created, so the message does not change between
+  /// retries.
+  language        PreferredLanguage             @default(EN)
+
+  status        ExpiryReminderDeliveryStatus @default(PENDING)
+  attempts      Int                          @default(0)
+  maxAttempts   Int                          @default(5)
+  /// When a PENDING or RETRY_WAIT row is next due. null means due now.
+  nextAttemptAt DateTime?
+  /// While SENDING: the claim expires at this time and another worker may then take the row.
+  /// Cleared on every other status.
+  leaseUntil    DateTime?
+  leaseOwner    String?
+
+  /// Machine-readable codes (never provider messages, addresses or tokens).
+  outcomeCode       String?
+  lastErrorCode     String?
+  providerMessageId String?
+  sentAt            DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([sourceType, ownerId, documentKind, expiryLocalDate, milestone, recipientUserId, channel], name: "expiry_reminder_identity", map: "expiry_reminder_deliveries_identity_key")
+  @@index([status, nextAttemptAt])
+  @@index([leaseUntil])
+  @@index([recipientUserId, createdAt])
+  @@map("expiry_reminder_deliveries")
+}

@@ -1,0 +1,90 @@
+enum ContractAcceptanceParty {
+  DRIVER
+  OPERATOR
+}
+
+enum AssociationEventType {
+  REQUESTED
+  CONTRACT_ASSIGNED
+  DRIVER_CONTRACT_ACCEPTED
+  OPERATOR_CONTRACT_ACCEPTED
+  ACTIVATED
+  SUSPENDED
+  REINSTATED
+  REJECTED
+  TERMINATED
+}
+
+model DriverOperatorContract {
+  id String @id @default(uuid())
+
+  tvdeOperatorId String
+  tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
+
+  version Int
+
+  storageKey    String @unique
+  fileName      String @db.VarChar(255)
+  mimeType      String @db.VarChar(127)
+  sizeBytes     Int
+  contentSha256 String @db.VarChar(64)
+
+  uploadedById String
+  uploadedBy   User   @relation("DriverOperatorContractUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  associations DriverOperatorAssociation[]
+  acceptances  DriverOperatorContractAcceptance[]
+
+  @@unique([tvdeOperatorId, version])
+  @@index([uploadedById])
+  @@map("driver_operator_contracts")
+}
+
+model DriverOperatorContractAcceptance {
+  id String @id @default(uuid())
+
+  associationId String
+  association   DriverOperatorAssociation @relation(fields: [associationId], references: [id], onDelete: Restrict)
+  contractId    String
+  contract      DriverOperatorContract    @relation(fields: [contractId], references: [id], onDelete: Restrict)
+
+  party ContractAcceptanceParty
+
+  acceptedByUserId String
+  acceptedBy       User     @relation("ContractAcceptanceUser", fields: [acceptedByUserId], references: [id], onDelete: Restrict)
+  acceptedAt       DateTime @default(now())
+
+  contractVersionSnapshot Int
+  contentSha256Snapshot   String @db.VarChar(64)
+
+  @@unique([associationId, contractId, party])
+  @@index([contractId])
+  @@index([acceptedByUserId])
+  @@map("driver_operator_contract_acceptances")
+}
+
+model DriverOperatorAssociationEvent {
+  id String @id @default(uuid())
+
+  associationId String
+  association   DriverOperatorAssociation @relation(fields: [associationId], references: [id], onDelete: Restrict)
+
+  eventType  AssociationEventType
+  fromStatus DriverOperatorAssociationStatus?
+  toStatus   DriverOperatorAssociationStatus?
+
+  actorUserId       String?
+  actorUser         User?     @relation("AssociationEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorRoleSnapshot UserRole?
+
+  reason   String?
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([associationId, createdAt])
+  @@index([actorUserId])
+  @@map("driver_operator_association_events")
+}

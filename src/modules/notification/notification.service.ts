@@ -22,6 +22,7 @@ import {
 import { config } from '../../config';
 import { NotFoundError } from '../../utils/errors';
 import { redactContacts } from '../../utils/redact';
+import { isInvalidTokenError } from './notification.fcm-error';
 
 let _io: IoServer | null = null;
 
@@ -104,15 +105,6 @@ const pushOverWebSocket = (opts: DispatchOptions, record: { id: string } | null)
   }
 
   emitNotification(opts.userId, record?.id ?? '', opts);
-};
-
-const isInvalidTokenError = (err: unknown): boolean => {
-  const { code = '', message = '' } = (err ?? {}) as { code?: string; message?: string };
-  return (
-    code === 'messaging/registration-token-not-registered' ||
-    code === 'messaging/invalid-registration-token' ||
-    (code === 'messaging/invalid-argument' && /registration token/i.test(message))
-  );
 };
 
 const sendPush = async (opts: DispatchOptions): Promise<void> => {

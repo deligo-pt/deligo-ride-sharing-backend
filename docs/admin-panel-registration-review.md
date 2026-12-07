@@ -1,0 +1,207 @@
+# Admin and Super Admin Panel: Reviewing Registrations
+
+For the Admin panel developer. All paths start with `/api/v1`. Headers, tokens, the response envelope and common errors are in [shared-auth-and-errors.md](shared-auth-and-errors.md).
+
+`ADMIN` and `SUPER_ADMIN` can call everything here. Only a `SUPER_ADMIN` can invite a Super Admin or change another administrator's status.
+
+## 1. Administrator accounts
+
+### Sign in
+
+`POST /auth/login` with header `X-Auth-Portal: admin`
+
+```json
+{ "email": "superadmin@deligo.test", "password": "<password>", "rememberMe": false }
+```
+
+`200`: `data.user` and `data.tokens`. The refresh cookie is `rt_admin`. `401` wrong credentials; `403` not an administrator or not active.
+
+Recovery: `POST /auth/forgot-password` `{ email }`, then `POST /auth/reset-password` `{ resetSessionId, otp, password }`, both with `X-Auth-Portal: admin`. `resetSessionId` is in `data.result`.
+
+### Invitations (there is no sign-up)
+
+| Method and path | Body | Result |
+|---|---|---|
+| `POST /auth/admin/create` (signed in) | `{ firstName, lastName, email, role }`, `role` is `ADMIN` (default) or `SUPER_ADMIN` | `201` `data.user`. `403` Admin inviting a Super Admin, `409` e-mail taken, `500 EMAIL_DELIVERY_FAILED` |
+| `POST /auth/admin/set-password` (public) | `{ token, password }` | `200`, account `ACTIVE`. `400` invalid or expired link |
+| `POST /auth/admin/resend-invite` (public) | `{ email }` | Always the same `200`. 60-second cooldown |
+
+The e-mail links to `<ADMIN_FRONTEND_URL>/set-password?token=...`. The panel needs that page. The token lasts 24 hours and works once.
+
+## 2. Reviewing a Driver
+
+Work in this order:
+
+1. Open the registration queue.
+2. Open a registration.
+3. Open the documents, view each file, approve or reject each one.
+4. **Complete** the registration.
+5. **Decide KYC.**
+
+Steps 4 and 5 are separate buttons. Keep this order: approving KYC first locks the Driver's identity fields before you have checked them.
+
+### 2.1 `GET /driver-registrations`
+
+Query: `status` (`DRAFT`, `SUBMITTED`, `COMPLETED`, `CANCELLED`), `method` (`SELF`, `OPERATOR_INVITED`), `page` (1), `limit` (20, max 100). `status=SUBMITTED` is oldest submission first; otherwise newest first.
+
+`data.items[]`: `id`, `method`, `status`, `submittedAt`, `completedAt`, `createdAt`, `updatedAt`, `driverProfileId`, `driver` (`userId`, `firstName`, `lastName`, `email`, `phone`, `kycStatus`). Plus `meta`.
+
+### 2.2 `GET /driver-registrations/:id`
+
+`data`: `registration`, `identityLocked`, `kycStatus`, `personalInfo` (name, contacts, photo, `dateOfBirth`, `nationality`, `nif`, `imtDriverRegistrationNumber`), `address`, `checklist`, `documents[]` (`type`, `state`), and:
+
+| Field | Meaning |
+|---|---|
+| `driverProfileId`, `userId` | Needed by the document and KYC routes |
+| `accountStatus` | `PENDING_VERIFICATION`, `ACTIVE`, `SUSPENDED`, `DEACTIVATED` |
+| `legacyDocumentStatus` | Status of the document set (section 2.5), or `null` |
+| `completion.ready` | Whether *complete* will succeed |
+| `completion.missingItems[]` | Why not. Path `kyc` means the document set is rejected or suspended |
+
+`documents[].state`: `VERIFIED`, `PENDING`, `MISSING`, `REJECTED`, `EXPIRED`, `EXPIRY_MISSING`, `RECONCILIATION_REQUIRED`.
+
+### 2.3 Documents
+
+Types: `DRIVING_LICENCE`, `IDENTITY_DOCUMENT` (both `FRONT` and `BACK`), `DRIVER_SELFIE`, `PROOF_OF_ADDRESS`, `TAX_ID` (`SINGLE`).
+
+| Method and path | Use |
+|---|---|
+| `GET /driver-documents/drivers/:driverProfileId?type=&reconciliationRequired=true&page=&limit=` | Every version of one Driver's documents. `limit` 50, max 100. `data`: `driverProfileId`, `userId`, `items[]` |
+| `GET /driver-documents/records/pending?page=&limit=` | Queue of private documents awaiting review across all Drivers, oldest first. `limit` 20. `data.items[]` include `userId` |
+
+A record: `id`, `type`, `version`, `status`, `isCurrent`, `isExpired`, `acceptedInReview`, `documentNumber`, `issuedAt`, `expiresAt`, `submittedAt`, `reviewedAt`, `rejectionReason`, `files[]`, and on the per-Driver list also `uploadedById`, `reviewedById`, `reconciliationRequired`, `reconciliationReason`.
+
+Record `status`: `SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`, `SUPERSEDED`.
+
+`expiresAt` is what the Driver typed. Check it against the image before approving.
+
+#### Viewing a private file
+
+`GET /driver-documents/files/:fileId/download-url` (`fileId` = `files[].id`). `data`: `{ url, expiresAt }`.
+
+- The link lasts 120 seconds by default. Request it when the file is opened.
+- Use it exactly as returned, without your `Authorization` header. Images open inline; PDFs download.
+- Do not store, log or share it. Admin requests for links are audited.
+- On the per-Driver list, `files[].storage` says `PRIVATE` or `LEGACY`; for `LEGACY` open `legacyUrl` (asking for a link is `409 LEGACY_FILE`). The pending queue's files carry no `storage` field and are private.
+- Older lists (section 2.5) show `private-document:<fileId>` in `...Url` fields. It is not a link: strip the prefix and request a link for that id.
+
+#### Approve or reject one document
+
+`PATCH /driver-documents/records/:recordId/review`
+
+```json
+{ "decision": "APPROVED" }
+```
+
+```json
+{ "decision": "REJECTED", "rejectionReason": "The photo is unreadable" }
+```
+
+`rejectionReason` (5 to 500 characters) is required to reject. `200`: `data.record`, `data.outcome` (`APPLIED` or `UNCHANGED`). The Driver is notified.
+
+- Approving makes that version current and `VERIFIED`. It does **not** approve KYC.
+- Rejecting an onboarding Driver's document with no verified version of that type sets `kycStatus: REJECTED`. The Driver stays signed in.
+- Private documents only. Older ones are reviewed through the KYC routes (`409`).
+- `409` also for: not awaiting review, a newer version exists, expired, missing a side or expiry date, flagged for reconciliation, account or documents suspended.
+
+#### Reconcile a flagged older document
+
+`PATCH /driver-documents/records/:recordId/reconcile`, after checking it. Send at least `{}`; optional `reconciliationNote`, `documentNumber`, `issuedAt`, `expiresAt`. `data`: `outcome`, `record`, `legacyRowUpdated`.
+
+### 2.4 `PATCH /driver-registrations/:id/complete`
+
+No body. Needs `status: SUBMITTED`, all personal and address fields, and all five documents `VERIFIED`. `200` with `outcome`. It changes the registration only and sends no notification.
+
+Errors: `404`; `409 CONFLICT` (not submitted, Operator-invited, account suspended); `422 REGISTRATION_INCOMPLETE` with the gaps.
+
+**To send an application back** there is no "reject registration" endpoint: reject a document, or reject KYC. Either reopens the registration for the Driver.
+
+### 2.5 Decide KYC
+
+Pick one of these routes. They lead to the same states.
+
+| Method and path | Id | Body |
+|---|---|---|
+| `PATCH /kyc/profiles/:driverProfileId/review` | Driver profile | `{ "kycStatus": "APPROVED" \| "REJECTED", "rejectionReason", "reviewNote" }` |
+| `PATCH /kyc/:userId/accept-user` | User | none |
+| `PATCH /kyc/:userId/reject-user` | User | `{ "rejectionReason" }` |
+| `PATCH /kyc/documents/:id/review` | Document set (`document.id`) | `{ "verificationStatus": "APPROVED" \| "REJECTED" \| "SUSPENDED" \| "TEMPORARILY_BLOCKED", "rejectionReason", "reviewNote" }` |
+
+`rejectionReason` (5 to 500) is required for every decision except approval. `reviewNote` is optional (500).
+
+| Decision | Account | `kycStatus` | Document set | Sessions |
+|---|---|---|---|---|
+| Approve | `ACTIVE` | `APPROVED` | `APPROVED` | Kept |
+| Reject | `PENDING_VERIFICATION` | `REJECTED` | `REJECTED` | **Ended** |
+| Suspend or block | `SUSPENDED` | `SUSPENDED` | `SUSPENDED` or `TEMPORARILY_BLOCKED` | Ended |
+
+| Status | When |
+|---|---|
+| 400 | No documents submitted yet (the set exists only once all five are on file). On the document-set route, also "already approved/rejected" |
+| 409 | Account suspended or deactivated: unblock first |
+| 409 | Approving while a private document is not verified or has expired: review each one first |
+| 409 | Approving a rejected submission: the Driver must resubmit |
+| 409 | Rejecting an already approved Driver: block instead |
+
+Hide *Reject* for an approved Driver. Approval does not make the Driver eligible for rides: an Operator association and an approved vehicle are also needed.
+
+### 2.6 Older queues
+
+| Path | Returns |
+|---|---|
+| `GET /kyc/pending?role=DRIVER&page=&limit=` | `data.items[]`: user with `driverProfile` (including `document`), when `kycStatus` is `UNDER_REVIEW` or `PENDING_DOCS` |
+| `GET /kyc/profiles/pending` | `data.count`, `data.profiles[]` |
+| `GET /kyc/documents/pending`, `GET /kyc/documents/all` | Arrays of Drivers with their document set |
+
+## 3. Reviewing a TVDE Operator
+
+Operators are reviewed as a whole, not document by document.
+
+1. `GET /kyc/pending?role=TVDE_OPERATOR`: Operators in `SUBMITTED` or `UNDER_REVIEW`. `data.items[].tvdeOperatorProfile` has `tradingName`, `legalCompanyName`, `imtLicenceNumber`, `licenceExpiresAt`, `nif`, `contactEmail`, `contactPhone`, `status`, `submittedAt`, `photoUrl` and `documents[]` (`type`, `fileUrl`, `version`, `status`, `expiresAt`).
+2. Check the IMT licence certificate and record its expiry (below).
+3. `PATCH /kyc/:userId/accept-user`, or `PATCH /kyc/:userId/reject-user` with `{ "rejectionReason" }`.
+
+| Decision | Operator | Account | Documents |
+|---|---|---|---|
+| Accept | `APPROVED` | `ACTIVE` | Current ones `VERIFIED` |
+| Reject | `REJECTED` | `PENDING_VERIFICATION` | Submitted ones `REJECTED` |
+
+`400` if the Operator has not submitted (`DRAFT`); `409` if the account is suspended or deactivated.
+
+The API gives the Admin no view of an Operator's address, bank details or signature, and no list of approved Operators: keep the queue item while reviewing.
+
+### IMT licence expiry (Admin only)
+
+`PATCH /kyc/operators/:userId/licence-expiry`
+
+```json
+{ "licenceExpiresAt": "2030-06-30T00:00:00Z" }
+```
+
+`data`: `operator`, `previousLicenceExpiresAt`, `warning`. Show `warning` when set: a past date blocks dispatch for every Driver of this Operator. `400` for a `DRAFT` Operator; unknown fields are `422`.
+
+## 4. Blocking and account status
+
+| Method and path | Notes |
+|---|---|
+| `PATCH /kyc/:userId/block-user` | Driver or Operator. Ends all sessions. `400` already blocked, `403` yourself |
+| `PATCH /kyc/:userId/unblock-user` | Restores the previous state. `400` not blocked. Show `note` if returned: a Driver may be sent back to review |
+| `GET /users?role=DRIVER\|CUSTOMER&status=&page=&limit=` | `data.users[]`. Without `role` it lists every role |
+| `PATCH /users/:userId/status` | `{ "status": "ACTIVE" \| "SUSPENDED" \| "DEACTIVATED", "reason" }` |
+
+On `PATCH /users/:userId/status`:
+
+- `ACTIVE` only lifts a suspension or deactivation. It never approves a pending account (`400`).
+- Only a `SUPER_ADMIN` can change an administrator. Nobody can change their own status, and the last active Super Admin cannot be suspended (`403`).
+
+## 5. Errors on review screens
+
+| Status | `code` | What to do |
+|---|---|---|
+| 409 | `CONFLICT` | The state changed or does not allow it. Show `message` and reload |
+| 422 | `REGISTRATION_INCOMPLETE` | List `errorSources` |
+| 422 | `VALIDATION_ERROR` | Field errors, for example a short rejection reason |
+| 409 | `LEGACY_FILE` | Open `legacyUrl` |
+| 404 | `NOT_FOUND` | No such registration, profile, record or file |
+| 503 | `PRIVATE_STORAGE_UNAVAILABLE` | Private files are unavailable; try later |
+| 429 | `RATE_LIMIT_EXCEEDED` | More than 60 download links a minute |

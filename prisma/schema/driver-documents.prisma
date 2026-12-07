@@ -1,0 +1,79 @@
+enum DriverDocumentType {
+  DRIVING_LICENCE
+  IDENTITY_DOCUMENT
+  DRIVER_SELFIE
+  PROOF_OF_ADDRESS
+  TAX_ID
+}
+
+enum DriverDocumentFileRole {
+  FRONT
+  BACK
+  SINGLE
+}
+
+model DriverDocumentRecord {
+  id String @id @default(uuid())
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+
+  type      DriverDocumentType
+  version   Int
+  isCurrent Boolean                    @default(false)
+  status    DocumentVerificationStatus @default(SUBMITTED)
+
+  documentNumber String?   @db.VarChar(64)
+  issuedAt       DateTime?
+  expiresAt      DateTime?
+  submittedAt    DateTime?
+
+  uploadedById String
+  uploadedBy   User   @relation("DriverDocumentRecordUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  reviewedById    String?
+  reviewedBy      User?     @relation("DriverDocumentRecordReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt      DateTime?
+  rejectionReason String?
+
+  reconciliationRequired Boolean @default(false)
+  reconciliationReason   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  files DriverDocumentFile[]
+
+  @@unique([driverProfileId, type, version])
+  @@index([status, expiresAt])
+  @@index([type, status, expiresAt])
+  @@index([uploadedById])
+  @@index([reviewedById])
+  @@map("driver_document_records")
+}
+
+model DriverDocumentFile {
+  id String @id @default(uuid())
+
+  documentRecordId String
+  documentRecord   DriverDocumentRecord @relation(fields: [documentRecordId], references: [id], onDelete: Restrict)
+
+  role DriverDocumentFileRole
+
+  storageKey String? @db.VarChar(1024)
+  legacyUrl  String?
+
+  mimeType      String? @db.VarChar(127)
+  sizeBytes     Int?
+  contentSha256 String? @db.VarChar(64)
+
+  uploadedById String
+  uploadedBy   User   @relation("DriverDocumentFileUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@unique([documentRecordId, role])
+  @@index([storageKey])
+  @@index([uploadedById])
+  @@map("driver_document_files")
+}

@@ -458,7 +458,9 @@ Lists accept `page` (≥ 1) and `limit` (1–100). `meta`:
 ## 7. Supporting endpoint — IMT licence dates
 
 `PATCH /operator/licence` — `TVDE_OPERATOR` only. This is the onboarding/renewal endpoint that makes
-association activation possible after approval.
+association activation possible after approval. Save the IMT licence **number** first in
+`PATCH /operator/onboarding/business`; that route deliberately ignores `licenceIssuedAt` /
+`licenceExpiresAt`, which must be sent here.
 
 ```json
 {

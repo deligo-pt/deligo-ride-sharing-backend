@@ -79,10 +79,10 @@ association is blocked; a termination request is only a warning because the asso
 operational until confirmed.
 
 I also added `OPERATOR_LICENCE_MISSING` and made sure an approved Operator must have a licence
-number and a future expiry date before a new association can activate. Operator onboarding now
-takes `licenceIssuedAt` / `licenceExpiresAt`, requires the expiry before submission, and has a
-`PATCH /operator/licence` endpoint so an already-approved Operator can renew it. Without that, older
-Operators could not satisfy the activation rule.
+number and a future expiry date before a new association can activate. The IMT licence **number** is
+saved in onboarding; the dates are recorded with a `PATCH /operator/licence` endpoint (onboarding
+itself ignores the dates, as the dev Driver Registration work requires), so an already-approved
+Operator can renew them. Without that, older Operators could not satisfy the activation rule.
 
 ## How I tested it
 

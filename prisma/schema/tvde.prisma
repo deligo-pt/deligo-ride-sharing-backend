@@ -51,8 +51,6 @@ enum VehicleType {
   PickupTruck
 }
 
-/// The business entity behind a TVDE_OPERATOR user. Onboarding is incremental, so the business
-/// columns are nullable until the operator submits; the service layer enforces completeness.
 model TvdeOperator {
   id     String @id @default(uuid())
   userId String @unique
@@ -60,9 +58,9 @@ model TvdeOperator {
 
   tradingName            String?
   legalCompanyName       String?
-  companyRegistrationNum String? @unique
-  nif                    String? @unique
-  imtLicenceNumber       String? @unique
+  companyRegistrationNum String?   @unique
+  nif                    String?   @unique
+  imtLicenceNumber       String?   @unique
   licenceIssuedAt        DateTime?
   licenceExpiresAt       DateTime?
 
@@ -82,33 +80,35 @@ model TvdeOperator {
   accountHolderName String?
   iban              String?
 
-  signerType            OperatorSignerType?
-  representativeName    String?
-  representativeEmail   String?
-  representativePhone   String?
-  representativeRole    String?
+  signerType             OperatorSignerType?
+  representativeName     String?
+  representativeEmail    String?
+  representativePhone    String?
+  representativeRole     String?
   representativeIdNumber String?
-  signatureUrl          String?
-  termsAcceptedAt       DateTime?
-  privacyAcceptedAt     DateTime?
+  signatureUrl           String?
+  termsAcceptedAt        DateTime?
+  privacyAcceptedAt      DateTime?
 
-  status           OperatorStatus  @default(DRAFT)
-  previousStatus   OperatorStatus?
-  rejectionReason  String?
-  suspensionReason String?
-  adminNote        String?
-  submittedAt      DateTime?
-  reviewedAt       DateTime?
-  lastVerifiedAt   DateTime?
+  status               OperatorStatus  @default(DRAFT)
+  previousStatus       OperatorStatus?
+  rejectionReason      String?
+  suspensionReason     String?
+  adminNote            String?
+  submittedAt          DateTime?
+  reviewedAt           DateTime?
+  lastVerifiedAt       DateTime?
   nextReverificationAt DateTime?
 
   reviewedById String?
   reviewedBy   User?   @relation("TvdeOperatorReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
 
-  members      OperatorMember[]
-  vehicles     Vehicle[]
+  members            OperatorMember[]
+  vehicles           Vehicle[]
   driverAssociations DriverOperatorAssociation[]
-  documents    TvdeOperatorDocument[]
+  driverInvitations  DriverInvitation[]
+  driverContracts    DriverOperatorContract[]
+  documents          TvdeOperatorDocument[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -118,8 +118,6 @@ model TvdeOperator {
   @@map("tvde_operators")
 }
 
-/// One row per document and version. At most one row per (operator, type) has isCurrent = true;
-/// that is enforced by a partial unique index in the migration, which Prisma cannot express.
 model TvdeOperatorDocument {
   id         String       @id @default(uuid())
   operatorId String
@@ -282,7 +280,7 @@ model VehicleDocument {
 
   category VehicleDocumentCategory
   /// Free-text label, used when category is OTHER.
-  label String?
+  label    String?
 
   documentNumber String?
   fileUrl        String
@@ -332,8 +330,8 @@ model VehicleHistory {
   fromDocumentStatus DocumentVerificationStatus?
   toDocumentStatus   DocumentVerificationStatus?
 
-  actorId String?
-  actor   User?   @relation("VehicleHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorId   String?
+  actor     User?   @relation("VehicleHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
   /// The role the actor held at the time of the action. Null for system actions.
   actorRole String?
 

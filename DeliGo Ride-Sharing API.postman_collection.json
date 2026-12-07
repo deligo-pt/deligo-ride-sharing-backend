@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "4805d5c5-a976-4c36-9720-7e62de45519b",
     "name": "DeliGo Ride-Sharing API",
-    "description": "DeliGo TVDE ride-sharing backend: one request per API, grouped by the panel that uses it.\n\n> **WARNING - do not run the whole collection with the Collection Runner (or `newman run` on the whole file).** It is a set of workflows, not a test suite that runs top to bottom. A blind sequential run will:\n> - stop at every step that needs a **code you must supply** (`otp`: sign-up, password reset, administrator invitation) - the e-mail is not delivered to you locally, the code is in the server log;\n> - **create and change accounts** (Driver, Operator and administrator sign-ups, invitations, promo codes, support tickets) and leave the data in your database;\n> - **change account status** (*Block*, *Approve*, *Reject*, *Change a user's status*, *Logout from all devices*, *Change password*), so later requests may run as a suspended or signed-out account;\n> - **need specific seed data and a specific signed-in role** at each step (one signed-in account at a time: a request of another panel returns `403`, and the Fleet Manager and Admin *boundary* requests are *expected* to return `403` or fail when run as the wrong role);\n> - need a file chosen by hand in **Upload a single file** / **Upload several files** (Postman cannot ship a file inside the collection), and real provider tokens for the Google / Facebook / Apple sign-in.\n>\n> Run the **folder or workflow you are working on**, in the order its note gives, signed in as the right role.\n\n## Quick start\n1. **Import** this collection and the environment file `DeliGo-TVDE-Local.postman_environment.json`, then select the environment.\n2. Start the backend locally and **make the port match** (see *Port* below).\n3. Run **00 - Getting Started > Health check**.\n4. Prepare the test account for the panel you want to test (see *Local test accounts* below and the folder notes), set `portal`, `email` and `password` in the environment (never in the collection) and run **01 - Shared Authentication > Password sign-in > Login**. Customers use the code-based flow instead.\n5. Open the panel folder and run its requests top to bottom. Tokens and ids are saved automatically.\n\n## Port\n**Match the port.** `baseUrl` and `serverUrl` must point at the port the backend really listens on (`PORT` in its `.env`). The two defaults differ:\n\n| Where | Default |\n|---|---|\n| Backend: `.env.example` and the code default (`src/config/env.ts`) | `PORT=3000` -> `http://localhost:3000` |\n| This Postman collection and environment (unchanged) | `5000` -> `http://localhost:5000` |\n\nOut of the box they do **not** match. Pick one: set `PORT=5000` in the backend `.env`, **or** change the environment's `baseUrl` to `http://localhost:3000/api/v1` and `serverUrl` to `http://localhost:3000`. `baseUrl` ends with `/api/v1`; `serverUrl` has no path (only *Health check* uses it). A `connection refused` on *Health check* almost always means a port mismatch. Nothing here changes the backend port.\n\n## Local test accounts\nRun `npm run seed:dev` (local database only). It creates, among others: `superadmin@deligo.test` (SUPER_ADMIN), `customer@deligo.test` (CUSTOMER, code `123456`), `driver.ready@deligo.test` (DRIVER, approved, has an Operator), `driver.pending@deligo.test` (DRIVER, KYC under review), `operator.approved@deligo.test` and `fleet.pending@deligo.test` (both TVDE_OPERATOR; the second is **not** a Fleet Manager). Passwords are in `prisma/seed.dev.ts` and printed by the seed; they are never written in this collection.\nThere is **no seeded Admin** (sign in as the Super Admin and *Invite an administrator*). The seed does create a Fleet Manager, `fleet.manager@deligo.test`, with an ACTIVE membership of the approved dev Operator and all association permissions; memberships themselves still have no creation API. Details: `docs/frontend/README.md` and `Documents/Part-6/`. The current local DB also has `fleet.limited@deligo.test` / `Fleet@123` (DRIVER_VIEW only) and `driver.a@deligo.test` … `driver.d@deligo.test` / `Driver@123` for the Part 6 collection; see `Documents/Part-6/09-POSTMAN.md`.\n\n## How sign-in works\n- The login response gives a 15-minute **access token**: it is saved in `accessToken` and sent as `Authorization: Bearer {{accessToken}}` by every request that needs it.\n- The **refresh token** is an HttpOnly cookie named `rt_<portal>` (`rt_customer`, `rt_driver`, `rt_operator`, `rt_admin`), scoped to `/api/v1/auth`. Postman keeps it in its **cookie jar** and sends it automatically to the refresh and logout requests - you cannot (and must not) copy it by hand. Open *Cookies* in Postman to inspect it.\n- `X-Auth-Portal` (`driver` | `operator` | `admin`) tells the shared password routes which app you are signing in to. The `portal` variable feeds it and is set again from the role after every sign-in.\n- Only one account is signed in at a time in this collection. To test another role, change `portal`/`email`/`password` and log in again.\n\n## Rules every request follows\n- Success responses: `{ success: true, statusCode, message, data, meta? }`. Errors: `{ success: false, statusCode, message, code, errorSources[] }`.\n- Auth endpoints accept **JSON only** (form bodies get `415`).\n- Test scripts fail loudly: a missing field, a wrong status or a missing id to save is a failed test, never a silent pass. A *skipped* test means the list was empty.\n\n## Safety\nUse a **local** backend and database only. Never run it against production or a hosted database. Requests that can send an e-mail/SMS or notify many users (marked in their description) must only be run when e-mail/SMS providers are disabled.\n\nPart 6 Driver–Operator association workflows are in **09 - Part 6 Driver–Operator Association**; the same scenarios are covered automatically by `npm run test:association` (see `Documents/Part-6/07-TESTING.md`).\n\nSocket.IO events (live ride and SOS updates) are not covered by this collection.\n\nSee `docs/frontend/README.md` for the frontend integration guides.",
+    "description": "DeliGo TVDE ride-sharing backend: one request per API, grouped by the panel that uses it.\n\n> **WARNING - do not run the whole collection with the Collection Runner (or `newman run` on the whole file).** It is a set of workflows, not a test suite that runs top to bottom. A blind sequential run will:\n> - stop at every step that needs a **code you must supply** (`otp`: sign-up, password reset, administrator invitation) - the e-mail is not delivered to you locally, the code is in the server log;\n> - **create and change accounts** (Driver, Operator and administrator sign-ups, invitations, promo codes, support tickets) and leave the data in your database;\n> - **change account status** (*Block*, *Approve*, *Reject*, *Change a user's status*, *Logout from all devices*, *Change password*), so later requests may run as a suspended or signed-out account;\n> - **need specific seed data and a specific signed-in role** at each step (one signed-in account at a time: a request of another panel returns `403`, and the Fleet Manager and Admin *boundary* requests are *expected* to return `403` or fail when run as the wrong role);\n> - need a file chosen by hand in **Upload a single file** / **Upload several files** (Postman cannot ship a file inside the collection), and real provider tokens for the Google / Facebook / Apple sign-in.\n>\n> Run the **folder or workflow you are working on**, in the order its note gives, signed in as the right role.\n\n## Quick start\n1. **Import** this collection and the environment file `DeliGo-TVDE-Local.postman_environment.json`, then select the environment.\n2. Start the backend locally and **make the port match** (see *Port* below).\n3. Run **00 - Getting Started > Health check**.\n4. Prepare the test account for the panel you want to test (see *Local test accounts* below and the folder notes), set `portal`, `email` and `password` in the environment (never in the collection) and run **01 - Shared Authentication > Password sign-in > Login**. Customers use the code-based flow instead.\n5. Open the panel folder and run its requests top to bottom. Tokens and ids are saved automatically.\n\n## Port\n**Match the port.** `baseUrl` and `serverUrl` must point at the port the backend really listens on (`PORT` in its `.env`). The two defaults differ:\n\n| Where | Default |\n|---|---|\n| Backend: `.env.example` and the code default (`src/config/env.ts`) | `PORT=3000` -> `http://localhost:3000` |\n| This Postman collection and environment (unchanged) | `5000` -> `http://localhost:5000` |\n\nOut of the box they do **not** match. Pick one: set `PORT=5000` in the backend `.env`, **or** change the environment's `baseUrl` to `http://localhost:3000/api/v1` and `serverUrl` to `http://localhost:3000`. `baseUrl` ends with `/api/v1`; `serverUrl` has no path (only *Health check* uses it). A `connection refused` on *Health check* almost always means a port mismatch. Nothing here changes the backend port.\n\n## Local test accounts\nRun `npm run seed:dev` (local database only). It creates, among others: `superadmin@deligo.test` (SUPER_ADMIN), `customer@deligo.test` (CUSTOMER, code `123456`), `driver.ready@deligo.test` (DRIVER, approved, has an Operator), `driver.pending@deligo.test` (DRIVER, KYC under review), `operator.approved@deligo.test` and `fleet.pending@deligo.test` (both TVDE_OPERATOR; the second is **not** a Fleet Manager). Passwords are in `prisma/seed.dev.ts` and printed by the seed; they are never written in this collection.\nThere is **no seeded Admin** (sign in as the Super Admin and *Invite an administrator*) and **no seeded Fleet Manager** (needs an ACTIVE `OperatorMember` row; no API creates one). Details: `docs/shared-auth-and-errors.md`.\n\n## How sign-in works\n- The login response gives a 15-minute **access token**: it is saved in `accessToken` and sent as `Authorization: Bearer {{accessToken}}` by every request that needs it.\n- The **refresh token** is an HttpOnly cookie named `rt_<portal>` (`rt_customer`, `rt_driver`, `rt_operator`, `rt_admin`), scoped to `/api/v1/auth`. Postman keeps it in its **cookie jar** and sends it automatically to the refresh and logout requests - you cannot (and must not) copy it by hand. Open *Cookies* in Postman to inspect it.\n- `X-Auth-Portal` (`driver` | `operator` | `admin`) tells the shared password routes which app you are signing in to. The `portal` variable feeds it and is set again from the role after every sign-in.\n- Only one account is signed in at a time in this collection. To test another role, change `portal`/`email`/`password` and log in again.\n\n## Rules every request follows\n- Success responses: `{ success: true, statusCode, message, data, meta? }`. Errors: `{ success: false, statusCode, message, code, errorSources[] }`.\n- Auth endpoints accept **JSON only** (form bodies get `415`).\n- Test scripts fail loudly: a missing field, a wrong status or a missing id to save is a failed test, never a silent pass. A *skipped* test means the list was empty.\n\n## Safety\nUse a **local** backend and database only. Never run it against production or a hosted database. Requests that can send an e-mail/SMS or notify many users (marked in their description) must only be run when e-mail/SMS providers are disabled.\n\nSocket.IO events (live ride and SOS updates) are not covered by this collection.\n\nSee `docs/README.md` for the registration and sign-in guides.\n\n## Part 6 and Part 7 (Mesbah integration)\n- **01a - Role Logins (Part 6 & 7)** signs in every seed role and saves role tokens plus `accessToken`.\n- **09 - Part 6 Driver–Operator Association** covers invitation/request, contract, activation, suspension, termination and admin oversight.\n- **10 - Part 7 Vehicle Management** covers vehicle creation, document upload/review, approval, lifecycle, expiry and driver read-only views.\n- The dev seed now also creates `admin@deligo.test` / `Admin@123` (ADMIN), `fleet.limited@deligo.test` / `Fleet@123` (read-only Fleet Manager) and `driver.free@deligo.test` / `Driver@123` (approved but unassociated, for the Part 6 invitation flow). Existing accounts: `superadmin@deligo.test`, `operator.approved@deligo.test`, `fleet.manager@deligo.test`, `driver.ready@deligo.test`, `driver.pending@deligo.test`, `customer@deligo.test`.\n- Run only this folder or workflow, in order, as the matching role. Do not run the whole collection blindly.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -1766,6 +1766,512 @@
       ]
     },
     {
+      "name": "01a - Role Logins (Part 6 & 7)",
+      "description": "One-click password logins for every local seed account. Each request saves the role token and also sets `accessToken`, which is what the general panel requests use. Part 7 requests use their own `ownerToken` / `fmToken` / `fmLimitedToken` / `adminToken` / `driverToken`, so you can run all roles without editing the environment by hand.\n\nRun the login for the role you are about to test. Credentials are the development seed accounts from `prisma/seed.dev.ts` (local only, never production).",
+      "item": [
+        {
+          "name": "Login - SUPER_ADMIN",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Role login: Login - SUPER_ADMIN",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                  "pm.test(\"Status code is 200\", () => {",
+                  "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                  "});",
+                  "if (json && json.data && json.data.tokens) {",
+                  "  const token = json.data.tokens.accessToken;",
+                  "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
+                  "  pm.environment.set(\"accessToken\", token);",
+                  "  pm.environment.set(\"superAdminToken\", token);",
+                  "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
+                  "  pm.environment.set(\"portal\", \"admin\");",
+                  "  pm.test(\"signed in as the expected portal role\", () => {",
+                  "    const role = json.data.user.role;",
+                  "    pm.expect([\"ADMIN\",\"SUPER_ADMIN\"].includes(role), \"unexpected role \" + role).to.eql(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Auth-Portal",
+                "value": "admin",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in the local SUPER_ADMIN (`superadmin@deligo.test`). Saves `superAdminToken` and `accessToken`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login - ADMIN",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Role login: Login - ADMIN",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                  "pm.test(\"Status code is 200\", () => {",
+                  "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                  "});",
+                  "if (json && json.data && json.data.tokens) {",
+                  "  const token = json.data.tokens.accessToken;",
+                  "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
+                  "  pm.environment.set(\"accessToken\", token);",
+                  "  pm.environment.set(\"adminToken\", token);",
+                  "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
+                  "  pm.environment.set(\"portal\", \"admin\");",
+                  "  pm.test(\"signed in as the expected portal role\", () => {",
+                  "    const role = json.data.user.role;",
+                  "    pm.expect([\"ADMIN\",\"SUPER_ADMIN\"].includes(role), \"unexpected role \" + role).to.eql(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Auth-Portal",
+                "value": "admin",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in the local ADMIN (`admin@deligo.test`). Use this for ADMIN vs SUPER_ADMIN boundary checks. Saves `adminToken` and `accessToken`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login - OPERATOR owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Role login: Login - OPERATOR owner",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                  "pm.test(\"Status code is 200\", () => {",
+                  "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                  "});",
+                  "if (json && json.data && json.data.tokens) {",
+                  "  const token = json.data.tokens.accessToken;",
+                  "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
+                  "  pm.environment.set(\"accessToken\", token);",
+                  "  pm.environment.set(\"ownerToken\", token);",
+                  "  pm.environment.set(\"operatorToken\", token);",
+                  "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
+                  "  pm.environment.set(\"portal\", \"operator\");",
+                  "  pm.test(\"signed in as the expected portal role\", () => {",
+                  "    const role = json.data.user.role;",
+                  "    pm.expect([\"TVDE_OPERATOR\",\"FLEET_MANAGER\"].includes(role), \"unexpected role \" + role).to.eql(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Auth-Portal",
+                "value": "operator",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in the approved Operator owner (`operator.approved@deligo.test`). Saves `ownerToken`, `operatorToken` and `accessToken`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login - FLEET_MANAGER (full permissions)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Role login: Login - FLEET_MANAGER (full permissions)",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                  "pm.test(\"Status code is 200\", () => {",
+                  "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                  "});",
+                  "if (json && json.data && json.data.tokens) {",
+                  "  const token = json.data.tokens.accessToken;",
+                  "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
+                  "  pm.environment.set(\"accessToken\", token);",
+                  "  pm.environment.set(\"fmToken\", token);",
+                  "  pm.environment.set(\"fleetManagerToken\", token);",
+                  "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
+                  "  pm.environment.set(\"portal\", \"operator\");",
+                  "  pm.test(\"signed in as the expected portal role\", () => {",
+                  "    const role = json.data.user.role;",
+                  "    pm.expect([\"TVDE_OPERATOR\",\"FLEET_MANAGER\"].includes(role), \"unexpected role \" + role).to.eql(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Auth-Portal",
+                "value": "operator",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{fmEmail}}\",\n  \"password\": \"{{fmPassword}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in `fleet.manager@deligo.test` with every association and vehicle permission. Saves `fmToken`, `fleetManagerToken` and `accessToken`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login - FLEET_MANAGER (read-only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Role login: Login - FLEET_MANAGER (read-only)",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                  "pm.test(\"Status code is 200\", () => {",
+                  "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                  "});",
+                  "if (json && json.data && json.data.tokens) {",
+                  "  const token = json.data.tokens.accessToken;",
+                  "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
+                  "  pm.environment.set(\"accessToken\", token);",
+                  "  pm.environment.set(\"fmLimitedToken\", token);",
+                  "  pm.environment.set(\"fleetLimitedToken\", token);",
+                  "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
+                  "  pm.environment.set(\"portal\", \"operator\");",
+                  "  pm.test(\"signed in as the expected portal role\", () => {",
+                  "    const role = json.data.user.role;",
+                  "    pm.expect([\"TVDE_OPERATOR\",\"FLEET_MANAGER\"].includes(role), \"unexpected role \" + role).to.eql(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Auth-Portal",
+                "value": "operator",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{fmLimitedEmail}}\",\n  \"password\": \"{{fmLimitedPassword}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in `fleet.limited@deligo.test` (DRIVER_VIEW + VEHICLE_VIEW only). Saves `fmLimitedToken`, `fleetLimitedToken` and `accessToken`. Used for the expected-403 checks.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login - DRIVER",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Role login: Login - DRIVER",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                  "pm.test(\"Status code is 200\", () => {",
+                  "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                  "});",
+                  "if (json && json.data && json.data.tokens) {",
+                  "  const token = json.data.tokens.accessToken;",
+                  "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
+                  "  pm.environment.set(\"accessToken\", token);",
+                  "  pm.environment.set(\"driverToken\", token);",
+                  "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
+                  "  pm.environment.set(\"portal\", \"driver\");",
+                  "  pm.test(\"signed in as the expected portal role\", () => {",
+                  "    const role = json.data.user.role;",
+                  "    pm.expect([\"DRIVER\"].includes(role), \"unexpected role \" + role).to.eql(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Auth-Portal",
+                "value": "driver",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{driverEmail}}\",\n  \"password\": \"{{driverPassword}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in the approved, eligible Driver (`driver.ready@deligo.test`). Saves `driverToken` and `accessToken`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login - DRIVER (unassociated)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Role login: Login - DRIVER (unassociated)",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                  "pm.test(\"Status code is 200\", () => {",
+                  "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                  "});",
+                  "if (json && json.data && json.data.tokens) {",
+                  "  const token = json.data.tokens.accessToken;",
+                  "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
+                  "  pm.environment.set(\"accessToken\", token);",
+                  "  pm.environment.set(\"driverFreeToken\", token);",
+                  "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
+                  "  pm.environment.set(\"portal\", \"driver\");",
+                  "  pm.test(\"signed in as the expected portal role\", () => {",
+                  "    const role = json.data.user.role;",
+                  "    pm.expect([\"DRIVER\"].includes(role), \"unexpected role \" + role).to.eql(true);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Auth-Portal",
+                "value": "driver",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{driverFreeEmail}}\",\n  \"password\": \"{{driverFreePassword}}\",\n  \"rememberMe\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in `driver.free@deligo.test`: approved and eligible but with no association or vehicle. Use it for the Part 6 invitation -> acceptance -> activation workflow.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "02 - Customer Panel",
       "description": "For **CUSTOMER** accounts. Sign in first (01 > Customer sign-in).\n\n**Order for a first ride:** Update profile -> Find nearby drivers -> **Estimate fare** (saves `estimatedFare`) -> **Request a ride** (saves `rideId`). Then see *08 - Shared Resources* for listing, cancelling and reviewing rides. To use a promo code, create it in the Admin panel first.",
       "item": [
@@ -2162,7 +2668,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"pickupLat\": 38.7223,\n  \"pickupLng\": -9.1393,\n  \"dropoffLat\": 38.7742,\n  \"dropoffLng\": -9.1342,\n  \"pickupAddress\": \"Praça do Comércio, Lisboa\",\n  \"dropoffAddress\": \"Aeroporto de Lisboa\",\n  \"vehicleType\": \"Sedan\",\n  \"estimatedFare\": {{estimatedFare}}\n}",
+                  "raw": "{\n  \"pickupLat\": 38.7223,\n  \"pickupLng\": -9.1393,\n  \"dropoffLat\": 38.7742,\n  \"dropoffLng\": -9.1342,\n  \"pickupAddress\": \"Pra├ºa do Com├⌐rcio, Lisboa\",\n  \"dropoffAddress\": \"Aeroporto de Lisboa\",\n  \"vehicleType\": \"Sedan\",\n  \"estimatedFare\": {{estimatedFare}}\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -2244,7 +2750,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"vehicleType\": \"Sedan\",\n  \"pickupAddress\": \"Praça do Comércio, Lisboa\",\n  \"pickupLat\": 38.7223,\n  \"pickupLng\": -9.1393,\n  \"dropoffAddress\": \"Aeroporto de Lisboa\",\n  \"dropoffLat\": 38.7742,\n  \"dropoffLng\": -9.1342,\n  \"daysOfWeek\": [\n    1,\n    2,\n    3,\n    4,\n    5\n  ],\n  \"timeOfDay\": \"08:30\",\n  \"startDate\": \"{{recurringStart}}\",\n  \"endDate\": \"{{recurringEnd}}\"\n}",
+                  "raw": "{\n  \"vehicleType\": \"Sedan\",\n  \"pickupAddress\": \"Pra├ºa do Com├⌐rcio, Lisboa\",\n  \"pickupLat\": 38.7223,\n  \"pickupLng\": -9.1393,\n  \"dropoffAddress\": \"Aeroporto de Lisboa\",\n  \"dropoffLat\": 38.7742,\n  \"dropoffLng\": -9.1342,\n  \"daysOfWeek\": [\n    1,\n    2,\n    3,\n    4,\n    5\n  ],\n  \"timeOfDay\": \"08:30\",\n  \"startDate\": \"{{recurringStart}}\",\n  \"endDate\": \"{{recurringEnd}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -2439,7 +2945,7 @@
     },
     {
       "name": "03 - Driver Panel",
-      "description": "For **DRIVER** accounts (sign in with `portal=driver`).\n\n**Onboarding order:** Sign up (01) -> upload files (08, `uploadFolder=kyc-documents`) -> **KYC - submit all documents** -> wait for an Admin to approve (06) -> **Register my vehicle** (and photos, `vehicle-photos`) -> **Am I eligible?** -> go online with **Update my profile**. A newly self-registered Driver has no Operator association yet, so *Am I eligible?* lists `OPERATOR_ASSOCIATION_MISSING` and going online returns `403 DRIVER_NOT_ELIGIBLE`. Use **09 - Part 6 Driver–Operator Association** to accept an Operator invitation (or use the seeded `driver.ready@deligo.test`) before testing ride requests. Local testing can also skip the Operator rules with the opt-in backend flag `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` (never in production; `NODE_ENV=development` alone does not). Rides: **Accept a ride** -> **Update ride status** three times (`DRIVER_ARRIVED`, `IN_PROGRESS`, `COMPLETED`).",
+      "description": "For **DRIVER** accounts (sign in with `portal=driver`).\n\n**Onboarding order:** Sign up (01) -> upload files (08, `uploadFolder=kyc-documents`) -> **KYC - submit all documents** -> wait for an Admin to approve (06) -> **Register my vehicle** (and photos, `vehicle-photos`) -> **Am I eligible?** -> go online with **Update my profile**. A newly self-registered Driver has no Operator association yet (no API creates one), so *Am I eligible?* lists `OPERATOR_ASSOCIATION_MISSING` and going online returns `403 DRIVER_NOT_ELIGIBLE`; use a Driver that an Operator already owns (the seeded `driver.ready@deligo.test`) to test the ride requests. Local testing can also skip the Operator rules with the opt-in backend flag `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` (never in production; `NODE_ENV=development` alone does not). Rides: **Accept a ride** -> **Update ride status** three times (`DRIVER_ARRIVED`, `IN_PROGRESS`, `COMPLETED`).",
       "item": [
         {
           "name": "Dashboard and eligibility",
@@ -2920,6 +3426,506 @@
                   ]
                 },
                 "description": "The Driver's submitted document set with its verification status, or `null` if nothing was submitted. Expiry dates are not returned by this endpoint.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Driver Registration (self-registration)",
+          "description": "A Driver's own application (sign in with `portal=driver`). Guide: `docs/driver-app-registration.md`.\n\n**Order:** *Get my registration* -> *Upload a single file* (08, `uploadFolder=avatars`, a photo) -> *Save my registration* -> upload and submit all five documents (*Driver Documents (private)*) -> *Submit my registration* -> an Admin verifies, completes and decides KYC (06).\n\n`registration.status`, `kycStatus` and ride eligibility are three different things: completing a registration does not approve KYC, and neither makes the Driver eligible.",
+          "item": [
+            {
+              "name": "Get my registration",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Get my registration",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data has the registration, checklist and five documents', () => {",
+                      "    pm.expect(json.data).to.include.keys('registration', 'identityLocked', 'kycStatus', 'personalInfo', 'checklist');",
+                      "    pm.expect(json.data.documents).to.be.an('array').with.lengthOf(5);",
+                      "  });",
+                      "  { const v = json.data.registration && json.data.registration.id;",
+                      "    if (v) { pm.test('Saved driverRegistrationId to the environment', () => { pm.environment.set('driverRegistrationId', v); pm.expect(pm.environment.get('driverRegistrationId')).to.exist; }); }",
+                      "    else { pm.test.skip('driverRegistrationId was left unchanged: no registration yet'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-registrations/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-registrations",
+                    "me"
+                  ]
+                },
+                "description": "The saved details, address, checklist (`missingItems`) and document states. `registration` is `null` until the first save: reading creates nothing.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Save my registration (details and address)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Save my registration (details and address)",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data has the registration, checklist and five documents', () => {",
+                      "    pm.expect(json.data).to.include.keys('registration', 'identityLocked', 'kycStatus', 'personalInfo', 'checklist');",
+                      "    pm.expect(json.data.documents).to.be.an('array').with.lengthOf(5);",
+                      "  });",
+                      "  { const v = json.data.registration && json.data.registration.id;",
+                      "    if (v) { pm.test('Saved driverRegistrationId to the environment', () => { pm.environment.set('driverRegistrationId', v); pm.expect(pm.environment.get('driverRegistrationId')).to.exist; }); }",
+                      "    else { pm.test.skip('driverRegistrationId was left unchanged: no registration yet'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Jo├úo\",\n  \"lastName\": \"Silva\",\n  \"profilePicture\": \"{{uploadedFileUrl}}\",\n  \"dateOfBirth\": \"1990-05-20\",\n  \"nationality\": \"PT\",\n  \"nif\": \"123456789\",\n  \"imtDriverRegistrationNumber\": \"IMT-12345\",\n  \"address\": {\n    \"streetName\": \"Rua Augusta\",\n    \"buildingNumber\": \"12\",\n    \"addressLine2\": \"3┬║ Esq.\",\n    \"postalCode\": \"1100-053\",\n    \"city\": \"Lisboa\",\n    \"municipality\": \"Lisboa\",\n    \"district\": \"Lisboa\",\n    \"countryCode\": \"PT\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/driver-registrations/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-registrations",
+                    "me"
+                  ]
+                },
+                "description": "Creates the registration (`DRAFT`) or updates it. Every field is optional; a field left out is not changed, and `address` replaces the whole address. Do not send `null` or `\"\"` for a personal field: leave the key out.\n\n`profilePicture` must be a URL from *Upload a single file* with `uploadFolder=avatars`. If you have not uploaded a photo there, delete that line, or the request returns `422`. `nif` must have a valid check digit and be unused by another Driver.\n\nAfter KYC approval the identity fields that have a value are locked; the address can still change.\n\n**Expected success:** `200`\n**Possible failures:** `409 CONFLICT` (submitted or completed), `409 NIF_ALREADY_IN_USE`, `409 IDENTITY_LOCKED_AFTER_KYC_APPROVAL`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Submit my registration",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Submit my registration",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.outcome is APPLIED or UNCHANGED', () => {",
+                      "    pm.expect(json.data.outcome).to.be.oneOf(['APPLIED', 'UNCHANGED']);",
+                      "  });",
+                      "  pm.test('data.registration.status is SUBMITTED', () => {",
+                      "    pm.expect(json.data.registration.status).to.eql('SUBMITTED');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-registrations/me/submit",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-registrations",
+                    "me",
+                    "submit"
+                  ]
+                },
+                "description": "No body. Needs all details, the address and all five documents on file. Submitting approves nothing.\n\n**Expected success:** `200`\n**Possible failures:** `404 REGISTRATION_NOT_FOUND`, `409 CONFLICT`, `422 REGISTRATION_INCOMPLETE` (see `errorSources`) (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Cancel my registration",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Cancel my registration",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.outcome is APPLIED or UNCHANGED', () => {",
+                      "    pm.expect(json.data.outcome).to.be.oneOf(['APPLIED', 'UNCHANGED']);",
+                      "  });",
+                      "  pm.test('data.registration.status is CANCELLED', () => {",
+                      "    pm.expect(json.data.registration.status).to.eql('CANCELLED');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-registrations/me/cancel",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-registrations",
+                    "me",
+                    "cancel"
+                  ]
+                },
+                "description": "No body. Works from `DRAFT` and `SUBMITTED`. A later save reopens the same registration as `DRAFT`.\n\n**Expected success:** `200`\n**Possible failures:** `404 REGISTRATION_NOT_FOUND`, `409 CONFLICT` (completed) (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Driver Documents (private)",
+          "description": "One document at a time, stored privately (sign in with `portal=driver`). The backend needs `RUSTFS_PRIVATE_BUCKET`, otherwise uploads and submissions return `503`.\n\n| `documentType` | `fileRole` to upload |\n|---|---|\n| `DRIVING_LICENCE`, `IDENTITY_DOCUMENT` | `FRONT`, then `BACK` |\n| `DRIVER_SELFIE` (an image), `PROOF_OF_ADDRESS`, `TAX_ID` | `SINGLE` |\n\n**For each document:** set `documentType` and `fileRole` in the environment -> *Upload a document file* (once per side) -> *Submit a document*.",
+          "item": [
+            {
+              "name": "Upload a document file (private)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Upload a document file (private)",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 201', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([201]);",
+                      "});",
+                      "if ([201].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.storageKey is a string and no URL is returned', () => {",
+                      "    pm.expect(json.data.storageKey).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data).to.not.have.property('url');",
+                      "  });",
+                      "  pm.test('Saved the storage key for this side', () => {",
+                      "    const name = { FRONT: 'storageKeyFront', BACK: 'storageKeyBack', SINGLE: 'storageKeySingle' }[json.data.role];",
+                      "    pm.environment.set(name, json.data.storageKey);",
+                      "    pm.expect(pm.environment.get(name)).to.exist;",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": []
+                    },
+                    {
+                      "key": "documentType",
+                      "value": "{{documentType}}",
+                      "type": "text"
+                    },
+                    {
+                      "key": "role",
+                      "value": "{{fileRole}}",
+                      "type": "text"
+                    }
+                  ]
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents/uploads",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents",
+                    "uploads"
+                  ]
+                },
+                "description": "One file per call, as **multipart/form-data**: `file`, `documentType`, `role`. Choose a file in the `file` row (JPEG, PNG, WEBP or PDF, max **10 MB**; the content must match the type). Saves `storageKeyFront`, `storageKeyBack` or `storageKeySingle`. This is not the shared `/upload`.\n\n**Expected success:** `201`\n**Possible failures:** `400 NO_FILE`, `400 INVALID_FILE_TYPE`, `400 INVALID_FILE_CONTENT`, `413 FILE_TOO_LARGE`, `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED`, `503 PRIVATE_STORAGE_UNAVAILABLE` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "Submit a document (new version)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const twoSided = ['DRIVING_LICENCE', 'IDENTITY_DOCUMENT'].includes(pm.environment.get('documentType'));",
+                      "const roles = twoSided ? ['FRONT', 'BACK'] : ['SINGLE'];",
+                      "const keys = { FRONT: 'storageKeyFront', BACK: 'storageKeyBack', SINGLE: 'storageKeySingle' };",
+                      "pm.variables.set('documentFiles', JSON.stringify(roles.map((role) => ({ role, storageKey: pm.environment.get(keys[role]) || '' }))));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Submit a document (new version)",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 201', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([201]);",
+                      "});",
+                      "if ([201].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.record is a SUBMITTED version', () => {",
+                      "    pm.expect(json.data.record.status).to.eql('SUBMITTED');",
+                      "  });",
+                      "  { const v = json.data.record.id;",
+                      "    if (v) { pm.test('Saved documentRecordId to the environment', () => { pm.environment.set('documentRecordId', v); pm.expect(pm.environment.get('documentRecordId')).to.exist; }); }",
+                      "    else { pm.test.skip('documentRecordId was left unchanged: no record in the response'); } }",
+                      "  { const v = json.data.record.files[0] && json.data.record.files[0].id;",
+                      "    if (v) { pm.test('Saved documentFileId to the environment', () => { pm.environment.set('documentFileId', v); pm.expect(pm.environment.get('documentFileId')).to.exist; }); }",
+                      "    else { pm.test.skip('documentFileId was left unchanged: no file in the response'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"documentType\": \"{{documentType}}\",\n  \"documentNumber\": \"L-1234567\",\n  \"issuedAt\": \"2024-01-15T00:00:00Z\",\n  \"expiresAt\": \"2034-01-15T00:00:00Z\",\n  \"files\": {{documentFiles}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents"
+                  ]
+                },
+                "description": "Submits the uploaded file(s) as a new version. A script fills `files` as `[{ role, storageKey }]` from the keys the upload saved: `FRONT` and `BACK` for the licence and identity document, `SINGLE` otherwise.\n\n`documentNumber` and `issuedAt` are optional. `expiresAt` is required for the licence. Change or delete the sample values to suit the document. Submit within 23 hours of uploading; a key can be submitted once.\n\nAn approved document stays in force until the new version is approved. Saves `documentRecordId` and `documentFileId`.\n\n**Expected success:** `201`\n**Possible failures:** `400 UNKNOWN_FILE`, `400 UPLOAD_EXPIRED`, `409 CONFLICT`, `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED`, `503 PRIVATE_STORAGE_UNAVAILABLE` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "My documents",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// My documents",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.documents has the five types', () => {",
+                      "    pm.expect(json.data.documents).to.be.an('array').with.lengthOf(5);",
+                      "  });",
+                      "  { const v = json.data.documents.flatMap((d) => [d.latestRecord, d.currentRecord]).filter(Boolean).flatMap((r) => r.files).find((f) => f.storage === 'PRIVATE')?.id;",
+                      "    if (v) { pm.test('Saved documentFileId to the environment', () => { pm.environment.set('documentFileId', v); pm.expect(pm.environment.get('documentFileId')).to.exist; }); }",
+                      "    else { pm.test.skip('documentFileId was left unchanged: no private file on record'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents",
+                    "me"
+                  ]
+                },
+                "description": "The five document types, each with `currentRecord` (in force) and `latestRecord` (a newer one). Saves the first private file id as `documentFileId`.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
+              },
+              "response": []
+            },
+            {
+              "name": "My document history",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// My document history",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.items is an array with paging meta', () => {",
+                      "    pm.expect(json.data.items).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.a('number');",
+                      "  });",
+                      "  { const v = json.data.items.flatMap((r) => r.files).find((f) => f.storage === 'PRIVATE')?.id;",
+                      "    if (v) { pm.test('Saved documentFileId to the environment', () => { pm.environment.set('documentFileId', v); pm.expect(pm.environment.get('documentFileId')).to.exist; }); }",
+                      "    else { pm.test.skip('documentFileId was left unchanged: no private file on this page'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents/me/history?page={{page}}&limit={{limit}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents",
+                    "me",
+                    "history"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "{{page}}"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "{{limit}}"
+                    },
+                    {
+                      "key": "type",
+                      "value": "{{documentType}}",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Every version, by type and then oldest first. Enable the `type` parameter to filter by one document type. `limit` is at most 100.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** DRIVER."
               },
               "response": []
             }
@@ -3837,7 +4843,7 @@
     },
     {
       "name": "05 - Fleet Manager Panel",
-      "description": "For **FLEET_MANAGER** accounts (sign in with `portal=operator`). A Fleet Manager acts for an Operator and can sign in only with an **ACTIVE** Operator membership (otherwise `403`). The seed creates `fleet.manager@deligo.test` with an ACTIVE membership and all association permissions.\n\nAssociation actions are in **09 - Part 6 Driver–Operator Association → Operator / Fleet Manager** and are limited to the permissions the owner granted. This folder holds permission-boundary checks that must return `403`. Run them while signed in as a Fleet Manager.",
+      "description": "For **FLEET_MANAGER** accounts (sign in with `portal=operator`). A Fleet Manager acts for an Operator and can sign in only with an **ACTIVE** Operator membership (otherwise `403`). **There is no seeded Fleet Manager and no API that creates one**: insert the user and an ACTIVE `OperatorMember` row into your local database (see `docs/shared-auth-and-errors.md`, *Local test accounts*).\n\nThe backend has **no Fleet-Manager-only business API yet**: a Fleet Manager uses the shared sign-in, session, notification, support and upload APIs. This folder holds only permission-boundary checks that must return `403`. Run them while signed in as a Fleet Manager.",
       "item": [
         {
           "name": "Permission boundaries",
@@ -4857,6 +5863,470 @@
                   ]
                 },
                 "description": "Approves or rejects the Driver's KYC (`driverProfileId`). A rejection needs a 10-500 character reason. The result `data` is `{ document, profile }`. A suspended or deactivated account gives `409 CONFLICT`.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `400 BAD_REQUEST`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Driver Registration review",
+          "description": "Sign in with `portal=admin`.\n\n**Order:** *List driver registrations* -> *Get one driver registration* -> review the files (*Driver Documents review*) -> *Complete a driver registration* -> decide KYC (*KYC and onboarding review > Decide a driver's KYC*). Completing and approving KYC are separate steps; approving KYC first locks the identity fields.",
+          "item": [
+            {
+              "name": "List driver registrations",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// List driver registrations",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.items is an array with paging meta', () => {",
+                      "    pm.expect(json.data.items).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.a('number');",
+                      "  });",
+                      "  { const v = json.data.items[0] && json.data.items[0].id;",
+                      "    if (v) { pm.test('Saved driverRegistrationId to the environment', () => { pm.environment.set('driverRegistrationId', v); pm.expect(pm.environment.get('driverRegistrationId')).to.exist; }); }",
+                      "    else { pm.test.skip('driverRegistrationId was left unchanged: the list is empty'); } }",
+                      "  { const v = json.data.items[0] && json.data.items[0].driverProfileId;",
+                      "    if (v) { pm.test('Saved driverProfileId to the environment', () => { pm.environment.set('driverProfileId', v); pm.expect(pm.environment.get('driverProfileId')).to.exist; }); }",
+                      "    else { pm.test.skip('driverProfileId was left unchanged: the list is empty'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-registrations?status=SUBMITTED&method=SELF&page={{page}}&limit={{limit}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-registrations"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "SUBMITTED"
+                    },
+                    {
+                      "key": "method",
+                      "value": "SELF"
+                    },
+                    {
+                      "key": "page",
+                      "value": "{{page}}"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "{{limit}}"
+                    }
+                  ]
+                },
+                "description": "`status`: `DRAFT`, `SUBMITTED`, `COMPLETED`, `CANCELLED`. `method`: `SELF`, `OPERATOR_INVITED`. `limit` is at most 100. `SUBMITTED` is ordered oldest first. Saves the first `driverRegistrationId` and `driverProfileId`.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Get one driver registration",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Get one driver registration",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.completion.ready is a boolean', () => {",
+                      "    pm.expect(json.data.completion.ready).to.be.a('boolean');",
+                      "  });",
+                      "  { const v = json.data.driverProfileId;",
+                      "    if (v) { pm.test('Saved driverProfileId to the environment', () => { pm.environment.set('driverProfileId', v); pm.expect(pm.environment.get('driverProfileId')).to.exist; }); }",
+                      "    else { pm.test.skip('driverProfileId was left unchanged: not in the response'); } }",
+                      "  { const v = json.data.userId;",
+                      "    if (v) { pm.test('Saved userId to the environment', () => { pm.environment.set('userId', v); pm.expect(pm.environment.get('userId')).to.exist; }); }",
+                      "    else { pm.test.skip('userId was left unchanged: not in the response'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-registrations/{{driverRegistrationId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-registrations",
+                    "{{driverRegistrationId}}"
+                  ]
+                },
+                "description": "Details, address, document states and `completion` (whether *Complete* will succeed, and why not). Saves `driverProfileId` and `userId`.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Complete a driver registration",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Complete a driver registration",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.outcome is APPLIED or UNCHANGED', () => {",
+                      "    pm.expect(json.data.outcome).to.be.oneOf(['APPLIED', 'UNCHANGED']);",
+                      "  });",
+                      "  pm.test('data.registration.status is COMPLETED', () => {",
+                      "    pm.expect(json.data.registration.status).to.eql('COMPLETED');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-registrations/{{driverRegistrationId}}/complete",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-registrations",
+                    "{{driverRegistrationId}}",
+                    "complete"
+                  ]
+                },
+                "description": "No body. Needs `SUBMITTED`, all details and all five documents verified. It changes the registration only, not KYC or the account.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `409 CONFLICT`, `422 REGISTRATION_INCOMPLETE` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Driver Documents review",
+          "description": "Private document versions, one at a time (sign in with `portal=admin`). Open a file with *08 - Shared Resources > Private document files*. Approving all five documents does not activate the account.",
+          "item": [
+            {
+              "name": "Private documents awaiting review",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Private documents awaiting review",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.items is an array with paging meta', () => {",
+                      "    pm.expect(json.data.items).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.a('number');",
+                      "  });",
+                      "  { const v = json.data.items[0] && json.data.items[0].id;",
+                      "    if (v) { pm.test('Saved documentRecordId to the environment', () => { pm.environment.set('documentRecordId', v); pm.expect(pm.environment.get('documentRecordId')).to.exist; }); }",
+                      "    else { pm.test.skip('documentRecordId was left unchanged: nothing is awaiting review'); } }",
+                      "  { const v = json.data.items[0] && json.data.items[0].driverProfileId;",
+                      "    if (v) { pm.test('Saved driverProfileId to the environment', () => { pm.environment.set('driverProfileId', v); pm.expect(pm.environment.get('driverProfileId')).to.exist; }); }",
+                      "    else { pm.test.skip('driverProfileId was left unchanged: nothing is awaiting review'); } }",
+                      "  { const v = json.data.items[0] && json.data.items[0].files[0] && json.data.items[0].files[0].id;",
+                      "    if (v) { pm.test('Saved documentFileId to the environment', () => { pm.environment.set('documentFileId', v); pm.expect(pm.environment.get('documentFileId')).to.exist; }); }",
+                      "    else { pm.test.skip('documentFileId was left unchanged: nothing is awaiting review'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents/records/pending?page={{page}}&limit={{limit}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents",
+                    "records",
+                    "pending"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "{{page}}"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "{{limit}}"
+                    }
+                  ]
+                },
+                "description": "Oldest first. Saves the first `documentRecordId`, `driverProfileId` and `documentFileId`.\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "One driver's document versions",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// One driver's document versions",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.items is an array', () => {",
+                      "    pm.expect(json.data.items).to.be.an('array');",
+                      "  });",
+                      "  { const v = json.data.items.flatMap((r) => r.files).find((f) => f.storage === 'PRIVATE')?.id;",
+                      "    if (v) { pm.test('Saved documentFileId to the environment', () => { pm.environment.set('documentFileId', v); pm.expect(pm.environment.get('documentFileId')).to.exist; }); }",
+                      "    else { pm.test.skip('documentFileId was left unchanged: no private file on this page'); } }",
+                      "  { const v = json.data.items.find((r) => r.reconciliationRequired)?.id;",
+                      "    if (v) { pm.test('Saved reconciliationRecordId to the environment', () => { pm.environment.set('reconciliationRecordId', v); pm.expect(pm.environment.get('reconciliationRecordId')).to.exist; }); }",
+                      "    else { pm.test.skip('reconciliationRecordId was left unchanged: no flagged record on this page'); } }",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents/drivers/{{driverProfileId}}?page={{page}}&limit={{limit}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents",
+                    "drivers",
+                    "{{driverProfileId}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "{{page}}"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "{{limit}}"
+                    },
+                    {
+                      "key": "type",
+                      "value": "{{documentType}}",
+                      "disabled": true
+                    },
+                    {
+                      "key": "reconciliationRequired",
+                      "value": "true",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Every version of one Driver, with `reconciliationRequired` and `reconciliationReason`. Enable `type` or `reconciliationRequired` to filter. Saves `documentFileId`, and `reconciliationRecordId` if a record is flagged.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Review one private document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Review one private document",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.outcome is APPLIED or UNCHANGED', () => {",
+                      "    pm.expect(json.data.outcome).to.be.oneOf(['APPLIED', 'UNCHANGED']);",
+                      "  });",
+                      "  pm.test('data.record.status follows the decision', () => {",
+                      "    const sent = JSON.parse(pm.request.body.raw).decision;",
+                      "    pm.expect(json.data.record.status).to.eql(sent === 'APPROVED' ? 'VERIFIED' : 'REJECTED');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"APPROVED\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents/records/{{documentRecordId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents",
+                    "records",
+                    "{{documentRecordId}}",
+                    "review"
+                  ]
+                },
+                "description": "The sample body **approves**. To reject: `{ \"decision\": \"REJECTED\", \"rejectionReason\": \"The photo is blurry.\" }` (5-500 characters). Private documents only: older ones are reviewed through the KYC routes. The Driver is notified.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND`, `409 CONFLICT`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Reconcile a flagged document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Reconcile a flagged document",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.outcome is APPLIED or UNCHANGED', () => {",
+                      "    pm.expect(json.data.outcome).to.be.oneOf(['APPLIED', 'UNCHANGED']);",
+                      "  });",
+                      "  pm.test('data.legacyRowUpdated is a boolean', () => {",
+                      "    pm.expect(json.data.legacyRowUpdated).to.be.a('boolean');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reconciliationNote\": \"Checked the file: both sides are on the one scan.\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents/records/{{reconciliationRecordId}}/reconcile",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents",
+                    "records",
+                    "{{reconciliationRecordId}}",
+                    "reconcile"
+                  ]
+                },
+                "description": "Clears the flag on an older (backfilled) document after you have checked the file. Run *One driver's document versions* first: it saves `reconciliationRecordId`. Every field is optional but send at least `{}`: `reconciliationNote`, `documentNumber`, `issuedAt`, `expiresAt`. A corrected `expiresAt` can change what eligibility uses.\n\n**Expected success:** `200`\n**Possible failures:** `400 BAD_REQUEST`, `404 NOT_FOUND`, `409 CONFLICT`, `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN."
               },
               "response": []
             }
@@ -7484,12 +8954,67 @@
               "response": []
             }
           ]
+        },
+        {
+          "name": "Private document files",
+          "item": [
+            {
+              "name": "Get a download link for a private document file",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Get a download link for a private document file",
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code)) {",
+                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
+                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('data.url and data.expiresAt are strings', () => {",
+                      "    pm.expect(json.data.url).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.expiresAt).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/driver-documents/files/{{documentFileId}}/download-url",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "driver-documents",
+                    "files",
+                    "{{documentFileId}}",
+                    "download-url"
+                  ]
+                },
+                "description": "A short-lived link (120 seconds by default) to one file; open `data.url` in a browser. Anyone holding the link can open the file, so do not save or share it. `documentFileId` is `files[].id`, not a storage key. The link is deliberately not saved to the environment.\n\n**Expected success:** `200`\n**Possible failures:** `404 NOT_FOUND` (missing, or not yours), `409 LEGACY_FILE`, `422 VALIDATION_ERROR`, `429 RATE_LIMIT_EXCEEDED`, `503 PRIVATE_STORAGE_UNAVAILABLE` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** the owning DRIVER, ADMIN, SUPER_ADMIN."
+              },
+              "response": []
+            }
+          ]
         }
       ]
     },
     {
-      "name": "09 - Part 6 Driver–Operator Association",
-      "description": "Driver–Operator association workflows. Sign in as the role named in each subfolder (see 01 - Shared Authentication) before running its requests. Requests mutate state; read the description and the expected statuses first. The seed creates `operator.approved@deligo.test`, `fleet.manager@deligo.test` (all association permissions) and two Drivers. Set `driverProfileId` from *List Drivers*, `associationId` from a create/list request, and upload a contract to the `association-contracts` folder before *Invite a Driver*. Full guide: `Documents/Part-6/`.",
+      "name": "09 - Part 6 DriverΓÇôOperator Association",
+      "description": "DriverΓÇôOperator association workflows. Sign in as the role named in each subfolder (see 01 - Shared Authentication) before running its requests. Requests mutate state; read the description and the expected statuses first. The seed creates `operator.approved@deligo.test`, `fleet.manager@deligo.test` (all association permissions) and two Drivers. Set `driverProfileId` from *List Drivers*, `associationId` from a create/list request, and upload a contract to the `association-contracts` folder before *Invite a Driver*. Full guide: `Documents/Part-6/`.\n\nRun the matching login in **01a - Role Logins (Part 6 & 7)** first: Driver requests use the Driver login, Operator/Fleet Manager requests use the Operator or Fleet Manager login, and Admin requests use the ADMIN or SUPER_ADMIN login. The login sets `accessToken`, which every request in this folder sends.",
       "item": [
         {
           "name": "Driver",
@@ -8385,7 +9910,7 @@
                   "mode": "raw",
                   "raw": "{}"
                 },
-                "description": "Operator-initiated with Driver consent → `ACTIVE`. Driver-initiated without consent → `PENDING_ACCEPTANCE`; the Driver then accepts. Activation re-validates the Operator approval, IMT licence number and future expiry, and the signed contract.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_REVIEW`."
+                "description": "Operator-initiated with Driver consent ΓåÆ `ACTIVE`. Driver-initiated without consent ΓåÆ `PENDING_ACCEPTANCE`; the Driver then accepts. Activation re-validates the Operator approval, IMT licence number and future expiry, and the signed contract.\n\n**Who:** TVDE_OPERATOR or FLEET_MANAGER with `ASSOCIATION_REVIEW`."
               },
               "response": []
             },
@@ -9114,6 +10639,2005 @@
                   "raw": "{\n  \"reason\": \"Compliance decision\"\n}"
                 },
                 "description": "Compliance termination of a live association (`ACTIVE`, `SUSPENDED` or `TERMINATION_REQUESTED`). Reason is required.\n\n**Who:** ADMIN or SUPER_ADMIN."
+              },
+              "response": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10 - Part 7 Vehicle Management",
+      "description": "Vehicle CRUD, document versioning/review, approval lifecycle, suspension/deactivation, expiry and driver read-only views. Uses `ownerToken`, `fmToken`, `fmLimitedToken`, `adminToken` and `driverToken`, all saved by **01a - Role Logins (Part 6 & 7)**. Create the vehicle first; the folder saves `vehicleId` and document ids for later requests.",
+      "item": [
+        {
+          "name": "01 - Vehicles and Documents",
+          "description": "Creates a DRAFT vehicle, uploads documents and submits it for review.",
+          "item": [
+            {
+              "name": "Create vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 201\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(201);",
+                      "});",
+                      "if (json && json.data) {",
+                      "  pm.environment.set(\"vehicleId\", json.data.id);",
+                      "  pm.test(\"Vehicle is DRAFT\", () => pm.expect(json.data.status).to.eql(\"DRAFT\"));",
+                      "  pm.test(\"Aliases are present\", () => {",
+                      "    pm.expect(json.data.make).to.eql(\"Toyota\");",
+                      "    pm.expect(json.data.registrationPlate).to.eql(pm.environment.get(\"vehiclePlate\"));",
+                      "    pm.expect(json.data.passengerCapacity).to.eql(4);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"vehicleClass\": \"ECONOMY\",\n  \"vehicleType\": \"Sedan\",\n  \"brand\": \"Toyota\",\n  \"model\": \"Corolla\",\n  \"year\": 2022,\n  \"color\": \"White\",\n  \"licensePlate\": \"{{vehiclePlate}}\",\n  \"capacity\": 4,\n  \"vin\": \"{{vehicleVin}}\",\n  \"registrationNumber\": \"REG-PM-{{$timestamp}}\",\n  \"registrationAuthority\": \"IMT\",\n  \"registrationDate\": \"{{vehicleIssuedAt}}\",\n  \"registrationExpiryDate\": \"{{vehicleExpiryDate}}\",\n  \"insuranceProvider\": \"Part 7 Seguros\",\n  \"insurancePolicyNumber\": \"POL-PM-{{$timestamp}}\",\n  \"insuranceStartDate\": \"{{vehicleIssuedAt}}\",\n  \"insuranceExpiryDate\": \"{{vehicleExpiryDate}}\",\n  \"inspectionType\": \"PERIODIC\",\n  \"inspectionDate\": \"{{vehicleIssuedAt}}\",\n  \"inspectionExpiryDate\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "Creates a DRAFT vehicle and captures `vehicleId`.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "List my Operator vehicles",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle list is an array\", () => pm.expect(json.data).to.be.an(\"array\"));",
+                      "pm.test(\"Pagination meta exists\", () => pm.expect(json.meta.total).to.be.at.least(1));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles?search={{vehiclePlate}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles?search={{vehiclePlate}}"
+                  ]
+                },
+                "description": "Lists the Operator vehicles with pagination meta.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Get vehicle detail",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"History exists\", () => pm.expect(json.data.history).to.be.an(\"array\"));",
+                      "pm.test(\"Status is DRAFT\", () => pm.expect(json.data.status).to.eql(\"DRAFT\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}"
+                  ]
+                },
+                "description": "Returns the vehicle with documents, current documents and history.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Update vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Colour updated\", () => pm.expect(json.data.color).to.eql(\"Black\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"color\": \"Black\"\n}"
+                },
+                "description": "Updates the vehicle colour and keeps DRAFT.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Limited Fleet Manager cannot create a vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 403\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"vehicleClass\": \"ECONOMY\",\n  \"vehicleType\": \"Sedan\",\n  \"brand\": \"Toyota\",\n  \"model\": \"Corolla\",\n  \"year\": 2022,\n  \"color\": \"White\",\n  \"licensePlate\": \"{{vehiclePlate}}\",\n  \"capacity\": 4,\n  \"registrationNumber\": \"REG-PM-{{$timestamp}}\",\n  \"registrationAuthority\": \"IMT\",\n  \"registrationDate\": \"{{vehicleIssuedAt}}\",\n  \"registrationExpiryDate\": \"{{vehicleExpiryDate}}\",\n  \"insuranceProvider\": \"Part 7 Seguros\",\n  \"insurancePolicyNumber\": \"POL-PM-{{$timestamp}}\",\n  \"insuranceStartDate\": \"{{vehicleIssuedAt}}\",\n  \"insuranceExpiryDate\": \"{{vehicleExpiryDate}}\",\n  \"inspectionType\": \"PERIODIC\",\n  \"inspectionDate\": \"{{vehicleIssuedAt}}\",\n  \"inspectionExpiryDate\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "A Fleet Manager with only `VEHICLE_VIEW` is refused.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{fmLimitedToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Submit without documents is refused",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 400\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(400);",
+                      "});",
+                      "pm.test(\"Documents are not ready\", () => pm.expect(json.code).to.eql(\"VEHICLE_DOCUMENTS_NOT_READY\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/submit",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "submit"
+                  ]
+                },
+                "description": "Submission is refused until the mandatory documents exist.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Add registration document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 201\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(201);",
+                      "});",
+                      "if (json && json.data && json.data.currentDocuments) {",
+                      "  const doc = json.data.currentDocuments.find((row) => row.category === \"VEHICLE_REGISTRATION_CERTIFICATE\");",
+                      "  pm.test(\"Current document returned\", () => pm.expect(doc).to.be.an(\"object\"));",
+                      "  if (doc) pm.environment.set(\"registrationDocId\", doc.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"category\": \"VEHICLE_REGISTRATION_CERTIFICATE\",\n  \"documentNumber\": \"REG-DOC\",\n  \"fileUrl\": \"{{vehicleRegistrationUrl}}\",\n  \"issuedAt\": \"{{vehicleIssuedAt}}\",\n  \"expiresAt\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "Adds version 1 of the registration certificate.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Add insurance document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 201\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(201);",
+                      "});",
+                      "if (json && json.data && json.data.currentDocuments) {",
+                      "  const doc = json.data.currentDocuments.find((row) => row.category === \"INSURANCE_CERTIFICATE\");",
+                      "  pm.test(\"Current document returned\", () => pm.expect(doc).to.be.an(\"object\"));",
+                      "  if (doc) pm.environment.set(\"insuranceDocId\", doc.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"category\": \"INSURANCE_CERTIFICATE\",\n  \"documentNumber\": \"POL-DOC\",\n  \"fileUrl\": \"{{vehicleInsuranceUrl}}\",\n  \"issuedAt\": \"{{vehicleIssuedAt}}\",\n  \"expiresAt\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "Adds version 1 of the insurance certificate.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Add inspection document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 201\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(201);",
+                      "});",
+                      "if (json && json.data && json.data.currentDocuments) {",
+                      "  const doc = json.data.currentDocuments.find((row) => row.category === \"PERIODIC_INSPECTION_CERTIFICATE\");",
+                      "  pm.test(\"Current document returned\", () => pm.expect(doc).to.be.an(\"object\"));",
+                      "  if (doc) pm.environment.set(\"inspectionDocId\", doc.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"category\": \"PERIODIC_INSPECTION_CERTIFICATE\",\n  \"documentNumber\": \"INSP-DOC\",\n  \"fileUrl\": \"{{vehicleInspectionUrl}}\",\n  \"issuedAt\": \"{{vehicleIssuedAt}}\",\n  \"expiresAt\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "Adds version 1 of the inspection certificate.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "OTHER document needs a label",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 422\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(422);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"category\": \"OTHER\",\n  \"fileUrl\": \"{{vehicleRegistrationUrl}}\",\n  \"expiresAt\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "A document in the OTHER category requires `label`.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Submit vehicle for review",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is PENDING_REVIEW\", () => pm.expect(json.data.status).to.eql(\"PENDING_REVIEW\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/submit",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "submit"
+                  ]
+                },
+                "description": "Moves the vehicle to PENDING_REVIEW.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Get vehicle documents",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Documents array\", () => pm.expect(json.data.documents).to.be.an(\"array\"));",
+                      "pm.test(\"Current documents array\", () => pm.expect(json.data.currentDocuments).to.be.an(\"array\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents"
+                  ]
+                },
+                "description": "Lists all document versions and current documents.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "02 - Review and Approval",
+          "description": "Admin document verification, replacement and vehicle approval.",
+          "item": [
+            {
+              "name": "Admin lists pending vehicles",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Pending vehicle is listed\", () => pm.expect(json.data.length).to.be.at.least(1));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles?status=PENDING_REVIEW&search={{vehiclePlate}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles?status=PENDING_REVIEW&search={{vehiclePlate}}"
+                  ]
+                },
+                "description": "Admin queue for the submitted vehicle.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Admin gets vehicle detail",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Current documents exist\", () => pm.expect(json.data.currentDocuments.length).to.be.at.least(3));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}"
+                  ]
+                },
+                "description": "Admin detail includes documents and current documents.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Start document review",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Document is UNDER_REVIEW\", () => pm.expect(json.data.document.status).to.eql(\"UNDER_REVIEW\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/documents/{{registrationDocId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents",
+                    "{{registrationDocId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"UNDER_REVIEW\"\n}"
+                },
+                "description": "Moves the registration document to UNDER_REVIEW.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Reject document without reason is refused",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 422\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(422);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/documents/{{insuranceDocId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents",
+                    "{{insuranceDocId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"REJECTED\"\n}"
+                },
+                "description": "A rejected document needs a reason.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Reject document with reason",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Document is REJECTED\", () => pm.expect(json.data.document.status).to.eql(\"REJECTED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/documents/{{insuranceDocId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents",
+                    "{{insuranceDocId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"REJECTED\",\n  \"reason\": \"{{documentRejectionReason}}\"\n}"
+                },
+                "description": "Rejects the insurance document with a mandatory reason.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Replace insurance document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 201\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(201);",
+                      "});",
+                      "pm.test(\"Vehicle returns to PENDING_REVIEW\", () => pm.expect(json.data.status).to.eql(\"PENDING_REVIEW\"));",
+                      "const v2 = json.data.currentDocuments.find((row) => row.category === \"INSURANCE_CERTIFICATE\");",
+                      "pm.test(\"New insurance version is 2\", () => pm.expect(v2.version).to.eql(2));",
+                      "pm.environment.set(\"insuranceDocV2Id\", v2.id);",
+                      "const versions = json.data.documents.filter((row) => row.category === \"INSURANCE_CERTIFICATE\");",
+                      "pm.test(\"Old insurance version is SUPERSEDED\", () => pm.expect(versions.find((row) => row.version === 1).status).to.eql(\"SUPERSEDED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"category\": \"INSURANCE_CERTIFICATE\",\n  \"documentNumber\": \"POL-DOC-V2\",\n  \"fileUrl\": \"{{vehicleInsuranceV2Url}}\",\n  \"issuedAt\": \"{{vehicleIssuedAt}}\",\n  \"expiresAt\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "Creates version 2 and returns the vehicle to PENDING_REVIEW.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Approval before verification is refused",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 400\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(400);",
+                      "});",
+                      "pm.test(\"Vehicle is not compliant\", () => pm.expect(json.code).to.eql(\"VEHICLE_NOT_COMPLIANT\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"APPROVED\"\n}"
+                },
+                "description": "Every mandatory document must be verified before approval.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Verify registration document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Document is VERIFIED\", () => pm.expect(json.data.document.status).to.eql(\"VERIFIED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/documents/{{registrationDocId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents",
+                    "{{registrationDocId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"VERIFIED\"\n}"
+                },
+                "description": "Verifies the current registration document.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Verify replacement insurance document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Document is VERIFIED\", () => pm.expect(json.data.document.status).to.eql(\"VERIFIED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/documents/{{insuranceDocV2Id}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents",
+                    "{{insuranceDocV2Id}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"VERIFIED\"\n}"
+                },
+                "description": "Verifies the replacement insurance document.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Verify inspection document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Document is VERIFIED\", () => pm.expect(json.data.document.status).to.eql(\"VERIFIED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/documents/{{inspectionDocId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents",
+                    "{{inspectionDocId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"VERIFIED\"\n}"
+                },
+                "description": "Verifies the inspection document.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Approve vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is APPROVED\", () => pm.expect(json.data.status).to.eql(\"APPROVED\"));",
+                      "pm.test(\"Approval history exists\", () => pm.expect(json.data.history.some((row) => row.action === \"APPROVED\")).to.eql(true));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"APPROVED\"\n}"
+                },
+                "description": "Approves the compliant vehicle.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "03 - Lifecycle",
+          "description": "Suspension, reinstatement, deactivation, reactivation, rejection and resubmission.",
+          "item": [
+            {
+              "name": "Fleet Manager suspends vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is SUSPENDED\", () => pm.expect(json.data.status).to.eql(\"SUSPENDED\"));",
+                      "pm.test(\"Previous status is APPROVED\", () => pm.expect(json.data.previousStatus).to.eql(\"APPROVED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/suspend",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "suspend"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Fleet compliance review\"\n}"
+                },
+                "description": "Suspends an approved vehicle.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{fmToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Admin reinstates vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is APPROVED\", () => pm.expect(json.data.status).to.eql(\"APPROVED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/reinstate",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "reinstate"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "description": "Reinstates a suspended vehicle after compliance checks.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Admin deactivates vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is DEACTIVATED\", () => pm.expect(json.data.status).to.eql(\"DEACTIVATED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/deactivate",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "deactivate"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Temporary fleet retirement\"\n}"
+                },
+                "description": "Deactivates the vehicle.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Admin reactivates vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is PENDING_REVIEW\", () => pm.expect(json.data.status).to.eql(\"PENDING_REVIEW\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/reactivate",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "reactivate"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "description": "Reactivation always returns the vehicle to PENDING_REVIEW.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Reject vehicle without reason is refused",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 422\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(422);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"REJECTED\"\n}"
+                },
+                "description": "Vehicle rejection requires a reason.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Reject vehicle with reason",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is REJECTED\", () => pm.expect(json.data.status).to.eql(\"REJECTED\"));",
+                      "pm.test(\"Rejection reason is stored\", () => pm.expect(json.data.rejectionReason).to.eql(pm.environment.get(\"vehicleRejectionReason\")));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"REJECTED\",\n  \"reason\": \"{{vehicleRejectionReason}}\"\n}"
+                },
+                "description": "Rejects the vehicle with a mandatory reason.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Operator edits rejected vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Colour updated\", () => pm.expect(json.data.color).to.eql(\"Green\"));",
+                      "pm.test(\"Status is still REJECTED\", () => pm.expect(json.data.status).to.eql(\"REJECTED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"color\": \"Green\"\n}"
+                },
+                "description": "Editing a rejected vehicle keeps it editable.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Operator resubmits vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is PENDING_REVIEW\", () => pm.expect(json.data.status).to.eql(\"PENDING_REVIEW\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/submit",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "submit"
+                  ]
+                },
+                "description": "Resubmits the corrected vehicle.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Admin approves resubmitted vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Vehicle is APPROVED\", () => pm.expect(json.data.status).to.eql(\"APPROVED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"APPROVED\"\n}"
+                },
+                "description": "Approves the resubmitted vehicle.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "04 - Driver Read-only and History",
+          "description": "Confirms the Driver cannot mutate vehicles and final history is complete.",
+          "item": [
+            {
+              "name": "Driver reads own vehicle",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Read-only vehicle has aliases\", () => pm.expect(json.data.registrationPlate).to.be.a(\"string\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "me"
+                  ]
+                },
+                "description": "The Driver can read the vehicle of their ACTIVE assignment.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Driver vehicle creation is removed",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 404\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(404);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"vehicleClass\": \"ECONOMY\",\n  \"vehicleType\": \"Sedan\",\n  \"brand\": \"Toyota\",\n  \"model\": \"Corolla\",\n  \"year\": 2022,\n  \"color\": \"White\",\n  \"licensePlate\": \"{{vehiclePlate}}\",\n  \"capacity\": 4,\n  \"vin\": \"{{vehicleVin}}\",\n  \"registrationNumber\": \"REG-PM-{{$timestamp}}\",\n  \"registrationAuthority\": \"IMT\",\n  \"registrationDate\": \"{{vehicleIssuedAt}}\",\n  \"registrationExpiryDate\": \"{{vehicleExpiryDate}}\",\n  \"insuranceProvider\": \"Part 7 Seguros\",\n  \"insurancePolicyNumber\": \"POL-PM-{{$timestamp}}\",\n  \"insuranceStartDate\": \"{{vehicleIssuedAt}}\",\n  \"insuranceExpiryDate\": \"{{vehicleExpiryDate}}\",\n  \"inspectionType\": \"PERIODIC\",\n  \"inspectionDate\": \"{{vehicleIssuedAt}}\",\n  \"inspectionExpiryDate\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "The old Driver mutation route is gone.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Admin final detail and history",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "const actions = new Set(json.data.history.map((row) => row.action));",
+                      "pm.test(\"Lifecycle actions are present\", () => {",
+                      "  pm.expect(actions.has(\"APPROVED\")).to.eql(true);",
+                      "  pm.expect(actions.has(\"REJECTED\")).to.eql(true);",
+                      "  pm.expect(actions.has(\"RESUBMITTED\")).to.eql(true);",
+                      "  pm.expect(actions.has(\"SUSPENDED\")).to.eql(true);",
+                      "  pm.expect(actions.has(\"REINSTATED\")).to.eql(true);",
+                      "  pm.expect(actions.has(\"DEACTIVATED\")).to.eql(true);",
+                      "  pm.expect(actions.has(\"REACTIVATED\")).to.eql(true);",
+                      "  pm.expect(actions.has(\"DOCUMENT_REPLACED\")).to.eql(true);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}"
+                  ]
+                },
+                "description": "Final detail contains the complete append-only history.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
               },
               "response": []
             }

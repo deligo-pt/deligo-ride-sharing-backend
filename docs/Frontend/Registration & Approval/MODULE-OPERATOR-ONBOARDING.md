@@ -17,6 +17,12 @@ Related Documentation: Driver and KYC, File Upload, Fleet Management, Vehicle Ma
 
 Operator Onboarding is how a TVDE Operator (a licensed company) sets up its profile and applies for approval: business details, address, bank details, documents, and a signed submission. An Admin then reviews the application.
 
+> **Integration note (2026-12 dev merge):** the business-details step saves the IMT licence
+> **number** only. The IMT dates are recorded with `PATCH /operator/licence` (see *Licence dates*),
+> which stays available during onboarding and after approval. Older samples below that include
+> `licenceIssuedAt` / `licenceExpiresAt` in a business-details body are harmless but those fields are
+> ignored.
+
 ## Panels That Use This Module
 
 | Panel | What it can do |
@@ -67,7 +73,7 @@ Every onboarding response is built from the `TvdeOperator` row (and, in steps 1 
 | `id`, `userId` | uuid | The Operator record and its owner account. |
 | `tradingName`, `legalCompanyName`, `companyRegistrationNum` | string or null | Business names and registration number. |
 | `nif`, `imtLicenceNumber` | string or null | Tax number and IMT licence number (each unique among Operators). |
-| `licenceIssuedAt`, `licenceExpiresAt` | ISO date or null | IMT licence validity. Captured in step 2; `licenceExpiresAt` is required before submission and can be renewed through *Licence dates (renewal)* after approval. |
+| `licenceIssuedAt`, `licenceExpiresAt` | ISO date or null | IMT licence validity. Recorded through `PATCH /operator/licence` (not the business step); `licenceExpiresAt` is required before submission and can be renewed through *Licence dates (renewal)* after approval. |
 | `contactEmail`, `contactPhone`, `photoUrl` | string or null | Contact data (step 2) and the photo (step 5). |
 | `latitude`, `longitude` | number or null | Location (step 3). |
 | `street`, `city`, `district`, `state`, `postalCode`, `country` | string or null | Address (step 3). |
@@ -233,16 +239,20 @@ Saves the trading name, IMT licence number and NIF (the IMT licence number and t
   "legalCompanyName": "Lisboa Rides, Lda.",
   "imtLicenceNumber": "IMT-12345",
   "nif": "123456789",
-  "licenceIssuedAt": "2025-01-01T00:00:00Z",
-  "licenceExpiresAt": "2027-12-31T00:00:00Z",
   "contactEmail": "contact@lisboarides.example",
   "contactPhone": "+351211234567"
 }
 ```
 
+> **Integration note (dev + Part 6):** this route does **not** accept `licenceIssuedAt` /
+> `licenceExpiresAt`; they are ignored even if sent. The IMT **number** is saved here, then the dates
+> are recorded with `PATCH /operator/licence` (available during onboarding and after approval). A
+> future `licenceExpiresAt` must exist before step 6 can succeed.
+
 - Required: `tradingName`, `imtLicenceNumber`, `nif`.
-- Optional at save: `legalCompanyName`, `contactEmail` (e-mail or empty string), `contactPhone`, `licenceIssuedAt`, `licenceExpiresAt`.
-- `licenceExpiresAt` **must be supplied before step 6 can succeed** and must be in the future.
+- Optional at save: `legalCompanyName`, `contactEmail` (e-mail or empty string), `contactPhone`.
+- Record/renew the IMT dates with `PATCH /operator/licence`; the expiry must be future before step 6
+  can succeed.
 
 **Request fields**
 
@@ -254,8 +264,9 @@ Saves the trading name, IMT licence number and NIF (the IMT licence number and t
 | `nif` | string | Yes | Trimmed, at least 1 character. Unique among Operators. The backend does not check the NIF format or check digit. |
 | `contactEmail` | string | No | A valid e-mail address, or an empty string. |
 | `contactPhone` | string | No | Trimmed. Not checked as a phone number. |
-| `licenceIssuedAt` | ISO date | No | Must not be in the future. If omitted, the stored value is unchanged. |
-| `licenceExpiresAt` | ISO date | Before submit | Must be in the future and after `licenceIssuedAt`. If omitted, the stored value is unchanged. |
+
+The IMT dates are **not** fields of this route. Send them to `PATCH /operator/licence` (see the
+licence section below); a future `licenceExpiresAt` is still required before submission.
 
 **Success response** - `200`
 

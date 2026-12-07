@@ -148,6 +148,19 @@ const SUPER_ADMIN: SeedAccount = {
   status: UserStatus.ACTIVE,
 };
 
+/// A regular ADMIN (not SUPER_ADMIN), used to exercise the ADMIN/SUPER_ADMIN boundary locally.
+/// Production ADMINs are created through the invitation flow; this one exists only in the dev seed.
+const ADMIN: SeedAccount = {
+  email: 'admin@deligo.test',
+  password: 'Admin@123',
+  phone: '+15550009007',
+  referralCode: 'DEV-ADMIN',
+  firstName: 'Dev',
+  lastName: 'Admin',
+  role: UserRole.ADMIN,
+  status: UserStatus.ACTIVE,
+};
+
 const PENDING_DRIVER: SeedAccount = {
   email: 'driver.pending@deligo.test',
   password: 'Driver@123',
@@ -214,12 +227,46 @@ const FLEET_MANAGER_PERMISSIONS: FleetManagerPermission[] = [
   'VEHICLE_DEACTIVATE',
 ];
 
+/// A Fleet Manager with read-only permissions. Used by the Part 7 collection to prove that a
+/// Fleet Manager without VEHICLE_CREATE is refused, and by the Part 6 boundary checks.
+const FLEET_MANAGER_LIMITED: SeedAccount = {
+  email: 'fleet.limited@deligo.test',
+  password: 'Fleet@123',
+  phone: '+15550009008',
+  referralCode: 'DEV-FLTLTD',
+  firstName: 'Limited',
+  lastName: 'Manager',
+  role: UserRole.FLEET_MANAGER,
+  status: UserStatus.ACTIVE,
+  isPhoneVerified: true,
+};
+
+const FLEET_MANAGER_LIMITED_PERMISSIONS: FleetManagerPermission[] = [
+  'DRIVER_VIEW',
+  'VEHICLE_VIEW',
+];
+
 const READY_DRIVER: SeedAccount = {
   email: 'driver.ready@deligo.test',
   password: 'Driver@123',
   phone: '+351910000001',
   referralCode: 'DEV-DRVRDY',
   firstName: 'Ready',
+  lastName: 'Driver',
+  role: UserRole.DRIVER,
+  status: UserStatus.ACTIVE,
+  isPhoneVerified: true,
+};
+
+/// An approved, eligible Driver with NO association, vehicle assignment or ride. Use this account
+/// to run the Part 6 invitation -> acceptance -> activation workflow by hand; driver.ready already
+/// has a live association with the approved dev Operator.
+const FREE_DRIVER: SeedAccount = {
+  email: 'driver.free@deligo.test',
+  password: 'Driver@123',
+  phone: '+15550009009',
+  referralCode: 'DEV-DRVFREE',
+  firstName: 'Free',
   lastName: 'Driver',
   role: UserRole.DRIVER,
   status: UserStatus.ACTIVE,
@@ -409,6 +456,14 @@ const seedAccounts = async (): Promise<void> => {
     });
   });
 
+  await seedAccount(ADMIN, async (tx, user) => {
+    await tx.adminProfile.upsert({
+      where: { userId: user.id },
+      update: {},
+      create: { userId: user.id, accessLabel: 'SUPPORT', assignedRegion: 'Lisbon' },
+    });
+  });
+
   await seedAccount(PENDING_DRIVER, async (tx, user) => {
     const profile = await tx.driverProfile.upsert({
       where: { userId: user.id },
@@ -540,6 +595,41 @@ const seedAccounts = async (): Promise<void> => {
         invitedById: operator.userId,
         activatedAt: new Date(),
         permissions: FLEET_MANAGER_PERMISSIONS,
+      },
+    });
+  });
+
+  await seedAccount(FLEET_MANAGER_LIMITED, async (tx, user) => {
+    const operator = await tx.tvdeOperator.findFirst({
+      where: { user: { email: APPROVED_OPERATOR.email } },
+      select: { id: true, userId: true },
+    });
+    if (!operator) throw new SeedConflict('the approved dev Operator was not seeded.');
+
+    const existing = await tx.operatorMember.findFirst({
+      where: { userId: user.id, status: { not: 'REMOVED' } },
+      select: { id: true, tvdeOperatorId: true },
+    });
+
+    if (existing) {
+      if (existing.tvdeOperatorId !== operator.id) {
+        throw new SeedConflict('the limited dev Fleet Manager already belongs to another Operator.');
+      }
+      await tx.operatorMember.update({
+        where: { id: existing.id },
+        data: { status: 'ACTIVE', activatedAt: new Date(), permissions: FLEET_MANAGER_LIMITED_PERMISSIONS },
+      });
+      return;
+    }
+
+    await tx.operatorMember.create({
+      data: {
+        userId: user.id,
+        tvdeOperatorId: operator.id,
+        status: 'ACTIVE',
+        invitedById: operator.userId,
+        activatedAt: new Date(),
+        permissions: FLEET_MANAGER_LIMITED_PERMISSIONS,
       },
     });
   });
@@ -723,6 +813,33 @@ const seedAccounts = async (): Promise<void> => {
     await ensureWallet(tx, user.id, 0);
   });
 
+  await seedAccount(FREE_DRIVER, async (tx, user) => {
+    const profile = await tx.driverProfile.upsert({
+      where: { userId: user.id },
+      update: {},
+      create: {
+        userId: user.id,
+        kycStatus: KycStatus.APPROVED,
+        licenseNumber: 'DL-DEV-100002',
+        licenseExpiresAt: DOCUMENT_EXPIRY,
+        isAvailable: false,
+      },
+    });
+    await tx.driverDocument.upsert({
+      where: { driverProfileId: profile.id },
+      update: {},
+      create: {
+        driverProfileId: profile.id,
+        verificationStatus: DocumentStatus.APPROVED,
+        reviewedAt: new Date(),
+        ...KYC_DOCUMENT_FIELDS,
+      },
+    });
+    // Deliberately no association and no vehicle assignment: the Part 6 manual workflow starts
+    // with an Operator invitation to this Driver.
+    await ensureWallet(tx, user.id, 0);
+  });
+
   await seedAccount(TEST_CUSTOMER, async (tx, user) => {
     await tx.customerProfile.upsert({
       where: { userId: user.id },
@@ -744,11 +861,14 @@ const printSummary = (): void => {
   console.log('═════════════════════════════════════════════════════════════════');
   for (const account of [
     SUPER_ADMIN,
+    ADMIN,
     READY_DRIVER,
+    FREE_DRIVER,
     PENDING_DRIVER,
     APPROVED_OPERATOR,
     PENDING_OPERATOR,
     FLEET_MANAGER,
+    FLEET_MANAGER_LIMITED,
     TEST_CUSTOMER,
   ]) {
     console.log(`  ${account.email.padEnd(28)} ${account.password.padEnd(16)} ${account.role}`);

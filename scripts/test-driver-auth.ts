@@ -1,121 +1,160 @@
+// Local-only guard first: a throwaway local database, a local Redis (DB 14), and no real e-mail,
+// SMS, storage or push. Run it with `npm run test:driver` against a throwaway database only.
+import './helpers/isolated-redis-db';
+import { network } from './helpers/local-only-env';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import bcrypt from 'bcrypt';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 import { ForbiddenError } from '../src/utils/errors';
-import crypto from 'crypto';
 import { AuthService } from '../src/modules/auth/auth.service';
 
-async function runDriverAuthTests() {
+/**
+ * Driver sign-up and sign-in against the current flow:
+ *   signup (email + password) -> OTP session `auth:session:<authSessionId>` -> verify-otp (needs the
+ *   same email) -> User PENDING_VERIFICATION, DriverProfile NOT_SUBMITTED, a session is issued.
+ * ACTIVE is reached only through KYC approval, never by signing up (see test-kyc-transitions).
+ *
+ * The address is on `@deligo.test`, the development test domain: nothing is sent to it.
+ */
+
+const KNOWN_OTP = '482913';
+const sha256 = (value: string): string => crypto.createHash('sha256').update(value).digest('hex');
+const sessionKey = (authSessionId: string): string => `auth:session:${authSessionId}`;
+
+async function runDriverAuthTests(): Promise<void> {
   console.log('🚀 Starting Driver Auth Integration Tests...\n');
   const testId = crypto.randomBytes(4).toString('hex');
-  const clientInfo = {
-    userAgent: 'DriverAuthTestRunner/1.0',
-    ipAddress: '127.0.0.1',
-  };
+  const clientInfo = { userAgent: 'DriverAuthTestRunner/1.0', ipAddress: '127.0.0.1' };
 
   const createdUserIds: string[] = [];
+  const redisKeys: string[] = [];
 
   try {
-    console.log('--- Test 1: Driver Signup Flow (Role Isolation) ---');
-    const driverEmail = `driver_test_${testId}@deligo.com`;
+    console.log('--- Test 1: Driver signup lifecycle ---');
+    const driverEmail = `driver_test_${testId}@deligo.test`;
     const driverPassword = 'DriverPassword123!';
 
-    const initResult = await AuthService.initiateSignup(
-      {
-        email: driverEmail,
-        password: driverPassword,
-      },
+    const init = await AuthService.initiateSignup(
+      { email: driverEmail, password: driverPassword },
       'DRIVER',
     );
+    redisKeys.push(
+      sessionKey(init.authSessionId),
+      `auth:otp:attempts:${init.authSessionId}`,
+      `otp:cooldown:${driverEmail}`,
+      `otp:hourly:${driverEmail}`,
+    );
+    assert.ok(init.authSessionId, 'initiateSignup returns authSessionId');
+    assert.equal(init.channel, 'EMAIL');
+    console.log(`✅ Driver signup initiated: authSessionId = ${init.authSessionId}`);
 
-    console.log(`✅ Driver signup initiated: SessionId = ${initResult.authSessionId}`);
+    const raw = await redis.get(sessionKey(init.authSessionId));
+    assert.ok(raw, 'the OTP session is stored in Redis under auth:session:<id>');
+    const session = JSON.parse(raw) as {
+      flowType: string;
+      payload: { role: string; email: string };
+      otp: { codeHash: string };
+    };
+    assert.equal(session.flowType, 'DRIVER');
+    assert.equal(session.payload.role, 'DRIVER');
+    assert.equal(session.payload.email, driverEmail);
+    console.log('✅ Redis session stores the role strictly as DRIVER');
 
-    const redisData = await redis.get(`auth:session:${initResult.authSessionId}`);
-    if (!redisData) throw new Error('Redis signup session not found');
-    const parsedSession = JSON.parse(redisData);
-    if (parsedSession.payload.role !== 'DRIVER') {
-      throw new Error(`Expected role DRIVER in Redis, got ${parsedSession.payload.role}`);
-    }
-    console.log('✅ Redis session verified: role is strictly stored as "DRIVER"');
+    // The real code was only ever mailed, and mail is disabled here: put a known code in its place.
+    session.otp.codeHash = sha256(KNOWN_OTP);
+    await redis.set(sessionKey(init.authSessionId), JSON.stringify(session), 'KEEPTTL');
 
-    let matchedOtp = '';
-    for (let i = 100000; i < 1000000; i++) {
-      const candidate = i.toString();
-      const hash = crypto.createHash('sha256').update(candidate).digest('hex');
-      if (hash === parsedSession.otp.codeHash) {
-        matchedOtp = candidate;
-        break;
-      }
-    }
-    if (!matchedOtp) throw new Error('Could not find matching OTP code');
+    await assert.rejects(
+      AuthService.verifySignupOtp(
+        { authSessionId: init.authSessionId, email: `other_${testId}@deligo.test`, otp: KNOWN_OTP },
+        clientInfo,
+        'DRIVER',
+      ),
+      'verification needs the email the signup started with',
+    );
+    await assert.rejects(
+      AuthService.verifySignupOtp(
+        { authSessionId: init.authSessionId, email: driverEmail, otp: KNOWN_OTP },
+        clientInfo,
+        'OPERATOR',
+      ),
+      'a Driver code cannot finish an Operator signup',
+    );
+    console.log('✅ Wrong email and wrong flow are refused');
 
-    const verifyResult = await AuthService.verifySignupOtp(
-      {
-        authSessionId: initResult.authSessionId,
-        email: driverEmail,
-        otp: matchedOtp,
-      },
+    const verified = await AuthService.verifySignupOtp(
+      { authSessionId: init.authSessionId, email: driverEmail, otp: KNOWN_OTP },
       clientInfo,
       'DRIVER',
     );
+    createdUserIds.push(verified.user.id);
 
-    createdUserIds.push(verifyResult.user.id);
+    assert.equal(verified.user.role, 'DRIVER');
+    assert.equal(
+      verified.user.status,
+      'PENDING_VERIFICATION',
+      'a new Driver is not ACTIVE until KYC is approved',
+    );
+    assert.ok(verified.tokens.accessToken, 'a Driver can sign in while onboarding');
     console.log(
-      `✅ Driver OTP verified: User ID = ${verifyResult.user.id}, Role = ${verifyResult.user.role}`,
+      `✅ OTP verified: User ${verified.user.id}, role ${verified.user.role}, status ${verified.user.status}`,
     );
 
-    if (verifyResult.user.role !== 'DRIVER') {
-      throw new Error(`Expected User.role to be DRIVER, got ${verifyResult.user.role}`);
-    }
-    if (verifyResult.user.status !== 'ACTIVE') {
-      throw new Error(
-        `Expected User.status to be ACTIVE (not PENDING_VERIFICATION), got ${verifyResult.user.status}`,
-      );
-    }
+    const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: verified.user.id } });
+    assert.equal(dbUser.role, 'DRIVER');
+    assert.equal(dbUser.status, 'PENDING_VERIFICATION');
+    assert.equal(dbUser.previousStatus, null);
+    assert.equal(dbUser.isEmailVerified, true);
 
-    const dbDriverProfile = await prisma.driverProfile.findUnique({
-      where: { userId: verifyResult.user.id },
-    });
-    if (!dbDriverProfile) {
-      throw new Error('DriverProfile was NOT created in PostgreSQL!');
-    }
-    if (dbDriverProfile.licenseNumber !== null) {
-      throw new Error(
-        `Expected licenseNumber to be null on signup, got ${dbDriverProfile.licenseNumber}`,
-      );
-    }
-    if (dbDriverProfile.licenseExpiresAt !== null) {
-      throw new Error(
-        `Expected licenseExpiresAt to be null on signup, got ${dbDriverProfile.licenseExpiresAt}`,
-      );
-    }
-    console.log(
-      `✅ DriverProfile created: ID = ${dbDriverProfile.id}, KYC Status = ${dbDriverProfile.kycStatus}, License = ${dbDriverProfile.licenseNumber} (null as expected)`,
+    const profile = await prisma.driverProfile.findUnique({ where: { userId: verified.user.id } });
+    assert.ok(profile, 'DriverProfile was created');
+    assert.equal(profile.kycStatus, 'NOT_SUBMITTED');
+    assert.equal(profile.previousKycStatus, null);
+    assert.equal(profile.isAvailable, false);
+    assert.equal(profile.licenseNumber, null);
+    assert.equal(profile.licenseExpiresAt, null);
+    assert.equal(
+      await prisma.driverDocument.count({ where: { driverProfileId: profile.id } }),
+      0,
+      'no document row exists before KYC is submitted',
     );
+    console.log('✅ DriverProfile: kycStatus NOT_SUBMITTED, isAvailable false, no licence data');
 
-    const dbCustomerProfile = await prisma.customerProfile.findUnique({
-      where: { userId: verifyResult.user.id },
-    });
-    if (dbCustomerProfile) {
-      throw new Error('CustomerProfile was unexpectedly created for a DRIVER user!');
-    }
-    console.log('✅ CustomerProfile is null as expected for a DRIVER');
+    assert.equal(
+      await prisma.customerProfile.count({ where: { userId: verified.user.id } }),
+      0,
+      'a Driver gets no CustomerProfile',
+    );
+    assert.ok(
+      await prisma.account.findFirst({
+        where: { userId: verified.user.id, provider: 'CREDENTIALS' },
+      }),
+      'credentials account exists',
+    );
+    assert.ok(await prisma.wallet.findUnique({ where: { userId: verified.user.id } }), 'wallet');
+    console.log('✅ Credentials account and wallet exist, no CustomerProfile');
 
-    const dbAccount = await prisma.account.findFirst({
-      where: { userId: verifyResult.user.id, provider: 'CREDENTIALS' },
-    });
-    if (!dbAccount) throw new Error('Credentials account not found for driver');
+    assert.equal(
+      await redis.get(sessionKey(init.authSessionId)),
+      null,
+      'the OTP session is single-use',
+    );
+    await assert.rejects(
+      AuthService.verifySignupOtp(
+        { authSessionId: init.authSessionId, email: driverEmail, otp: KNOWN_OTP },
+        clientInfo,
+        'DRIVER',
+      ),
+      'the code cannot be used twice',
+    );
+    console.log('✅ OTP session is consumed');
 
-    const dbWallet = await prisma.wallet.findUnique({
-      where: { userId: verifyResult.user.id },
-    });
-    if (!dbWallet) throw new Error('Wallet not found for driver');
-    console.log('✅ Credentials account and Wallet verified');
-
-    console.log('\n--- Test 2: Role Authorization Checks on Login ---');
-
-    const customerEmail = `customer_test_${testId}@deligo.com`;
+    console.log('\n--- Test 2: Role isolation on login ---');
+    const customerEmail = `customer_test_${testId}@deligo.test`;
     const customerPassword = 'CustomerPassword123!';
-    const customerUser = await prisma.user.create({
+    const customer = await prisma.user.create({
       data: {
         email: customerEmail,
         firstName: 'Jane',
@@ -126,93 +165,63 @@ async function runDriverAuthTests() {
         isEmailVerified: true,
       },
     });
-    createdUserIds.push(customerUser.id);
-
+    createdUserIds.push(customer.id);
     await prisma.account.create({
       data: {
-        userId: customerUser.id,
+        userId: customer.id,
         provider: 'CREDENTIALS',
-        providerAccountId: customerUser.id,
+        providerAccountId: customer.id,
         email: customerEmail,
-        passwordHash: await import('bcrypt').then((b) => b.hash(customerPassword, 10)),
+        passwordHash: await bcrypt.hash(customerPassword, 10),
       },
     });
 
-    const driverLoginResult = await AuthService.login(
+    const driverLogin = await AuthService.login(
       { email: driverEmail, password: driverPassword, rememberMe: false },
       clientInfo,
       ['DRIVER'],
     );
-    console.log(
-      `✅ Driver successfully logged in via driver portal: ${driverLoginResult.user.id} (${driverLoginResult.user.role})`,
-    );
+    assert.equal(driverLogin.user.role, 'DRIVER');
+    assert.equal(driverLogin.user.status, 'PENDING_VERIFICATION');
+    console.log('✅ A Driver signs in through the driver portal while still PENDING_VERIFICATION');
 
-    let customerBlockedFromDriver = false;
-    try {
-      await AuthService.login(
+    await assert.rejects(
+      AuthService.login(
         { email: customerEmail, password: customerPassword, rememberMe: false },
         clientInfo,
         ['DRIVER'],
-      );
-    } catch (err: unknown) {
-      if (err instanceof ForbiddenError) {
-        customerBlockedFromDriver = true;
-        console.log(
-          `✅ Customer correctly blocked from Driver portal with ForbiddenError: "${err.message}"`,
-        );
-      } else {
-        throw err;
-      }
-    }
-    if (!customerBlockedFromDriver) {
-      throw new Error('Customer was NOT blocked from driver portal!');
-    }
+      ),
+      ForbiddenError,
+    );
+    console.log('✅ A Customer is blocked from the driver portal');
 
-    let driverBlockedFromCustomer = false;
-    try {
-      await AuthService.login(
+    await assert.rejects(
+      AuthService.login(
         { email: driverEmail, password: driverPassword, rememberMe: false },
         clientInfo,
-        ['CUSTOMER'] as unknown as readonly (
-          | 'DRIVER'
-          | 'ADMIN'
-          | 'SUPER_ADMIN'
-          | 'TVDE_OPERATOR'
-          | 'FLEET_MANAGER'
-        )[],
-      );
-    } catch (err: unknown) {
-      if (err instanceof ForbiddenError) {
-        driverBlockedFromCustomer = true;
-        console.log(
-          `✅ Driver correctly blocked from Customer portal with ForbiddenError: "${err.message}"`,
-        );
-      } else {
-        throw err;
-      }
-    }
-    if (!driverBlockedFromCustomer) {
-      throw new Error('Driver was NOT blocked from customer portal!');
-    }
+        ['ADMIN', 'SUPER_ADMIN'],
+      ),
+      ForbiddenError,
+    );
+    console.log('✅ A Driver is blocked from the admin portal');
 
-    const customerLoginResult = await AuthService.login(
-      { email: customerEmail, password: customerPassword, rememberMe: false },
-      clientInfo,
-      ['CUSTOMER'] as unknown as readonly (
-        | 'DRIVER'
-        | 'ADMIN'
-        | 'SUPER_ADMIN'
-        | 'TVDE_OPERATOR'
-        | 'FLEET_MANAGER'
-      )[],
+    await assert.rejects(
+      AuthService.login(
+        { email: driverEmail, password: 'WrongPassword!', rememberMe: false },
+        clientInfo,
+        ['DRIVER'],
+      ),
     );
-    console.log(
-      `✅ Customer successfully logged in via customer portal: ${customerLoginResult.user.id} (${customerLoginResult.user.role})`,
-    );
+    console.log('✅ A wrong password is rejected');
+
+    // Customers sign in by one-time code, not by password: there is no CUSTOMER password portal.
+    assert.equal(network.blockedRequests, 0, 'no outgoing HTTP call was attempted');
+    assert.equal(network.blockedStorageCalls, 0, 'no storage call was attempted');
+    assert.equal(network.blockedPushes, 0, 'no push was attempted');
 
     console.log('\n🎉 ALL DRIVER AUTH TESTS PASSED SUCCESSFULLY! 🎉\n');
   } finally {
-    console.log('🧹 Cleaning up test database records...');
+    console.log('🧹 Cleaning up test database records and Redis keys...');
     for (const userId of createdUserIds) {
       try {
         await prisma.session.deleteMany({ where: { userId } });
@@ -224,6 +233,16 @@ async function runDriverAuthTests() {
       } catch (cleanupErr) {
         console.warn(`Failed to cleanup user ${userId}:`, cleanupErr);
       }
+    }
+    try {
+      // Rate-limit counters and token records are keyed by e-mail or user id.
+      for (const userId of createdUserIds) {
+        const [, found] = await redis.scan('0', 'MATCH', `*${userId}*`, 'COUNT', 1000);
+        redisKeys.push(...found);
+      }
+      if (redisKeys.length > 0) await redis.del(...redisKeys);
+    } catch (redisErr) {
+      console.warn('Failed to clean up Redis keys:', redisErr);
     }
     console.log('🧹 Cleanup complete.');
     await prisma.$disconnect();

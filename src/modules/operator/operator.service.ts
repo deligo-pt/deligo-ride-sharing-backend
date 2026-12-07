@@ -2,6 +2,7 @@ import prisma from '../../config/db';
 import { Prisma } from '@prisma/client';
 import type { OperatorDocumentType } from '@prisma/client';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import { AuthService } from '../auth/auth.service';
 import {
   BankDetailsInput,
   BusinessDetailsInput,
@@ -12,6 +13,7 @@ import {
 } from './operator.validation';
 import {
   EDITABLE_OPERATOR_STATUSES,
+  ONBOARDING_DOCUMENT_EXPIRY_FIELDS,
   ONBOARDING_DOCUMENT_FIELDS,
   ONBOARDING_DOCUMENT_FIELD_NAMES,
   REQUIRED_ONBOARDING_DOCUMENT_TYPES,
@@ -25,6 +27,12 @@ export const currentDocumentsInclude = {
 
 const operatorNotFound = (): NotFoundError => new NotFoundError('Operator profile');
 
+const assertOnboardingEditable = (status: string): void => {
+  if (!(EDITABLE_OPERATOR_STATUSES as readonly string[]).includes(status)) {
+    throw new ForbiddenError('Onboarding profile cannot be modified in its current status');
+  }
+};
+
 const getEditableOperator = async (userId: string) => {
   const operator = await prisma.tvdeOperator.findUnique({ where: { userId } });
 
@@ -32,12 +40,13 @@ const getEditableOperator = async (userId: string) => {
     throw operatorNotFound();
   }
 
-  if (!(EDITABLE_OPERATOR_STATUSES as readonly string[]).includes(operator.status)) {
-    throw new ForbiddenError('Onboarding profile cannot be modified in its current status');
-  }
+  assertOnboardingEditable(operator.status);
 
   return operator;
 };
+
+const sameInstant = (a: Date | null, b: Date | null): boolean =>
+  a === null || b === null ? a === b : a.getTime() === b.getTime();
 
 /**
  * A Vehicle may only be created under (attached to) an APPROVED Operator. Every code path that
@@ -116,14 +125,9 @@ const updateBusinessDetails = async (userId: string, input: BusinessDetailsInput
         nif: input.nif,
         contactEmail: input.contactEmail || null,
         contactPhone: input.contactPhone || null,
-        // Omitting a date leaves the stored value unchanged. Use PATCH /operator/licence after
-        // approval (or to renew), because onboarding is locked once submitted.
-        ...(input.licenceIssuedAt !== undefined && {
-          licenceIssuedAt: new Date(input.licenceIssuedAt),
-        }),
-        ...(input.licenceExpiresAt !== undefined && {
-          licenceExpiresAt: new Date(input.licenceExpiresAt),
-        }),
+        // IMT licence dates are deliberately NOT writable here: an Admin records/renews them
+        // (PATCH /kyc/operators/:id/licence-expiry) and the Operator owner can renew them through
+        // PATCH /operator/licence. Onboarding ignores them even when a client sends them.
       },
     });
   } catch (err: unknown) {
@@ -210,11 +214,26 @@ const updateBankDetails = async (userId: string, input: BankDetailsInput) => {
 /**
  * Stores each provided document as a new version of its type. The previous current version is
  * kept as history (SUPERSEDED), so nothing the Operator uploaded is lost.
+ *
+ * A document that supports an expiry (see ONBOARDING_DOCUMENT_EXPIRY_FIELDS) gets a new version when
+ * its file changes or when a different expiry is supplied. An expiry on its own (no URL) applies to
+ * the file already on record. A new file never inherits the old file's expiry: if none is supplied
+ * it is stored as null. An unchanged file with an omitted or equal expiry creates nothing.
  */
 const updateDocuments = async (userId: string, input: DocumentsInput) => {
   const operator = await getEditableOperator(userId);
 
   return await prisma.$transaction(async (tx) => {
+    // The status above was read without a lock. Take the lock suspension and the KYC decisions take
+    // (the user row, then the Operator row, the same order as they use), and check again under it,
+    // so a status change that commits first cannot be written over.
+    await AuthService.lockUserSessions(tx, userId);
+    const locked = await tx.tvdeOperator.findUniqueOrThrow({
+      where: { id: operator.id },
+      select: { status: true },
+    });
+    assertOnboardingEditable(locked.status);
+
     if (input.photoUrl !== undefined) {
       await tx.tvdeOperator.update({
         where: { id: operator.id },
@@ -223,17 +242,35 @@ const updateDocuments = async (userId: string, input: DocumentsInput) => {
     }
 
     for (const field of ONBOARDING_DOCUMENT_FIELD_NAMES) {
-      const fileUrl = input[field];
-      if (fileUrl === undefined) continue;
-
       const type = ONBOARDING_DOCUMENT_FIELDS[field];
+      const expiryField =
+        field in ONBOARDING_DOCUMENT_EXPIRY_FIELDS
+          ? ONBOARDING_DOCUMENT_EXPIRY_FIELDS[field as keyof typeof ONBOARDING_DOCUMENT_EXPIRY_FIELDS]
+          : undefined;
+      const suppliedUrl = input[field];
+      const suppliedExpiry = expiryField ? input[expiryField] : undefined;
+      if (suppliedUrl === undefined && suppliedExpiry === undefined) continue;
+
       const latest = await tx.tvdeOperatorDocument.findFirst({
         where: { operatorId: operator.id, type },
         orderBy: { version: 'desc' },
-        select: { version: true, isCurrent: true, fileUrl: true },
+        select: { version: true, isCurrent: true, fileUrl: true, expiresAt: true },
       });
+      const current = latest?.isCurrent ? latest : null;
 
-      if (latest?.isCurrent && latest.fileUrl === fileUrl) continue;
+      if (suppliedUrl === undefined && !current) {
+        throw new BadRequestError(
+          `Cannot set ${expiryField}: no ${field} document is on file yet. Upload the document first.`,
+          { field },
+        );
+      }
+
+      const fileUrl = suppliedUrl ?? (current as NonNullable<typeof current>).fileUrl;
+      const fileChanged = !current || current.fileUrl !== fileUrl;
+      const requestedExpiry = suppliedExpiry === undefined ? undefined : new Date(suppliedExpiry);
+      const expiresAt = requestedExpiry ?? (fileChanged ? null : (current?.expiresAt ?? null));
+
+      if (current && !fileChanged && sameInstant(expiresAt, current.expiresAt)) continue;
 
       await tx.tvdeOperatorDocument.updateMany({
         where: { operatorId: operator.id, type, isCurrent: true },
@@ -247,6 +284,8 @@ const updateDocuments = async (userId: string, input: DocumentsInput) => {
           fileUrl,
           version: (latest?.version ?? 0) + 1,
           uploadedById: userId,
+          // Only documents that support an expiry ever get one written; the IMT row is left alone.
+          ...(expiryField ? { expiresAt } : {}),
         },
       });
     }

@@ -1,3 +1,6 @@
+// Local-only guard first: it refuses any database that is not a throwaway local one, any non-local Redis,
+// and blocks e-mail, SMS, storage and push before src/ opens a connection. Redis DB 14 is used.
+import './helpers/isolated-redis-db';
 import http from 'http';
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
@@ -90,7 +93,7 @@ async function runAdminAuthTests() {
       },
     });
 
-    const customerEmail = `customer_${testId}@deligo-test.com`;
+    const customerEmail = `customer_${testId}@deligo.test`;
     const customerPassword = 'CustomerPassword123!';
     const customerUser = await prisma.user.create({
       data: {
@@ -192,15 +195,30 @@ async function runAdminAuthTests() {
     }
     console.log('✅ Unauthenticated create request correctly rejected with 401 Unauthorized');
 
-    const customerAuthRes = await fetch(`${baseUrl}/login`, {
+    // Customers have no password login: get their token through the current code-based flow.
+    // The address is on @deligo.test, so the fixed development code 123456 is used.
+    const customerOtpRequest = await fetch(`${baseUrl}/customer/request-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: customerEmail }),
+    });
+    const customerOtpJson = (await customerOtpRequest.json()) as any;
+    if (customerOtpRequest.status !== 200 || !customerOtpJson.success) {
+      throw new Error(`Customer OTP request failed: ${JSON.stringify(customerOtpJson)}`);
+    }
+    const customerVerifyRes = await fetch(`${baseUrl}/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Auth-Portal': 'customer' },
       body: JSON.stringify({
+        authSessionId: customerOtpJson.data.authSessionId,
         email: customerEmail,
-        password: customerPassword,
+        otp: '123456',
       }),
     });
-    const customerAuthJson = (await customerAuthRes.json()) as any;
+    const customerAuthJson = (await customerVerifyRes.json()) as any;
+    if (customerVerifyRes.status !== 200 || !customerAuthJson.success) {
+      throw new Error(`Customer OTP verification failed: ${JSON.stringify(customerAuthJson)}`);
+    }
     const customerToken = customerAuthJson.data.tokens.accessToken;
 
     const customerCreateRes = await fetch(`${baseUrl}/admin/create`, {

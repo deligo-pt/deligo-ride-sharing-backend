@@ -87,6 +87,8 @@ const setEnv = (values: EnvValue[], key: string, value: string): void => {
 
 const runNewman = (): Promise<number> =>
   new Promise((resolve) => {
+    const reports = path.join('Documents', 'Postman-Testing');
+    fs.mkdirSync(reports, { recursive: true });
     const child = spawn(
       'npx',
       [
@@ -97,7 +99,11 @@ const runNewman = (): Promise<number> =>
         '-e',
         TEMP_ENVIRONMENT,
         '--reporters',
-        'cli',
+        'cli,json,html',
+        '--reporter-json-export',
+        path.join(reports, 'part7-newman.json'),
+        '--reporter-html-export',
+        path.join(reports, 'part7-newman.html'),
         '--color',
         'off',
         '--timeout-request',

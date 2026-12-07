@@ -84,4 +84,12 @@ router.patch(
   KycController.unblockUser,
 );
 
+router.patch(
+  '/operators/:id/licence-expiry',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(KycValidation.setOperatorLicenceExpiry),
+  KycController.setOperatorLicenceExpiry,
+);
+
 export const kycRouter = router;

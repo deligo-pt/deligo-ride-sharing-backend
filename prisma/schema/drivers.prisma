@@ -7,8 +7,6 @@ enum KycStatus {
   SUSPENDED
 }
 
-
-
 enum VehicleApprovalStatus {
   DRAFT
   PENDING_REVIEW
@@ -27,26 +25,27 @@ enum DocumentStatus {
   TEMPORARILY_BLOCKED
 }
 
-
 model DriverProfile {
   id     String @id @default(uuid())
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  licenseNumber     String?    @unique
-  licenseExpiresAt  DateTime?
-  totalRides        Int        @default(0)
-  totalReviews      Int        @default(0)
-  averageRating     Float      @default(5.0)
-  kycStatus         KycStatus  @default(NOT_SUBMITTED)
-  previousKycStatus KycStatus?
-  isAvailable       Boolean    @default(false)
-  /// Set when a ride is accepted while the driver is online, cleared when the driver switches
-  /// themselves offline (or loses eligibility). After the ride the driver is put back online only
-  /// if this is still true AND they are eligible, so a manual offline choice is never overridden.
-  resumeOnlineAfterRide Boolean @default(false)
-  currentLatitude   Float?
-  currentLongitude  Float?
+  licenseNumber         String?    @unique
+  licenseExpiresAt      DateTime?
+  totalRides            Int        @default(0)
+  totalReviews          Int        @default(0)
+  averageRating         Float      @default(5.0)
+  kycStatus             KycStatus  @default(NOT_SUBMITTED)
+  previousKycStatus     KycStatus?
+  isAvailable           Boolean    @default(false)
+  resumeOnlineAfterRide Boolean    @default(false)
+  currentLatitude       Float?
+  currentLongitude      Float?
+
+  dateOfBirth                 DateTime? @db.Date
+  nationality                 String?   @db.VarChar(2)
+  nif                         String?   @unique @db.VarChar(20)
+  imtDriverRegistrationNumber String?   @db.VarChar(50)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -54,8 +53,11 @@ model DriverProfile {
   isDeleted Boolean   @default(false)
   deletedAt DateTime?
 
-  document DriverDocument?
-  rides    Ride[]          @relation("DriverRides")
+  document        DriverDocument?
+  documentRecords DriverDocumentRecord[]
+  address         DriverAddress?
+  registration    DriverRegistration?
+  rides           Ride[]                 @relation("DriverRides")
 
   operatorAssociations DriverOperatorAssociation[]
   vehicleAssignments   DriverVehicleAssignment[]
@@ -64,22 +66,20 @@ model DriverProfile {
   @@map("driver_profiles")
 }
 
-
-
 model DriverDocument {
   id              String        @id @default(uuid())
   driverProfileId String        @unique
   driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
 
-  drivingLicenseUrl            String?
-  drivingLicenseExpiresAt      DateTime?
-  nationalIdUrl                String?
-  nationalIdExpiresAt          DateTime?
-  driverSelfieUrl              String?
-  proofOfAddressUrl            String?
-  proofOfAddressExpiresAt      DateTime?
-  taxIdUrl                     String?
-  taxIdExpiresAt               DateTime?
+  drivingLicenseUrl       String?
+  drivingLicenseExpiresAt DateTime?
+  nationalIdUrl           String?
+  nationalIdExpiresAt     DateTime?
+  driverSelfieUrl         String?
+  proofOfAddressUrl       String?
+  proofOfAddressExpiresAt DateTime?
+  taxIdUrl                String?
+  taxIdExpiresAt          DateTime?
 
   verificationStatus         DocumentStatus  @default(PENDING)
   previousVerificationStatus DocumentStatus?

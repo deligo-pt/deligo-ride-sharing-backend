@@ -100,10 +100,10 @@ model DriverOperatorAssociation {
   activatedAt      DateTime?
   suspendedAt      DateTime?
   suspendedById    String?
-  suspendedBy      User?     @relation("AssociationSuspender", fields: [suspendedById], references: [id], onDelete: SetNull)
+  suspendedBy      User?                            @relation("AssociationSuspender", fields: [suspendedById], references: [id], onDelete: SetNull)
   suspensionReason String?
   /// The live status to restore when a suspension is lifted or a termination request is declined.
-  previousStatus DriverOperatorAssociationStatus?
+  previousStatus   DriverOperatorAssociationStatus?
 
   rejectedAt      DateTime?
   rejectionReason String?
@@ -123,12 +123,12 @@ model DriverOperatorAssociation {
   // operationally valid until the other party (or an administrator) confirms it.
   terminationRequestedAt      DateTime?
   terminationRequestedById    String?
-  terminationRequestedBy      User?            @relation("AssociationTerminationRequester", fields: [terminationRequestedById], references: [id], onDelete: SetNull)
+  terminationRequestedBy      User?             @relation("AssociationTerminationRequester", fields: [terminationRequestedById], references: [id], onDelete: SetNull)
   terminationRequestedByParty AssociationParty?
   terminationRequestReason    String?
   terminationConfirmedAt      DateTime?
   terminationConfirmedById    String?
-  terminationConfirmedBy      User?            @relation("AssociationTerminationConfirmer", fields: [terminationConfirmedById], references: [id], onDelete: SetNull)
+  terminationConfirmedBy      User?             @relation("AssociationTerminationConfirmer", fields: [terminationConfirmedById], references: [id], onDelete: SetNull)
   terminationRejectedAt       DateTime?
   terminationRejectionReason  String?
 
@@ -139,11 +139,21 @@ model DriverOperatorAssociation {
 
   history DriverOperatorAssociationHistory[]
 
+  contractId String?
+  contract   DriverOperatorContract? @relation(fields: [contractId], references: [id], onDelete: Restrict)
+
+  invitationId String?           @unique
+  invitation   DriverInvitation? @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  contractAcceptances DriverOperatorContractAcceptance[]
+  events              DriverOperatorAssociationEvent[]
+
   @@index([driverProfileId, status])
   @@index([tvdeOperatorId, status])
+  @@index([contractId])
   @@map("driver_operator_associations")
 }
 

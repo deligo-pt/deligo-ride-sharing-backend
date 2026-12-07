@@ -1,0 +1,20 @@
+<%
+  const isPt = preferredLanguage === 'PT';
+  const documentTitle = isPt ? 'Documento' : 'Document';
+  const expiryTitle = isPt ? 'Data de expiração' : 'Expiry date';
+%>
+
+<div style="text-align: left;">
+  <h2 style="font-size: 22px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 16px;"><%= heading %></h2>
+
+  <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 20px 24px; margin: 0 0 24px 0;">
+    <p style="font-size: 13px; color: #92400e; margin: 0 0 4px 0;"><%= documentTitle %></p>
+    <p style="font-size: 16px; font-weight: 600; color: #78350f; margin: 0 0 12px 0;"><%= documentLabel %></p>
+    <p style="font-size: 13px; color: #92400e; margin: 0 0 4px 0;"><%= expiryTitle %></p>
+    <p style="font-size: 16px; font-weight: 600; color: #78350f; margin: 0;"><%= expiryDateText %></p>
+  </div>
+
+  <% paragraphs.forEach(function (paragraph) { %>
+    <p style="font-size: 15px; color: #334155; line-height: 1.6; margin-bottom: 16px;"><%= paragraph %></p>
+  <% }); %>
+</div>

@@ -31,3 +31,10 @@ export const uploadMiddleware = multer({
   limits: { fileSize: MAX_FILE_SIZE_BYTES },
   fileFilter,
 });
+
+/** Private Driver Document upload: one file and its two text fields, nothing else. */
+export const privateDocumentUploadMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_FILE_SIZE_BYTES, files: 1, fields: 2 },
+  fileFilter,
+});
