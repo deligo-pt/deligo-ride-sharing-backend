@@ -14,7 +14,7 @@
 - Known Limitations
 - Related Modules
 
-Related Documentation: Driver and KYC, Vehicle Management, Operator Onboarding, Authentication and Roles, Common Workflows, and the full Part 6 package in [`Documents/Part-6`](../../Documents/Part-6/README.md).
+Related Documentation: Driver and KYC, Vehicle Management, Operator Onboarding, Authentication and Roles, Common Workflows, the full Part 6 package in [`Documents/Part-6`](../../Documents/Part-6/README.md) and the Part 7 package in [`Documents/Part-7`](../../Documents/Part-7/README.md).
 
 ## Module Purpose
 
@@ -37,8 +37,9 @@ with an approved, licensed Operator before dispatch eligibility can pass.
 | Driver-initiated association request | **Available behind `ALLOW_DRIVER_INITIATED_ASSOCIATION`** (off by default) |
 | List an Operator's Drivers | **Available** (`GET /operator/drivers`, permission-gated) |
 | List an Operator's associations | **Available** (`GET /operator/associations`) |
-| List an Operator's vehicles | Still not available as an Operator-scoped API |
-| Assign/unassign a vehicle to a Driver | Still not available as a separate action. A Driver's own registration creates the assignment automatically. |
+| List an Operator's vehicles | **Available** (`GET /operator/vehicles`, Part 7) |
+| Manage Operator vehicles | **Available** with `VEHICLE_*` permissions (Part 7) |
+| Assign/unassign a vehicle to a Driver | Still not available as a separate action. |
 | Operator-scoped rides, finance or analytics | Not available |
 
 Full request/response reference: [`Documents/Part-6/03-API-ENDPOINTS.md`](../../Documents/Part-6/03-API-ENDPOINTS.md).
@@ -189,12 +190,12 @@ automatically; dispatch eligibility blocks with `OPERATOR_SUSPENDED`, `OPERATOR_
 - No API creates/suspends/removes Fleet Manager **memberships**; only permissions can be managed.
 - No multiple simultaneous live associations (one per Driver, enforced by the database).
 - Driver-initiated requests are disabled by default.
-- No Operator-scoped vehicle list/assignment API.
+- No Operator-scoped vehicle assignment action. Vehicle CRUD/document management is available in Part 7.
 - Operator suspension/licence expiry is enforced at runtime; associations are not mass-updated.
 
 ## Related Modules
 
 - Operator Onboarding: licence dates and approval.
 - Driver and KYC: eligibility and documents.
-- Vehicle Management: the Driver's vehicle and assignment.
+- Vehicle Management: Operator/Fleet Manager vehicle lifecycle and the Driver's read-only vehicle.
 - Authentication and Roles: portal, membership and sessions.

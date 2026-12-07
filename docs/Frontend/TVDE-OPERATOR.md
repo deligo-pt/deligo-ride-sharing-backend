@@ -24,7 +24,7 @@ This guide shows what the TVDE Operator panel can do and which module page docum
 | Profile | Read the profile (editing is not supported for this role) | User and Profile |
 | Notifications | Review results, push token | Notifications |
 | Support | Create and follow support tickets, emergency contacts | Support, Safety and SOS |
-| Fleet operations | Driver invitations and association lifecycle, Fleet Manager permissions, licence renewal; vehicle assignment APIs are still missing | Fleet Management |
+| Fleet operations | Driver invitations and association lifecycle, Fleet Manager permissions, licence renewal, own-vehicle management and document management | Fleet Management, Vehicle Management |
 
 ## Status Transitions
 
@@ -43,8 +43,8 @@ The Operator can edit steps only in `DRAFT` and `REJECTED`. See Operator Onboard
 
 - **Purpose:** a TVDE Operator is the **licensed business** that owns drivers and vehicles. The panel covers sign-up, the onboarding/approval application, licence renewal, and Driver–Operator association management.
 - **Role:** `TVDE_OPERATOR`.
-- **Capabilities available in the API:** sign-up/sign-in, the six-step onboarding application, licence renewal, Driver search/invitations, association review/suspension/termination, Fleet Manager permission management, shared APIs (profile, notifications, support, uploads).
-- **Not available yet:** Fleet Manager membership creation/removal, vehicle assignment APIs and earnings. Admin can add vehicles for review, but there is no Operator vehicle-management API.
+- **Capabilities available in the API:** sign-up/sign-in, the six-step onboarding application, licence renewal, Driver search/invitations, association review/suspension/termination, Fleet Manager permission management, own-vehicle CRUD/document management/submission/suspension/deactivation, shared APIs (profile, notifications, support, uploads).
+- **Not available yet:** Fleet Manager membership creation/removal, vehicle-to-Driver assignment APIs and earnings. Vehicle approval is Admin-only.
 
 ## B. Authentication flow
 

@@ -20,7 +20,7 @@ This guide shows what the Admin panel can do and which module page documents eac
 |---|---|---|
 | Users | List users, suspend, deactivate or reactivate an account, invite another Admin | User and Profile |
 | Driver and Operator review | Review queue, approve, reject, block, unblock, review documents | Driver and KYC, Operator Onboarding |
-| Vehicles | List and review vehicles | Vehicle Management |
+| Vehicles | List vehicles, verify documents, approve/reject, suspend, deactivate, reinstate, reactivate | Vehicle Management |
 | Rides | List all rides, read a ride, cancel any ride, run the recurring-rides scheduler | Ride Management, Recurring Rides |
 | Pricing | List and update pricing rules | Fare and Pricing |
 | Promotions | Create, list, activate and deactivate promo codes | Promotions and Coupons |
@@ -36,7 +36,7 @@ This guide shows what the Admin panel can do and which module page documents eac
 | Driver or Operator account | `PENDING_VERIFICATION` -> `ACTIVE` or stays pending with a rejection | Approve or reject |
 | Account block | any -> `SUSPENDED` -> previous status | Block, unblock |
 | Any account | `ACTIVE` to `SUSPENDED` or `DEACTIVATED`, and back | Change a user's status |
-| Vehicle approval | `PENDING_REVIEW` -> `APPROVED`, `REJECTED` or `SUSPENDED` | Review a vehicle |
+| Vehicle approval | `PENDING_REVIEW` -> `APPROVED`/`REJECTED`; lifecycle actions for `SUSPENDED`, `DEACTIVATED`, `EXPIRED` | Review a vehicle, verify documents, manage lifecycle |
 | Ride | any unfinished status -> `CANCELLED` | Cancel any ride |
 | SOS alert | `ACTIVE` -> `RESOLVED` or `FALSE_ALARM` | Resolve an alert |
 | Support ticket | `OPEN` -> `IN_PROGRESS` -> `RESOLVED` | Update a ticket |
@@ -104,7 +104,11 @@ Full request and response details are in the module pages. Endpoints that are sh
 | Driver profiles awaiting KYC decision | GET | `/api/v1/kyc/profiles/pending` | Driver and KYC |
 | Decide a driver's KYC | PATCH | `/api/v1/kyc/profiles/:driverProfileId/review` | Driver and KYC |
 | List vehicles | GET | `/api/v1/vehicles` | Vehicle Management |
-| Approve / reject / suspend a vehicle | PATCH | `/api/v1/vehicles/:id/review` | Vehicle Management |
+| Get vehicle detail | GET | `/api/v1/vehicles/:id` | Vehicle Management |
+| Approve / reject a vehicle | PATCH | `/api/v1/vehicles/:id/review` | Vehicle Management |
+| Verify / reject a document | PATCH | `/api/v1/vehicles/:id/documents/:documentId/review` | Vehicle Management |
+| Suspend / deactivate a vehicle | PATCH | `/api/v1/vehicles/:id/suspend`, `/deactivate` | Vehicle Management |
+| Reinstate / reactivate a vehicle | PATCH | `/api/v1/vehicles/:id/reinstate`, `/reactivate` | Vehicle Management |
 | Cancel any ride | PATCH | `/api/v1/rides/:id/admin-cancel` | Ride Management |
 | Run the recurring-rides scheduler now | POST | `/api/v1/rides/recurring/evaluate` | Recurring Rides |
 | Create a promo code | POST | `/api/v1/promotions` | Promotions and Coupons |
@@ -152,7 +156,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 
 **Approving an Operator.** The same queue with `role=TVDE_OPERATOR`, then `accept-user` / `reject-user`.
 
-**Vehicles.** `GET /vehicles?status=PENDING_REVIEW` -> `PATCH /vehicles/:id/review`. A reason (`adminNote`) is required to reject or suspend.
+**Vehicles.** `GET /vehicles?status=PENDING_REVIEW` -> document review -> `PATCH /vehicles/:id/review`. Reject requires `reason`; every current mandatory document must be `VERIFIED` before approval. Use `/documents/:documentId/review` to set `UNDER_REVIEW`, `VERIFIED`, `REJECTED` or `RESUBMISSION_REQUIRED`. Suspend, deactivate, reinstate and reactivate have separate endpoints.
 
 **Users.** `GET /users?role=&status=&page=&limit=` -> `PATCH /users/:userId/status`. Suspending ends the user's access immediately (their next call returns `401`) and takes a driver offline. Only a suspended/deactivated account can be set back to `ACTIVE` here.
 
@@ -179,7 +183,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 ## F. Frontend developer notes
 
 - **Headers:** `Authorization`; `X-Auth-Portal: admin` on password routes.
-- **Pagination:** `meta` for users, rides, promotions, tickets, KYC queue; none for vehicles and KYC document lists (filter client-side or by `status`).
+- **Pagination:** `meta` for users, rides, promotions, tickets, KYC queue and vehicles. The vehicle collection keeps `data` as an array and adds `meta`.
 - **Dates** in filters are ISO 8601 (`2026-12-01T00:00:00Z`).
 - **Destructive/notifying actions:** broadcast, test SMS, status changes and pricing changes affect real users: add a confirmation dialog.
 - **Common mistakes:** passing a user id where a document-set id is expected; using `/users` to find Operators; expecting JSON from `/analytics/export`; expecting a `SUPPORT`-label admin to be restricted.

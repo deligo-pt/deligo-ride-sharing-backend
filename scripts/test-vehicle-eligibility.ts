@@ -1,20 +1,19 @@
 /**
- * Which vehicles may be used for dispatch. (The rules themselves live in
- * src/modules/driver/eligibility.service.ts; test:driver-eligibility covers them one by one.)
+ * Part 7 vehicle dispatch eligibility integration suite.
  *
- *  - A vehicle that is not APPROVED is never dispatchable (search, request dispatch, accept).
- *  - A driver's self-registered vehicle has no Operator. It does not grant ride eligibility in
- *    production: the vehicle must also belong to an APPROVED Operator
- *    (config.dispatch.requireApprovedOperator).
- *  - Operator-less legacy vehicles stay in the database and stay readable.
- *  - A vehicle can only be added to an APPROVED Operator, and a driver cannot edit a vehicle that
- *    an Operator manages.
- *  - Assignment history is kept.
+ * This replaces the pre-Part-7 script that created vehicles through Driver routes. Vehicle
+ * management is now Operator/Fleet Manager only, so this suite sets up approved Operators and
+ * vehicles directly and verifies the authoritative dispatch behaviour:
  *
- * Needs a LOCAL database and Redis, NODE_ENV=development and `pnpm run seed:dev`.
- * Run `LOCAL_TEST_BYPASS_OPERATOR_RULES=true npm run test:vehicle-eligibility` (lenient, local only) and
- * `npm run test:vehicle-eligibility` (strict, the default and what production runs).
- * It removes what it creates.
+ *  - no vehicle assignment is ineligible;
+ *  - PENDING_REVIEW, REJECTED, SUSPENDED, DEACTIVATED and EXPIRED vehicles are ineligible;
+ *  - an approved, verified, unexpired vehicle of the Driver's Operator is eligible;
+ *  - rejected, pending and expired current documents block dispatch;
+ *  - the removed Driver vehicle mutation routes are gone;
+ *  - assignment history is preserved when a Driver changes vehicle.
+ *
+ * Needs a LOCAL database and Redis, NODE_ENV=development and `npm run seed:dev` (for pricing/rules).
+ * Run `npm run test:vehicle-eligibility`.
  */
 import { network } from './helpers/local-only-env';
 import assert from 'node:assert/strict';
@@ -25,16 +24,25 @@ import { createApp } from '../src/app';
 import { config } from '../src/config';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
+import { EligibilityService } from '../src/modules/driver/eligibility.service';
 
 interface Res {
   status: number;
   body: { message?: string; data?: any };
 }
 
+interface VehicleSpec {
+  status?: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'SUSPENDED' | 'DEACTIVATED';
+  documentStatus?: 'VERIFIED' | 'SUBMITTED' | 'UNDER_REVIEW' | 'REJECTED' | 'EXPIRED';
+  documentExpiry?: Date;
+}
+
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
 const STRICT = config.dispatch.requireApprovedOperator;
-const DOC_URL = 'https://files.example.test/doc.pdf';
+const DOC_URL = 'http://localhost:9001/deligo-ride-sharing/vehicle-documents/doc.pdf';
+const FUTURE = new Date(Date.now() + 365 * 86_400_000);
+const PAST = new Date(Date.now() - 86_400_000);
 const PICKUP = { lat: 38.7742, lng: -9.1342 };
 const DROPOFF = { lat: 38.7678, lng: -9.099 };
 let passed = 0;
@@ -78,17 +86,21 @@ async function run(): Promise<void> {
     return r.body.data;
   };
 
-  const emails: string[] = [];
-  const newUser = async (role: 'DRIVER' | 'ADMIN', tag: string) => {
-    const email = `veh.${RUN}.${tag}@deligo.test`;
-    emails.push(email);
+  const userIds: string[] = [];
+  const profileIds: string[] = [];
+  const operatorIds: string[] = [];
+  const vehicleIds: string[] = [];
+  const plates: string[] = [];
+
+  const newUser = async (role: 'DRIVER' | 'TVDE_OPERATOR', tag: string) => {
+    const email = `veh7.${RUN}.${tag}@deligo.test`;
     const user = await prisma.user.create({
       data: {
         email,
         role,
         status: 'ACTIVE',
         isEmailVerified: true,
-        referralCode: `VE${RUN}${tag}`.toUpperCase().slice(0, 14),
+        referralCode: `V7${RUN}${tag}`.toUpperCase().slice(0, 14),
       },
     });
     await prisma.account.create({
@@ -100,69 +112,165 @@ async function run(): Promise<void> {
         passwordHash: await bcrypt.hash(PASSWORD, 10),
       },
     });
+    userIds.push(user.id);
     return { id: user.id, email };
   };
+
+  const newOperator = async (tag: string) => {
+    const owner = await newUser('TVDE_OPERATOR', `op-${tag}`);
+    const operator = await prisma.tvdeOperator.create({
+      data: {
+        userId: owner.id,
+        tradingName: `Vehicle Eligibility ${tag} ${RUN}`,
+        imtLicenceNumber: `VE7-IMT-${RUN}-${tag}`,
+        licenceExpiresAt: FUTURE,
+        status: 'APPROVED',
+        submittedAt: new Date(),
+      },
+    });
+    operatorIds.push(operator.id);
+    return operator;
+  };
+
   const login = async (path: string, email: string): Promise<string> =>
     ok(await call('POST', path, undefined, { email, password: PASSWORD }), 'login').tokens
       .accessToken;
 
-  /** A driver that is fully approved except for its vehicle, standing at the pickup point. */
-  const newDriver = async (tag: string) => {
+  const newDriver = async (tag: string, operatorId: string, withAssociation = true) => {
     const user = await newUser('DRIVER', tag);
     const profile = await prisma.driverProfile.create({
-      data: { userId: user.id, kycStatus: 'APPROVED', isAvailable: true },
+      data: {
+        userId: user.id,
+        kycStatus: 'APPROVED',
+        licenseNumber: `VE7-DL-${RUN}-${tag}`,
+        licenseExpiresAt: FUTURE,
+        isAvailable: true,
+      },
     });
+    profileIds.push(profile.id);
     await prisma.driverDocument.create({
       data: {
         driverProfileId: profile.id,
         verificationStatus: 'APPROVED',
         drivingLicenseUrl: DOC_URL,
-        // the driving licence must carry an expiry date to count (mandatory-expiry document)
-        drivingLicenseExpiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000),
+        drivingLicenseExpiresAt: FUTURE,
         nationalIdUrl: DOC_URL,
+        nationalIdExpiresAt: FUTURE,
         driverSelfieUrl: DOC_URL,
         proofOfAddressUrl: DOC_URL,
+        proofOfAddressExpiresAt: FUTURE,
         taxIdUrl: DOC_URL,
+        taxIdExpiresAt: FUTURE,
       },
     });
+
+    if (withAssociation) {
+      await prisma.driverOperatorAssociation.create({
+        data: {
+          driverProfileId: profile.id,
+          tvdeOperatorId: operatorId,
+          status: 'ACTIVE',
+          initiatedBy: 'OPERATOR',
+          driverConsentAt: new Date(),
+          operatorApprovedAt: new Date(),
+          activatedAt: new Date(),
+        },
+      });
+    }
+
     const token = await login('/auth/driver/login', user.email);
     ok(await call('PATCH', '/rides/location', token, PICKUP), 'location');
     return { ...user, profileId: profile.id, token };
   };
 
-  const admin = await newUser('ADMIN', 'adm');
-  const adminToken = await login('/auth/admin/login', admin.email);
+  const newVehicle = async (
+    driver: { id: string; profileId: string },
+    operatorId: string | null,
+    spec: VehicleSpec = {},
+  ) => {
+    const tag = `${vehicleIds.length + 1}`;
+    const plate = `VE7-${RUN}-${tag}`.toUpperCase();
+    plates.push(plate);
+    const documentStatus = spec.documentStatus ?? 'VERIFIED';
+    const documentExpiry = spec.documentExpiry ?? FUTURE;
 
-  const vehicleBody = (plate: string) => ({
-    vehicleClass: 'ECONOMY',
-    vehicleType: 'Hatchback',
-    brand: 'VW',
-    model: 'Polo',
-    year: 2021,
-    color: 'Red',
-    licensePlate: plate,
-  });
-  const plates: string[] = [];
-  const plate = (tag: string): string => {
-    const p = `VE-${RUN}-${tag}`.toUpperCase();
-    plates.push(p);
-    return p;
+    const vehicle = await prisma.vehicle.create({
+      data: {
+        tvdeOperatorId: operatorId,
+        vehicleClass: 'ECONOMY',
+        vehicleType: 'Hatchback',
+        brand: 'VW',
+        model: 'Polo',
+        year: 2021,
+        color: 'Red',
+        licensePlate: plate,
+        capacity: 4,
+        approvalStatus: spec.status ?? 'APPROVED',
+        registrationNumber: `REG-${RUN}-${tag}`,
+        registrationAuthority: 'IMT',
+        registrationDate: new Date(),
+        registrationDocumentUrl: DOC_URL,
+        registrationExpiryDate: FUTURE,
+        insuranceProvider: 'Eligibility Seguros',
+        insurancePolicyNumber: `POL-${RUN}-${tag}`,
+        insuranceStartDate: new Date(),
+        insuranceDocumentUrl: DOC_URL,
+        insuranceExpiryDate: FUTURE,
+        inspectionType: 'PERIODIC',
+        inspectionDate: new Date(),
+        inspectionDocumentUrl: DOC_URL,
+        inspectionExpiryDate: FUTURE,
+        approvedAt: spec.status === 'APPROVED' ? new Date() : null,
+      },
+    });
+    vehicleIds.push(vehicle.id);
+
+    const categories = [
+      'VEHICLE_REGISTRATION_CERTIFICATE',
+      'INSURANCE_CERTIFICATE',
+      'PERIODIC_INSPECTION_CERTIFICATE',
+    ] as const;
+
+    for (const category of categories) {
+      await prisma.vehicleDocument.create({
+        data: {
+          vehicleId: vehicle.id,
+          category,
+          fileUrl: DOC_URL,
+          expiresAt: documentExpiry,
+          version: 1,
+          isCurrent: true,
+          status: documentStatus,
+          uploadedById: driver.id,
+        },
+      });
+    }
+
+    await prisma.driverVehicleAssignment.create({
+      data: {
+        driverProfileId: driver.profileId,
+        vehicleId: vehicle.id,
+        status: 'ACTIVE',
+        activatedAt: new Date(),
+      },
+    });
+
+    return vehicle;
   };
 
-  const approve = (vehicleId: string): Promise<Res> =>
-    call('PATCH', `/vehicles/${vehicleId}/review`, adminToken, { approvalStatus: 'APPROVED' });
+  const reasonCodes = async (driverUserId: string): Promise<string[]> =>
+    (await EligibilityService.evaluateOne(prisma, driverUserId)).reasons.map(
+      (entry) => entry.code,
+    );
 
-  const customers: string[] = [];
-  /** Requests a Hatchback ride and reports whether this driver was dispatched and whether accepting works. */
   const probe = async (driver: { id: string; token: string }) => {
-    const email = `veh.${RUN}.c${customers.length}@deligo.test`;
-    customers.push(email);
+    const email = `veh7.${RUN}.c${crypto.randomBytes(3).toString('hex')}@deligo.test`;
     await redis.del(`otp:cooldown:${email}`, `otp:hourly:${email}`);
     const session = ok(
       await call('POST', '/auth/customer/request-otp', undefined, { email }),
       'otp',
     );
-    const token = ok(
+    const customerToken = ok(
       await call('POST', '/auth/customer/verify-otp', undefined, {
         authSessionId: session.authSessionId,
         email,
@@ -177,11 +285,14 @@ async function run(): Promise<void> {
       dropoffLng: DROPOFF.lng,
     };
     const [quote] = ok(
-      await call('POST', '/rides/estimate', token, { ...route, vehicleType: 'Hatchback' }),
+      await call('POST', '/rides/estimate', customerToken, {
+        ...route,
+        vehicleType: 'Hatchback',
+      }),
       'estimate',
     );
     const { ride, dispatchedDriverIds } = ok(
-      await call('POST', '/rides/request', token, {
+      await call('POST', '/rides/request', customerToken, {
         ...route,
         pickupAddress: 'A',
         dropoffAddress: 'B',
@@ -191,240 +302,197 @@ async function run(): Promise<void> {
       'request',
     );
     const found = ok(
-      await call('POST', '/rides/search', token, { pickupLat: PICKUP.lat, pickupLng: PICKUP.lng }),
+      await call('POST', '/rides/search', customerToken, {
+        pickupLat: PICKUP.lat,
+        pickupLng: PICKUP.lng,
+      }),
       'search',
     ) as { userId: string }[];
     const accept = await call('PATCH', `/rides/${ride.id}/accept`, driver.token);
-    // leave nothing behind: cancel whatever this probe left open
-    await call('POST', `/rides/${ride.id}/cancel`, token, { reason: 'eligibility probe' });
+    await call('POST', `/rides/${ride.id}/cancel`, customerToken, { reason: 'eligibility probe' });
     await prisma.driverProfile.updateMany({
       where: { userId: driver.id },
       data: { isAvailable: true },
     });
     return {
       dispatched: (dispatchedDriverIds as string[]).includes(driver.id),
-      searchable: found.some((d) => d.userId === driver.id),
+      searchable: found.some((entry) => entry.userId === driver.id),
       acceptStatus: accept.status,
     };
   };
 
-  const expectIneligible = (r: Awaited<ReturnType<typeof probe>>, why: string): void => {
-    assert.equal(r.dispatched, false, `${why}: must not be dispatched`);
-    assert.equal(r.searchable, false, `${why}: must not be found by search`);
-    assert.equal(r.acceptStatus, 403, `${why}: accept must be refused`);
+  const expectIneligible = (result: Awaited<ReturnType<typeof probe>>, why: string): void => {
+    assert.equal(result.dispatched, false, `${why}: must not be dispatched`);
+    assert.equal(result.searchable, false, `${why}: must not be found by search`);
+    assert.equal(result.acceptStatus, 403, `${why}: accept must be refused`);
   };
-  const expectEligible = (r: Awaited<ReturnType<typeof probe>>, why: string): void => {
-    assert.equal(r.dispatched, true, `${why}: must be dispatched`);
-    assert.equal(r.searchable, true, `${why}: must be found by search`);
-    assert.equal(r.acceptStatus, 200, `${why}: accept must work`);
+  const expectEligible = (result: Awaited<ReturnType<typeof probe>>, why: string): void => {
+    assert.equal(result.dispatched, true, `${why}: must be dispatched`);
+    assert.equal(result.searchable, true, `${why}: must be found by search`);
+    assert.equal(result.acceptStatus, 200, `${why}: accept must work`);
   };
+  const hasReason = (codes: string[], code: string): void =>
+    assert.ok(codes.includes(code), `Expected ${code}; got ${codes.join(', ')}`);
 
-  // ----------------------------------------------------------------------------- unapproved
-  const d1 = await newDriver('d1');
+  try {
+    const operator = await newOperator('a');
+    const driver = await newDriver('d1', operator.id);
 
-  await test('a driver with no vehicle at all cannot be dispatched or accept a ride', async () => {
-    expectIneligible(await probe(d1), 'no vehicle');
-  });
-
-  let v1 = '';
-  await test('self-registration creates an unaffiliated PENDING_REVIEW vehicle that grants no eligibility', async () => {
-    const vehicle = ok(
-      await call('POST', '/vehicles', d1.token, vehicleBody(plate('v1'))),
-      'register',
-    );
-    v1 = vehicle.id;
-    assert.equal(vehicle.approvalStatus, 'PENDING_REVIEW');
-    assert.equal(vehicle.tvdeOperatorId, null);
-    expectIneligible(await probe(d1), 'self-registered, unapproved');
-  });
-
-  await test('REJECTED and SUSPENDED vehicles are not dispatchable', async () => {
-    for (const approvalStatus of ['REJECTED', 'SUSPENDED']) {
-      await prisma.vehicle.update({
-        where: { id: v1 },
-        data: { approvalStatus: approvalStatus as 'REJECTED' },
-      });
-      expectIneligible(await probe(d1), approvalStatus);
-    }
-    await prisma.vehicle.update({ where: { id: v1 }, data: { approvalStatus: 'PENDING_REVIEW' } });
-  });
-
-  // ----------------------------------------------------------------------------- operator-less
-  await test(
-    STRICT
-      ? 'STRICT: an APPROVED but operator-less vehicle is still not dispatchable (no production eligibility)'
-      : 'lenient (explicit local-test bypass): an APPROVED operator-less vehicle is dispatchable',
-    async () => {
-      ok(await approve(v1), 'approve');
-      const result = await probe(d1);
-      if (STRICT) expectIneligible(result, 'approved but operator-less');
-      else expectEligible(result, 'approved operator-less (bypass)');
-    },
-  );
-
-  await test('operator-less legacy vehicles stay readable and listed', async () => {
-    const mine = ok(await call('GET', '/vehicles/me', d1.token), 'me');
-    assert.equal(mine.tvdeOperatorId, null);
-    const all = ok(await call('GET', '/vehicles', adminToken), 'list') as { id: string }[];
-    assert.ok(all.some((v) => v.id === v1));
-    assert.equal(await prisma.vehicle.count({ where: { id: v1, tvdeOperatorId: null } }), 1);
-  });
-
-  // ----------------------------------------------------------------------------- operators
-  const opUser = await newUser('DRIVER', 'opowner'); // any user row works as the Operator's owner here
-  const operator = await prisma.tvdeOperator.create({
-    data: { userId: opUser.id, status: 'APPROVED', tradingName: 'Ok Operator' },
-  });
-
-  await test('attaching the vehicle to an APPROVED Operator makes the driver eligible in every mode', async () => {
-    await prisma.vehicle.update({ where: { id: v1 }, data: { tvdeOperatorId: operator.id } });
-    // Since Sprint 2 the driver must also be associated with that Operator (central eligibility
-    // service); the association itself is covered by test:driver-eligibility.
-    await prisma.driverOperatorAssociation.create({
-      data: {
-        driverProfileId: d1.profileId,
-        tvdeOperatorId: operator.id,
-        status: 'ACTIVE',
-        initiatedBy: 'DRIVER',
-        driverConsentAt: new Date(),
-        operatorApprovedAt: new Date(),
-        activatedAt: new Date(),
-      },
+    await test('a Driver without a vehicle assignment is ineligible', async () => {
+      hasReason(await reasonCodes(driver.id), 'VEHICLE_ASSIGNMENT_MISSING');
+      expectIneligible(await probe(driver), 'no vehicle');
     });
-    expectEligible(await probe(d1), 'approved vehicle of an approved Operator');
-  });
 
-  await test('a suspended Operator takes its vehicles out of dispatch (strict mode)', async () => {
-    await prisma.tvdeOperator.update({ where: { id: operator.id }, data: { status: 'SUSPENDED' } });
-    const result = await probe(d1);
-    if (STRICT) expectIneligible(result, 'suspended Operator');
-    else expectEligible(result, 'the bypass ignores the Operator');
-    await prisma.tvdeOperator.update({ where: { id: operator.id }, data: { status: 'APPROVED' } });
-  });
+    let vehicle = await newVehicle(driver, operator.id, { status: 'PENDING_REVIEW' });
+    await test('a PENDING_REVIEW vehicle is not dispatchable', async () => {
+      hasReason(await reasonCodes(driver.id), 'VEHICLE_NOT_APPROVED');
+      expectIneligible(await probe(driver), 'pending review');
+    });
 
-  await test('a driver cannot edit a vehicle that an Operator manages', async () => {
-    assert.equal((await call('PATCH', '/vehicles', d1.token, { color: 'Black' })).status, 403);
-    assert.equal((await call('POST', '/vehicles/photos', d1.token, { photos: [] })).status, 422);
-    expectEligible(await probe(d1), 'still approved after the refused edit');
-  });
-
-  await test('editing an unaffiliated vehicle sends it back to review, so it stops being dispatchable', async () => {
-    const d2 = await newDriver('d2');
-    const vehicle = ok(
-      await call('POST', '/vehicles', d2.token, vehicleBody(plate('v2'))),
-      'register',
-    );
-    ok(await approve(vehicle.id), 'approve');
-    await prisma.vehicle.update({
+    vehicle = await prisma.vehicle.update({
       where: { id: vehicle.id },
-      data: { tvdeOperatorId: operator.id },
+      data: { approvalStatus: 'APPROVED', approvedAt: new Date() },
     });
-    await prisma.vehicle.update({ where: { id: vehicle.id }, data: { tvdeOperatorId: null } });
-    ok(await call('PATCH', '/vehicles', d2.token, { color: 'Green' }), 'edit');
-    expectIneligible(await probe(d2), 'edited, back in review');
-  });
+    await test('an approved vehicle with verified documents is dispatchable', async () => {
+      const codes = await reasonCodes(driver.id);
+      assert.equal(codes.length, 0, codes.join(', '));
+      expectEligible(await probe(driver), 'approved vehicle');
+    });
 
-  // ----------------------------------------------------------------------------- creation rules
-  await test('a vehicle can only be created under an APPROVED Operator', async () => {
-    const d3 = await newDriver('d3');
-    const pending = await prisma.tvdeOperator.create({
-      data: {
-        userId: (await newUser('DRIVER', 'op2owner')).id,
-        status: 'DRAFT',
-        tradingName: 'Draft',
-      },
+    await test('SUSPENDED, DEACTIVATED and EXPIRED vehicles are not dispatchable', async () => {
+      for (const status of ['SUSPENDED', 'DEACTIVATED', 'EXPIRED'] as const) {
+        await prisma.vehicle.update({ where: { id: vehicle.id }, data: { approvalStatus: status } });
+        expectIneligible(await probe(driver), status);
+      }
+      await prisma.vehicle.update({
+        where: { id: vehicle.id },
+        data: { approvalStatus: 'APPROVED' },
+      });
+      expectEligible(await probe(driver), 'restored approved');
     });
-    await prisma.driverOperatorAssociation.create({
-      data: {
-        driverProfileId: d3.profileId,
-        tvdeOperatorId: pending.id,
-        status: 'ACTIVE',
-        initiatedBy: 'DRIVER',
-        driverConsentAt: new Date(),
-        operatorApprovedAt: new Date(),
-        activatedAt: new Date(),
-      },
-    });
-    assert.equal((await call('POST', '/vehicles', d3.token, vehicleBody(plate('v3')))).status, 403);
-    assert.equal(await prisma.vehicle.count({ where: { licensePlate: plate('v3-none') } }), 0);
 
-    await prisma.tvdeOperator.update({ where: { id: pending.id }, data: { status: 'APPROVED' } });
-    const vehicle = ok(
-      await call('POST', '/vehicles', d3.token, vehicleBody(plate('v3b'))),
-      'register',
+    await test('a rejected current document blocks dispatch', async () => {
+      const document = await prisma.vehicleDocument.findFirstOrThrow({
+        where: { vehicleId: vehicle.id, category: 'INSURANCE_CERTIFICATE', isCurrent: true },
+      });
+      await prisma.vehicleDocument.update({
+        where: { id: document.id },
+        data: { status: 'REJECTED' },
+      });
+      hasReason(await reasonCodes(driver.id), 'VEHICLE_DOCUMENT_REJECTED');
+      expectIneligible(await probe(driver), 'rejected document');
+      await prisma.vehicleDocument.update({
+        where: { id: document.id },
+        data: { status: 'VERIFIED' },
+      });
+    });
+
+    await test('a submitted current document blocks dispatch', async () => {
+      const document = await prisma.vehicleDocument.findFirstOrThrow({
+        where: { vehicleId: vehicle.id, category: 'INSURANCE_CERTIFICATE', isCurrent: true },
+      });
+      await prisma.vehicleDocument.update({
+        where: { id: document.id },
+        data: { status: 'SUBMITTED' },
+      });
+      hasReason(await reasonCodes(driver.id), 'VEHICLE_DOCUMENT_PENDING');
+      expectIneligible(await probe(driver), 'document pending');
+      await prisma.vehicleDocument.update({
+        where: { id: document.id },
+        data: { status: 'VERIFIED' },
+      });
+    });
+
+    await test('an expired current document blocks dispatch', async () => {
+      const document = await prisma.vehicleDocument.findFirstOrThrow({
+        where: { vehicleId: vehicle.id, category: 'INSURANCE_CERTIFICATE', isCurrent: true },
+      });
+      await prisma.vehicleDocument.update({
+        where: { id: document.id },
+        data: { expiresAt: PAST },
+      });
+      hasReason(await reasonCodes(driver.id), 'VEHICLE_DOCUMENT_EXPIRED');
+      expectIneligible(await probe(driver), 'document expired');
+      await prisma.vehicleDocument.update({
+        where: { id: document.id },
+        data: { expiresAt: FUTURE },
+      });
+    });
+
+    await test('the removed Driver vehicle mutation routes are not available', async () => {
+      assert.equal((await call('POST', '/vehicles', driver.token, {})).status, 404);
+      assert.equal((await call('PATCH', '/vehicles', driver.token, { color: 'Black' })).status, 404);
+      assert.equal((await call('POST', '/vehicles/photos', driver.token, { photos: [] })).status, 404);
+    });
+
+    await test('assignment history is preserved when a Driver changes vehicle', async () => {
+      const oldAssignment = await prisma.driverVehicleAssignment.findFirstOrThrow({
+        where: { driverProfileId: driver.profileId, status: 'ACTIVE' },
+      });
+      await prisma.driverVehicleAssignment.update({
+        where: { id: oldAssignment.id },
+        data: {
+          status: 'TERMINATED',
+          terminatedAt: new Date(),
+          terminationReason: 'vehicle swap',
+        },
+      });
+      expectIneligible(await probe(driver), 'terminated assignment');
+
+      const replacement = await newVehicle(driver, operator.id);
+      const history = await prisma.driverVehicleAssignment.findMany({
+        where: { driverProfileId: driver.profileId },
+        orderBy: { createdAt: 'asc' },
+      });
+      assert.deepEqual(
+        history.map((entry) => [entry.status, entry.vehicleId]),
+        [
+          ['TERMINATED', vehicle.id],
+          ['ACTIVE', replacement.id],
+        ],
+      );
+      assert.ok(await prisma.vehicle.findUnique({ where: { id: vehicle.id } }));
+      expectEligible(await probe(driver), 'replacement vehicle');
+    });
+
+    assert.equal(network.blockedPosts, 0);
+    console.log(
+      `\n${passed} vehicle eligibility tests passed (${STRICT ? 'strict' : 'lenient'} mode)`,
     );
-    assert.equal(vehicle.tvdeOperatorId, pending.id);
-    assert.equal(
-      vehicle.approvalStatus,
-      'PENDING_REVIEW',
-      'even under an approved Operator it starts unapproved',
-    );
-    expectIneligible(await probe(d3), 'new Operator vehicle before approval');
-    ok(await approve(vehicle.id), 'approve');
-    expectEligible(await probe(d3), 'approved vehicle of an approved Operator');
-  });
-
-  // ----------------------------------------------------------------------------- history
-  await test('assignment history is preserved when a driver changes vehicle', async () => {
-    const before = await prisma.driverVehicleAssignment.findMany({
-      where: { driverProfileId: d1.profileId },
+  } finally {
+    await prisma.ride.deleteMany({
+      where: { customerProfile: { userId: { in: userIds } } },
     });
-    assert.equal(before.length, 1);
-    await prisma.driverVehicleAssignment.update({
-      where: { id: before[0].id },
-      data: { status: 'TERMINATED', terminatedAt: new Date(), terminationReason: 'vehicle swap' },
+    await prisma.driverVehicleAssignment.deleteMany({
+      where: { driverProfileId: { in: profileIds } },
     });
-    expectIneligible(await probe(d1), 'terminated assignment');
-
-    const second = ok(
-      await call('POST', '/vehicles', d1.token, vehicleBody(plate('v1b'))),
-      'register another',
-    );
-    const after = await prisma.driverVehicleAssignment.findMany({
-      where: { driverProfileId: d1.profileId },
-      orderBy: { createdAt: 'asc' },
+    if (vehicleIds.length > 0) {
+      await prisma.vehicleDocument.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
+      await prisma.vehicle.deleteMany({ where: { id: { in: vehicleIds } } });
+    }
+    await prisma.driverOperatorAssociation.deleteMany({
+      where: { driverProfileId: { in: profileIds } },
     });
-    assert.deepEqual(
-      after.map((a) => [a.status, a.vehicleId]),
-      [
-        ['TERMINATED', v1],
-        ['ACTIVE', second.id],
-      ],
-    );
-    assert.ok(
-      await prisma.vehicle.findUnique({ where: { id: v1 } }),
-      'the old vehicle still exists',
-    );
-    assert.equal(after[0].terminationReason, 'vehicle swap');
-  });
+    if (profileIds.length > 0) {
+      await prisma.driverDocument.deleteMany({ where: { driverProfileId: { in: profileIds } } });
+      await prisma.driverProfile.deleteMany({ where: { id: { in: profileIds } } });
+    }
+    if (operatorIds.length > 0) {
+      await prisma.tvdeOperatorDocument.deleteMany({
+        where: { operatorId: { in: operatorIds } },
+      });
+      await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
+    }
+    if (userIds.length > 0) {
+      await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
 
-  assert.equal(network.blockedPosts, 0);
-  console.log(
-    `\n${passed} vehicle eligibility tests passed (${STRICT ? 'strict' : 'lenient'} mode)`,
-  );
-
-  // cleanup
-  const users = await prisma.user.findMany({
-    where: { email: { contains: `veh.${RUN}.` } },
-    select: { id: true },
-  });
-  const ids = users.map((u) => u.id);
-  await prisma.ride.deleteMany({ where: { customerProfile: { userId: { in: ids } } } });
-  await prisma.driverOperatorAssociation.deleteMany({
-    where: { driverProfile: { userId: { in: ids } } },
-  });
-  await prisma.driverVehicleAssignment.deleteMany({
-    where: { driverProfile: { userId: { in: ids } } },
-  });
-  await prisma.vehicle.deleteMany({ where: { licensePlate: { in: plates } } });
-  await prisma.tvdeOperatorDocument.deleteMany({ where: { operator: { userId: { in: ids } } } });
-  await prisma.tvdeOperator.deleteMany({ where: { userId: { in: ids } } });
-  await prisma.user.deleteMany({ where: { id: { in: ids } } });
-  server.close();
-  await prisma.$disconnect();
-  redis.disconnect();
-  // The BullMQ queue opened by the app keeps Node alive, so end the run explicitly.
-  process.exit(0);
+    server.close();
+    await prisma.$disconnect();
+    redis.disconnect();
+    process.exit(0);
+  }
 }
 
 run().catch((err) => {

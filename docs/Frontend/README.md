@@ -68,7 +68,7 @@ Everybody should also read API Error Handling and Known Backend Behaviours.
 |---|---|
 | User and Profile | Profile, contacts, user administration, administrator invitations. |
 | Driver and KYC | Driver dashboard, eligibility, KYC, Admin review of Drivers and Operators. |
-| Vehicle Management | Vehicle registration, photos, review. |
+| Vehicle Management | Operator/Fleet Manager vehicle management, document versions, expiry and Admin review. |
 | Ride Management | Nearby drivers, request, list, accept, status, cancel, share, ownership rules. |
 | Fare and Pricing | Fare estimate and pricing rules. |
 | Recurring Rides | Recurring ride profiles and the scheduler. |

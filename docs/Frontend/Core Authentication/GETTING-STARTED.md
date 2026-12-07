@@ -33,7 +33,7 @@ DeliGo is a TVDE (licensed ride-hailing) backend for Portugal. One API serves si
 |---|---|
 | User and Profile | Profile, contacts, user administration, administrator invitations. |
 | Driver and KYC | Driver dashboard, eligibility, KYC submission and Admin review. |
-| Vehicle Management | Vehicle registration, photos, review. |
+| Vehicle Management | Operator/Fleet Manager vehicle management, document versions, expiry, Admin review. |
 | Ride Management | Search, request, accept, status, cancel, share. |
 | Fare and Pricing | Fare estimate and pricing rules. |
 | Recurring Rides | Repeating ride profiles. |
@@ -172,7 +172,7 @@ The repository root contains a Postman collection (`DeliGo Ride-Sharing API.post
 
 ## Known Gaps and Cautions
 
-- **Fleet Manager membership management and vehicle assignment APIs do not exist yet.** There is no endpoint to create/suspend a Fleet Manager membership, assign a vehicle to a Driver, or list an Operator's vehicles. Driver–Operator associations, Driver listing and Fleet Manager permission management are available (Part 6). See Fleet Management and `Documents/Part-6/`.
+- **Fleet Manager membership management and vehicle assignment APIs do not exist yet.** There is no endpoint to create/suspend a Fleet Manager membership or assign a vehicle to a Driver. Vehicle management and Operator vehicle listing are available (Part 7). Driver-Operator associations, Driver listing and Fleet Manager permission management are available (Part 6). See `Documents/Part-6/` and `Documents/Part-7/`.
 - **Driver–Operator association:** create and manage it through the Part 6 API. A newly registered Driver stays ineligible until an Operator invitation is accepted and confirmed (or a Driver-initiated request is approved and accepted). See `Documents/Part-6/04-WORKFLOWS.md`.
 - Several response bodies are Prisma records whose full field list is not frozen. They are marked as "Not verified" where the code could not confirm the shape.
 - Legacy routes still work, but new code must use the canonical routes. Only some are deprecated and send a `Deprecation` header. See Authentication and Roles.

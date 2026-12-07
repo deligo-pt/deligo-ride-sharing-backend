@@ -22,7 +22,7 @@ This guide shows what the Fleet Manager panel can do and which module page docum
 | Support | Tickets and emergency contacts | Support, Safety and SOS |
 | Uploads | Upload files | File Upload |
 | Drivers and associations | Available with the Operator's granted permissions (list Drivers, invite, review, suspend, reinstate, terminate) | Fleet Management |
-| Vehicles and assignments | Not available | Fleet Management |
+| Vehicles | Available through `VEHICLE_*` permissions: list, create, update, documents, submit, suspend, deactivate | Vehicle Management |
 
 ## Status Transitions
 
@@ -36,7 +36,7 @@ The requests that a Fleet Manager must not be able to make (Operator onboarding,
 
 - **Purpose:** a Fleet Manager works for an Operator and will manage that Operator's drivers and vehicles.
 - **Role:** `FLEET_MANAGER`.
-- **Capabilities available in the API today:** sign-in, password recovery, session management and the shared APIs (profile, notifications, support, uploads). **There is no Fleet-Manager-specific business API yet**; the backend contains the ownership helpers for it but no route uses them.
+- **Capabilities available in the API today:** sign-in, password recovery, session management, Driver/association APIs and Part 7 vehicle APIs according to the Owner's granted permissions. A `VEHICLE_VIEW`-only Fleet Manager can read vehicles but cannot create, edit, upload documents, suspend or deactivate.
 - **Authentication:** Bearer access token + `X-Auth-Portal: operator`.
 
 ## B. Authentication flow
@@ -88,7 +88,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 3. Notifications, support tickets and uploads work as for every role (Shared Resources).
 4. Handle `401` after a membership is suspended or removed: refresh fails, send the user to sign-in.
 
-Screens that manage drivers, vehicles or rides **cannot be built yet** because the endpoints do not exist; check with the backend team before designing them.
+Driver/association screens and vehicle screens can be built with the permissions listed in Fleet Management and Vehicle Management. Ride and assignment screens still depend on future assignment APIs.
 
 ## E. Permission restrictions
 

@@ -27,9 +27,9 @@ async function runDriverAuthTests() {
       'DRIVER',
     );
 
-    console.log(`✅ Driver signup initiated: SessionId = ${initResult.signupSessionId}`);
+    console.log(`✅ Driver signup initiated: SessionId = ${initResult.authSessionId}`);
 
-    const redisData = await redis.get(`signup:session:${initResult.signupSessionId}`);
+    const redisData = await redis.get(`auth:session:${initResult.authSessionId}`);
     if (!redisData) throw new Error('Redis signup session not found');
     const parsedSession = JSON.parse(redisData);
     if (parsedSession.payload.role !== 'DRIVER') {
@@ -50,7 +50,8 @@ async function runDriverAuthTests() {
 
     const verifyResult = await AuthService.verifySignupOtp(
       {
-        signupSessionId: initResult.signupSessionId,
+        authSessionId: initResult.authSessionId,
+        email: driverEmail,
         otp: matchedOtp,
       },
       clientInfo,
@@ -172,7 +173,13 @@ async function runDriverAuthTests() {
       await AuthService.login(
         { email: driverEmail, password: driverPassword, rememberMe: false },
         clientInfo,
-        ['CUSTOMER'],
+        ['CUSTOMER'] as unknown as readonly (
+          | 'DRIVER'
+          | 'ADMIN'
+          | 'SUPER_ADMIN'
+          | 'TVDE_OPERATOR'
+          | 'FLEET_MANAGER'
+        )[],
       );
     } catch (err: unknown) {
       if (err instanceof ForbiddenError) {
@@ -191,7 +198,13 @@ async function runDriverAuthTests() {
     const customerLoginResult = await AuthService.login(
       { email: customerEmail, password: customerPassword, rememberMe: false },
       clientInfo,
-      ['CUSTOMER'],
+      ['CUSTOMER'] as unknown as readonly (
+        | 'DRIVER'
+        | 'ADMIN'
+        | 'SUPER_ADMIN'
+        | 'TVDE_OPERATOR'
+        | 'FLEET_MANAGER'
+      )[],
     );
     console.log(
       `✅ Customer successfully logged in via customer portal: ${customerLoginResult.user.id} (${customerLoginResult.user.role})`,
