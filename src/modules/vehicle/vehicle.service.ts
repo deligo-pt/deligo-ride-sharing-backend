@@ -1,304 +1,493 @@
 import { Prisma } from '@prisma/client';
-import type { DriverProfile, Vehicle } from '@prisma/client';
-import prisma from '../../config/db';
-import { CreateVehicleInput, UpdateVehicleInput, ReviewVehicleInput } from './vehicle.validation';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
-import { OperatorService } from '../operator/operator.service';
+import prisma, { type TransactionClient } from '../../config/db';
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
+import { buildPaginationMeta } from '../../types/api.types';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
-import { activeAssignmentArgs } from './vehicle.util';
+import { VehicleAccess, type VehicleActor } from './vehicle.access';
+import {
+  type AddVehiclePhotosInput,
+  type AdminListVehiclesQuery,
+  type CreateVehicleInput,
+  type OperatorListVehiclesQuery,
+  type ReviewVehicleInput,
+  type UpdateVehicleInput,
+} from './vehicle.validation';
+import { MAX_VEHICLE_PHOTOS, VEHICLE_EDITABLE_STATUSES } from './vehicle.constant';
+import {
+  presentVehicle,
+  presentVehicleDetail,
+  vehicleBaseSelect,
+  vehicleDetailSelect,
+} from './vehicle.util';
 
-const vehicleFields = {
-  id: true,
-  tvdeOperatorId: true,
-  vehicleClass: true,
-  vehicleType: true,
-  brand: true,
-  model: true,
-  year: true,
-  color: true,
-  licensePlate: true,
-  capacity: true,
-  registrationDocumentUrl: true,
-  registrationExpiryDate: true,
-  insuranceDocumentUrl: true,
-  insuranceExpiryDate: true,
-  photoUrls: true,
-  approvalStatus: true,
-  adminNote: true,
-  reviewedAt: true,
-  createdAt: true,
-  updatedAt: true,
-} as const;
+type Db = typeof prisma | TransactionClient;
 
-const vehicleSelect = {
-  ...vehicleFields,
-  assignments: {
-    ...activeAssignmentArgs,
-    select: {
-      driverProfile: {
-        select: {
-          id: true,
-          licenseNumber: true,
-          user: {
-            select: { id: true, firstName: true, lastName: true, email: true },
-          },
-        },
-      },
-    },
+interface HistoryActor {
+  id: string | null;
+  role: string;
+}
+
+const actorFrom = (actor: VehicleActor): HistoryActor => ({ id: actor.id, role: actor.role });
+
+const addHistory = async (
+  tx: Db,
+  vehicleId: string,
+  actor: HistoryActor,
+  entry: {
+    action: Prisma.VehicleHistoryCreateInput['action'];
+    fromStatus?: Prisma.VehicleHistoryCreateInput['fromStatus'];
+    toStatus?: Prisma.VehicleHistoryCreateInput['toStatus'];
+    reason?: string | null;
+    metadata?: Prisma.InputJsonValue;
+    documentId?: string;
+    fromDocumentStatus?: Prisma.VehicleHistoryCreateInput['fromDocumentStatus'];
+    toDocumentStatus?: Prisma.VehicleHistoryCreateInput['toDocumentStatus'];
   },
-} as const;
-
-type VehicleRow = Prisma.VehicleGetPayload<{ select: typeof vehicleSelect }>;
-
-type VehicleView = Omit<VehicleRow, 'assignments'> & {
-  driverProfile: VehicleRow['assignments'][number]['driverProfile'] | null;
-};
-
-/** Keeps the response shape of a vehicle carrying its current driver as `driverProfile`. */
-const presentVehicle = ({ assignments, ...vehicle }: VehicleRow): VehicleView => ({
-  ...vehicle,
-  driverProfile: assignments[0]?.driverProfile ?? null,
-});
-
-const getDriverProfile = async (userId: string): Promise<DriverProfile> => {
-  const driverProfile = await prisma.driverProfile.findUnique({ where: { userId } });
-
-  if (!driverProfile) {
-    throw new NotFoundError('Driver profile', {
-      message: 'Driver profile not found. You must be a registered driver to manage a vehicle.',
-    });
-  }
-
-  return driverProfile;
-};
-
-/** The Vehicle of the driver's ACTIVE assignment, or null. */
-const findCurrentVehicle = async (driverProfileId: string): Promise<Vehicle | null> => {
-  const assignment = await prisma.driverVehicleAssignment.findFirst({
-    where: { driverProfileId, status: 'ACTIVE' },
-    select: { vehicle: true },
+): Promise<void> => {
+  await tx.vehicleHistory.create({
+    data: {
+      vehicleId,
+      documentId: entry.documentId,
+      action: entry.action,
+      fromStatus: entry.fromStatus ?? null,
+      toStatus: entry.toStatus ?? null,
+      fromDocumentStatus: entry.fromDocumentStatus ?? null,
+      toDocumentStatus: entry.toDocumentStatus ?? null,
+      actorId: actor.id,
+      actorRole: actor.role,
+      reason: entry.reason ?? null,
+      metadata: entry.metadata,
+    },
   });
-  return assignment?.vehicle ?? null;
-};
-
-const assertPlateIsFree = async (licensePlate: string, exceptVehicleId?: string): Promise<void> => {
-  const existingPlate = await prisma.vehicle.findUnique({ where: { licensePlate } });
-
-  if (existingPlate && existingPlate.id !== exceptVehicleId) {
-    throw new BadRequestError(
-      `License plate "${licensePlate}" is already registered to another vehicle.`,
-    );
-  }
-};
-
-/** A vehicle that belongs to an Operator is managed by that Operator, not by the driver using it. */
-const assertDriverMayEdit = (vehicle: Vehicle): void => {
-  if (vehicle.tvdeOperatorId !== null) {
-    throw new ForbiddenError(
-      'This vehicle is managed by your Operator and cannot be edited by you.',
-    );
-  }
 };
 
 const toDate = (value: string | undefined): Date | undefined =>
   value ? new Date(value) : undefined;
 
-/**
- * A driver registers their own vehicle. It is created under the driver's Operator when the driver
- * has an ACTIVE association, otherwise it stays unaffiliated until an Operator takes it over, and
- * it becomes the driver's ACTIVE assignment. The vehicle and the assignment are separate records:
- * ending the assignment later does not touch the vehicle.
- */
-const createVehicle = async (userId: string, payload: CreateVehicleInput) => {
-  const driverProfile = await getDriverProfile(userId);
+const vehicleData = (input: CreateVehicleInput | UpdateVehicleInput) => ({
+  ...input,
+  registrationDate: toDate(input.registrationDate),
+  registrationExpiryDate: toDate(input.registrationExpiryDate),
+  insuranceStartDate: toDate(input.insuranceStartDate),
+  insuranceExpiryDate: toDate(input.insuranceExpiryDate),
+  inspectionDate: toDate(input.inspectionDate),
+  inspectionExpiryDate: toDate(input.inspectionExpiryDate),
+  imtRegistrationDate: toDate(input.imtRegistrationDate),
+  tvdeRegistrationDate: toDate(input.tvdeRegistrationDate),
+  tvdeRegistrationExpiryDate: toDate(input.tvdeRegistrationExpiryDate),
+});
 
-  if (await findCurrentVehicle(driverProfile.id)) {
+const assertPlateIsFree = async (licensePlate: string, exceptVehicleId?: string): Promise<void> => {
+  const existing = await prisma.vehicle.findUnique({
+    where: { licensePlate },
+    select: { id: true },
+  });
+
+  if (existing && existing.id !== exceptVehicleId) {
+    throw new ConflictError(`License plate "${licensePlate}" is already registered.`);
+  }
+};
+
+const assertVinIsFree = async (
+  vin: string | undefined,
+  exceptVehicleId?: string,
+): Promise<void> => {
+  if (!vin) return;
+
+  const existing = await prisma.vehicle.findUnique({
+    where: { vin },
+    select: { id: true },
+  });
+
+  if (existing && existing.id !== exceptVehicleId) {
+    throw new ConflictError(`VIN "${vin}" is already registered.`);
+  }
+};
+
+const toVehicleConflict = (err: unknown): never => {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+    const target = (err.meta?.target as string[] | undefined)?.join(', ') ?? 'vehicle field';
+    throw new ConflictError(`A vehicle with this ${target} already exists.`);
+  }
+  throw err;
+};
+
+const assertEditable = (status: string): void => {
+  if (!(VEHICLE_EDITABLE_STATUSES as readonly string[]).includes(status)) {
     throw new BadRequestError(
-      'A vehicle is already registered for this driver profile. Use PATCH to update it.',
+      `A vehicle in ${status} status cannot be edited. Reinstate or reactivate it first.`,
+      undefined,
+      'VEHICLE_INVALID_STATE',
     );
   }
-
-  await assertPlateIsFree(payload.licensePlate);
-
-  // TERMINATION_REQUESTED is still operational until the other party confirms, so a vehicle
-  // registered during that window belongs to the same Operator.
-  const association = await prisma.driverOperatorAssociation.findFirst({
-    where: {
-      driverProfileId: driverProfile.id,
-      status: { in: ['ACTIVE', 'TERMINATION_REQUESTED'] },
-    },
-    select: { tvdeOperatorId: true },
-  });
-
-  // An Operator-managed vehicle needs an approved Operator. Without an association the vehicle
-  // is the driver's own and stays unaffiliated (and not dispatchable in production).
-  if (association) {
-    await OperatorService.assertApprovedForVehicles(association.tvdeOperatorId);
-  }
-
-  try {
-    return await prisma.$transaction(async (tx) => {
-      const created = await tx.vehicle.create({
-        data: {
-          ...payload,
-          registrationExpiryDate: toDate(payload.registrationExpiryDate),
-          insuranceExpiryDate: toDate(payload.insuranceExpiryDate),
-          tvdeOperatorId: association?.tvdeOperatorId ?? null,
-        },
-        select: { id: true },
-      });
-
-      await tx.driverVehicleAssignment.create({
-        data: {
-          driverProfileId: driverProfile.id,
-          vehicleId: created.id,
-          status: 'ACTIVE',
-          assignedById: userId,
-          activatedAt: new Date(),
-        },
-      });
-
-      return presentVehicle(
-        await tx.vehicle.findUniqueOrThrow({ where: { id: created.id }, select: vehicleSelect }),
-      );
-    });
-  } catch (err: unknown) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      throw new ConflictError('This vehicle or driver already has an active assignment.');
-    }
-    throw err;
-  }
 };
 
-const getMyVehicle = async (userId: string) => {
-  const driverProfile = await getDriverProfile(userId);
-
-  const assignment = await prisma.driverVehicleAssignment.findFirst({
-    where: { driverProfileId: driverProfile.id, status: 'ACTIVE' },
-    select: { vehicle: { select: vehicleSelect } },
-  });
-
-  if (!assignment) {
-    throw new NotFoundError('Vehicle', {
-      message: 'No vehicle found for this driver. Please register your vehicle first.',
-    });
-  }
-
-  return presentVehicle(assignment.vehicle);
-};
-
-const getAllVehicles = async (statusFilter?: string) => {
-  const vehicles = await prisma.vehicle.findMany({
-    where: statusFilter
-      ? { approvalStatus: statusFilter as 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' }
-      : undefined,
-    select: vehicleSelect,
-    orderBy: { createdAt: 'desc' },
-  });
-
-  return vehicles.map(presentVehicle);
-};
-
-const updateMyVehicle = async (userId: string, payload: UpdateVehicleInput) => {
-  const driverProfile = await getDriverProfile(userId);
-  const existingVehicle = await findCurrentVehicle(driverProfile.id);
-
-  if (!existingVehicle) {
-    throw new NotFoundError('Vehicle', {
-      message: 'No vehicle found. Please register a vehicle first.',
-    });
-  }
-
-  assertDriverMayEdit(existingVehicle);
-
-  if (payload.licensePlate && payload.licensePlate !== existingVehicle.licensePlate) {
-    await assertPlateIsFree(payload.licensePlate, existingVehicle.id);
-  }
-
-  const updated = await prisma.vehicle.update({
-    where: { id: existingVehicle.id },
-    data: {
-      ...payload,
-      registrationExpiryDate: toDate(payload.registrationExpiryDate),
-      insuranceExpiryDate: toDate(payload.insuranceExpiryDate),
-
-      approvalStatus: 'PENDING_REVIEW',
-      adminNote: null,
-      reviewedAt: null,
-    },
-    select: vehicleSelect,
-  });
-
-  return presentVehicle(updated);
-};
-
-const addVehiclePhotos = async (userId: string, photoUrls: string[]) => {
-  const driverProfile = await getDriverProfile(userId);
-  const vehicle = await findCurrentVehicle(driverProfile.id);
-
-  if (!vehicle) {
-    throw new NotFoundError('Vehicle', {
-      message: 'No vehicle found. Please register a vehicle before uploading photos.',
-    });
-  }
-
-  assertDriverMayEdit(vehicle);
-
-  const newPhotoUrls = photoUrls.filter((url) => !vehicle.photoUrls.includes(url));
-  const existingPhotoCount = vehicle.photoUrls.length;
-  if (existingPhotoCount + newPhotoUrls.length > 5) {
-    throw new BadRequestError(
-      `You can upload a maximum of 5 vehicle photos. You currently have ${existingPhotoCount} and are trying to add ${newPhotoUrls.length} more.`,
-    );
-  }
-
-  const updated = await prisma.vehicle.update({
-    where: { id: vehicle.id },
-    data: {
-      photoUrls: { push: newPhotoUrls },
-
-      approvalStatus: 'PENDING_REVIEW',
-      adminNote: null,
-      reviewedAt: null,
-    },
-    select: vehicleSelect,
-  });
-
-  return presentVehicle(updated);
-};
-
-const reviewVehicle = async (vehicleId: string, payload: ReviewVehicleInput) => {
-  const vehicle = await prisma.vehicle.findUnique({
-    where: { id: vehicleId },
-    select: {
-      approvalStatus: true,
-      assignments: {
-        ...activeAssignmentArgs,
-        select: { driverProfile: { select: { userId: true } } },
-      },
-    },
+const findOperatorVehicleDetail = async (contextOperatorId: string, vehicleId: string) => {
+  const vehicle = await prisma.vehicle.findFirst({
+    where: { id: vehicleId, tvdeOperatorId: contextOperatorId },
+    select: vehicleDetailSelect,
   });
 
   if (!vehicle) {
     throw new NotFoundError('Vehicle');
   }
 
+  return vehicle;
+};
+
+const getOperatorContext = async (
+  actor: VehicleActor,
+  permission:
+    | 'VEHICLE_VIEW'
+    | 'VEHICLE_CREATE'
+    | 'VEHICLE_UPDATE'
+    | 'VEHICLE_SUSPEND'
+    | 'VEHICLE_DEACTIVATE'
+    | 'VEHICLE_DOCUMENT_MANAGE',
+) => {
+  const context = await VehicleAccess.getOperatorContext(actor);
+  VehicleAccess.requirePermission(context, permission);
+  return context;
+};
+
+const vehicleSearchWhere = (search?: string): Prisma.VehicleWhereInput =>
+  search
+    ? {
+        OR: [
+          { licensePlate: { contains: search, mode: 'insensitive' } },
+          { vin: { contains: search, mode: 'insensitive' } },
+          { brand: { contains: search, mode: 'insensitive' } },
+          { model: { contains: search, mode: 'insensitive' } },
+          { registrationNumber: { contains: search, mode: 'insensitive' } },
+        ],
+      }
+    : {};
+
+const createVehicle = async (actor: VehicleActor, input: CreateVehicleInput) => {
+  const context = await getOperatorContext(actor, 'VEHICLE_CREATE');
+  await assertPlateIsFree(input.licensePlate);
+  await assertVinIsFree(input.vin);
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const created = await tx.vehicle.create({
+        data: {
+          ...vehicleData(input),
+          tvdeOperatorId: context.operatorId,
+          createdById: actor.id,
+          approvalStatus: 'DRAFT',
+        } as Prisma.VehicleUncheckedCreateInput,
+        select: { id: true },
+      });
+
+      await addHistory(tx, created.id, actorFrom(actor), {
+        action: 'CREATED',
+        toStatus: 'DRAFT',
+      });
+
+      const vehicle = await tx.vehicle.findUniqueOrThrow({
+        where: { id: created.id },
+        select: vehicleDetailSelect,
+      });
+
+      return presentVehicleDetail(vehicle);
+    });
+  } catch (err) {
+    return toVehicleConflict(err);
+  }
+};
+
+const listOperatorVehicles = async (actor: VehicleActor, query: OperatorListVehiclesQuery) => {
+  const context = await getOperatorContext(actor, 'VEHICLE_VIEW');
+  const { page, limit, status, search } = query;
+
+  const where: Prisma.VehicleWhereInput = {
+    tvdeOperatorId: context.operatorId,
+    ...(status ? { approvalStatus: status } : {}),
+    ...vehicleSearchWhere(search),
+  };
+
+  const [total, vehicles] = await Promise.all([
+    prisma.vehicle.count({ where }),
+    prisma.vehicle.findMany({
+      where,
+      select: vehicleBaseSelect,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ]);
+
+  return {
+    items: vehicles.map(presentVehicle),
+    meta: buildPaginationMeta(total, page, limit),
+  };
+};
+
+const getOperatorVehicle = async (actor: VehicleActor, vehicleId: string) => {
+  const context = await getOperatorContext(actor, 'VEHICLE_VIEW');
+  const vehicle = await findOperatorVehicleDetail(context.operatorId, vehicleId);
+  return presentVehicleDetail(vehicle);
+};
+
+const updateOperatorVehicle = async (
+  actor: VehicleActor,
+  vehicleId: string,
+  input: UpdateVehicleInput,
+) => {
+  const context = await getOperatorContext(actor, 'VEHICLE_UPDATE');
+  const existing = await prisma.vehicle.findFirst({
+    where: { id: vehicleId, tvdeOperatorId: context.operatorId },
+    select: {
+      id: true,
+      approvalStatus: true,
+      licensePlate: true,
+      vin: true,
+    },
+  });
+
+  if (!existing) throw new NotFoundError('Vehicle');
+  assertEditable(existing.approvalStatus);
+  if (input.licensePlate && input.licensePlate !== existing.licensePlate) {
+    await assertPlateIsFree(input.licensePlate, existing.id);
+  }
+  if (input.vin && input.vin !== existing.vin) {
+    await assertVinIsFree(input.vin, existing.id);
+  }
+
+  const requiresReview =
+    existing.approvalStatus === 'APPROVED' || existing.approvalStatus === 'EXPIRED';
+  const nextStatus = requiresReview ? 'PENDING_REVIEW' : existing.approvalStatus;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.vehicle.update({
+        where: { id: existing.id },
+        data: {
+          ...vehicleData(input),
+          ...(requiresReview && {
+            approvalStatus: 'PENDING_REVIEW',
+            previousStatus: existing.approvalStatus,
+            submittedAt: new Date(),
+            reviewedAt: null,
+            reviewedById: null,
+            approvedAt: null,
+            adminNote: null,
+          }),
+        },
+      });
+
+      await addHistory(tx, existing.id, actorFrom(actor), {
+        action: 'UPDATED',
+        fromStatus: existing.approvalStatus,
+        toStatus: nextStatus,
+        metadata: {
+          requiresReview,
+          changedFields: Object.keys(input),
+        },
+      });
+
+      const updated = await tx.vehicle.findUniqueOrThrow({
+        where: { id: existing.id },
+        select: vehicleDetailSelect,
+      });
+
+      return presentVehicleDetail(updated);
+    });
+  } catch (err) {
+    return toVehicleConflict(err);
+  }
+};
+
+const addVehiclePhotos = async (
+  actor: VehicleActor,
+  vehicleId: string,
+  input: AddVehiclePhotosInput,
+) => {
+  const context = await getOperatorContext(actor, 'VEHICLE_UPDATE');
+  const existing = await prisma.vehicle.findFirst({
+    where: { id: vehicleId, tvdeOperatorId: context.operatorId },
+    select: {
+      id: true,
+      approvalStatus: true,
+      photoUrls: true,
+    },
+  });
+
+  if (!existing) throw new NotFoundError('Vehicle');
+  assertEditable(existing.approvalStatus);
+
+  const newPhotoUrls = input.photos.filter((url) => !existing.photoUrls.includes(url));
+  if (existing.photoUrls.length + newPhotoUrls.length > MAX_VEHICLE_PHOTOS) {
+    throw new BadRequestError(
+      `A vehicle can have a maximum of ${MAX_VEHICLE_PHOTOS} photos. It currently has ${existing.photoUrls.length}.`,
+    );
+  }
+
+  const requiresReview =
+    existing.approvalStatus === 'APPROVED' || existing.approvalStatus === 'EXPIRED';
+  const nextStatus = requiresReview ? 'PENDING_REVIEW' : existing.approvalStatus;
+
+  return prisma.$transaction(async (tx) => {
+    await tx.vehicle.update({
+      where: { id: existing.id },
+      data: {
+        photoUrls: { push: newPhotoUrls },
+        ...(requiresReview && {
+          approvalStatus: 'PENDING_REVIEW',
+          previousStatus: existing.approvalStatus,
+          submittedAt: new Date(),
+          reviewedAt: null,
+          reviewedById: null,
+          approvedAt: null,
+          adminNote: null,
+        }),
+      },
+    });
+
+    await addHistory(tx, existing.id, actorFrom(actor), {
+      action: 'UPDATED',
+      fromStatus: existing.approvalStatus,
+      toStatus: nextStatus,
+      metadata: { addedPhotos: newPhotoUrls.length, requiresReview },
+    });
+
+    const updated = await tx.vehicle.findUniqueOrThrow({
+      where: { id: existing.id },
+      select: vehicleDetailSelect,
+    });
+
+    return presentVehicleDetail(updated);
+  });
+};
+
+const listAllVehicles = async (actor: VehicleActor, query: AdminListVehiclesQuery) => {
+  VehicleAccess.assertAdmin(actor);
+  const { page, limit, status, search, operatorId } = query;
+
+  const where: Prisma.VehicleWhereInput = {
+    ...(status ? { approvalStatus: status } : {}),
+    ...(operatorId ? { tvdeOperatorId: operatorId } : {}),
+    ...vehicleSearchWhere(search),
+  };
+
+  const [total, vehicles] = await Promise.all([
+    prisma.vehicle.count({ where }),
+    prisma.vehicle.findMany({
+      where,
+      select: vehicleBaseSelect,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ]);
+
+  return {
+    items: vehicles.map(presentVehicle),
+    meta: buildPaginationMeta(total, page, limit),
+  };
+};
+
+const getVehicleById = async (actor: VehicleActor, vehicleId: string) => {
+  VehicleAccess.assertAdmin(actor);
+  const vehicle = await prisma.vehicle.findUnique({
+    where: { id: vehicleId },
+    select: vehicleDetailSelect,
+  });
+
+  if (!vehicle) throw new NotFoundError('Vehicle');
+  return presentVehicleDetail(vehicle);
+};
+
+const getMyVehicle = async (userId: string) => {
+  const driverProfile = await prisma.driverProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+
+  if (!driverProfile) {
+    throw new NotFoundError('Driver profile');
+  }
+
+  const assignment = await prisma.driverVehicleAssignment.findFirst({
+    where: { driverProfileId: driverProfile.id, status: 'ACTIVE' },
+    select: { vehicle: { select: vehicleDetailSelect } },
+  });
+
+  if (!assignment) {
+    throw new NotFoundError('Vehicle', {
+      message: 'No vehicle found for this driver. Please contact your Operator.',
+    });
+  }
+
+  return presentVehicleDetail(assignment.vehicle);
+};
+
+/**
+ * Legacy admin review route, kept compatible until the Part 7 document-aware review workflow is
+ * completed in Phase 3. It still records the actor and a history row.
+ */
+const reviewVehicle = async (
+  actor: VehicleActor,
+  vehicleId: string,
+  payload: ReviewVehicleInput,
+) => {
+  VehicleAccess.assertAdmin(actor);
+
+  const vehicle = await prisma.vehicle.findUnique({
+    where: { id: vehicleId },
+    select: {
+      approvalStatus: true,
+      assignments: {
+        where: { status: 'ACTIVE' },
+        take: 1,
+        select: { driverProfile: { select: { userId: true } } },
+      },
+    },
+  });
+
+  if (!vehicle) throw new NotFoundError('Vehicle');
   if (vehicle.approvalStatus === payload.approvalStatus) {
     throw new BadRequestError(`Vehicle is already ${payload.approvalStatus}.`);
   }
 
-  const updated = await prisma.vehicle.update({
-    where: { id: vehicleId },
-    data: {
-      approvalStatus: payload.approvalStatus,
-      adminNote: payload.adminNote ?? null,
-      reviewedAt: new Date(),
-    },
-    select: vehicleSelect,
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.vehicle.update({
+      where: { id: vehicleId },
+      data: {
+        approvalStatus: payload.approvalStatus,
+        adminNote: payload.adminNote ?? null,
+        reviewedAt: now,
+        reviewedById: actor.id,
+        ...(payload.approvalStatus === 'APPROVED' && {
+          approvedAt: now,
+          rejectionReason: null,
+          suspensionReason: null,
+        }),
+        ...(payload.approvalStatus === 'REJECTED' && {
+          rejectionReason: payload.adminNote,
+          approvedAt: null,
+        }),
+        ...(payload.approvalStatus === 'SUSPENDED' && {
+          suspensionReason: payload.adminNote,
+          suspendedAt: now,
+        }),
+      },
+      select: vehicleDetailSelect,
+    });
+
+    await addHistory(tx, vehicleId, actorFrom(actor), {
+      action: payload.approvalStatus,
+      fromStatus: vehicle.approvalStatus,
+      toStatus: payload.approvalStatus,
+      reason: payload.adminNote ?? null,
+    });
+
+    return presentVehicleDetail(row);
   });
 
   const driverUserId = vehicle.assignments[0]?.driverProfile.userId;
-
   const note = payload.adminNote ? ` Note: ${payload.adminNote}` : '';
   const notices: Partial<
     Record<typeof payload.approvalStatus, { title: string; message: string }>
@@ -322,14 +511,17 @@ const reviewVehicle = async (vehicleId: string, payload: ReviewVehicleInput) => 
     }).catch(logNotificationFailure('vehicle-review'));
   }
 
-  return presentVehicle(updated);
+  return updated;
 };
 
 export const VehicleService = {
   createVehicle,
-  getMyVehicle,
-  getAllVehicles,
-  updateMyVehicle,
+  listOperatorVehicles,
+  getOperatorVehicle,
+  updateOperatorVehicle,
   addVehiclePhotos,
+  listAllVehicles,
+  getVehicleById,
+  getMyVehicle,
   reviewVehicle,
 };

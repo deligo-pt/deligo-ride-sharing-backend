@@ -1,83 +1,233 @@
 import { z } from 'zod';
-import { VehicleClass, VehicleType } from '@prisma/client';
+import {
+  DocumentVerificationStatus,
+  VehicleApprovalStatus,
+  VehicleClass,
+  VehicleDocumentCategory,
+  VehicleInspectionType,
+  VehicleType,
+} from '@prisma/client';
 import { storedFileUrlSchema } from '../upload/upload.validation';
+import { MAX_VEHICLE_PHOTOS } from './vehicle.constant';
 
-const isoDate = z
+const uuid = (field: string): z.ZodString => z.string().uuid(`${field} must be a valid UUID`);
+
+const isoDate = (field: string): z.ZodString =>
+  z
+    .string()
+    .datetime({ message: `${field} must be a valid ISO 8601 date (e.g. 2030-12-31T00:00:00Z)` });
+
+const optionalIsoDate = (field: string) => isoDate(field).optional();
+
+const plate = z
+  .string({ error: 'License plate number is required' })
+  .trim()
+  .min(1, 'License plate number is required')
+  .max(20, 'License plate number cannot exceed 20 characters')
+  .transform((value) => value.toUpperCase());
+
+const vin = z
   .string()
-  .datetime({ message: 'Must be a valid ISO 8601 date (e.g. 2030-12-31T00:00:00Z)' })
+  .trim()
+  .regex(/^[A-HJ-NPR-Z0-9]{17}$/i, 'VIN must be 17 characters (letters I, O and Q are not allowed)')
+  .transform((value) => value.toUpperCase())
   .optional();
 
-const createVehicleSchema = z.object({
-  body: z.object({
-    vehicleClass: z.nativeEnum(VehicleClass, {
-      error: `vehicleClass must be one of: ${Object.values(VehicleClass).join(', ')}`,
-    }),
-    vehicleType: z.nativeEnum(VehicleType, {
-      error: `vehicleType must be one of: ${Object.values(VehicleType).join(', ')}`,
-    }),
-    brand: z.string().min(1, 'Vehicle brand is required'),
-    model: z.string().min(1, 'Vehicle model is required'),
-    year: z
-      .number({ error: 'Year must be a number' })
-      .int()
-      .min(1990, 'Manufacturing year must be 1990 or later')
-      .max(new Date().getFullYear() + 1, 'Manufacturing year cannot be in the future'),
-    color: z.string().min(1, 'Vehicle color is required'),
-    licensePlate: z.string().min(1, 'License plate number is required'),
-    capacity: z.number().int().positive().optional(),
-    registrationDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
-    registrationExpiryDate: isoDate,
-    insuranceDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
-    insuranceExpiryDate: isoDate,
+const reason = z
+  .string({ error: 'A reason is required' })
+  .trim()
+  .min(3, 'The reason must be at least 3 characters')
+  .max(1000, 'The reason cannot exceed 1000 characters');
+
+const optionalReason = z
+  .string()
+  .trim()
+  .min(3, 'The reason must be at least 3 characters')
+  .max(1000, 'The reason cannot exceed 1000 characters')
+  .optional();
+
+const vehicleBodySchema = z.object({
+  vehicleClass: z.nativeEnum(VehicleClass, {
+    error: `vehicleClass must be one of: ${Object.values(VehicleClass).join(', ')}`,
   }),
+  vehicleType: z.nativeEnum(VehicleType, {
+    error: `vehicleType must be one of: ${Object.values(VehicleType).join(', ')}`,
+  }),
+  brand: z.string().trim().min(1, 'Vehicle make is required').max(80),
+  model: z.string().trim().min(1, 'Vehicle model is required').max(80),
+  year: z
+    .number({ error: 'Year must be a number' })
+    .int()
+    .min(1990, 'Manufacturing year must be 1990 or later')
+    .max(new Date().getFullYear() + 1, 'Manufacturing year cannot be in the future'),
+  color: z.string().trim().min(1, 'Vehicle color is required').max(40),
+  licensePlate: plate,
+  capacity: z.number().int().positive().max(60).optional(),
+  vin,
+
+  registrationNumber: z.string().trim().max(80).optional(),
+  registrationAuthority: z.string().trim().max(120).optional(),
+  registrationDate: optionalIsoDate('registrationDate'),
+  registrationDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
+  registrationExpiryDate: optionalIsoDate('registrationExpiryDate'),
+
+  insuranceProvider: z.string().trim().max(120).optional(),
+  insurancePolicyNumber: z.string().trim().max(120).optional(),
+  insuranceStartDate: optionalIsoDate('insuranceStartDate'),
+  insuranceDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
+  insuranceExpiryDate: optionalIsoDate('insuranceExpiryDate'),
+
+  inspectionType: z
+    .nativeEnum(VehicleInspectionType, {
+      error: `inspectionType must be one of: ${Object.values(VehicleInspectionType).join(', ')}`,
+    })
+    .optional(),
+  inspectionDate: optionalIsoDate('inspectionDate'),
+  inspectionExpiryDate: optionalIsoDate('inspectionExpiryDate'),
+  inspectionDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
+
+  imtRegistrationNumber: z.string().trim().max(80).optional(),
+  imtRegistrationDate: optionalIsoDate('imtRegistrationDate'),
+  tvdeRegistrationNumber: z.string().trim().max(80).optional(),
+  tvdeRegistrationDate: optionalIsoDate('tvdeRegistrationDate'),
+  tvdeRegistrationExpiryDate: optionalIsoDate('tvdeRegistrationExpiryDate'),
+  tvdeRegistrationEvidenceUrl: storedFileUrlSchema('vehicle-documents').optional(),
 });
 
-export type CreateVehicleInput = z.infer<typeof createVehicleSchema>['body'];
+const assertDateOrder = (
+  data: {
+    registrationDate?: string;
+    registrationExpiryDate?: string;
+    insuranceStartDate?: string;
+    insuranceExpiryDate?: string;
+    inspectionDate?: string;
+    inspectionExpiryDate?: string;
+    tvdeRegistrationDate?: string;
+    tvdeRegistrationExpiryDate?: string;
+  },
+  ctx: z.RefinementCtx,
+): void => {
+  const pairs: [string | undefined, string | undefined, string][] = [
+    [data.registrationDate, data.registrationExpiryDate, 'registrationExpiryDate'],
+    [data.insuranceStartDate, data.insuranceExpiryDate, 'insuranceExpiryDate'],
+    [data.inspectionDate, data.inspectionExpiryDate, 'inspectionExpiryDate'],
+    [data.tvdeRegistrationDate, data.tvdeRegistrationExpiryDate, 'tvdeRegistrationExpiryDate'],
+  ];
 
-const updateVehicleSchema = z.object({
-  body: createVehicleSchema.shape.body.partial(),
+  for (const [start, end, path] of pairs) {
+    if (start && end && new Date(end).getTime() <= new Date(start).getTime()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [path],
+        message: `${path} must be after the corresponding start/issue date`,
+      });
+    }
+  }
+};
+
+const createVehicleSchema = vehicleBodySchema.superRefine(assertDateOrder);
+
+export type CreateVehicleInput = z.infer<typeof createVehicleSchema>;
+
+const updateVehicleSchema = vehicleBodySchema.partial().superRefine((data, ctx) => {
+  assertDateOrder(data, ctx);
+  if (Object.values(data).every((value) => value === undefined)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Provide at least one field to update',
+    });
+  }
 });
 
-export type UpdateVehicleInput = z.infer<typeof updateVehicleSchema>['body'];
-
-const MAX_VEHICLE_PHOTOS = 5;
+export type UpdateVehicleInput = z.infer<typeof updateVehicleSchema>;
 
 const addVehiclePhotosSchema = z.object({
-  body: z.object({
-    photos: z
-      .array(storedFileUrlSchema('vehicle-photos'), { error: 'photos must be an array of URLs' })
-      .min(1, 'Provide at least one photo URL')
-      .max(MAX_VEHICLE_PHOTOS, `You can send a maximum of ${MAX_VEHICLE_PHOTOS} photos`)
-      .refine((urls) => new Set(urls).size === urls.length, 'Duplicate photo URLs'),
-  }),
+  photos: z
+    .array(storedFileUrlSchema('vehicle-photos'), { error: 'photos must be an array of URLs' })
+    .min(1, 'Provide at least one photo URL')
+    .max(MAX_VEHICLE_PHOTOS, `You can send a maximum of ${MAX_VEHICLE_PHOTOS} photos`)
+    .refine((urls) => new Set(urls).size === urls.length, 'Duplicate photo URLs'),
 });
 
-export type AddVehiclePhotosInput = z.infer<typeof addVehiclePhotosSchema>['body'];
+export type AddVehiclePhotosInput = z.infer<typeof addVehiclePhotosSchema>;
 
-const reviewVehicleSchema = z.object({
-  body: z
-    .object({
-      approvalStatus: z.enum(['APPROVED', 'REJECTED', 'SUSPENDED']),
-      adminNote: z.string().optional(),
-    })
-    .refine((data) => data.approvalStatus === 'APPROVED' || !!data.adminNote, {
-      message: 'adminNote is required when rejecting or suspending a vehicle',
-      path: ['adminNote'],
-    }),
-});
-
-export type ReviewVehicleInput = z.infer<typeof reviewVehicleSchema>['body'];
+const paginationShape = {
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+};
 
 const listVehiclesQuerySchema = z.object({
-  status: z.string().optional(),
+  status: z
+    .nativeEnum(VehicleApprovalStatus, {
+      error: `status must be one of: ${Object.values(VehicleApprovalStatus).join(', ')}`,
+    })
+    .optional(),
+  search: z.string().trim().max(120).optional(),
+  ...paginationShape,
 });
 
-export type ListVehiclesQuery = z.infer<typeof listVehiclesQuerySchema>;
+export type OperatorListVehiclesQuery = z.infer<typeof listVehiclesQuerySchema>;
+
+const adminListVehiclesQuerySchema = listVehiclesQuerySchema.extend({
+  operatorId: uuid('operatorId').optional(),
+});
+
+export type AdminListVehiclesQuery = z.infer<typeof adminListVehiclesQuerySchema>;
+
+/** Kept for the legacy admin review route until the full Part 7 review workflow replaces it. */
+const reviewVehicleSchema = z
+  .object({
+    approvalStatus: z.enum(['APPROVED', 'REJECTED', 'SUSPENDED']),
+    adminNote: optionalReason,
+  })
+  .refine((data) => data.approvalStatus === 'APPROVED' || !!data.adminNote, {
+    message: 'adminNote is required when rejecting or suspending a vehicle',
+    path: ['adminNote'],
+  });
+
+export type ReviewVehicleInput = z.infer<typeof reviewVehicleSchema>;
+
+const vehicleDocumentBodySchema = z.object({
+  category: z.nativeEnum(VehicleDocumentCategory, {
+    error: `category must be one of: ${Object.values(VehicleDocumentCategory).join(', ')}`,
+  }),
+  label: z.string().trim().max(120).optional(),
+  documentNumber: z.string().trim().max(120).optional(),
+  fileUrl: storedFileUrlSchema('vehicle-documents'),
+  issuedAt: optionalIsoDate('issuedAt'),
+  expiresAt: optionalIsoDate('expiresAt'),
+});
+
+export type AddVehicleDocumentInput = z.infer<typeof vehicleDocumentBodySchema>;
+
+const memberParamsSchema = z.object({ id: uuid('id') });
+const documentParamsSchema = z.object({
+  id: uuid('id'),
+  documentId: uuid('documentId'),
+});
 
 export const VehicleValidation = {
-  create: { body: createVehicleSchema.shape.body },
-  update: { body: updateVehicleSchema.shape.body },
-  addPhotos: { body: addVehiclePhotosSchema.shape.body },
-  review: { body: reviewVehicleSchema.shape.body },
-  list: { query: listVehiclesQuerySchema },
+  create: { body: createVehicleSchema },
+  update: { params: memberParamsSchema, body: updateVehicleSchema },
+  addPhotos: { params: memberParamsSchema, body: addVehiclePhotosSchema },
+  list: { query: adminListVehiclesQuerySchema },
+  operatorList: { query: listVehiclesQuerySchema },
+  id: { params: memberParamsSchema },
+  review: { params: memberParamsSchema, body: reviewVehicleSchema },
+  document: { params: memberParamsSchema, body: vehicleDocumentBodySchema },
+  documentId: { params: documentParamsSchema },
+  documentReview: {
+    params: documentParamsSchema,
+    body: z.object({
+      status: z.enum([
+        DocumentVerificationStatus.UNDER_REVIEW,
+        DocumentVerificationStatus.VERIFIED,
+        DocumentVerificationStatus.REJECTED,
+        DocumentVerificationStatus.RESUBMISSION_REQUIRED,
+      ]),
+      reason: optionalReason,
+    }),
+  },
 };
+
+export { reason as vehicleReasonSchema };

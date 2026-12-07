@@ -14,6 +14,8 @@ import {
   UserStatus,
   VehicleApprovalStatus,
   VehicleClass,
+  VehicleDocumentCategory,
+  VehicleInspectionType,
   VehicleType,
   ZoneType,
 } from '@prisma/client';
@@ -204,6 +206,12 @@ const FLEET_MANAGER_PERMISSIONS: FleetManagerPermission[] = [
   'ASSOCIATION_REINSTATE',
   'ASSOCIATION_TERMINATE',
   'ASSOCIATION_TERMINATION_CONFIRM',
+  'VEHICLE_VIEW',
+  'VEHICLE_CREATE',
+  'VEHICLE_UPDATE',
+  'VEHICLE_DOCUMENT_MANAGE',
+  'VEHICLE_SUSPEND',
+  'VEHICLE_DEACTIVATE',
 ];
 
 const READY_DRIVER: SeedAccount = {
@@ -502,17 +510,23 @@ const seedAccounts = async (): Promise<void> => {
       if (existing.tvdeOperatorId !== operator.id) {
         throw new SeedConflict('the dev Fleet Manager already belongs to another Operator.');
       }
+      const missingVehiclePermissions = FLEET_MANAGER_PERMISSIONS.filter(
+        (permission) =>
+          permission.startsWith('VEHICLE_') && !existing.permissions.includes(permission),
+      );
+
       await tx.operatorMember.update({
         where: { id: existing.id },
         data: {
           status: 'ACTIVE',
           activatedAt: new Date(),
-          // Never overwrite a permission set the owner deliberately changed; only fill the safe
-          // empty default left by older seed runs.
+          // Never overwrite a permission set the owner deliberately changed. An empty set left by
+          // an older seed run gets the full default; an existing set only receives the new Part 7
+          // vehicle permissions so local vehicle testing works after an upgrade.
           permissions:
             existing.permissions.length === 0
               ? FLEET_MANAGER_PERMISSIONS
-              : existing.permissions,
+              : [...existing.permissions, ...missingVehiclePermissions],
         },
       });
       return;
@@ -533,7 +547,7 @@ const seedAccounts = async (): Promise<void> => {
   await seedAccount(READY_DRIVER, async (tx, user) => {
     const operator = await tx.tvdeOperator.findFirst({
       where: { user: { email: APPROVED_OPERATOR.email } },
-      select: { id: true },
+      select: { id: true, userId: true },
     });
     if (!operator) throw new SeedConflict('the approved dev Operator was not seeded.');
     const profile = await tx.driverProfile.upsert({
@@ -559,6 +573,7 @@ const seedAccounts = async (): Promise<void> => {
         ...KYC_DOCUMENT_FIELDS,
       },
     });
+    const seededOn = new Date('2022-01-15');
     const vehicle = await tx.vehicle.upsert({
       where: { licensePlate: 'AA-12-BB' },
       update: {},
@@ -572,12 +587,105 @@ const seedAccounts = async (): Promise<void> => {
         color: 'White',
         licensePlate: 'AA-12-BB',
         capacity: 4,
+        vin: 'WVWZZZ1JZXW000001',
+        registrationNumber: 'REG-DEV-100001',
+        registrationAuthority: 'IMT',
+        registrationDate: seededOn,
+        registrationDocumentUrl: SAMPLE_DOCUMENT_URL,
         registrationExpiryDate: DOCUMENT_EXPIRY,
+        insuranceProvider: 'Deligo Seguros',
+        insurancePolicyNumber: 'POL-DEV-100001',
+        insuranceStartDate: new Date('2025-01-01'),
+        insuranceDocumentUrl: SAMPLE_DOCUMENT_URL,
         insuranceExpiryDate: DOCUMENT_EXPIRY,
+        inspectionType: VehicleInspectionType.PERIODIC,
+        inspectionDate: new Date('2025-01-10'),
+        inspectionDocumentUrl: SAMPLE_DOCUMENT_URL,
+        inspectionExpiryDate: DOCUMENT_EXPIRY,
+        imtRegistrationNumber: 'IMT-VEH-100001',
+        imtRegistrationDate: seededOn,
+        tvdeRegistrationNumber: 'TVDE-VEH-100001',
+        tvdeRegistrationDate: seededOn,
+        tvdeRegistrationEvidenceUrl: SAMPLE_DOCUMENT_URL,
+        tvdeRegistrationExpiryDate: DOCUMENT_EXPIRY,
+        photoUrls: [SAMPLE_DOCUMENT_URL],
         approvalStatus: VehicleApprovalStatus.APPROVED,
+        submittedAt: seededOn,
         reviewedAt: new Date(),
+        approvedAt: new Date(),
+        createdById: operator.userId,
       },
     });
+
+    const seededDocuments = [
+      {
+        category: VehicleDocumentCategory.VEHICLE_REGISTRATION_CERTIFICATE,
+        documentNumber: 'REG-DEV-100001',
+        issuedAt: seededOn,
+        expiresAt: DOCUMENT_EXPIRY,
+      },
+      {
+        category: VehicleDocumentCategory.INSURANCE_CERTIFICATE,
+        documentNumber: 'POL-DEV-100001',
+        issuedAt: new Date('2025-01-01'),
+        expiresAt: DOCUMENT_EXPIRY,
+      },
+      {
+        category: VehicleDocumentCategory.PERIODIC_INSPECTION_CERTIFICATE,
+        documentNumber: 'INSP-DEV-100001',
+        issuedAt: new Date('2025-01-10'),
+        expiresAt: DOCUMENT_EXPIRY,
+      },
+      {
+        category: VehicleDocumentCategory.TVDE_REGISTRATION_EVIDENCE,
+        documentNumber: 'TVDE-VEH-100001',
+        issuedAt: seededOn,
+        expiresAt: DOCUMENT_EXPIRY,
+      },
+    ];
+
+    for (const document of seededDocuments) {
+      await tx.vehicleDocument.upsert({
+        where: {
+          vehicleId_category_version: {
+            vehicleId: vehicle.id,
+            category: document.category,
+            version: 1,
+          },
+        },
+        update: {},
+        create: {
+          vehicleId: vehicle.id,
+          category: document.category,
+          documentNumber: document.documentNumber,
+          fileUrl: SAMPLE_DOCUMENT_URL,
+          issuedAt: document.issuedAt,
+          expiresAt: document.expiresAt,
+          version: 1,
+          isCurrent: true,
+          status: 'VERIFIED',
+          uploadedById: operator.userId,
+          submittedAt: seededOn,
+          reviewedAt: new Date(),
+        },
+      });
+    }
+
+    const vehicleHistoryCount = await tx.vehicleHistory.count({
+      where: { vehicleId: vehicle.id },
+    });
+    if (vehicleHistoryCount === 0) {
+      await tx.vehicleHistory.create({
+        data: {
+          vehicleId: vehicle.id,
+          action: 'CREATED',
+          toStatus: 'APPROVED',
+          actorId: operator.userId,
+          actorRole: 'TVDE_OPERATOR',
+          metadata: { source: 'dev-seed' },
+        },
+      });
+    }
     const association = await tx.driverOperatorAssociation.findFirst({
       where: { driverProfileId: profile.id, status: 'ACTIVE' },
       select: { id: true },

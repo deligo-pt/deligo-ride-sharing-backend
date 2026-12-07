@@ -284,3 +284,8 @@ readable and eligibility can fall back to them.
 No vehicle is deleted, reclassified as suspended/deactivated, or moved to another Operator by the
 migration. Legacy vehicles with no Operator remain in the database and remain non-dispatchable in
 strict production mode.
+
+### 6.3 `20261207130000_part7_add_vehicle_registration_number`
+
+Adds the nullable `vehicles.registrationNumber` column that was missing from the first schema
+migration. Existing rows keep `NULL`; no data is changed.

@@ -1,7 +1,4 @@
-import type {
-  DriverOperatorAssociationStatus,
-  FleetManagerPermission,
-} from '@prisma/client';
+import type { DriverOperatorAssociationStatus, FleetManagerPermission } from '@prisma/client';
 
 /** Statuses in which the relationship is operational, or is about to become operational. */
 export const LIVE_ASSOCIATION_STATUSES: DriverOperatorAssociationStatus[] = [
@@ -39,4 +36,10 @@ export const ALL_FLEET_MANAGER_PERMISSIONS: FleetManagerPermission[] = [
   'ASSOCIATION_REINSTATE',
   'ASSOCIATION_TERMINATE',
   'ASSOCIATION_TERMINATION_CONFIRM',
+  'VEHICLE_VIEW',
+  'VEHICLE_CREATE',
+  'VEHICLE_UPDATE',
+  'VEHICLE_DOCUMENT_MANAGE',
+  'VEHICLE_SUSPEND',
+  'VEHICLE_DEACTIVATE',
 ];

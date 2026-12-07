@@ -5,10 +5,10 @@ Frontend and backend documentation for the Part 7 vehicle lifecycle.
 | Document | Contents | Status |
 |---|---|---|
 | [01 — Database Schema](./01-DATABASE-SCHEMA.md) | Tables, enums, fields, constraints, legacy backfill | ✅ Phase 1 |
-| [02 — Configuration & Seed](./02-CONFIGURATION-AND-SEED.md) | Permissions, dev accounts and seed data | ⏳ Phase 2 |
-| [03 — API Endpoints](./03-API-ENDPOINTS.md) | Operator, Admin and Driver endpoints, payloads and responses | ⏳ Phase 2–3 |
+| [02 — Configuration & Seed](./02-CONFIGURATION-AND-SEED.md) | Permissions, dev accounts and seed data | ✅ Phase 2 |
+| [03 — API Endpoints](./03-API-ENDPOINTS.md) | Operator, Admin and Driver endpoints, payloads and responses | 🟡 Phase 2 (CRUD) |
 | [04 — Workflows & Lifecycle](./04-WORKFLOWS.md) | Registration, review, resubmission, suspension, expiry | ⏳ Phase 3–4 |
-| [05 — Roles & Permissions](./05-ROLES-AND-PERMISSIONS.md) | Access matrix and Fleet Manager permissions | ⏳ Phase 2 |
+| [05 — Roles & Permissions](./05-ROLES-AND-PERMISSIONS.md) | Access matrix and Fleet Manager permissions | ✅ Phase 2 |
 | [06 — Errors](./06-ERRORS.md) | Domain errors and eligibility reasons | ⏳ Phase 3–4 |
 | [07 — Testing](./07-TESTING.md) | Automated suites and safety guards | ⏳ Phase 5 |
 | [08 — Validation Rules](./08-VALIDATION.md) | Field, date, URL and business validation | ⏳ Phase 3 |

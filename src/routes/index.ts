@@ -11,7 +11,7 @@ import {
 import { operatorRouter } from '../modules/operator/operator.route';
 import { legacyFleetRouter } from '../modules/operator/operator.legacy';
 import { kycRouter } from '../modules/kyc/kyc.route';
-import { vehicleRouter } from '../modules/vehicle/vehicle.route';
+import { operatorVehicleRouter, vehicleRouter } from '../modules/vehicle/vehicle.route';
 import { rideRouter } from '../modules/ride/ride.route';
 import { promotionRouter } from '../modules/promotion/promotion.route';
 import { reviewRouter } from '../modules/review/review.route';
@@ -36,6 +36,7 @@ const moduleRoutes: ModuleRoute[] = [
   // More specific mounts come before /drivers and /operator so they are matched first.
   { path: '/drivers/me', route: driverAssociationRouter },
   { path: '/drivers', route: driverRouter },
+  { path: '/operator/vehicles', route: operatorVehicleRouter },
   { path: '/operator', route: operatorAssociationRouter },
   { path: '/operator', route: operatorRouter },
   { path: '/associations', route: adminAssociationRouter },
