@@ -107,6 +107,11 @@ model User {
   associationHistoryEntries   DriverOperatorAssociationHistory[] @relation("AssociationHistoryActor")
   vehicleAssignmentsMade      DriverVehicleAssignment[]   @relation("AssignmentAssigner")
   vehicleAssignmentsEnded     DriverVehicleAssignment[]   @relation("AssignmentTerminator")
+  vehiclesCreated             Vehicle[]                   @relation("VehicleCreator")
+  vehiclesReviewed            Vehicle[]                   @relation("VehicleReviewer")
+  vehicleDocumentsUploaded    VehicleDocument[]           @relation("VehicleDocumentUploader")
+  vehicleDocumentsReviewed    VehicleDocument[]           @relation("VehicleDocumentReviewer")
+  vehicleHistoryEntries       VehicleHistory[]            @relation("VehicleHistoryActor")
   notificationsReceived Notification[]
   reviewsGiven          Review[]             @relation("ReviewAuthor")
   reviewsReceived       Review[]             @relation("ReviewTarget")

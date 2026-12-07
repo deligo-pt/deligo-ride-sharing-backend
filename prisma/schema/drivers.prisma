@@ -10,10 +10,13 @@ enum KycStatus {
 
 
 enum VehicleApprovalStatus {
+  DRAFT
   PENDING_REVIEW
   APPROVED
   REJECTED
+  EXPIRED
   SUSPENDED
+  DEACTIVATED
 }
 
 enum DocumentStatus {

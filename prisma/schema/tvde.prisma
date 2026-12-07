@@ -151,11 +151,46 @@ model TvdeOperatorDocument {
   @@map("tvde_operator_documents")
 }
 
+enum VehicleDocumentCategory {
+  VEHICLE_REGISTRATION_CERTIFICATE
+  INSURANCE_CERTIFICATE
+  PERIODIC_INSPECTION_CERTIFICATE
+  TVDE_REGISTRATION_EVIDENCE
+  OTHER
+}
+
+enum VehicleInspectionType {
+  PERIODIC
+  EXTRAORDINARY
+  INITIAL
+  OTHER
+}
+
+/// Append-only history of a Vehicle and its documents. Every state change is written in the same
+/// transaction as the change itself. Rows are never updated or deleted by the application.
+enum VehicleHistoryAction {
+  CREATED
+  UPDATED
+  SUBMITTED
+  RESUBMITTED
+  DOCUMENT_ADDED
+  DOCUMENT_REPLACED
+  DOCUMENT_VERIFIED
+  DOCUMENT_REJECTED
+  DOCUMENT_EXPIRED
+  APPROVED
+  REJECTED
+  SUSPENDED
+  REINSTATED
+  DEACTIVATED
+  REACTIVATED
+  EXPIRED
+}
+
 /// A vehicle belongs to an Operator and is independent of any Driver; who drives it is recorded
-/// in DriverVehicleAssignment. tvdeOperatorId is nullable only so that vehicles that existed
-/// before Operators were introduced survive the migration, and so that a driver can still register
-/// their own vehicle before any Operator API exists (it is then unaffiliated). It is meant to
-/// become NOT NULL once those rows are attached to an Operator or disposed of.
+/// in DriverVehicleAssignment. tvdeOperatorId is nullable only so that vehicles that existed before
+/// Operators were introduced survive the migration. Every vehicle created through the Part 7 API
+/// must have an approved Operator; the service layer enforces that invariant.
 model Vehicle {
   id String @id @default(uuid())
 
@@ -171,22 +206,142 @@ model Vehicle {
   licensePlate String       @unique
   capacity     Int          @default(4)
 
+  /// Registration details. registrationNumber/Authority/Date are the Part 7 fields; the document
+  /// URL and expiry date were kept from the pre-Part-7 model for backward compatibility.
+  registrationNumber      String?
+  registrationAuthority   String?
+  registrationDate        DateTime?
   registrationDocumentUrl String?
   registrationExpiryDate  DateTime?
-  insuranceDocumentUrl    String?
-  insuranceExpiryDate     DateTime?
+
+  insuranceProvider     String?
+  insurancePolicyNumber String?
+  insuranceStartDate    DateTime?
+  insuranceDocumentUrl  String?
+  insuranceExpiryDate   DateTime?
+
+  inspectionType        VehicleInspectionType?
+  inspectionDate        DateTime?
+  inspectionExpiryDate  DateTime?
+  inspectionDocumentUrl String?
+
+  imtRegistrationNumber       String?
+  imtRegistrationDate         DateTime?
+  tvdeRegistrationNumber      String?
+  tvdeRegistrationDate        DateTime?
+  tvdeRegistrationExpiryDate  DateTime?
+  tvdeRegistrationEvidenceUrl String?
+
+  /// Optional, unique when present.
+  vin String? @unique
 
   photoUrls String[] @default([])
 
-  approvalStatus VehicleApprovalStatus @default(PENDING_REVIEW)
-  adminNote      String?
-  reviewedAt     DateTime?
+  approvalStatus     VehicleApprovalStatus  @default(PENDING_REVIEW)
+  previousStatus     VehicleApprovalStatus?
+  adminNote          String?
+  rejectionReason    String?
+  suspensionReason   String?
+  deactivationReason String?
 
+  submittedAt   DateTime?
+  reviewedAt    DateTime?
+  approvedAt    DateTime?
+  suspendedAt   DateTime?
+  deactivatedAt DateTime?
+  expiredAt     DateTime?
+
+  createdById  String?
+  createdBy    User?   @relation("VehicleCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  reviewedById String?
+  reviewedBy   User?   @relation("VehicleReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  documents   VehicleDocument[]
+  history     VehicleHistory[]
   assignments DriverVehicleAssignment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([tvdeOperatorId, approvalStatus])
+  @@index([approvalStatus, insuranceExpiryDate])
+  @@index([approvalStatus, inspectionExpiryDate])
+  @@index([approvalStatus, registrationExpiryDate])
   @@map("vehicles")
+}
+
+/// One row per document version. Replacing a document never changes the previous row: the prior
+/// current version becomes isCurrent = false / SUPERSEDED and a new version is created. That keeps
+/// every uploaded file and its review history. A partial unique index in the migration enforces at
+/// most one isCurrent row per (vehicle, category), which Prisma cannot express.
+model VehicleDocument {
+  id        String  @id @default(uuid())
+  vehicleId String
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  category VehicleDocumentCategory
+  /// Free-text label, used when category is OTHER.
+  label String?
+
+  documentNumber String?
+  fileUrl        String
+
+  issuedAt  DateTime?
+  expiresAt DateTime?
+
+  version   Int                        @default(1)
+  isCurrent Boolean                    @default(true)
+  status    DocumentVerificationStatus @default(SUBMITTED)
+
+  uploadedById String
+  uploadedBy   User     @relation("VehicleDocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  submittedAt  DateTime @default(now())
+
+  reviewedById    String?
+  reviewedBy      User?     @relation("VehicleDocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt      DateTime?
+  rejectionReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  history VehicleHistory[]
+
+  @@unique([vehicleId, category, version])
+  @@index([vehicleId, category, isCurrent])
+  @@index([status, expiresAt])
+  @@map("vehicle_documents")
+}
+
+/// Append-only vehicle audit trail. It records both vehicle status changes and document status
+/// changes, including the actor and the reason. Rows are never updated or deleted by the API.
+model VehicleHistory {
+  id        String  @id @default(uuid())
+  vehicleId String
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  documentId String?
+  document   VehicleDocument? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  action VehicleHistoryAction
+
+  fromStatus VehicleApprovalStatus?
+  toStatus   VehicleApprovalStatus?
+
+  fromDocumentStatus DocumentVerificationStatus?
+  toDocumentStatus   DocumentVerificationStatus?
+
+  actorId String?
+  actor   User?   @relation("VehicleHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+  /// The role the actor held at the time of the action. Null for system actions.
+  actorRole String?
+
+  reason   String?
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([vehicleId, createdAt])
+  @@index([documentId, createdAt])
+  @@map("vehicle_history")
 }
