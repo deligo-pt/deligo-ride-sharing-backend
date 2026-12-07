@@ -79,8 +79,8 @@ There is no `IRED` value. The earlier draft typo meant `VERIFIED`.
 ### 2.5 `VehicleHistoryAction`
 
 `CREATED`, `UPDATED`, `SUBMITTED`, `RESUBMITTED`, `DOCUMENT_ADDED`, `DOCUMENT_REPLACED`,
-`DOCUMENT_VERIFIED`, `DOCUMENT_REJECTED`, `DOCUMENT_EXPIRED`, `APPROVED`, `REJECTED`,
-`SUSPENDED`, `REINSTATED`, `DEACTIVATED`, `REACTIVATED`, `EXPIRED`.
+`DOCUMENT_UNDER_REVIEW`, `DOCUMENT_VERIFIED`, `DOCUMENT_REJECTED`, `DOCUMENT_EXPIRED`,
+`APPROVED`, `REJECTED`, `SUSPENDED`, `REINSTATED`, `DEACTIVATED`, `REACTIVATED`, `EXPIRED`.
 
 ### 2.6 `FleetManagerPermission`
 
@@ -289,3 +289,12 @@ strict production mode.
 
 Adds the nullable `vehicles.registrationNumber` column that was missing from the first schema
 migration. Existing rows keep `NULL`; no data is changed.
+
+### 6.4 `20261207140000_part7_vehicle_document_under_review_history`
+
+Adds `DOCUMENT_UNDER_REVIEW` to `VehicleHistoryAction` so starting a document review is auditable.
+
+### 6.5 `20261207141000_part7_vehicle_history_under_review_constraint`
+
+Replaces the document-history check constraint so `DOCUMENT_UNDER_REVIEW` is accepted when a
+`documentId` is present.

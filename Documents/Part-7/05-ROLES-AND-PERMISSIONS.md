@@ -1,6 +1,6 @@
 # Part 7 — Roles and Permissions
 
-**Status:** Phase 2 (CRUD and access control delivered; review permissions are completed in Phase 3)
+**Status:** Phase 3 (CRUD, document verification, approval, suspension and deactivation delivered)
 
 Vehicle access is controlled by role **and** Operator ownership/membership **and** granted
 permissions. A role alone is never enough.
@@ -63,13 +63,20 @@ The Operator owner implicitly holds all six. Admin actions do not use Fleet Mana
 | `GET /operator/vehicles/:id` | — | ✅ | `VEHICLE_VIEW` | — |
 | `PATCH /operator/vehicles/:id` | — | ✅ | `VEHICLE_UPDATE` | — |
 | `POST /operator/vehicles/:id/photos` | — | ✅ | `VEHICLE_UPDATE` | — |
+| `POST /operator/vehicles/:id/submit` | — | ✅ | `VEHICLE_UPDATE` | — |
+| `POST /operator/vehicles/:id/documents` | — | ✅ | `VEHICLE_DOCUMENT_MANAGE` | — |
+| `GET /operator/vehicles/:id/documents` | — | ✅ | `VEHICLE_VIEW` | — |
+| `PATCH /operator/vehicles/:id/suspend` | — | ✅ | `VEHICLE_SUSPEND` | — |
+| `PATCH /operator/vehicles/:id/deactivate` | — | ✅ | `VEHICLE_DEACTIVATE` | — |
 | `GET /vehicles` | — | — | — | ✅ |
 | `GET /vehicles/:id` | — | — | — | ✅ |
 | `PATCH /vehicles/:id/review` | — | — | — | ✅ |
+| `PATCH /vehicles/:id/documents/:documentId/review` | — | — | — | ✅ |
+| `PATCH /vehicles/:id/suspend` | — | — | — | ✅ |
+| `PATCH /vehicles/:id/deactivate` | — | — | — | ✅ |
+| `PATCH /vehicles/:id/reinstate` | — | — | — | ✅ |
+| `PATCH /vehicles/:id/reactivate` | — | — | — | ✅ |
 | Driver vehicle mutation routes | ❌ removed | — | — | — |
-
-The document upload, submit, suspension and deactivation routes are added in Phase 3. Their
-permission entries are already reserved in the enum.
 
 ---
 

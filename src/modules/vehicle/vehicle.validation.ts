@@ -174,31 +174,97 @@ const adminListVehiclesQuerySchema = listVehiclesQuerySchema.extend({
 
 export type AdminListVehiclesQuery = z.infer<typeof adminListVehiclesQuerySchema>;
 
-/** Kept for the legacy admin review route until the full Part 7 review workflow replaces it. */
 const reviewVehicleSchema = z
   .object({
-    approvalStatus: z.enum(['APPROVED', 'REJECTED', 'SUSPENDED']),
+    decision: z.enum(['APPROVED', 'REJECTED']).optional(),
+    /** Legacy alias retained for existing clients. */
+    approvalStatus: z.enum(['APPROVED', 'REJECTED']).optional(),
+    reason: optionalReason,
+    /** Legacy alias for `reason`. */
     adminNote: optionalReason,
   })
-  .refine((data) => data.approvalStatus === 'APPROVED' || !!data.adminNote, {
-    message: 'adminNote is required when rejecting or suspending a vehicle',
-    path: ['adminNote'],
+  .superRefine((data, ctx) => {
+    const decision = data.decision ?? data.approvalStatus;
+    if (!decision) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['decision'],
+        message: 'decision is required and must be APPROVED or REJECTED',
+      });
+      return;
+    }
+
+    if (decision === 'REJECTED' && !(data.reason ?? data.adminNote)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['reason'],
+        message: 'A reason is required when rejecting a vehicle',
+      });
+    }
   });
 
 export type ReviewVehicleInput = z.infer<typeof reviewVehicleSchema>;
 
-const vehicleDocumentBodySchema = z.object({
-  category: z.nativeEnum(VehicleDocumentCategory, {
-    error: `category must be one of: ${Object.values(VehicleDocumentCategory).join(', ')}`,
-  }),
-  label: z.string().trim().max(120).optional(),
-  documentNumber: z.string().trim().max(120).optional(),
-  fileUrl: storedFileUrlSchema('vehicle-documents'),
-  issuedAt: optionalIsoDate('issuedAt'),
-  expiresAt: optionalIsoDate('expiresAt'),
-});
+const vehicleDocumentBodySchema = z
+  .object({
+    category: z.nativeEnum(VehicleDocumentCategory, {
+      error: `category must be one of: ${Object.values(VehicleDocumentCategory).join(', ')}`,
+    }),
+    label: z.string().trim().max(120).optional(),
+    documentNumber: z.string().trim().max(120).optional(),
+    fileUrl: storedFileUrlSchema('vehicle-documents'),
+    issuedAt: optionalIsoDate('issuedAt'),
+    expiresAt: optionalIsoDate('expiresAt'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.category === 'OTHER' && !data.label) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['label'],
+        message: 'label is required when category is OTHER',
+      });
+    }
+
+    if (
+      data.issuedAt &&
+      data.expiresAt &&
+      new Date(data.expiresAt).getTime() <= new Date(data.issuedAt).getTime()
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expiresAt'],
+        message: 'expiresAt must be after issuedAt',
+      });
+    }
+  });
 
 export type AddVehicleDocumentInput = z.infer<typeof vehicleDocumentBodySchema>;
+
+const documentReviewSchema = z
+  .object({
+    status: z.enum([
+      DocumentVerificationStatus.UNDER_REVIEW,
+      DocumentVerificationStatus.VERIFIED,
+      DocumentVerificationStatus.REJECTED,
+      DocumentVerificationStatus.RESUBMISSION_REQUIRED,
+    ]),
+    reason: optionalReason,
+  })
+  .superRefine((data, ctx) => {
+    if ((data.status === 'REJECTED' || data.status === 'RESUBMISSION_REQUIRED') && !data.reason) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['reason'],
+        message: 'A reason is required when rejecting or requesting resubmission',
+      });
+    }
+  });
+
+export type ReviewVehicleDocumentInput = z.infer<typeof documentReviewSchema>;
+
+const requiredReasonSchema = z.object({ reason });
+
+const optionalNoteSchema = z.object({ note: optionalReason });
 
 const memberParamsSchema = z.object({ id: uuid('id') });
 const documentParamsSchema = z.object({
@@ -216,18 +282,11 @@ export const VehicleValidation = {
   review: { params: memberParamsSchema, body: reviewVehicleSchema },
   document: { params: memberParamsSchema, body: vehicleDocumentBodySchema },
   documentId: { params: documentParamsSchema },
-  documentReview: {
-    params: documentParamsSchema,
-    body: z.object({
-      status: z.enum([
-        DocumentVerificationStatus.UNDER_REVIEW,
-        DocumentVerificationStatus.VERIFIED,
-        DocumentVerificationStatus.REJECTED,
-        DocumentVerificationStatus.RESUBMISSION_REQUIRED,
-      ]),
-      reason: optionalReason,
-    }),
-  },
+  documentReview: { params: documentParamsSchema, body: documentReviewSchema },
+  suspend: { params: memberParamsSchema, body: requiredReasonSchema },
+  deactivate: { params: memberParamsSchema, body: requiredReasonSchema },
+  reinstate: { params: memberParamsSchema, body: optionalNoteSchema },
+  reactivate: { params: memberParamsSchema, body: optionalNoteSchema },
 };
 
 export { reason as vehicleReasonSchema };

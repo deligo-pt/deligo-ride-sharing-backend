@@ -1,23 +1,34 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type VehicleApprovalStatus } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
+import { isAdminRole } from '../../utils/roles';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { VehicleAccess, type VehicleActor } from './vehicle.access';
 import {
+  type AddVehicleDocumentInput,
   type AddVehiclePhotosInput,
   type AdminListVehiclesQuery,
   type CreateVehicleInput,
   type OperatorListVehiclesQuery,
+  type ReviewVehicleDocumentInput,
   type ReviewVehicleInput,
   type UpdateVehicleInput,
 } from './vehicle.validation';
-import { MAX_VEHICLE_PHOTOS, VEHICLE_EDITABLE_STATUSES } from './vehicle.constant';
+import {
+  MAX_VEHICLE_PHOTOS,
+  MANDATORY_VEHICLE_DOCUMENT_CATEGORIES,
+  VEHICLE_EDITABLE_STATUSES,
+  VEHICLE_SUBMITTABLE_STATUSES,
+} from './vehicle.constant';
 import {
   presentVehicle,
   presentVehicleDetail,
+  presentVehicleDocument,
   vehicleBaseSelect,
   vehicleDetailSelect,
+  vehicleDocumentSelect,
+  type VehicleDetailRow,
 } from './vehicle.util';
 
 type Db = typeof prisma | TransactionClient;
@@ -120,6 +131,247 @@ const assertEditable = (status: string): void => {
       'VEHICLE_INVALID_STATE',
     );
   }
+};
+
+const documentCategoryLabel: Record<string, string> = {
+  VEHICLE_REGISTRATION_CERTIFICATE: 'vehicle registration certificate',
+  INSURANCE_CERTIFICATE: 'insurance certificate',
+  PERIODIC_INSPECTION_CERTIFICATE: 'periodic inspection certificate',
+  TVDE_REGISTRATION_EVIDENCE: 'TVDE registration evidence',
+  OTHER: 'other document',
+};
+
+const currentDocumentsOf = (vehicle: VehicleDetailRow) =>
+  vehicle.documents.filter((document) => document.isCurrent);
+
+const hasTvdeRegistrationData = (vehicle: VehicleDetailRow): boolean =>
+  Boolean(
+    vehicle.imtRegistrationNumber ||
+    vehicle.imtRegistrationDate ||
+    vehicle.tvdeRegistrationNumber ||
+    vehicle.tvdeRegistrationDate ||
+    vehicle.tvdeRegistrationExpiryDate ||
+    vehicle.tvdeRegistrationEvidenceUrl,
+  );
+
+const isPast = (date: Date | null, now: Date): boolean =>
+  date !== null && date.getTime() <= now.getTime();
+
+const assertVehicleReadyForSubmission = (vehicle: VehicleDetailRow, now: Date): void => {
+  const missingFields = [
+    [vehicle.tvdeOperatorId, 'operator'],
+    [vehicle.registrationNumber, 'registrationNumber'],
+    [vehicle.registrationAuthority, 'registrationAuthority'],
+    [vehicle.registrationDate, 'registrationDate'],
+    [vehicle.registrationExpiryDate, 'registrationExpiryDate'],
+    [vehicle.insuranceProvider, 'insuranceProvider'],
+    [vehicle.insurancePolicyNumber, 'insurancePolicyNumber'],
+    [vehicle.insuranceStartDate, 'insuranceStartDate'],
+    [vehicle.insuranceExpiryDate, 'insuranceExpiryDate'],
+    [vehicle.inspectionType, 'inspectionType'],
+    [vehicle.inspectionDate, 'inspectionDate'],
+    [vehicle.inspectionExpiryDate, 'inspectionExpiryDate'],
+  ]
+    .filter(([value]) => !value)
+    .map(([, label]) => label as string);
+
+  if (missingFields.length > 0) {
+    throw new BadRequestError(
+      'Vehicle information is incomplete. Complete the required fields before submitting.',
+      { missingFields },
+      'VEHICLE_INCOMPLETE',
+    );
+  }
+
+  const expiredFields = [
+    [vehicle.registrationExpiryDate, 'registrationExpiryDate'],
+    [vehicle.insuranceExpiryDate, 'insuranceExpiryDate'],
+    [vehicle.inspectionExpiryDate, 'inspectionExpiryDate'],
+  ]
+    .filter(([date]) => isPast(date as Date | null, now))
+    .map(([, label]) => label as string);
+
+  if (expiredFields.length > 0) {
+    throw new BadRequestError(
+      'Vehicle information contains an expired date. Renew it before submitting.',
+      { expiredFields },
+      'VEHICLE_DATA_EXPIRED',
+    );
+  }
+
+  const current = currentDocumentsOf(vehicle);
+  const documentsToCheck = [...MANDATORY_VEHICLE_DOCUMENT_CATEGORIES];
+  if (hasTvdeRegistrationData(vehicle)) {
+    documentsToCheck.push('TVDE_REGISTRATION_EVIDENCE');
+  }
+
+  const missingDocuments: string[] = [];
+  const invalidDocuments: string[] = [];
+  const expiredDocuments: string[] = [];
+
+  for (const category of documentsToCheck) {
+    const document = current.find((row) => row.category === category);
+    if (!document) {
+      missingDocuments.push(documentCategoryLabel[category]);
+      continue;
+    }
+
+    if (
+      document.status === 'REJECTED' ||
+      document.status === 'RESUBMISSION_REQUIRED' ||
+      document.status === 'EXPIRED'
+    ) {
+      invalidDocuments.push(documentCategoryLabel[category]);
+    }
+
+    if (isPast(document.expiresAt, now)) {
+      expiredDocuments.push(documentCategoryLabel[category]);
+    }
+  }
+
+  if (missingDocuments.length > 0 || invalidDocuments.length > 0 || expiredDocuments.length > 0) {
+    throw new BadRequestError(
+      'Vehicle documents are not ready for submission.',
+      { missingDocuments, invalidDocuments, expiredDocuments },
+      'VEHICLE_DOCUMENTS_NOT_READY',
+    );
+  }
+
+  if (isPast(vehicle.tvdeRegistrationExpiryDate, now)) {
+    throw new BadRequestError(
+      'The TVDE registration has expired and must be renewed before submitting.',
+      undefined,
+      'VEHICLE_DATA_EXPIRED',
+    );
+  }
+};
+
+const assertVehicleReadyForApproval = (vehicle: VehicleDetailRow, now: Date): void => {
+  assertVehicleReadyForSubmission(vehicle, now);
+
+  const current = currentDocumentsOf(vehicle);
+  const documentsToCheck = [...MANDATORY_VEHICLE_DOCUMENT_CATEGORIES];
+  if (hasTvdeRegistrationData(vehicle)) {
+    documentsToCheck.push('TVDE_REGISTRATION_EVIDENCE');
+  }
+
+  const unverifiedDocuments = documentsToCheck.filter((category) => {
+    const document = current.find((row) => row.category === category);
+    return document?.status !== 'VERIFIED';
+  });
+
+  if (unverifiedDocuments.length > 0) {
+    throw new BadRequestError(
+      'Every mandatory vehicle document must be verified before approval.',
+      {
+        unverifiedDocuments: unverifiedDocuments.map((category) => documentCategoryLabel[category]),
+      },
+      'VEHICLE_NOT_COMPLIANT',
+    );
+  }
+};
+
+const documentSyncData = (
+  category: AddVehicleDocumentInput['category'],
+  input: AddVehicleDocumentInput,
+): Prisma.VehicleUncheckedUpdateInput => {
+  const expiresAt = toDate(input.expiresAt);
+
+  switch (category) {
+    case 'VEHICLE_REGISTRATION_CERTIFICATE':
+      return {
+        registrationDocumentUrl: input.fileUrl,
+        ...(expiresAt && { registrationExpiryDate: expiresAt }),
+      };
+    case 'INSURANCE_CERTIFICATE':
+      return {
+        insuranceDocumentUrl: input.fileUrl,
+        ...(expiresAt && { insuranceExpiryDate: expiresAt }),
+      };
+    case 'PERIODIC_INSPECTION_CERTIFICATE':
+      return {
+        inspectionDocumentUrl: input.fileUrl,
+        ...(expiresAt && { inspectionExpiryDate: expiresAt }),
+      };
+    case 'TVDE_REGISTRATION_EVIDENCE':
+      return {
+        tvdeRegistrationEvidenceUrl: input.fileUrl,
+        ...(expiresAt && { tvdeRegistrationExpiryDate: expiresAt }),
+      };
+    default:
+      return {};
+  }
+};
+
+const documentHistoryAction = (
+  status: 'UNDER_REVIEW' | 'VERIFIED' | 'REJECTED' | 'RESUBMISSION_REQUIRED',
+): Prisma.VehicleHistoryCreateInput['action'] => {
+  if (status === 'UNDER_REVIEW') return 'DOCUMENT_UNDER_REVIEW';
+  if (status === 'VERIFIED') return 'DOCUMENT_VERIFIED';
+  return 'DOCUMENT_REJECTED';
+};
+
+const notifyVehicleParties = (
+  vehicle: VehicleDetailRow,
+  title: string,
+  message: string,
+  data: Record<string, unknown>,
+  options: { includeDriver?: boolean } = {},
+): void => {
+  const includeDriver = options.includeDriver ?? true;
+  const userIds = new Set<string>();
+  const operatorUserId = vehicle.tvdeOperator?.userId;
+  if (operatorUserId) userIds.add(operatorUserId);
+
+  const driverUserId = vehicle.assignments[0]?.driverProfile.user.id;
+  if (includeDriver && driverUserId) userIds.add(driverUserId);
+
+  for (const userId of userIds) {
+    void NotificationService.dispatch({
+      userId,
+      type: 'SYSTEM',
+      title,
+      message,
+      data: {
+        vehicleId: vehicle.id,
+        ...data,
+      },
+    }).catch(logNotificationFailure('vehicle-notification'));
+  }
+};
+
+const findVehicleForOperatorAction = async (
+  actor: VehicleActor,
+  vehicleId: string,
+  permission:
+    | 'VEHICLE_VIEW'
+    | 'VEHICLE_CREATE'
+    | 'VEHICLE_UPDATE'
+    | 'VEHICLE_DOCUMENT_MANAGE'
+    | 'VEHICLE_SUSPEND'
+    | 'VEHICLE_DEACTIVATE',
+): Promise<{ vehicle: VehicleDetailRow; operatorId: string }> => {
+  const context = await getOperatorContext(actor, permission);
+  const vehicle = await findOperatorVehicleDetail(context.operatorId, vehicleId);
+  return { vehicle, operatorId: context.operatorId };
+};
+
+const findVehicleForAdminOrOperatorAction = async (
+  actor: VehicleActor,
+  vehicleId: string,
+  operatorPermission: 'VEHICLE_SUSPEND' | 'VEHICLE_DEACTIVATE',
+): Promise<VehicleDetailRow> => {
+  if (isAdminRole(actor.role)) {
+    const vehicle = await prisma.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: vehicleDetailSelect,
+    });
+    if (!vehicle) throw new NotFoundError('Vehicle');
+    return vehicle;
+  }
+
+  const { vehicle } = await findVehicleForOperatorAction(actor, vehicleId, operatorPermission);
+  return vehicle;
 };
 
 const findOperatorVehicleDetail = async (contextOperatorId: string, vehicleId: string) => {
@@ -361,6 +613,303 @@ const addVehiclePhotos = async (
   });
 };
 
+const submitVehicle = async (actor: VehicleActor, vehicleId: string) => {
+  const { vehicle } = await findVehicleForOperatorAction(actor, vehicleId, 'VEHICLE_UPDATE');
+
+  if (!(VEHICLE_SUBMITTABLE_STATUSES as readonly string[]).includes(vehicle.approvalStatus)) {
+    throw new BadRequestError(
+      `A vehicle in ${vehicle.approvalStatus} status cannot be submitted for review.`,
+      undefined,
+      'VEHICLE_INVALID_STATE',
+    );
+  }
+
+  const now = new Date();
+  assertVehicleReadyForSubmission(vehicle, now);
+  const action: Prisma.VehicleHistoryCreateInput['action'] =
+    vehicle.approvalStatus === 'REJECTED' || vehicle.approvalStatus === 'EXPIRED'
+      ? 'RESUBMITTED'
+      : 'SUBMITTED';
+
+  return prisma.$transaction(async (tx) => {
+    await tx.vehicle.update({
+      where: { id: vehicle.id },
+      data: {
+        approvalStatus: 'PENDING_REVIEW',
+        submittedAt: now,
+        rejectionReason: null,
+        reviewedAt: null,
+        reviewedById: null,
+        adminNote: null,
+      },
+    });
+
+    await addHistory(tx, vehicle.id, actorFrom(actor), {
+      action,
+      fromStatus: vehicle.approvalStatus,
+      toStatus: 'PENDING_REVIEW',
+    });
+
+    const updated = await tx.vehicle.findUniqueOrThrow({
+      where: { id: vehicle.id },
+      select: vehicleDetailSelect,
+    });
+
+    return presentVehicleDetail(updated);
+  });
+};
+
+const addVehicleDocument = async (
+  actor: VehicleActor,
+  vehicleId: string,
+  input: AddVehicleDocumentInput,
+) => {
+  const { vehicle } = await findVehicleForOperatorAction(
+    actor,
+    vehicleId,
+    'VEHICLE_DOCUMENT_MANAGE',
+  );
+
+  assertEditable(vehicle.approvalStatus);
+
+  const now = new Date();
+  const expiresAt = toDate(input.expiresAt);
+  const issuedAt = toDate(input.issuedAt);
+  const isMandatoryCategory = (MANDATORY_VEHICLE_DOCUMENT_CATEGORIES as readonly string[]).includes(
+    input.category,
+  );
+
+  if (isMandatoryCategory && !expiresAt) {
+    throw new BadRequestError(
+      `An expiry date is required for the ${documentCategoryLabel[input.category]}.`,
+      undefined,
+      'VEHICLE_DOCUMENT_EXPIRY_REQUIRED',
+    );
+  }
+
+  if (expiresAt && expiresAt.getTime() <= now.getTime() && isMandatoryCategory) {
+    throw new BadRequestError(
+      `The ${documentCategoryLabel[input.category]} expiry date must be in the future.`,
+      undefined,
+      'VEHICLE_DOCUMENT_EXPIRED',
+    );
+  }
+
+  const requiresReview =
+    vehicle.approvalStatus === 'APPROVED' || vehicle.approvalStatus === 'EXPIRED';
+  const nextStatus: VehicleApprovalStatus = requiresReview
+    ? 'PENDING_REVIEW'
+    : vehicle.approvalStatus;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const latest = await tx.vehicleDocument.findFirst({
+        where: { vehicleId: vehicle.id, category: input.category },
+        orderBy: { version: 'desc' },
+        select: { version: true },
+      });
+
+      const current = await tx.vehicleDocument.findFirst({
+        where: { vehicleId: vehicle.id, category: input.category, isCurrent: true },
+        select: { id: true, status: true },
+      });
+
+      if (current) {
+        await tx.vehicleDocument.update({
+          where: { id: current.id },
+          data: { isCurrent: false, status: 'SUPERSEDED' },
+        });
+      }
+
+      const created = await tx.vehicleDocument.create({
+        data: {
+          vehicleId: vehicle.id,
+          category: input.category,
+          label: input.label,
+          documentNumber: input.documentNumber,
+          fileUrl: input.fileUrl,
+          issuedAt,
+          expiresAt,
+          version: (latest?.version ?? 0) + 1,
+          isCurrent: true,
+          status: 'SUBMITTED',
+          uploadedById: actor.id,
+          submittedAt: now,
+        },
+        select: { id: true, version: true },
+      });
+
+      await tx.vehicle.update({
+        where: { id: vehicle.id },
+        data: {
+          ...documentSyncData(input.category, input),
+          ...(requiresReview && {
+            approvalStatus: 'PENDING_REVIEW',
+            previousStatus: vehicle.approvalStatus,
+            submittedAt: now,
+            reviewedAt: null,
+            reviewedById: null,
+            approvedAt: null,
+            adminNote: null,
+          }),
+        },
+      });
+
+      if (current) {
+        await addHistory(tx, vehicle.id, actorFrom(actor), {
+          action: 'DOCUMENT_REPLACED',
+          fromStatus: vehicle.approvalStatus,
+          toStatus: nextStatus,
+          documentId: current.id,
+          fromDocumentStatus: current.status,
+          toDocumentStatus: 'SUPERSEDED',
+          metadata: {
+            category: input.category,
+            replacedByVersion: created.version,
+          },
+        });
+      }
+
+      await addHistory(tx, vehicle.id, actorFrom(actor), {
+        action: 'DOCUMENT_ADDED',
+        fromStatus: current ? null : vehicle.approvalStatus,
+        toStatus: current ? null : nextStatus,
+        documentId: created.id,
+        toDocumentStatus: 'SUBMITTED',
+        metadata: {
+          category: input.category,
+          version: created.version,
+        },
+      });
+
+      const updated = await tx.vehicle.findUniqueOrThrow({
+        where: { id: vehicle.id },
+        select: vehicleDetailSelect,
+      });
+
+      return presentVehicleDetail(updated);
+    });
+  } catch (err) {
+    return toVehicleConflict(err);
+  }
+};
+
+const listVehicleDocuments = async (actor: VehicleActor, vehicleId: string) => {
+  const { vehicle } = await findVehicleForOperatorAction(actor, vehicleId, 'VEHICLE_VIEW');
+  const now = new Date();
+
+  return {
+    documents: vehicle.documents.map((document) => presentVehicleDocument(document, now)),
+    currentDocuments: currentDocumentsOf(vehicle).map((document) =>
+      presentVehicleDocument(document, now),
+    ),
+  };
+};
+
+const reviewVehicleDocument = async (
+  actor: VehicleActor,
+  vehicleId: string,
+  documentId: string,
+  input: ReviewVehicleDocumentInput,
+) => {
+  VehicleAccess.assertAdmin(actor);
+
+  const [document, vehicle] = await Promise.all([
+    prisma.vehicleDocument.findFirst({
+      where: { id: documentId, vehicleId },
+      select: vehicleDocumentSelect,
+    }),
+    prisma.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: vehicleDetailSelect,
+    }),
+  ]);
+
+  if (!document) throw new NotFoundError('Vehicle document');
+  if (!vehicle) throw new NotFoundError('Vehicle');
+  if (!document.isCurrent) {
+    throw new BadRequestError(
+      'Only the current version of a document can be reviewed.',
+      undefined,
+      'VEHICLE_DOCUMENT_NOT_CURRENT',
+    );
+  }
+  if (vehicle.approvalStatus !== 'PENDING_REVIEW') {
+    throw new BadRequestError(
+      `Documents can only be reviewed while the vehicle is PENDING_REVIEW (current: ${vehicle.approvalStatus}).`,
+      undefined,
+      'VEHICLE_INVALID_STATE',
+    );
+  }
+  if (document.status === input.status) {
+    throw new BadRequestError(`The document is already ${input.status}.`);
+  }
+
+  const now = new Date();
+  if (
+    input.status === 'VERIFIED' &&
+    document.expiresAt !== null &&
+    document.expiresAt.getTime() <= now.getTime()
+  ) {
+    throw new BadRequestError(
+      'An expired document cannot be verified.',
+      undefined,
+      'VEHICLE_DOCUMENT_EXPIRED',
+    );
+  }
+
+  const action = documentHistoryAction(input.status);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.vehicleDocument.update({
+      where: { id: document.id },
+      data: {
+        status: input.status,
+        reviewedById: actor.id,
+        reviewedAt: input.status === 'UNDER_REVIEW' ? null : now,
+        rejectionReason:
+          input.status === 'REJECTED' || input.status === 'RESUBMISSION_REQUIRED'
+            ? input.reason
+            : null,
+      },
+      select: vehicleDocumentSelect,
+    });
+
+    await addHistory(tx, vehicle.id, actorFrom(actor), {
+      action,
+      fromStatus: vehicle.approvalStatus,
+      toStatus: vehicle.approvalStatus,
+      documentId: document.id,
+      fromDocumentStatus: document.status,
+      toDocumentStatus: input.status,
+      reason: input.reason ?? null,
+      metadata: { category: document.category, version: document.version },
+    });
+
+    return row;
+  });
+
+  if (input.status === 'REJECTED' || input.status === 'RESUBMISSION_REQUIRED') {
+    notifyVehicleParties(
+      vehicle,
+      'Vehicle document rejected',
+      `A ${documentCategoryLabel[document.category]} was rejected. Reason: ${input.reason}`,
+      {
+        documentId: document.id,
+        category: document.category,
+        documentStatus: input.status,
+        reason: input.reason ?? null,
+      },
+      { includeDriver: false },
+    );
+  }
+
+  return {
+    document: presentVehicleDocument(updated, now),
+    vehicleStatus: vehicle.approvalStatus,
+  };
+};
+
 const listAllVehicles = async (actor: VehicleActor, query: AdminListVehiclesQuery) => {
   VehicleAccess.assertAdmin(actor);
   const { page, limit, status, search, operatorId } = query;
@@ -423,10 +972,6 @@ const getMyVehicle = async (userId: string) => {
   return presentVehicleDetail(assignment.vehicle);
 };
 
-/**
- * Legacy admin review route, kept compatible until the Part 7 document-aware review workflow is
- * completed in Phase 3. It still records the actor and a history row.
- */
 const reviewVehicle = async (
   actor: VehicleActor,
   vehicleId: string,
@@ -434,84 +979,347 @@ const reviewVehicle = async (
 ) => {
   VehicleAccess.assertAdmin(actor);
 
+  const decision = payload.decision ?? payload.approvalStatus;
+  const reason = payload.reason ?? payload.adminNote;
+
+  if (!decision) {
+    throw new BadRequestError('decision is required and must be APPROVED or REJECTED.');
+  }
+
   const vehicle = await prisma.vehicle.findUnique({
     where: { id: vehicleId },
-    select: {
-      approvalStatus: true,
-      assignments: {
-        where: { status: 'ACTIVE' },
-        take: 1,
-        select: { driverProfile: { select: { userId: true } } },
-      },
-    },
+    select: vehicleDetailSelect,
   });
 
   if (!vehicle) throw new NotFoundError('Vehicle');
-  if (vehicle.approvalStatus === payload.approvalStatus) {
-    throw new BadRequestError(`Vehicle is already ${payload.approvalStatus}.`);
+  if (vehicle.approvalStatus !== 'PENDING_REVIEW') {
+    throw new BadRequestError(
+      `Only a PENDING_REVIEW vehicle can be reviewed (current: ${vehicle.approvalStatus}).`,
+      undefined,
+      'VEHICLE_INVALID_STATE',
+    );
+  }
+
+  const now = new Date();
+
+  if (decision === 'APPROVED') {
+    if (!vehicle.tvdeOperatorId || !vehicle.tvdeOperator) {
+      throw new BadRequestError(
+        'A vehicle must belong to an Operator before it can be approved.',
+        undefined,
+        'VEHICLE_OPERATOR_REQUIRED',
+      );
+    }
+    if (vehicle.tvdeOperator.status !== 'APPROVED') {
+      throw new BadRequestError(
+        'The vehicle cannot be approved while its Operator is not approved.',
+        undefined,
+        'VEHICLE_OPERATOR_NOT_APPROVED',
+      );
+    }
+
+    assertVehicleReadyForApproval(vehicle, now);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.vehicle.update({
+        where: { id: vehicle.id },
+        data: {
+          approvalStatus: 'APPROVED',
+          previousStatus: null,
+          approvedAt: now,
+          reviewedAt: now,
+          reviewedById: actor.id,
+          rejectionReason: null,
+          suspensionReason: null,
+          adminNote: null,
+        },
+      });
+
+      await addHistory(tx, vehicle.id, actorFrom(actor), {
+        action: 'APPROVED',
+        fromStatus: vehicle.approvalStatus,
+        toStatus: 'APPROVED',
+      });
+
+      return tx.vehicle.findUniqueOrThrow({
+        where: { id: vehicle.id },
+        select: vehicleDetailSelect,
+      });
+    });
+
+    notifyVehicleParties(
+      vehicle,
+      'Vehicle approved',
+      'Your vehicle was approved for rides.',
+      {
+        status: 'APPROVED',
+      },
+    );
+
+    return presentVehicleDetail(updated);
+  }
+
+  if (!reason) {
+    throw new BadRequestError(
+      'A reason is required when rejecting a vehicle.',
+      undefined,
+      'VEHICLE_REJECTION_REASON_REQUIRED',
+    );
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.vehicle.update({
+      where: { id: vehicle.id },
+      data: {
+        approvalStatus: 'REJECTED',
+        previousStatus: vehicle.approvalStatus,
+        rejectionReason: reason,
+        adminNote: reason,
+        reviewedAt: now,
+        reviewedById: actor.id,
+        approvedAt: null,
+      },
+    });
+
+    await addHistory(tx, vehicle.id, actorFrom(actor), {
+      action: 'REJECTED',
+      fromStatus: vehicle.approvalStatus,
+      toStatus: 'REJECTED',
+      reason,
+    });
+
+    return tx.vehicle.findUniqueOrThrow({
+      where: { id: vehicle.id },
+      select: vehicleDetailSelect,
+    });
+  });
+
+  notifyVehicleParties(
+    vehicle,
+    'Vehicle rejected',
+    `Your vehicle was rejected. Reason: ${reason}`,
+    { status: 'REJECTED', reason },
+  );
+
+  return presentVehicleDetail(updated);
+};
+
+const suspendVehicle = async (actor: VehicleActor, vehicleId: string, reason: string) => {
+  const vehicle = await findVehicleForAdminOrOperatorAction(actor, vehicleId, 'VEHICLE_SUSPEND');
+
+  if (vehicle.approvalStatus !== 'APPROVED') {
+    throw new BadRequestError(
+      `Only an APPROVED vehicle can be suspended (current: ${vehicle.approvalStatus}).`,
+      undefined,
+      'VEHICLE_INVALID_STATE',
+    );
   }
 
   const now = new Date();
   const updated = await prisma.$transaction(async (tx) => {
-    const row = await tx.vehicle.update({
-      where: { id: vehicleId },
+    await tx.vehicle.update({
+      where: { id: vehicle.id },
       data: {
-        approvalStatus: payload.approvalStatus,
-        adminNote: payload.adminNote ?? null,
-        reviewedAt: now,
-        reviewedById: actor.id,
-        ...(payload.approvalStatus === 'APPROVED' && {
-          approvedAt: now,
-          rejectionReason: null,
-          suspensionReason: null,
-        }),
-        ...(payload.approvalStatus === 'REJECTED' && {
-          rejectionReason: payload.adminNote,
-          approvedAt: null,
-        }),
-        ...(payload.approvalStatus === 'SUSPENDED' && {
-          suspensionReason: payload.adminNote,
-          suspendedAt: now,
-        }),
+        approvalStatus: 'SUSPENDED',
+        previousStatus: 'APPROVED',
+        suspensionReason: reason,
+        suspendedAt: now,
       },
+    });
+
+    await addHistory(tx, vehicle.id, actorFrom(actor), {
+      action: 'SUSPENDED',
+      fromStatus: 'APPROVED',
+      toStatus: 'SUSPENDED',
+      reason,
+    });
+
+    return tx.vehicle.findUniqueOrThrow({
+      where: { id: vehicle.id },
       select: vehicleDetailSelect,
     });
-
-    await addHistory(tx, vehicleId, actorFrom(actor), {
-      action: payload.approvalStatus,
-      fromStatus: vehicle.approvalStatus,
-      toStatus: payload.approvalStatus,
-      reason: payload.adminNote ?? null,
-    });
-
-    return presentVehicleDetail(row);
   });
 
-  const driverUserId = vehicle.assignments[0]?.driverProfile.userId;
-  const note = payload.adminNote ? ` Note: ${payload.adminNote}` : '';
-  const notices: Partial<
-    Record<typeof payload.approvalStatus, { title: string; message: string }>
-  > = {
-    APPROVED: { title: 'Vehicle approved', message: 'Your vehicle was approved for rides.' },
-    REJECTED: { title: 'Vehicle rejected', message: `Your vehicle was rejected.${note}` },
-    SUSPENDED: { title: 'Vehicle suspended', message: `Your vehicle was suspended.${note}` },
-  };
-  const notice = notices[payload.approvalStatus];
+  notifyVehicleParties(
+    vehicle,
+    'Vehicle suspended',
+    `Your vehicle was suspended. Reason: ${reason}`,
+    {
+      status: 'SUSPENDED',
+      reason,
+    },
+  );
 
-  if (notice && driverUserId) {
-    void NotificationService.dispatch({
-      userId: driverUserId,
-      type: 'SYSTEM',
-      ...notice,
-      data: {
-        vehicleId,
-        approvalStatus: payload.approvalStatus,
-        adminNote: payload.adminNote ?? null,
-      },
-    }).catch(logNotificationFailure('vehicle-review'));
+  return presentVehicleDetail(updated);
+};
+
+const deactivateVehicle = async (actor: VehicleActor, vehicleId: string, reason: string) => {
+  const vehicle = await findVehicleForAdminOrOperatorAction(actor, vehicleId, 'VEHICLE_DEACTIVATE');
+
+  const deactivatable: VehicleApprovalStatus[] = [
+    'PENDING_REVIEW',
+    'APPROVED',
+    'SUSPENDED',
+    'EXPIRED',
+  ];
+  if (!deactivatable.includes(vehicle.approvalStatus)) {
+    throw new BadRequestError(
+      `A vehicle in ${vehicle.approvalStatus} status cannot be deactivated.`,
+      undefined,
+      'VEHICLE_INVALID_STATE',
+    );
   }
 
-  return updated;
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.vehicle.update({
+      where: { id: vehicle.id },
+      data: {
+        approvalStatus: 'DEACTIVATED',
+        previousStatus: vehicle.approvalStatus,
+        deactivationReason: reason,
+        deactivatedAt: now,
+      },
+    });
+
+    await addHistory(tx, vehicle.id, actorFrom(actor), {
+      action: 'DEACTIVATED',
+      fromStatus: vehicle.approvalStatus,
+      toStatus: 'DEACTIVATED',
+      reason,
+    });
+
+    return tx.vehicle.findUniqueOrThrow({
+      where: { id: vehicle.id },
+      select: vehicleDetailSelect,
+    });
+  });
+
+  notifyVehicleParties(
+    vehicle,
+    'Vehicle deactivated',
+    `Your vehicle was deactivated. Reason: ${reason}`,
+    { status: 'DEACTIVATED', reason },
+  );
+
+  return presentVehicleDetail(updated);
+};
+
+const reinstateVehicle = async (actor: VehicleActor, vehicleId: string, note?: string) => {
+  VehicleAccess.assertAdmin(actor);
+
+  const vehicle = await prisma.vehicle.findUnique({
+    where: { id: vehicleId },
+    select: vehicleDetailSelect,
+  });
+  if (!vehicle) throw new NotFoundError('Vehicle');
+
+  if (vehicle.approvalStatus !== 'SUSPENDED') {
+    throw new BadRequestError(
+      `Only a SUSPENDED vehicle can be reinstated (current: ${vehicle.approvalStatus}).`,
+      undefined,
+      'VEHICLE_INVALID_STATE',
+    );
+  }
+  if (!vehicle.tvdeOperator || vehicle.tvdeOperator.status !== 'APPROVED') {
+    throw new BadRequestError(
+      'The vehicle cannot be reinstated while its Operator is not approved.',
+      undefined,
+      'VEHICLE_OPERATOR_NOT_APPROVED',
+    );
+  }
+
+  const now = new Date();
+  assertVehicleReadyForApproval(vehicle, now);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.vehicle.update({
+      where: { id: vehicle.id },
+      data: {
+        approvalStatus: 'APPROVED',
+        previousStatus: null,
+        suspensionReason: null,
+        suspendedAt: null,
+        approvedAt: now,
+        reviewedAt: now,
+        reviewedById: actor.id,
+      },
+    });
+
+    await addHistory(tx, vehicle.id, actorFrom(actor), {
+      action: 'REINSTATED',
+      fromStatus: 'SUSPENDED',
+      toStatus: 'APPROVED',
+      reason: note ?? null,
+    });
+
+    return tx.vehicle.findUniqueOrThrow({
+      where: { id: vehicle.id },
+      select: vehicleDetailSelect,
+    });
+  });
+
+  notifyVehicleParties(vehicle, 'Vehicle reinstated', 'Your vehicle was reinstated.', {
+    status: 'APPROVED',
+  });
+
+  return presentVehicleDetail(updated);
+};
+
+const reactivateVehicle = async (actor: VehicleActor, vehicleId: string, note?: string) => {
+  VehicleAccess.assertAdmin(actor);
+
+  const vehicle = await prisma.vehicle.findUnique({
+    where: { id: vehicleId },
+    select: vehicleDetailSelect,
+  });
+  if (!vehicle) throw new NotFoundError('Vehicle');
+
+  if (vehicle.approvalStatus !== 'DEACTIVATED') {
+    throw new BadRequestError(
+      `Only a DEACTIVATED vehicle can be reactivated (current: ${vehicle.approvalStatus}).`,
+      undefined,
+      'VEHICLE_INVALID_STATE',
+    );
+  }
+
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.vehicle.update({
+      where: { id: vehicle.id },
+      data: {
+        approvalStatus: 'PENDING_REVIEW',
+        previousStatus: null,
+        deactivationReason: null,
+        deactivatedAt: null,
+        submittedAt: now,
+        reviewedAt: null,
+        reviewedById: null,
+        approvedAt: null,
+      },
+    });
+
+    await addHistory(tx, vehicle.id, actorFrom(actor), {
+      action: 'REACTIVATED',
+      fromStatus: 'DEACTIVATED',
+      toStatus: 'PENDING_REVIEW',
+      reason: note ?? null,
+    });
+
+    return tx.vehicle.findUniqueOrThrow({
+      where: { id: vehicle.id },
+      select: vehicleDetailSelect,
+    });
+  });
+
+  notifyVehicleParties(
+    vehicle,
+    'Vehicle reactivated',
+    'Your vehicle was reactivated and is waiting for review.',
+    { status: 'PENDING_REVIEW' },
+  );
+
+  return presentVehicleDetail(updated);
 };
 
 export const VehicleService = {
@@ -520,8 +1328,16 @@ export const VehicleService = {
   getOperatorVehicle,
   updateOperatorVehicle,
   addVehiclePhotos,
+  submitVehicle,
+  addVehicleDocument,
+  listVehicleDocuments,
+  reviewVehicleDocument,
   listAllVehicles,
   getVehicleById,
   getMyVehicle,
   reviewVehicle,
+  suspendVehicle,
+  deactivateVehicle,
+  reinstateVehicle,
+  reactivateVehicle,
 };
