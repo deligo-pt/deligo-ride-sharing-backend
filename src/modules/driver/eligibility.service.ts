@@ -3,6 +3,7 @@ import prisma, { type TransactionClient } from '../../config/db';
 import { config } from '../../config';
 import { AppError } from '../../utils/errors';
 import { ACTIVE_DRIVER_RIDE_STATUSES } from '../ride/ride.constant';
+import { MANDATORY_VEHICLE_DOCUMENT_CATEGORIES } from '../vehicle/vehicle.constant';
 
 /**
  * THE definition of "may this driver be dispatched / accept a ride right now?".
@@ -110,6 +111,11 @@ const REASONS = {
   },
   VEHICLE_NOT_APPROVED: { scope: 'VEHICLE', message: 'Assigned vehicle is not approved' },
   VEHICLE_SUSPENDED: { scope: 'VEHICLE', message: 'Assigned vehicle is suspended' },
+  VEHICLE_EXPIRED: {
+    scope: 'VEHICLE',
+    message: 'Assigned vehicle has expired compliance evidence',
+  },
+  VEHICLE_DEACTIVATED: { scope: 'VEHICLE', message: 'Assigned vehicle is deactivated' },
   VEHICLE_OPERATOR_MISMATCH: {
     scope: 'VEHICLE',
     message: "Assigned vehicle does not belong to the driver's Operator",
@@ -117,6 +123,14 @@ const REASONS = {
   VEHICLE_DOCUMENT_MISSING: {
     scope: 'VEHICLE',
     message: 'Required vehicle documents are missing',
+  },
+  VEHICLE_DOCUMENT_PENDING: {
+    scope: 'VEHICLE',
+    message: 'Required vehicle documents are awaiting review',
+  },
+  VEHICLE_DOCUMENT_REJECTED: {
+    scope: 'VEHICLE',
+    message: 'A required vehicle document was rejected',
   },
   VEHICLE_DOCUMENT_EXPIRED: {
     scope: 'VEHICLE',
@@ -262,6 +276,20 @@ const snapshotSelect = {
               registrationExpiryDate: true,
               insuranceDocumentUrl: true,
               insuranceExpiryDate: true,
+              inspectionDocumentUrl: true,
+              inspectionExpiryDate: true,
+              tvdeRegistrationNumber: true,
+              tvdeRegistrationExpiryDate: true,
+              tvdeRegistrationEvidenceUrl: true,
+              documents: {
+                where: { isCurrent: true },
+                select: {
+                  id: true,
+                  category: true,
+                  status: true,
+                  expiresAt: true,
+                },
+              },
               assignments: { where: { status: 'ACTIVE' }, select: { driverProfileId: true } },
             },
           },
@@ -414,9 +442,7 @@ const evaluateOperator = (
   const { reasons } = findings;
   const live = associations.find(
     (a) =>
-      a.status === 'ACTIVE' ||
-      a.status === 'SUSPENDED' ||
-      a.status === 'TERMINATION_REQUESTED',
+      a.status === 'ACTIVE' || a.status === 'SUSPENDED' || a.status === 'TERMINATION_REQUESTED',
   );
 
   if (!live) {
@@ -504,8 +530,21 @@ const evaluateVehicle = (
   const sharedWithOthers = vehicle.assignments.some((a) => a.driverProfileId !== profileId);
   if (active.length > 1 || sharedWithOthers) reasons.push(reason('ASSIGNMENT_CONFLICT'));
 
-  if (vehicle.approvalStatus === 'SUSPENDED') reasons.push(reason('VEHICLE_SUSPENDED'));
-  else if (vehicle.approvalStatus !== 'APPROVED') reasons.push(reason('VEHICLE_NOT_APPROVED'));
+  switch (vehicle.approvalStatus) {
+    case 'APPROVED':
+      break;
+    case 'SUSPENDED':
+      reasons.push(reason('VEHICLE_SUSPENDED'));
+      break;
+    case 'EXPIRED':
+      reasons.push(reason('VEHICLE_EXPIRED'));
+      break;
+    case 'DEACTIVATED':
+      reasons.push(reason('VEHICLE_DEACTIVATED'));
+      break;
+    default:
+      reasons.push(reason('VEHICLE_NOT_APPROVED'));
+  }
 
   if (policy.requireApprovedOperator) {
     if (vehicle.tvdeOperatorId === null) {
@@ -515,33 +554,131 @@ const evaluateVehicle = (
     }
   }
 
-  const documents = [
-    ['registration', vehicle.registrationDocumentUrl, vehicle.registrationExpiryDate],
-    ['insurance', vehicle.insuranceDocumentUrl, vehicle.insuranceExpiryDate],
-  ] as const;
+  const currentDocuments = vehicle.documents;
+  const usesDocumentModel = currentDocuments.length > 0;
+  const hasTvdeData = Boolean(
+    vehicle.tvdeRegistrationNumber ||
+    vehicle.tvdeRegistrationExpiryDate ||
+    vehicle.tvdeRegistrationEvidenceUrl,
+  );
 
-  const expired = documents
-    .filter(([, , expiry]) => isExpired(expiry, now))
-    .map(([label]) => label);
-  if (expired.length > 0) reasons.push(reason('VEHICLE_DOCUMENT_EXPIRED', expired.join(', ')));
+  if (usesDocumentModel) {
+    const categories = [
+      ...MANDATORY_VEHICLE_DOCUMENT_CATEGORIES,
+      ...(hasTvdeData ? (['TVDE_REGISTRATION_EVIDENCE'] as const) : []),
+    ];
 
-  // A document on file without an expiry date is never passed over silently: it is a reason when
-  // the policy requires the date, a warning otherwise.
-  const noExpiry = documents
-    .filter(([, url, expiry]) => url && expiry === null)
-    .map(([label]) => label);
-  if (noExpiry.length > 0) {
-    gap(
-      findings,
-      policy.requireVehicleDocumentExpiry,
-      'VEHICLE_DOCUMENT_EXPIRY_MISSING',
-      noExpiry.join(', '),
+    const byCategory = new Map(
+      currentDocuments.map((document) => [document.category, document] as const),
     );
-  }
 
-  if (policy.requireVehicleDocuments) {
-    const missing = documents.filter(([, url]) => !url).map(([label]) => label);
-    if (missing.length > 0) reasons.push(reason('VEHICLE_DOCUMENT_MISSING', missing.join(', ')));
+    const missing = categories.filter((category) => !byCategory.has(category));
+    if (policy.requireVehicleDocuments && missing.length > 0) {
+      reasons.push(reason('VEHICLE_DOCUMENT_MISSING', missing.join(', ')));
+    }
+
+    const rejected = categories.filter((category) => {
+      const status = byCategory.get(category)?.status;
+      return status === 'REJECTED' || status === 'RESUBMISSION_REQUIRED';
+    });
+    if (rejected.length > 0) {
+      reasons.push(reason('VEHICLE_DOCUMENT_REJECTED', rejected.join(', ')));
+    }
+
+    const pending = categories.filter((category) => {
+      const status = byCategory.get(category)?.status;
+      return status === 'SUBMITTED' || status === 'UNDER_REVIEW';
+    });
+    if (pending.length > 0) {
+      reasons.push(reason('VEHICLE_DOCUMENT_PENDING', pending.join(', ')));
+    }
+
+    const summaryExpired = [
+      [vehicle.registrationExpiryDate, 'registration'],
+      [vehicle.insuranceExpiryDate, 'insurance'],
+      [vehicle.inspectionExpiryDate, 'inspection'],
+      ...(hasTvdeData ? [[vehicle.tvdeRegistrationExpiryDate, 'TVDE registration'] as const] : []),
+    ]
+      .filter(([expiry]) => isExpired(expiry as Date | null, now))
+      .map(([, label]) => label as string);
+
+    const expired = categories
+      .filter((category) => isExpired(byCategory.get(category)?.expiresAt, now))
+      .map((category) => category);
+    if (expired.length > 0 || summaryExpired.length > 0) {
+      reasons.push(
+        reason(
+          'VEHICLE_DOCUMENT_EXPIRED',
+          [...new Set([...expired, ...summaryExpired])].join(', '),
+        ),
+      );
+    }
+
+    const noExpiry = categories
+      .filter((category) => {
+        const document = byCategory.get(category);
+        return document !== undefined && document.expiresAt === null;
+      })
+      .map((category) => category);
+    if (noExpiry.length > 0) {
+      gap(
+        findings,
+        policy.requireVehicleDocumentExpiry,
+        'VEHICLE_DOCUMENT_EXPIRY_MISSING',
+        noExpiry.join(', '),
+      );
+    }
+
+    if (hasTvdeData && isExpired(vehicle.tvdeRegistrationExpiryDate, now)) {
+      reasons.push(reason('VEHICLE_DOCUMENT_EXPIRED', 'TVDE registration'));
+    }
+  } else {
+    // Legacy vehicles without VehicleDocument rows keep the pre-Part-7 fallback.
+    const documents = [
+      ['registration', vehicle.registrationDocumentUrl, vehicle.registrationExpiryDate],
+      ['insurance', vehicle.insuranceDocumentUrl, vehicle.insuranceExpiryDate],
+      ['inspection', vehicle.inspectionDocumentUrl, vehicle.inspectionExpiryDate],
+    ] as const;
+
+    const expired = documents
+      .filter(([, , expiry]) => isExpired(expiry, now))
+      .map(([label]) => label);
+    if (expired.length > 0) reasons.push(reason('VEHICLE_DOCUMENT_EXPIRED', expired.join(', ')));
+
+    // A document on file without an expiry date is never passed over silently: it is a reason when
+    // the policy requires the date, a warning otherwise.
+    const noExpiry = (
+      [
+        ['registration', vehicle.registrationDocumentUrl, vehicle.registrationExpiryDate],
+        ['insurance', vehicle.insuranceDocumentUrl, vehicle.insuranceExpiryDate],
+      ] as const
+    )
+      .filter(([, url, expiry]) => url && expiry === null)
+      .map(([label]) => label);
+    if (noExpiry.length > 0) {
+      gap(
+        findings,
+        policy.requireVehicleDocumentExpiry,
+        'VEHICLE_DOCUMENT_EXPIRY_MISSING',
+        noExpiry.join(', '),
+      );
+    }
+
+    if (policy.requireVehicleDocuments) {
+      const missing = (
+        [
+          ['registration', vehicle.registrationDocumentUrl],
+          ['insurance', vehicle.insuranceDocumentUrl],
+        ] as const
+      )
+        .filter(([, url]) => !url)
+        .map(([label]) => label);
+      if (missing.length > 0) reasons.push(reason('VEHICLE_DOCUMENT_MISSING', missing.join(', ')));
+    }
+
+    if (hasTvdeData && isExpired(vehicle.tvdeRegistrationExpiryDate, now)) {
+      reasons.push(reason('VEHICLE_DOCUMENT_EXPIRED', 'TVDE registration'));
+    }
   }
 
   if (options.vehicleType !== undefined && vehicle.vehicleType !== options.vehicleType) {

@@ -1,6 +1,6 @@
 # Part 7 — Configuration and Seed
 
-**Status:** Phase 2
+**Status:** Phase 4 (seed from Phase 2, expiry worker from Phase 4)
 
 Part 7 does not add a new environment flag. Vehicle management uses the existing authentication,
 upload, notification and database configuration. The development seed was extended so the Operator
@@ -85,3 +85,35 @@ columns and the new document model.
 Part 7 does not require a new environment variable for vehicle eligibility. The existing
 `REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH` and `REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH` flags
 remain available for policy tuning.
+
+---
+
+## 6. Expiry sweep
+
+Part 7 adds a repeatable BullMQ maintenance job:
+
+| Setting | Value |
+|---|---|
+| Queue | `vehicle-expiry` |
+| Job | `vehicle-expiry-sweep` |
+| Schedule | `0 2 * * *` |
+| Timezone | `Europe/Lisbon` |
+| Concurrency | 1 |
+
+The same worker is started by the embedded server worker and the standalone
+`npm run dev:worker` process. The job is registered idempotently, so starting both processes does
+not create two schedules.
+
+On every vehicle list/detail read, the service also synchronises vehicles that have a lapsed current
+document or an approved vehicle with a lapsed mandatory date. This means an expiry is reflected even
+before the next daily sweep.
+
+The sweep is safe to run repeatedly. It:
+
+- marks lapsed current documents `EXPIRED`;
+- writes `DOCUMENT_EXPIRED` history rows with actor role `SYSTEM`;
+- changes an approved vehicle to `EXPIRED`;
+- writes an `EXPIRED` vehicle history row with actor role `SYSTEM`;
+- notifies the Operator owner and the currently assigned Driver.
+
+No new environment variable is required.

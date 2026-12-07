@@ -1,6 +1,6 @@
 # Part 7 — Workflows and Lifecycle
 
-**Status:** Phase 3
+**Status:** Phase 4 (including expiry)
 
 ---
 
@@ -169,7 +169,37 @@ Approval does not assign the vehicle to a Driver. Assignment remains a separate 
 
 ---
 
-## 11. Assignment separation
+## 11. Expiry handling
+
+Expiry is checked for:
+
+| Source | Affected status |
+|---|---|
+| Current registration certificate expiry | Document `EXPIRED`, vehicle `EXPIRED` |
+| Current insurance certificate expiry | Document `EXPIRED`, vehicle `EXPIRED` |
+| Current periodic inspection certificate expiry | Document `EXPIRED`, vehicle `EXPIRED` |
+| Current TVDE evidence expiry, when present | Document `EXPIRED`, vehicle `EXPIRED` |
+| `registrationExpiryDate` | Vehicle `EXPIRED` |
+| `insuranceExpiryDate` | Vehicle `EXPIRED` |
+| `inspectionExpiryDate` | Vehicle `EXPIRED` |
+| `tvdeRegistrationExpiryDate` when TVDE data is present | Vehicle `EXPIRED` |
+
+Flow:
+
+1. On-read synchronisation runs before vehicle list/detail responses.
+2. The daily 02:00 Lisbon sweep handles vehicles that were not read.
+3. Lapsed current documents become `EXPIRED`.
+4. An `APPROVED` vehicle with any lapsed mandatory document/date becomes `EXPIRED`.
+5. History is written with actor role `SYSTEM`.
+6. The Operator owner and assigned Driver are notified.
+7. Eligibility blocks new dispatch.
+8. The Operator renews the document/date and resubmits; the vehicle returns to `PENDING_REVIEW`.
+
+An expired vehicle is never deleted or unassigned. `DriverVehicleAssignment` remains intact.
+
+---
+
+## 12. Assignment separation
 
 - `DriverVehicleAssignment` is not modified by any Part 7 action.
 - An approved vehicle does not automatically become assigned.

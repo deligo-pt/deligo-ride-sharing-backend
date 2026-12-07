@@ -3,8 +3,9 @@ import prisma, { type TransactionClient } from '../../config/db';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
 import { isAdminRole } from '../../utils/roles';
-import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { VehicleAccess, type VehicleActor } from './vehicle.access';
+import { VehicleExpiryService } from './vehicle.expiry.service';
+import { notifyVehicleParties } from './vehicle.notification';
 import {
   type AddVehicleDocumentInput,
   type AddVehiclePhotosInput,
@@ -311,35 +312,6 @@ const documentHistoryAction = (
   return 'DOCUMENT_REJECTED';
 };
 
-const notifyVehicleParties = (
-  vehicle: VehicleDetailRow,
-  title: string,
-  message: string,
-  data: Record<string, unknown>,
-  options: { includeDriver?: boolean } = {},
-): void => {
-  const includeDriver = options.includeDriver ?? true;
-  const userIds = new Set<string>();
-  const operatorUserId = vehicle.tvdeOperator?.userId;
-  if (operatorUserId) userIds.add(operatorUserId);
-
-  const driverUserId = vehicle.assignments[0]?.driverProfile.user.id;
-  if (includeDriver && driverUserId) userIds.add(driverUserId);
-
-  for (const userId of userIds) {
-    void NotificationService.dispatch({
-      userId,
-      type: 'SYSTEM',
-      title,
-      message,
-      data: {
-        vehicleId: vehicle.id,
-        ...data,
-      },
-    }).catch(logNotificationFailure('vehicle-notification'));
-  }
-};
-
 const findVehicleForOperatorAction = async (
   actor: VehicleActor,
   vehicleId: string,
@@ -453,6 +425,11 @@ const listOperatorVehicles = async (actor: VehicleActor, query: OperatorListVehi
   const context = await getOperatorContext(actor, 'VEHICLE_VIEW');
   const { page, limit, status, search } = query;
 
+  await VehicleExpiryService.syncMatching({
+    tvdeOperatorId: context.operatorId,
+    ...vehicleSearchWhere(search),
+  });
+
   const where: Prisma.VehicleWhereInput = {
     tvdeOperatorId: context.operatorId,
     ...(status ? { approvalStatus: status } : {}),
@@ -478,6 +455,7 @@ const listOperatorVehicles = async (actor: VehicleActor, query: OperatorListVehi
 
 const getOperatorVehicle = async (actor: VehicleActor, vehicleId: string) => {
   const context = await getOperatorContext(actor, 'VEHICLE_VIEW');
+  await VehicleExpiryService.syncVehicle(vehicleId);
   const vehicle = await findOperatorVehicleDetail(context.operatorId, vehicleId);
   return presentVehicleDetail(vehicle);
 };
@@ -914,6 +892,11 @@ const listAllVehicles = async (actor: VehicleActor, query: AdminListVehiclesQuer
   VehicleAccess.assertAdmin(actor);
   const { page, limit, status, search, operatorId } = query;
 
+  await VehicleExpiryService.syncMatching({
+    ...(operatorId ? { tvdeOperatorId: operatorId } : {}),
+    ...vehicleSearchWhere(search),
+  });
+
   const where: Prisma.VehicleWhereInput = {
     ...(status ? { approvalStatus: status } : {}),
     ...(operatorId ? { tvdeOperatorId: operatorId } : {}),
@@ -939,6 +922,7 @@ const listAllVehicles = async (actor: VehicleActor, query: AdminListVehiclesQuer
 
 const getVehicleById = async (actor: VehicleActor, vehicleId: string) => {
   VehicleAccess.assertAdmin(actor);
+  await VehicleExpiryService.syncVehicle(vehicleId);
   const vehicle = await prisma.vehicle.findUnique({
     where: { id: vehicleId },
     select: vehicleDetailSelect,
@@ -960,7 +944,7 @@ const getMyVehicle = async (userId: string) => {
 
   const assignment = await prisma.driverVehicleAssignment.findFirst({
     where: { driverProfileId: driverProfile.id, status: 'ACTIVE' },
-    select: { vehicle: { select: vehicleDetailSelect } },
+    select: { vehicleId: true },
   });
 
   if (!assignment) {
@@ -969,7 +953,14 @@ const getMyVehicle = async (userId: string) => {
     });
   }
 
-  return presentVehicleDetail(assignment.vehicle);
+  await VehicleExpiryService.syncVehicle(assignment.vehicleId);
+  const vehicle = await prisma.vehicle.findUnique({
+    where: { id: assignment.vehicleId },
+    select: vehicleDetailSelect,
+  });
+
+  if (!vehicle) throw new NotFoundError('Vehicle');
+  return presentVehicleDetail(vehicle);
 };
 
 const reviewVehicle = async (
@@ -1047,14 +1038,9 @@ const reviewVehicle = async (
       });
     });
 
-    notifyVehicleParties(
-      vehicle,
-      'Vehicle approved',
-      'Your vehicle was approved for rides.',
-      {
-        status: 'APPROVED',
-      },
-    );
+    notifyVehicleParties(vehicle, 'Vehicle approved', 'Your vehicle was approved for rides.', {
+      status: 'APPROVED',
+    });
 
     return presentVehicleDetail(updated);
   }

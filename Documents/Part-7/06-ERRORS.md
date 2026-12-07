@@ -1,6 +1,6 @@
 # Part 7 — Errors
 
-**Status:** Phase 3 (eligibility reason additions are completed in Phase 4)
+**Status:** Phase 4 (including document-aware vehicle eligibility)
 
 Errors use the platform envelope:
 

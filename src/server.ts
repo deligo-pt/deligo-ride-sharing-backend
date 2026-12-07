@@ -8,6 +8,8 @@ import { config } from './config';
 import { NotificationService } from './modules/notification/notification.service';
 import { initSocketServer } from './sockets';
 import { rideWorker } from './queues/ride.worker';
+import { vehicleExpiryWorker } from './queues/vehicle-expiry.worker';
+import { scheduleVehicleExpirySweep } from './queues/vehicle-expiry.queue';
 import { ensureRustFSBucketExists } from './utils/rustfs.util';
 import { seedSuperAdmin } from './seed/superadmin';
 
@@ -37,14 +39,21 @@ async function bootstrap(): Promise<void> {
   const io = initSocketServer(server);
   NotificationService.setIo(io);
 
-  // 6. Initialize embedded worker if enabled
-  let activeWorker: Worker | null = null;
+  // 6. Register the repeatable vehicle-expiry sweep and initialize embedded workers if enabled
+  try {
+    await scheduleVehicleExpirySweep();
+    console.info('🗓️ Vehicle expiry sweep scheduled');
+  } catch (err) {
+    console.error('⚠️ Could not schedule the vehicle expiry sweep:', err);
+  }
+
+  const activeWorkers: Worker[] = [];
 
   if (config.worker.embedded) {
-    activeWorker = rideWorker;
-    console.info('⚙️ Embedded BullMQ worker initialized in server process');
+    activeWorkers.push(rideWorker, vehicleExpiryWorker);
+    console.info('⚙️ Embedded BullMQ workers initialized in server process');
   } else {
-    console.info('ℹ️ Embedded BullMQ worker disabled (ENABLE_WORKER=false)');
+    console.info('ℹ️ Embedded BullMQ workers disabled (ENABLE_WORKER=false)');
   }
 
   // 7. Start HTTP server
@@ -62,9 +71,11 @@ async function bootstrap(): Promise<void> {
 
     const cleanup = async (): Promise<void> => {
       try {
-        if (activeWorker) {
-          await activeWorker.close();
-          console.info('   BullMQ worker closed');
+        for (const worker of activeWorkers) {
+          await worker.close();
+        }
+        if (activeWorkers.length > 0) {
+          console.info('   BullMQ workers closed');
         }
 
         await prisma.$disconnect();
