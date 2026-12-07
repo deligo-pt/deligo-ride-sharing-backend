@@ -99,17 +99,32 @@ and the `DRIVER_VIEW`-only Fleet Manager (the environment contains placeholder e
 ## 3. Setup
 
 1. Start the backend and ensure the Part 6 migrations are applied.
-2. Run `npm run seed:dev` (local database). The seed creates:
+2. Run `npm run seed:dev` on the local database. The seed creates the normal dev accounts:
    - `operator.approved@deligo.test` / `Operator@123`
    - `fleet.manager@deligo.test` / `Fleet@123` (ACTIVE membership, all permissions)
    - `driver.ready@deligo.test` / `Driver@123` (already associated)
    - `driver.pending@deligo.test` / `Driver@123`
-3. Import the collection and environment, select the environment.
-4. Sign in with **01 - Shared Authentication → Login** and the right `portal`, `email`, `password`.
-   Tokens are saved automatically.
+3. The current local database also has the dedicated Part 6 Postman accounts below. If you reset the
+   database, either re-create them (the runner does this automatically) or use the temporary
+   accounts created by `npm run test:postman:association`.
+4. Import the standalone collection and `Part-6-Local.postman_environment.json`, select the
+   environment, and run **00 - Setup & Logins** first. Tokens are saved automatically.
 
-For a second Driver to invite, create one through the normal Driver sign-up flow, then use the
-Operator panel.
+### Local Part 6 Postman accounts
+
+| Role | E-mail | Password | Notes |
+|---|---|---|---|
+| Operator owner | `operator.approved@deligo.test` | `Operator@123` | Approved dev Operator |
+| Fleet Manager (full) | `fleet.manager@deligo.test` | `Fleet@123` | All association permissions |
+| Fleet Manager (limited) | `fleet.limited@deligo.test` | `Fleet@123` | `DRIVER_VIEW` only |
+| Driver A | `driver.a@deligo.test` | `Driver@123` | No association |
+| Driver B | `driver.b@deligo.test` | `Driver@123` | No association |
+| Driver C | `driver.c@deligo.test` | `Driver@123` | No association |
+| Driver D | `driver.d@deligo.test` | `Driver@123` | No association |
+| Super Admin | `superadmin@deligo.test` | `SuperAdmin@123` | Admin oversight |
+
+These are local test accounts only. The runner `npm run test:postman:association` still uses its own
+throw-away accounts and removes them afterwards.
 
 ---
 

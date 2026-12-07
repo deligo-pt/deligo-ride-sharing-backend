@@ -99,6 +99,20 @@ I used three layers:
 3. **Static checks** — `npm run type-check`, `npm run build`, `npm run lint`, `prisma validate` and
    `prisma migrate status` all pass. Lint has 0 errors (only the project’s existing warnings).
 
+For manual Postman testing I added these local test accounts:
+
+| Role | E-mail | Password |
+|---|---|---|
+| Operator owner | `operator.approved@deligo.test` | `Operator@123` |
+| Fleet Manager (full) | `fleet.manager@deligo.test` | `Fleet@123` |
+| Fleet Manager (limited) | `fleet.limited@deligo.test` | `Fleet@123` |
+| Driver A–D | `driver.a@deligo.test` … `driver.d@deligo.test` | `Driver@123` |
+| Super Admin | `superadmin@deligo.test` | `SuperAdmin@123` |
+
+The limited manager has only `DRIVER_VIEW`, so the permission-denied requests in the collection
+behave as expected. If the local DB is reset, these accounts disappear; the runner
+`npm run test:postman:association` creates and removes its own temporary set instead.
+
 I also checked the database afterwards: no test users, no extra associations, the seed association
 still `ACTIVE`, and the seed Operator licence restored. `npm run postman:verify` checks both the
 main collection and the standalone one for missing endpoints, variables, descriptions and test
