@@ -779,7 +779,7 @@ When the server runs with `NODE_ENV=development`, these test contacts always get
 | Any email ending in `@deligo.test`           | `anything@deligo.test`            |
 | Phone numbers `+35191000000X` (`X` = 0 to 9) | `+351910000007`, or `910 000 007` |
 
-- This works for customer `request-otp`, customer `resend-otp` and contact `request-otp`.
+- This works for customer `request-otp`, customer `resend-otp`, contact `request-otp`, and Driver/Operator sign-up `request`/`resend` for a test e-mail.
 - The server console shows a line starting with `🔑 [DEV OTP]` when a test code is issued.
 - `NODE_ENV` must be set to exactly `development`. **If it is not set, the server runs as production** and the fixed code doesn't work.
 - Never use `NODE_ENV=development` on a server reachable from the internet: anyone could sign in to test-contact accounts.

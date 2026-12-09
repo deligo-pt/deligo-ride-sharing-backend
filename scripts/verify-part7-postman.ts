@@ -42,16 +42,10 @@ interface PostmanEnvironment {
 const ROOT = path.resolve(__dirname, '..');
 const COLLECTION_PATH = path.join(
   ROOT,
-  'Documents',
-  'Part-7',
+  'postman',
   'Part-7-Vehicle-Management.postman_collection.json',
 );
-const ENVIRONMENT_PATH = path.join(
-  ROOT,
-  'Documents',
-  'Part-7',
-  'Part-7-Local.postman_environment.json',
-);
+const ENVIRONMENT_PATH = path.join(ROOT, 'postman', 'Part-7-Local.postman_environment.json');
 
 const collection = JSON.parse(fs.readFileSync(COLLECTION_PATH, 'utf8')) as PostmanCollection;
 const environment = JSON.parse(

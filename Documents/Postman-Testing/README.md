@@ -1,8 +1,8 @@
 # Manual Postman Testing Guide
 
-Import the two files at the repository root:
+Import the two files from the `postman/` folder:
 
-- `DeliGo Ride-Sharing API.postman_collection.json`
+- `DeliGo Ride-Sharing API.postman_collection.json` (collection name: **Registration & Approval**)
 - `DeliGo-TVDE-Local.postman_environment.json`
 
 Then select the **DeliGo TVDE Local** environment in Postman. Everything below is local
@@ -51,41 +51,46 @@ All `@deligo.test` addresses use the fixed local code `123456` for code-based si
 
 ---
 
-## 3. Sign in once per role
+## 3. Which collection to open
 
-Open **01a - Role Logins (Part 6 & 7)** and run the login you need:
+The files are deliberately separated:
 
-| Login request | Saves |
-|---|---|
-| Login - SUPER_ADMIN | `superAdminToken`, `accessToken` |
-| Login - ADMIN | `adminToken`, `accessToken` |
-| Login - OPERATOR owner | `ownerToken`, `operatorToken`, `accessToken` |
-| Login - FLEET_MANAGER (full permissions) | `fmToken`, `fleetManagerToken`, `accessToken` |
-| Login - FLEET_MANAGER (read-only) | `fmLimitedToken`, `fleetLimitedToken`, `accessToken` |
-| Login - DRIVER | `driverToken`, `accessToken` |
-| Login - DRIVER (unassociated) | `driverFreeToken`, `accessToken` |
+| Collection | Folders | Use |
+|---|---|---|
+| **Registration & Approval** (`DeliGo Ride-Sharing API.postman_collection.json`) | Admin review, Customer auth/profile, Driver registration, Operator onboarding, Shared reference | Registration, onboarding, KYC review and approval |
+| **Part 6** (`Part-6-Driver-Operator-Association.postman_collection.json`) | 00–10 workflow folders | Driver–Operator association |
+| **Part 7** (`Part-7-Vehicle-Management.postman_collection.json`) | 00–04 workflow folders | Vehicle management |
 
-- Part 7 requests use their own role token (`ownerToken`, `fmToken`, `adminToken`, `driverToken`),
-  so you can run the folder without switching the environment by hand.
-- Part 6 requests use `accessToken`. **Run the login for the role you are about to test first**,
-  then open the matching Part 6 subfolder.
-- The refresh token is an HttpOnly cookie (`rt_<portal>`) kept in Postman's cookie jar; do not
-  copy it.
+The Registration & Approval collection has no Part 6 or Part 7 requests. Use the matching
+standalone collection for those features.
+
+### Registration & Approval: run order
+
+Run the five folders in this order:
+
+1. **Customer Authentication, Profile & Contact Verification**
+2. **Driver App: Registration, from Sign-up to Approval**
+3. **TVDE Operator Panel: Sign-up and Onboarding**
+4. **Admin and Super Admin Panel: Reviewing Registrations**
+5. **Shared Reference: Headers, Tokens, Responses and Errors**
+
+Each folder has its own login/sign-up request and its own role token. No manual switching is
+needed. The driver and operator sign-up requests generate a fresh e-mail, NIF and IMT licence on
+every execution.
 
 ---
 
 ## 4. Part 6 — Driver–Operator Association
 
-Folder: **09 - Part 6 Driver–Operator Association**.
+Open the standalone **Part 6** collection and `Part-6-Local.postman_environment.json`.
 
 ### Operator invites, Driver accepts, Operator confirms
 
-1. **Login - OPERATOR owner** (or FLEET_MANAGER full).
-2. Operator / Fleet Manager → **Invite a Driver**. The request body uses `driver.free@deligo.test`
-   by default; the response saves `associationId`.
-3. **Login - DRIVER (unassociated)**.
+1. Run **00 - Setup & Logins** → **Login - OPERATOR owner** (or FLEET_MANAGER full).
+2. Operator / Fleet Manager → **Invite a Driver**. The response saves `associationId`.
+3. Run **Login - DRIVER A**.
 4. Driver → **Accept an invitation** (uses `associationId`).
-5. **Login - OPERATOR owner** again.
+5. Run **Login - OPERATOR owner** again.
 6. Operator / Fleet Manager → **Confirm association**. The association becomes `ACTIVE`; the
    Operator licence check runs here.
 7. Driver → **List my associations** / **Get my association** to verify the contract and history.
@@ -120,75 +125,75 @@ Folder: **09 - Part 6 Driver–Operator Association**.
 
 ## 5. Part 7 — Vehicle Management
 
-Folder: **10 - Part 7 Vehicle Management**. Run the subfolders in order.
+Open the standalone **Part 7** collection and `Part-7-Local.postman_environment.json`.
+Run the subfolders in order.
 
-1. **01 - Vehicles and Documents** — login as **Login - OPERATOR owner** (or Fleet Manager full),
-   then:
-   - **Create vehicle** saves `vehicleId`; plate/vin come from the environment
-     (`vehiclePlate` / `vehicleVin`). Change the plate before a second run, or reset the DB.
-   - **Add registration document**, **Add insurance document**, **Add inspection document** save
-     `registrationDocId`, `insuranceDocId`, `inspectionDocId`.
-   - **Submit vehicle for review**.
-   - **Limited Fleet Manager cannot create a vehicle** must return `403` (uses `fmLimitedToken`).
-2. **02 - Review and Approval** — login as **Login - ADMIN**:
-   - Start review, reject without reason (422), reject with reason, replace insurance,
-     approval before verification (400), verify all documents, approve the vehicle.
-   - Every step saves the ids it needs.
-3. **03 - Lifecycle** — suspend as Fleet Manager, reinstate/deactivate/reactivate as Admin,
-   reject/resubmit/approve.
-4. **04 - Driver Read-only and History** — login as **Login - DRIVER**; the Driver can only read
-   their own vehicle, and the final Admin detail shows the full history.
+1. **00 - Setup & Logins** — Operator, full/limited Fleet Managers, Admin and Driver tokens.
+2. **01 - Vehicles and Documents** — create the vehicle (`vehicleId`), upload documents
+   (`registrationDocId`, `insuranceDocId`, `inspectionDocId`) and submit it for review.
+3. **02 - Review and Approval** — reject without a reason (422), reject with a reason, replace
+   insurance, verify all documents, approve the vehicle.
+4. **03 - Lifecycle** — suspend, reinstate, deactivate, reactivate, reject, resubmit and approve.
+5. **04 - Driver Read-only and History** — the Driver can only read their own vehicle, and the
+   final Admin detail shows the full history.
 
 > `npm run test:postman:vehicle` runs the same workflow automatically with a unique plate and
 > cleans up after itself.
 
 ---
 
-## 6. Driver Registration and private documents
+## 6. Registration & Approval collection
 
-Folder: **03 - Driver Panel / Driver Registration (self-registration)**.
+The five folders:
 
-- Use **Login - DRIVER (unassociated)** or `driver.pending@deligo.test`; `driver.ready` has an
-  approved KYC, so its identity fields are locked (`409 IDENTITY_LOCKED_AFTER_KYC_APPROVAL`).
-- **Get my registration** — no registration yet is a valid `200` with `registration: null`.
-- **Save my registration** — saves `driverRegistrationId`. Set `uploadedFileUrl` to a URL under
-  the public bucket's `avatars/` folder (for example
-  `http://localhost:9001/deligo-ride-sharing/avatars/sample.png`) or upload one first.
-- **Submit my registration** and **Cancel my registration** are separate workflows: submit from a
-  complete DRAFT, cancel from a DRAFT/CANCELLED registration.
+| Folder | What it covers |
+|---|---|
+| **Admin and Super Admin Panel: Reviewing Registrations** | Admin/Super Admin login and refresh, invitations, users, Driver registrations, private document review, KYC decisions, Operator approval and IMT licence expiry |
+| **Customer Authentication, Profile & Contact Verification** | Seeded customer OTP sign-in, refresh, profile get/update, e-mail contact request/verify, brand-new customer creation |
+| **Driver App: Registration, from Sign-up to Approval** | Sign-up, verify, registration draft, five private documents, submit, eligibility |
+| **TVDE Operator Panel: Sign-up and Onboarding** | Sign-up, verify, business/location/bank/documents, submit, licence dates |
+| **Shared Reference: Headers, Tokens, Responses and Errors** | Header rules, token use, response envelopes, error codes, local accounts and fixtures |
 
-Private document endpoints need `RUSTFS_PRIVATE_BUCKET` (see `.env.example`). The upload request
-uses a file chosen in Postman; the collection cannot ship a binary. The dev integration Newman
-report covers GET/PUT registration, and `npm run test:driver-registration` /
-`npm run test:driver-registration-e2e` cover the full lifecycle against a throwaway database.
+Every login, sign-up verification, OTP verification, token refresh and token-returning response
+saves tokens and ids to the environment automatically. The collection-level test script also
+chains any token or id returned by a request.
 
-Admin side: **06 - Admin Panel / Driver Registration review** (list, get, complete) and
-**Driver Documents review** (pending, versions, review, reconcile).
+Driver document uploads use the fixtures `postman/fixtures/sample-id.png` (private documents) and
+`postman/fixtures/sample-avatar.png` (avatar). If Postman cannot resolve the relative path, select
+the same file manually in the request body.
+
+Admin-side review requests use `{{adminToken}}`. They find the Driver registration by
+`{{newDriverEmail}}`, approve the five pending private documents, complete the registration and
+approve KYC. Run the Driver and Operator folders before the Admin folder.
 
 ---
 
 ## 7. Role-based access checks
 
-- **03 - Driver Panel** endpoints must return `401` without a token and `403` for another role.
-- **05 - Fleet Manager Panel** contains the two expected-403 boundary requests.
-- **06 - Admin Panel / Permission boundaries (run as ADMIN)** proves an ADMIN cannot invite a
-  SUPER_ADMIN or change another administrator's status.
-- **07 - Super Admin Panel** proves SUPER_ADMIN can.
+- Protected Registration & Approval endpoints return `401` without a token and `403` for the wrong
+  role.
+- The Admin folder's last request proves an `ADMIN` cannot invite a `SUPER_ADMIN` (`403`).
+- Part 6's limited Fleet Manager requests prove read-only permissions (`403`).
 - Part 7's **Limited Fleet Manager cannot create a vehicle** expects `403`.
 
 ---
 
 ## 8. Environment variables you may need to change
 
+Registration & Approval environment:
+
 | Variable | Default | Why |
 |---|---|---|
 | `baseUrl` | `http://localhost:5000/api/v1` | Must match backend `PORT` |
 | `serverUrl` | `http://localhost:5000` | Health check only |
-| `adminEmail` | `admin@deligo.test` | Regular ADMIN |
-| `vehiclePlate`, `vehicleVin` | `P7-MANUAL-0001`, `1HGCM82633A000001` | Unique per vehicle; change before a rerun or after resetting the DB |
-| `vehicleRegistrationUrl`, `vehicleInsuranceUrl`, `vehicleInsuranceV2Url`, `vehicleInspectionUrl` | RustFS URLs | Stored as document URLs; no real file is downloaded |
-| `associationContractUrl` | RustFS sample contract | Stored as the contract document URL |
-| `uploadedFileUrl` | empty | Set to a public `avatars/` URL before Save registration |
+| `otp` | `123456` | Fixed code for every `@deligo.test` contact in development |
+| `superAdminEmail`, `adminEmail`, `driverEmail`, `operatorEmail` | Seeded accounts | Sign-in |
+| `newDriverEmail`, `newOperatorEmail`, `newCustomerEmail` | empty | Generated by the collection; leave empty |
+| `contactPhone` | `+351910000003` | Test phone for contact verification; change it if the local number is already used |
+| `driverAvatarUrl`, `operatorDocumentUrl` | empty | Saved by the upload requests |
+| `baseUrl`/`serverUrl` port | `5000` | Change if your backend uses another port |
+
+Part 6 and Part 7 have their own environments with their own vehicle/contract defaults.
 
 Tokens and ids are filled automatically by request test scripts. If a request says a variable is
 missing, run its setup request first.
@@ -200,13 +205,14 @@ missing, run its setup request first.
 | Symptom | Cause / fix |
 |---|---|
 | `ECONNREFUSED` on health check | Backend not running, or `baseUrl`/`serverUrl` port differs from `PORT` |
-| `401` on a Part 6 request | Run the role login from **01a** first; `accessToken` belongs to the last login |
+| `401` on a Part 6 request | Run **00 - Setup & Logins** for the right role first |
 | `403` on a Part 7 request | Use the matching login; read-only Fleet Manager tokens are intended to fail write requests |
-| `409` "identity locked" on Save registration | You are using `driver.ready` (KYC approved). Use `driver.free` or `driver.pending` |
-| `409` duplicate licence plate | Change `vehiclePlate` (and `vehicleVin`) before creating another vehicle |
-| `429` on login | Auth limiter is 20 attempts / 15 min per IP. Wait or restart Redis locally; do not loop logins |
+| `409` "identity locked" on Save registration | You are using an approved Driver. The fresh sign-up Driver created by the collection is the intended account |
+| `409` duplicate licence plate | Change `vehiclePlate` (and `vehicleVin`) in the Part 7 environment before a second run |
+| `429` on login or OTP | Auth limiter / OTP cooldown. Wait; do not loop requests |
 | Private upload returns `503` | `RUSTFS_PRIVATE_BUCKET` is not set; configure it and restart the server |
-| Newman root run creates data | It creates a vehicle and documents; delete them or use the automated Part 7 runner which cleans up |
+| Admin folder says no submitted registration | Run the Driver folder first |
+| Fewer than five documents approved | Run the five **Approve pending Driver document** requests after the Driver submits |
 
-Never run the whole collection top-to-bottom: it contains expected failures, OTP steps and
-state-changing workflows. Run the folder you are testing, in order.
+Never run a whole collection blindly if it contains expected failures, OTP steps and state-changing
+workflows. Run the folder you are testing, in order.

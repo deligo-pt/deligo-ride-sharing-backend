@@ -5,7 +5,7 @@
  *  - verifies the seed accounts exist;
  *  - creates four temporary Drivers and one DRIVER_VIEW-only Fleet Manager;
  *  - starts the API in-process with the test-only Redis stand-in;
- *  - runs `Documents/Part-6/Part-6-Driver-Operator-Association.postman_collection.json`;
+ *  - runs `postman/Part-6-Driver-Operator-Association.postman_collection.json`;
  *  - restores the Operator licence dates and removes all test data.
  *
  * Run: `ALLOW_HOSTED_DB_TEST=true npm run test:postman:association`
@@ -61,8 +61,11 @@ const prisma = (require('../src/config/db') as typeof import('../src/config/db')
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const ROOT = path.resolve(__dirname, '..');
-const COLLECTION = path.join('Documents', 'Part-6', 'Part-6-Driver-Operator-Association.postman_collection.json');
-const ENVIRONMENT = path.join('Documents', 'Part-6', 'Part-6-Local.postman_environment.json');
+const COLLECTION = path.join(
+  'postman',
+  'Part-6-Driver-Operator-Association.postman_collection.json',
+);
+const ENVIRONMENT = path.join('postman', 'Part-6-Local.postman_environment.json');
 const TEMP_ENVIRONMENT = path.join('.tmp-part6-postman-env.json');
 const PASSWORD = 'Test@12345';
 const RUN = crypto.randomBytes(4).toString('hex');

@@ -9,6 +9,10 @@
 //
 // A blocked call is counted in `network`, so a test can assert that none was attempted.
 import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import axios from 'axios';
 import { S3Client } from '@aws-sdk/client-s3';
 import * as firebaseAdmin from 'firebase-admin';
@@ -35,8 +39,23 @@ process.env.SMTP_USER = '';
 process.env.SMTP_PASS = '';
 process.env.RESEND_API_KEY = '';
 
-// No Firebase credentials either: the push client then has nothing to authenticate with.
-process.env.FIREBASE_SERVICE_ACCOUNT_PATH = './local-only-no-firebase-credentials.json';
+// No real Firebase credentials: generate a throwaway service-account file so Admin SDK
+// initialisation succeeds, then block every push send below. The key never leaves this machine.
+const firebaseFixturePath = path.join(os.tmpdir(), 'deligo-local-only-firebase-service-account.json');
+const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+fs.writeFileSync(
+  firebaseFixturePath,
+  JSON.stringify({
+    type: 'service_account',
+    project_id: 'local-only-no-project',
+    private_key_id: 'local-only-no-key-id',
+    private_key: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+    client_email: 'local-only-no-service-account@local-only-no-project.iam.gserviceaccount.com',
+    client_id: '000000000000000000000',
+    token_uri: 'https://oauth2.googleapis.com/token',
+  }),
+);
+process.env.FIREBASE_SERVICE_ACCOUNT_PATH = firebaseFixturePath;
 delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
 
 export const network = {

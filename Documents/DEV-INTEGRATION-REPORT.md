@@ -291,17 +291,20 @@ characters, and re-tested. Details: `Documents/Postman-Testing/FAILED-TESTS-AND-
 
 ## 9. Postman deliverables
 
-- `DeliGo Ride-Sharing API.postman_collection.json`
-  - dev collection as the base (all shared requests unchanged)
-  - `01a - Role Logins (Part 6 & 7)` — 7 role logins, each saves its own token and `accessToken`
-  - `09 - Part 6 Driver–Operator Association` — 27 requests
-  - `10 - Part 7 Vehicle Management` — 35 requests across 4 workflow folders
-  - licence-renewal request inside the Operator onboarding folder
-  - rebuilt from raw Git blobs after the regression found non-ASCII encoding corruption; the
-    checked-in file now has no replacement/garble characters
-- `DeliGo-TVDE-Local.postman_environment.json`
-  - all dev variables plus Part 6/7 ids, role accounts/tokens and vehicle/contract defaults
-  - local seed credentials only (no real secrets)
+- `postman/DeliGo Ride-Sharing API.postman_collection.json` — collection name **Registration &
+  Approval**
+  - strictly scoped to five folders: Admin review, Customer authentication/profile, Driver
+    registration, TVDE Operator onboarding, and shared reference
+  - no Part 6, Part 7 or unrelated module requests
+  - every login, sign-up verification, OTP verification and refresh stores its tokens and ids in the
+    environment; a collection-level test script chains anything returned
+- `postman/DeliGo-TVDE-Local.postman_environment.json`
+  - clean local credentials, `baseUrl`, fixed development OTP, role tokens and registration ids
+  - seeded accounts only (no real secrets)
+- `postman/Part-6-Driver-Operator-Association.postman_collection.json` + `Part-6-Local` environment
+  — the standalone 71-request Part 6 workflow, now in `postman/`
+- `postman/Part-7-Vehicle-Management.postman_collection.json` + `Part-7-Local` environment
+  — the standalone 40-request Part 7 workflow, now in `postman/`
 - Manual guide: `Documents/Postman-Testing/README.md`
 - Full regression evidence: `Documents/Postman-Testing/full-backend-smoke-newman.html` / `.json`
 

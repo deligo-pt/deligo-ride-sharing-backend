@@ -22,6 +22,8 @@ For the Operator panel developer. All paths start with `/api/v1`. Headers, token
 
 Sign-up returns `data.authSessionId`. Verify returns `201` with `data.user` (`role: "TVDE_OPERATOR"`, `status: "PENDING_VERIFICATION"`) and `data.tokens`; the account can complete onboarding in that state.
 
+Local testing: when the server runs with `NODE_ENV=development`, a sign-up e-mail ending in `@deligo.test` always uses the code **`123456`** and no real e-mail is sent. Other addresses get a random code.
+
 Errors: `409` e-mail already registered; `400` wrong or expired code (`meta.attemptsRemaining`); `404` session expired; `401` wrong credentials; `403` wrong portal, suspended or deactivated.
 
 The old `/auth/fleet-manager/signup`, `verify-otp` and `resend-otp` routes are deprecated aliases that create an **Operator**.
@@ -44,7 +46,7 @@ All need a `TVDE_OPERATOR` access token.
 
 ### `GET /operator/onboarding/status`
 
-`data.operator` is the whole record, including `status`, `rejectionReason` and `documents[]` (current versions: `type`, `fileUrl`, `version`, `status`, `expiresAt`, `rejectionReason`). `data.completedSteps` has booleans `business`, `location`, `bank`, `documents`, `submitted`.
+`data.operator` is the whole record, including `status`, `rejectionReason` and `documents[]` (current versions: `type`, `fileUrl`, `version`, `status`, `expiresAt`, `rejectionReason`). `data.completedSteps` has booleans `business`, `location`, `bank`, `documents`, `submitted`. `business` covers the trading name, IMT licence number and NIF; the IMT expiry date is recorded separately and is not part of that flag.
 
 ### Business, location, bank
 
@@ -114,6 +116,7 @@ First upload each file with `POST /upload` (folder `fleet-documents`), then send
 - `signerType`: `MYSELF` or `AUTHORIZED_REPRESENTATIVE`. `representativeName` is required for the second.
 - Both acceptances must be `true`.
 - Required beforehand: `tradingName`, `imtLicenceNumber`, `nif`, `latitude`, `longitude`, `street`, `postalCode`, `country`, `accountHolderName`, `iban`, `photoUrl` and all six documents.
+- `licenceExpiresAt` is **not** required to submit. The Admin can record it with `PATCH /kyc/operators/:userId/licence-expiry`; an Operator can also record or renew it with `PATCH /operator/licence`. If a value is present, it must be in the future and after `licenceIssuedAt`.
 
 `200`: the Operator with `status: "SUBMITTED"`. Missing items give `400 BAD_REQUEST` with the field names in `message`.
 

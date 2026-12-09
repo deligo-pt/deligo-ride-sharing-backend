@@ -92,7 +92,7 @@ I used three layers:
    database. It covers permissions, invitations, consent, contract rules, suspension, both
    termination directions, licence activation and eligibility.
 2. **The standalone Postman collection** — I created
-   `Documents/Part-6/Part-6-Driver-Operator-Association.postman_collection.json` with 71 requests
+   `postman/Part-6-Driver-Operator-Association.postman_collection.json` with 71 requests
    and ran it with Newman via `npm run test:postman:association`. It finished with 71 requests,
    236 assertions and 0 failures. The runner creates temporary Drivers/Fleet Manager and cleans
    them up afterwards.

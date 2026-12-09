@@ -1086,7 +1086,12 @@ async function otpTests(): Promise<void> {
   });
 
   await test('the resend keeps the session TTL and the new code replaces the old one', async () => {
-    const session = await startSignup('driver');
+    // A non-test domain: the fixed development code for @deligo.test would make the old and new
+    // code identical, which hides the replacement behaviour this test verifies.
+    const session = await startSignup(
+      'driver',
+      newEmail('resend-rotate').replace('@deligo.test', '@example.com'),
+    );
     await skipCooldown(session.authSessionId);
     const ttlBefore = await redis.ttl(`auth:session:${session.authSessionId}`);
     ok(await post('/auth/driver/resend-otp', session), 'resend');
@@ -1190,7 +1195,8 @@ async function otpTests(): Promise<void> {
       error: 'smtp 550 mailbox jane.doe@example.com rejected: secret-token-123',
     });
     try {
-      const email = newEmail('provider-down');
+      // A non-test domain: @deligo.test deliberately skips the provider in development.
+      const email = newEmail('provider-down').replace('@deligo.test', '@example.com');
       await resetOtpLimits(email);
       const sessionsBefore = (await redis.keys('auth:session:*')).length;
       const result = await post('/auth/driver/signup', { email, password: PASSWORD });

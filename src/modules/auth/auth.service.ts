@@ -696,7 +696,7 @@ const initiateSignup = async (
   }
 
   const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
-  const rawOtp = crypto.randomInt(100000, 1000000).toString();
+  const { rawOtp, isDevOtp } = createCustomerOtp(email);
   const codeHash = hashSha256(rawOtp);
   const authSessionId = crypto.randomUUID();
 
@@ -725,7 +725,11 @@ const initiateSignup = async (
   await redis.set(redisKey, JSON.stringify(sessionData), 'EX', config.otp.signupSessionTtlSeconds);
 
   try {
-    await dispatchOtp(channel, rawOtp, email ?? null);
+    if (isDevOtp) {
+      logDevOtp(email);
+    } else {
+      await dispatchOtp(channel, rawOtp, email ?? null);
+    }
   } catch (error) {
     // Nothing was delivered: drop the session (it holds the password hash) and give the quota back.
     await redis.del(redisKey);
@@ -784,10 +788,7 @@ const resendSignupOtp = async (
   // refused attempt does not eat into the allowance.
   await enforceOtpHourlyLimit(identifier);
 
-  const { rawOtp, isDevOtp } =
-    session.flowType === 'CUSTOMER'
-      ? createCustomerOtp(identifier)
-      : { rawOtp: crypto.randomInt(100000, 1000000).toString(), isDevOtp: false };
+  const { rawOtp, isDevOtp } = createCustomerOtp(identifier);
 
   // Cooldown, resend count and the replacement of the code are one atomic step in Redis. Two
   // simultaneous resends cannot both pass, and only the winner's code is ever stored.

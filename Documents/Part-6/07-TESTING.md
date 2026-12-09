@@ -104,7 +104,7 @@ $env:ALLOW_HOSTED_DB_TEST='true'; npm run test:postman:association
 
 The runner creates four temporary Drivers and a limited Fleet Manager, starts the API with the
 test-only Redis stand-in, runs
-`Documents/Part-6/Part-6-Driver-Operator-Association.postman_collection.json`, then removes the
+`postman/Part-6-Driver-Operator-Association.postman_collection.json`, then removes the
 test data and restores the Operator licence dates.
 
 Latest result:
@@ -115,5 +115,5 @@ assertions 236   failed 0
 Part 6 Postman collection passed.
 ```
 
-The main repository collection is also checked structurally by `npm run postman:verify`.
+The standalone collection is also checked structurally by `npm run postman:verify`.
 Details: [09 — Postman Collection](./09-POSTMAN.md).

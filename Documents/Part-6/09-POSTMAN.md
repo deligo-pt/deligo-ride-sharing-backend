@@ -1,22 +1,24 @@
 # Part 6 — Postman Collection
 
-There are two Postman artefacts for Part 6:
+There are two Postman artefacts for Part 6, both in the `postman/` folder:
 
-1. **The main repository collection** has a dedicated **09 - Part 6 Driver–Operator Association**
-   folder, plus the licence-renewal request in the Operator onboarding folder. It is a library of
-   requests grouped by panel and uses one `accessToken` at a time.
-2. **A standalone executable collection** runs the whole role-switching workflow with its own
+1. **The standalone executable collection** runs the whole role-switching workflow with its own
    tokens, and is executed by Newman in CI/local verification.
+2. **The licence-renewal request** lives in the shared operator onboarding documentation; the API
+   route is `PATCH /operator/licence`.
 
-Main files:
+The integrated **Registration & Approval** collection is a separate, strictly scoped collection and
+does **not** contain Part 6 requests.
 
-- `DeliGo Ride-Sharing API.postman_collection.json`
-- `DeliGo-TVDE-Local.postman_environment.json`
-
-Standalone files (in this folder):
+Standalone files (in `postman/`):
 
 - `Part-6-Driver-Operator-Association.postman_collection.json`
 - `Part-6-Local.postman_environment.json`
+
+The shared local environment for registration/onboarding is:
+
+- `DeliGo Ride-Sharing API.postman_collection.json` (collection name: **Registration & Approval**)
+- `DeliGo-TVDE-Local.postman_environment.json`
 
 ---
 

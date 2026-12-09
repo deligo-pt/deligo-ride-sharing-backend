@@ -71,12 +71,12 @@ All reports are in this folder.
 
 | Run | Collection | Requests | Assertions | Failed |
 |---|---|---|---|---|
-| Part 6 (standalone, seeded temp data) | `Documents/Part-6/Part-6-Driver-Operator-Association.postman_collection.json` | 71 | 236 | 0 |
-| Part 7 (standalone, seeded temp data) | `Documents/Part-7/Part-7-Vehicle-Management.postman_collection.json` | 40 | 85 | 0 |
-| Integrated root collection — role logins + Part 7 | `DeliGo Ride-Sharing API.postman_collection.json` | 42 | 96 | 0 |
+| Part 6 (standalone, seeded temp data) | `postman/Part-6-Driver-Operator-Association.postman_collection.json` | 71 | 236 | 0 |
+| Part 7 (standalone, seeded temp data) | `postman/Part-7-Vehicle-Management.postman_collection.json` | 40 | 85 | 0 |
+| Registration & Approval — scoped five-folder run (2026-12-09) | `postman/DeliGo Ride-Sharing API.postman_collection.json` + `postman/DeliGo-TVDE-Local.postman_environment.json` | 87 | 286 | 0 |
 | Driver registration subset — pending Driver login + GET/PUT registration | root collection subset | 3 | 11 | 0 |
 | Full backend smoke — public, all role logins, customer/driver/operator/Fleet Manager/Admin/Super Admin read-only, permission boundaries | generated from existing root collection requests | 59 | 241 | 0 |
-| **Total** | | **215** | **669** | **0** |
+| **Total** | | **302** | **955** | **0** |
 
 ### 5.1 Full backend smoke composition
 
@@ -117,6 +117,49 @@ npm run test:postman:association
 npm run test:postman:vehicle
 ```
 
+### 5.2 Registration & Approval collection — scoped run (2026-12-09)
+
+The collection was rebuilt with exactly five folders and no Part 6/7 requests. Because the Admin
+folder reviews the accounts created by the earlier folders, the run is sequential; each folder
+exports the environment for the next one so token chaining survives between Newman runs:
+
+```powershell
+npx newman run "postman\DeliGo Ride-Sharing API.postman_collection.json" `
+  -e "postman\DeliGo-TVDE-Local.postman_environment.json" `
+  --folder "Customer Authentication, Profile & Contact Verification" `
+  --export-environment ".tmp-env-1.json"
+
+npx newman run "postman\DeliGo Ride-Sharing API.postman_collection.json" `
+  -e ".tmp-env-1.json" --folder "Driver App: Registration, from Sign-up to Approval" `
+  --export-environment ".tmp-env-2.json"
+
+npx newman run "postman\DeliGo Ride-Sharing API.postman_collection.json" `
+  -e ".tmp-env-2.json" --folder "TVDE Operator Panel: Sign-up and Onboarding" `
+  --export-environment ".tmp-env-3.json"
+
+npx newman run "postman\DeliGo Ride-Sharing API.postman_collection.json" `
+  -e ".tmp-env-3.json" --folder "Admin and Super Admin Panel: Reviewing Registrations" `
+  --export-environment ".tmp-env-4.json"
+
+npx newman run "postman\DeliGo Ride-Sharing API.postman_collection.json" `
+  -e ".tmp-env-4.json" --folder "Shared Reference: Headers, Tokens, Responses and Errors"
+```
+
+| Folder | Requests | Assertions | Failed |
+|---|---|---|---|
+| Customer Authentication, Profile & Contact Verification | 8 | 29 | 0 |
+| Driver App: Registration, from Sign-up to Approval | 26 | 103 | 0 |
+| TVDE Operator Panel: Sign-up and Onboarding | 13 | 39 | 0 |
+| Admin and Super Admin Panel: Reviewing Registrations | 31 | 100 | 0 |
+| Shared Reference: Headers, Tokens, Responses and Errors | 9 | 15 | 0 |
+| **Total** | **87** | **286** | **0** |
+
+The run proves automatic token chaining (`customerToken`, `driverToken`, `operatorToken`,
+`adminToken`, `refreshToken`, ids for the registration, driver profile, operator user, document
+records and files) and the complete approval path: new Driver registration -> five private
+documents -> Admin approval -> KYC approved; new Operator onboarding -> Admin approval; new Customer
+profile/contact verification -> suspend/reactivate.
+
 ## 6. Notes
 
 - The dev suites require `NODE_ENV=development`, a database whose name starts with `throwaway`,
@@ -126,6 +169,6 @@ npm run test:postman:vehicle
   messages because they use an in-memory S3 substitute; both suites pass.
 - `test:driver-eligibility` logs `Unique constraint failed` lines on purpose — they are the test
   cases that prove the database refuses a second active ride.
-- The root collection was rebuilt from the raw Git blobs on 2026-12-08 after a non-ASCII
-  encoding issue (the Part 6 folder en dash and accented request bodies). The checked-in file now
-  contains no replacement/garble characters.
+- The Registration & Approval collection is now strictly scoped to five folders; Part 6 and Part 7
+  keep their standalone collections in `postman/`. The 2026-12-09 run listed in section 5.2 is the
+  current evidence for that collection.

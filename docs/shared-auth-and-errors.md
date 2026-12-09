@@ -168,4 +168,4 @@ A connected Socket.IO client also receives a `notification` event.
 | `fleet.pending@deligo.test` | Operator under review (not a Fleet Manager) |
 | `customer@deligo.test` | Customer (code `123456`) |
 
-With `NODE_ENV=development` and no mail credentials, sign-up and reset codes are printed in the server log.
+With `NODE_ENV=development`, any `@deligo.test` e-mail (and the `+35191000000X` phone numbers) uses the fixed code `123456` for customer sign-in, Driver/Operator sign-up and contact verification, and no real message is sent. Other addresses get a random code; with no mail credentials it is printed in the server log.

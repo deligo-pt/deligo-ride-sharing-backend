@@ -5,7 +5,7 @@
  *  - verifies the seed Operator/Admin/Fleet Manager/Driver accounts exist;
  *  - creates one temporary VEHICLE_VIEW-only Fleet Manager;
  *  - starts the API in-process with the test-only Redis stand-in;
- *  - runs `Documents/Part-7/Part-7-Vehicle-Management.postman_collection.json`;
+ *  - runs `postman/Part-7-Vehicle-Management.postman_collection.json`;
  *  - removes the temporary vehicle, documents, Fleet Manager and related data.
  *
  * Run: `ALLOW_HOSTED_DB_TEST=true npm run test:postman:vehicle`
@@ -60,12 +60,8 @@ const prisma = (require('../src/config/db') as typeof import('../src/config/db')
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const ROOT = path.resolve(__dirname, '..');
-const COLLECTION = path.join(
-  'Documents',
-  'Part-7',
-  'Part-7-Vehicle-Management.postman_collection.json',
-);
-const ENVIRONMENT = path.join('Documents', 'Part-7', 'Part-7-Local.postman_environment.json');
+const COLLECTION = path.join('postman', 'Part-7-Vehicle-Management.postman_collection.json');
+const ENVIRONMENT = path.join('postman', 'Part-7-Local.postman_environment.json');
 const TEMP_ENVIRONMENT = path.join('.tmp-part7-postman-env.json');
 const PASSWORD = 'Test@12345';
 const RUN = crypto.randomBytes(4).toString('hex');

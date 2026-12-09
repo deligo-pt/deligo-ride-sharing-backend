@@ -121,9 +121,9 @@ runner clean up its uniquely prefixed vehicle.
 
 ---
 
-## 6. Main repository collection
+## 6. Collection placement
 
-The Part 7 package intentionally provides a standalone executable collection. The main repository
-collection remains the general API library. `npm run postman:verify` continues to verify the main
-collection and the standalone Part 6 collection; `npm run postman:verify:part7` verifies this
-standalone Part 7 package.
+The Part 7 package provides a standalone executable collection in `postman/`. The Registration &
+Approval collection in the same folder is intentionally scoped to registration and approval and
+does not include Part 7 requests. `npm run postman:verify` verifies the standalone Part 6
+collection; `npm run postman:verify:part7` verifies this standalone Part 7 package.
