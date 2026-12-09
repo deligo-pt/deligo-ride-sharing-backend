@@ -14,4 +14,18 @@ Find your app and read that one guide.
 | Headers, tokens, response format, common errors, file upload | [shared-auth-and-errors.md](shared-auth-and-errors.md) |
 | Deploying Driver registration and private documents (backend) | [driver-registration-deployment.md](driver-registration-deployment.md) |
 
-These guides cover sign-up, sign-in, onboarding, document upload and approval only. For other APIs, use the Postman collection at the repository root.
+These guides cover sign-up, sign-in, onboarding, document upload and approval only.
+
+## Postman
+
+All Postman artefacts live in [`postman/`](../postman):
+
+| File | Use |
+|---|---|
+| `DeliGo Ride-Sharing API.postman_collection.json` (collection name **DeliGo Ride-Sharing API**) | The single source of truth. The first five folders cover Registration & Approval; the `Part 6 - ...` and `Part 7 - ...` folders cover the association and vehicle workflows. |
+| `DeliGo-TVDE-Local.postman_environment.json` (environment name **DeliGo-TVDE-Local**) | Shared local environment with seeded credentials, `baseUrl`, all tokens, ids and fixed development OTP. |
+
+The Registration & Approval folders are ordered Admin, Customer, Driver, Operator, Reference. For a
+top-to-bottom run, execute Customer → Driver → Operator once first (so the Admin folder has data to
+review), then run the whole collection. The Part 6 Driver-initiated request also needs
+`ALLOW_DRIVER_INITIATED_ASSOCIATION=true` on the local server.

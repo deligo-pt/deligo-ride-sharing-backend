@@ -109,7 +109,7 @@ Part 7:
 - Document versioning, review (verify/reject/replace), approval lifecycle
   (DRAFT → PENDING_REVIEW → APPROVED/REJECTED → SUSPENDED → DEACTIVATED → EXPIRED → REACTIVATED).
 - Append-only `VehicleHistory`, expiry sweep queue/worker, eligibility integration.
-- Standalone Postman collection, 17-check integration suite, eligibility tests.
+- `Part 7 - ...` folders in the unified Postman collection, 17-check integration suite, eligibility tests.
 
 ---
 
@@ -269,41 +269,41 @@ Full details: `Documents/Postman-Testing/FAILED-TESTS-AND-RESOLUTIONS.md`.
 Detailed counts and commands: `Documents/Postman-Testing/TEST-EXECUTION-SUMMARY.md`.
 Reports: `Documents/Postman-Testing/*.html` and `*.json`.
 
-### 8.1 Full end-to-end regression (2026-12-08)
+### 8.1 Full end-to-end regression (2026-12-09)
 
-All existing Postman assets were executed again after the merge:
+All Postman assets were merged into one collection and executed again:
 
-- Part 6 standalone: 71 requests / 236 assertions / 0 failed.
-- Part 7 standalone: 40 requests / 85 assertions / 0 failed.
-- Integrated root collection (7 role logins + Part 7 lifecycle): 42 / 96 / 0.
+- Part 6 folders in the unified collection: 71 requests / 236 assertions / 0 failed.
+- Part 7 folders in the unified collection: 40 requests / 85 assertions / 0 failed.
+- Unified top-to-bottom run across all 21 folders: 198 requests / 607 assertions / 0 failed.
 - Driver registration subset: 3 / 11 / 0.
 - Full backend smoke built from the existing root requests (public, customer OTP, Driver,
   Operator, Fleet Manager, expected-403 boundaries, Admin and Super Admin read-only):
   59 / 241 / 0.
-- Total: **215 requests / 669 assertions / 0 failed**.
 
-The regression caught one packaging defect: the root collection had been rebuilt through a
-PowerShell pipeline that corrupted non-ASCII characters (the Part 6 folder en dash and accented
-request bodies). It was rebuilt from the raw Git blobs, verified to contain no replacement/garble
-characters, and re-tested. Details: `Documents/Postman-Testing/FAILED-TESTS-AND-RESOLUTIONS.md`.
+The unified run used `postman/DeliGo Ride-Sharing API.postman_collection.json` and
+`postman/DeliGo-TVDE-Local.postman_environment.json`; the Admin folder was prepared by running
+Customer → Driver → Operator once and exporting the environment.
 
 ---
 
 ## 9. Postman deliverables
 
-- `DeliGo Ride-Sharing API.postman_collection.json`
-  - dev collection as the base (all shared requests unchanged)
-  - `01a - Role Logins (Part 6 & 7)` — 7 role logins, each saves its own token and `accessToken`
-  - `09 - Part 6 Driver–Operator Association` — 27 requests
-  - `10 - Part 7 Vehicle Management` — 35 requests across 4 workflow folders
-  - licence-renewal request inside the Operator onboarding folder
-  - rebuilt from raw Git blobs after the regression found non-ASCII encoding corruption; the
-    checked-in file now has no replacement/garble characters
-- `DeliGo-TVDE-Local.postman_environment.json`
-  - all dev variables plus Part 6/7 ids, role accounts/tokens and vehicle/contract defaults
-  - local seed credentials only (no real secrets)
+- `postman/DeliGo Ride-Sharing API.postman_collection.json` — collection name **DeliGo
+  Ride-Sharing API**
+  - first five folders: Registration & Approval (Admin review, Customer authentication/profile,
+    Driver registration, TVDE Operator onboarding, shared reference)
+  - `Part 6 - 00` … `Part 6 - 10`: 71-request Driver–Operator association workflow
+  - `Part 7 - 00` … `Part 7 - 04`: 40-request vehicle management workflow
+  - every login, sign-up verification, OTP verification and refresh stores its tokens and ids in the
+    environment; a collection-level test script chains anything returned
+- `postman/DeliGo-TVDE-Local.postman_environment.json` — environment name **DeliGo-TVDE-Local**
+  - clean local credentials, `baseUrl`, fixed development OTP, all role tokens, Part 6 ids and Part 7
+    vehicle defaults
+  - seeded accounts only (no real secrets)
 - Manual guide: `Documents/Postman-Testing/README.md`
-- Full regression evidence: `Documents/Postman-Testing/full-backend-smoke-newman.html` / `.json`
+- Full regression evidence: `Documents/Postman-Testing/full-backend-smoke-newman.html` / `.json` and
+  `TEST-EXECUTION-SUMMARY.md` section 5.3
 
 ---
 

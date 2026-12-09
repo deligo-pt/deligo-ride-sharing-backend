@@ -1,11 +1,11 @@
 /**
- * Executes the standalone Part 6 Postman collection end-to-end with Newman.
+ * Executes the Part 6 folders of the unified Postman collection end-to-end with Newman.
  *
  * It:
  *  - verifies the seed accounts exist;
  *  - creates four temporary Drivers and one DRIVER_VIEW-only Fleet Manager;
  *  - starts the API in-process with the test-only Redis stand-in;
- *  - runs `Documents/Part-6/Part-6-Driver-Operator-Association.postman_collection.json`;
+ *  - runs the `Part 6 - ...` folders of `postman/DeliGo Ride-Sharing API.postman_collection.json`;
  *  - restores the Operator licence dates and removes all test data.
  *
  * Run: `ALLOW_HOSTED_DB_TEST=true npm run test:postman:association`
@@ -61,8 +61,8 @@ const prisma = (require('../src/config/db') as typeof import('../src/config/db')
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const ROOT = path.resolve(__dirname, '..');
-const COLLECTION = path.join('Documents', 'Part-6', 'Part-6-Driver-Operator-Association.postman_collection.json');
-const ENVIRONMENT = path.join('Documents', 'Part-6', 'Part-6-Local.postman_environment.json');
+const COLLECTION = path.join('postman', 'DeliGo Ride-Sharing API.postman_collection.json');
+const ENVIRONMENT = path.join('postman', 'DeliGo-TVDE-Local.postman_environment.json');
 const TEMP_ENVIRONMENT = path.join('.tmp-part6-postman-env.json');
 const PASSWORD = 'Test@12345';
 const RUN = crypto.randomBytes(4).toString('hex');
@@ -84,26 +84,34 @@ const runNewman = (): Promise<number> =>
   new Promise((resolve) => {
     const reports = path.join('Documents', 'Postman-Testing');
     fs.mkdirSync(reports, { recursive: true });
+    const collection = JSON.parse(fs.readFileSync(COLLECTION, 'utf8')) as {
+      item: { name: string }[];
+    };
+    const folders = collection.item
+      .filter((folder) => folder.name.startsWith('Part 6 - '))
+      .map((folder) => folder.name);
+    const args = [
+      '--yes',
+      'newman',
+      'run',
+      COLLECTION,
+      '-e',
+      TEMP_ENVIRONMENT,
+      ...folders.flatMap((folder) => ['--folder', folder]),
+      '--reporters',
+      'cli,json,html',
+      '--reporter-json-export',
+      path.join(reports, 'part6-newman.json'),
+      '--reporter-html-export',
+      path.join(reports, 'part6-newman.html'),
+      '--color',
+      'off',
+      '--timeout-request',
+      '30000',
+    ];
     const child = spawn(
       'npx',
-      [
-        '--yes',
-        'newman',
-        'run',
-        COLLECTION,
-        '-e',
-        TEMP_ENVIRONMENT,
-        '--reporters',
-        'cli,json,html',
-        '--reporter-json-export',
-        path.join(reports, 'part6-newman.json'),
-        '--reporter-html-export',
-        path.join(reports, 'part6-newman.html'),
-        '--color',
-        'off',
-        '--timeout-request',
-        '30000',
-      ],
+      args.map((arg) => `"${arg}"`),
       { cwd: ROOT, shell: true, stdio: 'inherit' },
     );
     child.on('close', (code) => resolve(code ?? 1));

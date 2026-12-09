@@ -26,27 +26,43 @@
   <div class="container">
     <h3>Newman Report</h3>
     <div class="row">
-        <div class="col-md-3">Collection</div><div class="col-md-9">DeliGo Part 7 - Vehicle Management (E2E)</div>
-        <div class="col-md-3">Description</div><div class="col-md-9">Executable end-to-end workflow for the Part 7 Vehicle Management API.
+        <div class="col-md-3">Collection</div><div class="col-md-9">DeliGo Ride-Sharing API</div>
+        <div class="col-md-3">Description</div><div class="col-md-9">DeliGo ride-sharing backend API collection.
 
-Covers DRAFT creation, document upload and replacement, submission, Admin document verification, approval, rejection, resubmission, suspension, reinstatement, deactivation, reactivation, history and the read-only Driver vehicle route.
+## Registration &amp; Approval (first five folders)
+1. Admin and Super Admin Panel: Reviewing Registrations
+2. Customer Authentication, Profile &amp; Contact Verification
+3. Driver App: Registration, from Sign-up to Approval
+4. TVDE Operator Panel: Sign-up and Onboarding
+5. Shared Reference: Headers, Tokens, Responses and Errors
 
-Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable development database. For manual use, import the Part 7 environment, set &#x60;vehiclePlate&#x60;/&#x60;vehicleVin&#x60; to unused values and execute the folders in order.&nbsp;</div>
-        <div class="col-md-3">Time</div><div class="col-md-9">Tue Dec 08 2026 00:57:44 GMT+0600 (Bangladesh Standard Time)</div>
+## Part 6 and Part 7 (appended)
+- Part 6 - 00 to 10: Driver-Operator association lifecycle.
+- Part 7 - 00 to 04: vehicle management lifecycle.
+
+## Running the whole collection
+The Admin review folder expects the Driver and Operator folders to have run first. For a single
+top-to-bottom execution, run the Customer, Driver and Operator folders once as a preparation pass,
+then run the whole collection with the exported environment. The Part 6 setup creates its four
+Drivers through the seed/runner; Part 7 rotates &#x60;vehiclePlate&#x60; and &#x60;vehicleVin&#x60; automatically.
+
+Every login, sign-up verification, OTP verification and refresh stores its tokens and ids in the
+environment. The collection-level test script chains any token or id returned by a request.&nbsp;</div>
+        <div class="col-md-3">Time</div><div class="col-md-9">Wed Dec 09 2026 16:32:20 GMT+0600 (Bangladesh Standard Time)</div>
         <div class="col-md-3">Exported with</div><div class="col-md-9">Newman v6.2.3</div>
         <div class="col-md-12">&nbsp;</div>
         <div class="col-md-4">&nbsp;</div><div class="col-md-4"><strong>Total</strong></div><div class="col-md-4"><strong>Failed</strong></div>
 
           <div class="col-md-4">Iterations</div><div class="col-md-4">1</div><div class="col-md-4">0</div>
           <div class="col-md-4">Requests</div><div class="col-md-4">40</div><div class="col-md-4">0</div>
-          <div class="col-md-4">Prerequest Scripts</div><div class="col-md-4">0</div><div class="col-md-4">0</div>
-          <div class="col-md-4">Test Scripts</div><div class="col-md-4">40</div><div class="col-md-4">0</div>
+          <div class="col-md-4">Prerequest Scripts</div><div class="col-md-4">41</div><div class="col-md-4">0</div>
+          <div class="col-md-4">Test Scripts</div><div class="col-md-4">80</div><div class="col-md-4">0</div>
           <div class="col-md-4">Assertions</div><div class="col-md-4">85</div><div class="col-md-4">0</div>
 
         <div class="col-md-12">&nbsp;</div>
-        <div class="col-md-6">Total run duration</div><div class="col-md-6">7.7s</div>
-        <div class="col-md-6">Total data received</div><div class="col-md-6">305.06KB (approx)</div>
-        <div class="col-md-6">Average response time</div><div class="col-md-6">136ms</div>
+        <div class="col-md-6">Total run duration</div><div class="col-md-6">9.4s</div>
+        <div class="col-md-6">Total data received</div><div class="col-md-6">305.95KB (approx)</div>
+        <div class="col-md-6">Average response time</div><div class="col-md-6">146ms</div>
 
         <div class="col-md-12">&nbsp;</div>
         <div class="col-md-3"><strong>Total Failures</strong></div><div class="col-md-6"><strong>0</strong></div>
@@ -54,30 +70,30 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
 
     <br/><h4>Requests</h4>
 
-        <div class="panel-group" id="collapse-folder-f5710868-0677-46bc-8277-7341072fd8b0" role="tablist" aria-multiselectable="true">
-            <div role="tab" id="folderHead-f5710868-0677-46bc-8277-7341072fd8b0">
-                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-f5710868-0677-46bc-8277-7341072fd8b0" aria-controls="collapseOne"><strong>00 - Setup &amp; Logins</strong></a></h4>
+        <div class="panel-group" id="collapse-folder-61f4c870-fb2d-4566-933e-1d35b286d340" role="tablist" aria-multiselectable="true">
+            <div role="tab" id="folderHead-61f4c870-fb2d-4566-933e-1d35b286d340">
+                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-61f4c870-fb2d-4566-933e-1d35b286d340" aria-controls="collapseOne"><strong>Part 7 - 00 - Setup &amp; Logins</strong></a></h4>
             </div>
             <br/>
-            <div id="folderData-f5710868-0677-46bc-8277-7341072fd8b0" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-f5710868-0677-46bc-8277-7341072fd8b0">
-                    <div class="panel-group" id="collapse-request-d735cf63-6ad4-48a7-80a2-bdb8a1df7168" role="tablist" aria-multiselectable="true">
+            <div id="folderData-61f4c870-fb2d-4566-933e-1d35b286d340" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-61f4c870-fb2d-4566-933e-1d35b286d340">
+                    <div class="panel-group" id="collapse-request-f0b8c584-ae9d-4880-955f-c399eedb4645" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-d735cf63-6ad4-48a7-80a2-bdb8a1df7168">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-d735cf63-6ad4-48a7-80a2-bdb8a1df7168" aria-controls="collapseOne">Login - Operator owner</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-f0b8c584-ae9d-4880-955f-c399eedb4645">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-f0b8c584-ae9d-4880-955f-c399eedb4645" aria-controls="collapseOne">Login - Operator owner</a></h4>
                             </div>
             
-                            <div id="requestData-d735cf63-6ad4-48a7-80a2-bdb8a1df7168" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-d735cf63-6ad4-48a7-80a2-bdb8a1df7168">
+                            <div id="requestData-f0b8c584-ae9d-4880-955f-c399eedb4645" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-f0b8c584-ae9d-4880-955f-c399eedb4645">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Signs in the approved Operator owner and saves &#x60;ownerToken&#x60;.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/auth/operator/login" target="_blank">http://127.0.0.1:64248/api/v1/auth/operator/login</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/auth/operator/login" target="_blank">http://127.0.0.1:59174/api/v1/auth/operator/login</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">518ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">507ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">913B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -100,24 +116,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-fe134557-1743-463f-9d5b-f8567f9bfade" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-d87f77a4-277c-4db4-80fa-9842fb844104" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-fe134557-1743-463f-9d5b-f8567f9bfade">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-fe134557-1743-463f-9d5b-f8567f9bfade" aria-controls="collapseOne">Login - Fleet Manager (vehicle permissions)</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-d87f77a4-277c-4db4-80fa-9842fb844104">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-d87f77a4-277c-4db4-80fa-9842fb844104" aria-controls="collapseOne">Login - Fleet Manager (vehicle permissions)</a></h4>
                             </div>
             
-                            <div id="requestData-fe134557-1743-463f-9d5b-f8567f9bfade" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-fe134557-1743-463f-9d5b-f8567f9bfade">
+                            <div id="requestData-d87f77a4-277c-4db4-80fa-9842fb844104" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-d87f77a4-277c-4db4-80fa-9842fb844104">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Signs in the full-permission Fleet Manager and saves &#x60;fmToken&#x60;.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/auth/fleet-manager/login" target="_blank">http://127.0.0.1:64248/api/v1/auth/fleet-manager/login</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/auth/fleet-manager/login" target="_blank">http://127.0.0.1:59174/api/v1/auth/fleet-manager/login</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">407ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">594ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">899B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -140,24 +156,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-d4fc40b9-5c12-48bc-9e2e-61cc40c9fb1d" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-c09964d5-2a9f-461f-bb7a-898cc9e7562e" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-d4fc40b9-5c12-48bc-9e2e-61cc40c9fb1d">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-d4fc40b9-5c12-48bc-9e2e-61cc40c9fb1d" aria-controls="collapseOne">Login - Fleet Manager (VEHICLE_VIEW only)</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-c09964d5-2a9f-461f-bb7a-898cc9e7562e">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-c09964d5-2a9f-461f-bb7a-898cc9e7562e" aria-controls="collapseOne">Login - Fleet Manager (VEHICLE_VIEW only)</a></h4>
                             </div>
             
-                            <div id="requestData-d4fc40b9-5c12-48bc-9e2e-61cc40c9fb1d" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-d4fc40b9-5c12-48bc-9e2e-61cc40c9fb1d">
+                            <div id="requestData-c09964d5-2a9f-461f-bb7a-898cc9e7562e" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-c09964d5-2a9f-461f-bb7a-898cc9e7562e">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Signs in the view-only Fleet Manager and saves &#x60;fmLimitedToken&#x60;.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/auth/fleet-manager/login" target="_blank">http://127.0.0.1:64248/api/v1/auth/fleet-manager/login</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/auth/fleet-manager/login" target="_blank">http://127.0.0.1:59174/api/v1/auth/fleet-manager/login</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">239ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">358ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">917B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -180,24 +196,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-3a997d36-4df3-4e71-9df8-607200e14a0a" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-96d6296c-63bb-46ac-865d-90286f74120b" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-3a997d36-4df3-4e71-9df8-607200e14a0a">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-3a997d36-4df3-4e71-9df8-607200e14a0a" aria-controls="collapseOne">Login - Admin</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-96d6296c-63bb-46ac-865d-90286f74120b">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-96d6296c-63bb-46ac-865d-90286f74120b" aria-controls="collapseOne">Login - Admin</a></h4>
                             </div>
             
-                            <div id="requestData-3a997d36-4df3-4e71-9df8-607200e14a0a" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-3a997d36-4df3-4e71-9df8-607200e14a0a">
+                            <div id="requestData-96d6296c-63bb-46ac-865d-90286f74120b" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-96d6296c-63bb-46ac-865d-90286f74120b">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Signs in the Administrator and saves &#x60;adminToken&#x60;.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/auth/admin/login" target="_blank">http://127.0.0.1:64248/api/v1/auth/admin/login</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/auth/admin/login" target="_blank">http://127.0.0.1:59174/api/v1/auth/admin/login</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">656ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">711ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">886B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -220,24 +236,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-3a8bacc5-5d8b-423d-84a2-dc119a56d830" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-9bacb6fe-7111-4c3b-9a3e-4e7355875eb6" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-3a8bacc5-5d8b-423d-84a2-dc119a56d830">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-3a8bacc5-5d8b-423d-84a2-dc119a56d830" aria-controls="collapseOne">Login - Driver</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-9bacb6fe-7111-4c3b-9a3e-4e7355875eb6">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-9bacb6fe-7111-4c3b-9a3e-4e7355875eb6" aria-controls="collapseOne">Login - Driver</a></h4>
                             </div>
             
-                            <div id="requestData-3a8bacc5-5d8b-423d-84a2-dc119a56d830" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-3a8bacc5-5d8b-423d-84a2-dc119a56d830">
+                            <div id="requestData-9bacb6fe-7111-4c3b-9a3e-4e7355875eb6" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-9bacb6fe-7111-4c3b-9a3e-4e7355875eb6">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Signs in the ready Driver and saves &#x60;driverToken&#x60; for the read-only check.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/auth/driver/login" target="_blank">http://127.0.0.1:64248/api/v1/auth/driver/login</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/auth/driver/login" target="_blank">http://127.0.0.1:59174/api/v1/auth/driver/login</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">674ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">731ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">880B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -262,30 +278,30 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                     </div>
             </div>
         </div>
-        <div class="panel-group" id="collapse-folder-479d2c4d-dde7-4880-8ec5-80896b5d8237" role="tablist" aria-multiselectable="true">
-            <div role="tab" id="folderHead-479d2c4d-dde7-4880-8ec5-80896b5d8237">
-                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-479d2c4d-dde7-4880-8ec5-80896b5d8237" aria-controls="collapseOne"><strong>01 - Vehicles and Documents</strong></a></h4>
+        <div class="panel-group" id="collapse-folder-d39da2ea-03eb-48e6-8abe-f6eb9f7b8b6c" role="tablist" aria-multiselectable="true">
+            <div role="tab" id="folderHead-d39da2ea-03eb-48e6-8abe-f6eb9f7b8b6c">
+                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-d39da2ea-03eb-48e6-8abe-f6eb9f7b8b6c" aria-controls="collapseOne"><strong>Part 7 - 01 - Vehicles and Documents</strong></a></h4>
             </div>
             <br/>
-            <div id="folderData-479d2c4d-dde7-4880-8ec5-80896b5d8237" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-479d2c4d-dde7-4880-8ec5-80896b5d8237">
-                    <div class="panel-group" id="collapse-request-21b118a4-1e91-4a33-af7a-9de36e2dbb61" role="tablist" aria-multiselectable="true">
+            <div id="folderData-d39da2ea-03eb-48e6-8abe-f6eb9f7b8b6c" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-d39da2ea-03eb-48e6-8abe-f6eb9f7b8b6c">
+                    <div class="panel-group" id="collapse-request-3e5302de-2866-49f3-9701-4230eea7c141" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-21b118a4-1e91-4a33-af7a-9de36e2dbb61">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-21b118a4-1e91-4a33-af7a-9de36e2dbb61" aria-controls="collapseOne">Create vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-3e5302de-2866-49f3-9701-4230eea7c141">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-3e5302de-2866-49f3-9701-4230eea7c141" aria-controls="collapseOne">Create vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-21b118a4-1e91-4a33-af7a-9de36e2dbb61" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-21b118a4-1e91-4a33-af7a-9de36e2dbb61">
+                            <div id="requestData-3e5302de-2866-49f3-9701-4230eea7c141" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-3e5302de-2866-49f3-9701-4230eea7c141">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Creates a DRAFT vehicle and captures &#x60;vehicleId&#x60;.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">210ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">194ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">2.75KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -308,24 +324,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-09671cb3-3faf-4f54-a428-fae50fae8180" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-389aa15b-eacd-436e-906a-2e3409b1849f" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-09671cb3-3faf-4f54-a428-fae50fae8180">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-09671cb3-3faf-4f54-a428-fae50fae8180" aria-controls="collapseOne">List my Operator vehicles</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-389aa15b-eacd-436e-906a-2e3409b1849f">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-389aa15b-eacd-436e-906a-2e3409b1849f" aria-controls="collapseOne">List my Operator vehicles</a></h4>
                             </div>
             
-                            <div id="requestData-09671cb3-3faf-4f54-a428-fae50fae8180" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-09671cb3-3faf-4f54-a428-fae50fae8180">
+                            <div id="requestData-389aa15b-eacd-436e-906a-2e3409b1849f" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-389aa15b-eacd-436e-906a-2e3409b1849f">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Lists the Operator vehicles with pagination meta.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">GET</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles?search&#x3D;P7-PM-D5CA5E8D" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles?search&#x3D;P7-PM-D5CA5E8D</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles?search&#x3D;P7-PM-D1ACC89C" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles?search&#x3D;P7-PM-D1ACC89C</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">264ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">177ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">2.24KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -348,24 +364,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-88891917-b15c-4688-8f31-7242eedb0b43" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-e0cfe39b-7681-49de-9eb5-2298ee20ea92" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-88891917-b15c-4688-8f31-7242eedb0b43">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-88891917-b15c-4688-8f31-7242eedb0b43" aria-controls="collapseOne">Get vehicle detail</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-e0cfe39b-7681-49de-9eb5-2298ee20ea92">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-e0cfe39b-7681-49de-9eb5-2298ee20ea92" aria-controls="collapseOne">Get vehicle detail</a></h4>
                             </div>
             
-                            <div id="requestData-88891917-b15c-4688-8f31-7242eedb0b43" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-88891917-b15c-4688-8f31-7242eedb0b43">
+                            <div id="requestData-e0cfe39b-7681-49de-9eb5-2298ee20ea92" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-e0cfe39b-7681-49de-9eb5-2298ee20ea92">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Returns the vehicle with documents, current documents and history.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">GET</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">143ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">146ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">2.75KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -388,24 +404,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-e74f92ea-2760-4d07-a6a6-d96b32a677a9" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-48a8c28c-89af-4bec-971e-30f89b127b73" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-e74f92ea-2760-4d07-a6a6-d96b32a677a9">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-e74f92ea-2760-4d07-a6a6-d96b32a677a9" aria-controls="collapseOne">Update vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-48a8c28c-89af-4bec-971e-30f89b127b73">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-48a8c28c-89af-4bec-971e-30f89b127b73" aria-controls="collapseOne">Update vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-e74f92ea-2760-4d07-a6a6-d96b32a677a9" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-e74f92ea-2760-4d07-a6a6-d96b32a677a9">
+                            <div id="requestData-48a8c28c-89af-4bec-971e-30f89b127b73" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-48a8c28c-89af-4bec-971e-30f89b127b73">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Updates the vehicle colour and keeps DRAFT.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">100ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">112ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">3.31KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -428,24 +444,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-e44cd8f4-e70b-4b7e-87c6-cd37eeb64381" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-5cdfd926-06bd-4559-828b-5c04b5f2eb0f" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-e44cd8f4-e70b-4b7e-87c6-cd37eeb64381">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-e44cd8f4-e70b-4b7e-87c6-cd37eeb64381" aria-controls="collapseOne">Limited Fleet Manager cannot create a vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-5cdfd926-06bd-4559-828b-5c04b5f2eb0f">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-5cdfd926-06bd-4559-828b-5c04b5f2eb0f" aria-controls="collapseOne">Limited Fleet Manager cannot create a vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-e44cd8f4-e70b-4b7e-87c6-cd37eeb64381" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-e44cd8f4-e70b-4b7e-87c6-cd37eeb64381">
+                            <div id="requestData-5cdfd926-06bd-4559-828b-5c04b5f2eb0f" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-5cdfd926-06bd-4559-828b-5c04b5f2eb0f">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">A Fleet Manager with only &#x60;VEHICLE_VIEW&#x60; is refused.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">33ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">43ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">282B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -468,24 +484,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-42b0ef0d-dfd1-4148-9a98-ed2c9c28eae4" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-bc636417-d203-43d4-983d-abc2361ae70a" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-42b0ef0d-dfd1-4148-9a98-ed2c9c28eae4">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-42b0ef0d-dfd1-4148-9a98-ed2c9c28eae4" aria-controls="collapseOne">Submit without documents is refused</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-bc636417-d203-43d4-983d-abc2361ae70a">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-bc636417-d203-43d4-983d-abc2361ae70a" aria-controls="collapseOne">Submit without documents is refused</a></h4>
                             </div>
             
-                            <div id="requestData-42b0ef0d-dfd1-4148-9a98-ed2c9c28eae4" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-42b0ef0d-dfd1-4148-9a98-ed2c9c28eae4">
+                            <div id="requestData-bc636417-d203-43d4-983d-abc2361ae70a" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-bc636417-d203-43d4-983d-abc2361ae70a">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Submission is refused until the mandatory documents exist.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/submit" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/submit</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/submit" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/submit</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">33ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">48ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">355B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -508,24 +524,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-3292cd06-3d53-47b7-8aa7-21af5e28636d" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-01fcb90e-2e62-45e1-bb66-2d5d9934faad" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-3292cd06-3d53-47b7-8aa7-21af5e28636d">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-3292cd06-3d53-47b7-8aa7-21af5e28636d" aria-controls="collapseOne">Add registration document</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-01fcb90e-2e62-45e1-bb66-2d5d9934faad">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-01fcb90e-2e62-45e1-bb66-2d5d9934faad" aria-controls="collapseOne">Add registration document</a></h4>
                             </div>
             
-                            <div id="requestData-3292cd06-3d53-47b7-8aa7-21af5e28636d" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-3292cd06-3d53-47b7-8aa7-21af5e28636d">
+                            <div id="requestData-01fcb90e-2e62-45e1-bb66-2d5d9934faad" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-01fcb90e-2e62-45e1-bb66-2d5d9934faad">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Adds version 1 of the registration certificate.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">137ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">275ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">5.65KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -548,24 +564,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-5a12a757-4797-4255-991f-e9d1da5613a9" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-2f75bba6-150e-4759-825d-870a700ec267" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-5a12a757-4797-4255-991f-e9d1da5613a9">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-5a12a757-4797-4255-991f-e9d1da5613a9" aria-controls="collapseOne">Add insurance document</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-2f75bba6-150e-4759-825d-870a700ec267">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-2f75bba6-150e-4759-825d-870a700ec267" aria-controls="collapseOne">Add insurance document</a></h4>
                             </div>
             
-                            <div id="requestData-5a12a757-4797-4255-991f-e9d1da5613a9" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-5a12a757-4797-4255-991f-e9d1da5613a9">
+                            <div id="requestData-2f75bba6-150e-4759-825d-870a700ec267" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-2f75bba6-150e-4759-825d-870a700ec267">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Adds version 1 of the insurance certificate.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">102ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">138ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">7.95KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -588,24 +604,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-377b706b-9d7b-48ae-bf1e-b3821bd4e0d5" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-b1f47aa5-56e4-4493-9a8d-fb91efad31ce" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-377b706b-9d7b-48ae-bf1e-b3821bd4e0d5">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-377b706b-9d7b-48ae-bf1e-b3821bd4e0d5" aria-controls="collapseOne">Add inspection document</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-b1f47aa5-56e4-4493-9a8d-fb91efad31ce">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-b1f47aa5-56e4-4493-9a8d-fb91efad31ce" aria-controls="collapseOne">Add inspection document</a></h4>
                             </div>
             
-                            <div id="requestData-377b706b-9d7b-48ae-bf1e-b3821bd4e0d5" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-377b706b-9d7b-48ae-bf1e-b3821bd4e0d5">
+                            <div id="requestData-b1f47aa5-56e4-4493-9a8d-fb91efad31ce" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-b1f47aa5-56e4-4493-9a8d-fb91efad31ce">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Adds version 1 of the inspection certificate.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">94ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">110ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">10.28KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -628,24 +644,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-b0911725-96de-4fa5-b144-bbca3fe0fa15" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-7f706791-f686-49d8-8615-f138d3516e7c" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-b0911725-96de-4fa5-b144-bbca3fe0fa15">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-b0911725-96de-4fa5-b144-bbca3fe0fa15" aria-controls="collapseOne">OTHER document needs a label</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-7f706791-f686-49d8-8615-f138d3516e7c">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-7f706791-f686-49d8-8615-f138d3516e7c" aria-controls="collapseOne">OTHER document needs a label</a></h4>
                             </div>
             
-                            <div id="requestData-b0911725-96de-4fa5-b144-bbca3fe0fa15" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-b0911725-96de-4fa5-b144-bbca3fe0fa15">
+                            <div id="requestData-7f706791-f686-49d8-8615-f138d3516e7c" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-7f706791-f686-49d8-8615-f138d3516e7c">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">A document in the OTHER category requires &#x60;label&#x60;.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">16ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">19ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">177B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -668,24 +684,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-6dc81192-1425-47d6-be85-32ae5c837d37" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-b8fdc706-c760-4055-a64c-9aa0dce11128" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-6dc81192-1425-47d6-be85-32ae5c837d37">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-6dc81192-1425-47d6-be85-32ae5c837d37" aria-controls="collapseOne">Submit vehicle for review</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-b8fdc706-c760-4055-a64c-9aa0dce11128">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-b8fdc706-c760-4055-a64c-9aa0dce11128" aria-controls="collapseOne">Submit vehicle for review</a></h4>
                             </div>
             
-                            <div id="requestData-6dc81192-1425-47d6-be85-32ae5c837d37" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-6dc81192-1425-47d6-be85-32ae5c837d37">
+                            <div id="requestData-b8fdc706-c760-4055-a64c-9aa0dce11128" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-b8fdc706-c760-4055-a64c-9aa0dce11128">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Moves the vehicle to PENDING_REVIEW.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/submit" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/submit</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/submit" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/submit</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">80ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">70ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">10.84KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -708,24 +724,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-8bc72aa7-e19d-47ca-b036-c2f756bdf731" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-5c9033e6-0ec0-4c89-9814-b38d553a2565" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-8bc72aa7-e19d-47ca-b036-c2f756bdf731">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-8bc72aa7-e19d-47ca-b036-c2f756bdf731" aria-controls="collapseOne">Get vehicle documents</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-5c9033e6-0ec0-4c89-9814-b38d553a2565">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-5c9033e6-0ec0-4c89-9814-b38d553a2565" aria-controls="collapseOne">Get vehicle documents</a></h4>
                             </div>
             
-                            <div id="requestData-8bc72aa7-e19d-47ca-b036-c2f756bdf731" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-8bc72aa7-e19d-47ca-b036-c2f756bdf731">
+                            <div id="requestData-5c9033e6-0ec0-4c89-9814-b38d553a2565" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-5c9033e6-0ec0-4c89-9814-b38d553a2565">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Lists all document versions and current documents.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">GET</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">38ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">29ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">5.02KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -750,30 +766,30 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                     </div>
             </div>
         </div>
-        <div class="panel-group" id="collapse-folder-1d06d75d-730c-4a4d-ac18-b1b308962976" role="tablist" aria-multiselectable="true">
-            <div role="tab" id="folderHead-1d06d75d-730c-4a4d-ac18-b1b308962976">
-                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-1d06d75d-730c-4a4d-ac18-b1b308962976" aria-controls="collapseOne"><strong>02 - Review and Approval</strong></a></h4>
+        <div class="panel-group" id="collapse-folder-7322a382-b6d8-4528-94bc-807845454831" role="tablist" aria-multiselectable="true">
+            <div role="tab" id="folderHead-7322a382-b6d8-4528-94bc-807845454831">
+                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-7322a382-b6d8-4528-94bc-807845454831" aria-controls="collapseOne"><strong>Part 7 - 02 - Review and Approval</strong></a></h4>
             </div>
             <br/>
-            <div id="folderData-1d06d75d-730c-4a4d-ac18-b1b308962976" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-1d06d75d-730c-4a4d-ac18-b1b308962976">
-                    <div class="panel-group" id="collapse-request-881ee9c5-39d2-454f-afd7-0970eb82c43d" role="tablist" aria-multiselectable="true">
+            <div id="folderData-7322a382-b6d8-4528-94bc-807845454831" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-7322a382-b6d8-4528-94bc-807845454831">
+                    <div class="panel-group" id="collapse-request-11769291-3a26-47f8-83d8-954d88170215" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-881ee9c5-39d2-454f-afd7-0970eb82c43d">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-881ee9c5-39d2-454f-afd7-0970eb82c43d" aria-controls="collapseOne">Admin lists pending vehicles</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-11769291-3a26-47f8-83d8-954d88170215">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-11769291-3a26-47f8-83d8-954d88170215" aria-controls="collapseOne">Admin lists pending vehicles</a></h4>
                             </div>
             
-                            <div id="requestData-881ee9c5-39d2-454f-afd7-0970eb82c43d" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-881ee9c5-39d2-454f-afd7-0970eb82c43d">
+                            <div id="requestData-11769291-3a26-47f8-83d8-954d88170215" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-11769291-3a26-47f8-83d8-954d88170215">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Admin queue for the submitted vehicle.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">GET</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles?status&#x3D;PENDING_REVIEW&amp;search&#x3D;P7-PM-D5CA5E8D" target="_blank">http://127.0.0.1:64248/api/v1/vehicles?status&#x3D;PENDING_REVIEW&amp;search&#x3D;P7-PM-D5CA5E8D</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles?status&#x3D;PENDING_REVIEW&amp;search&#x3D;P7-PM-D1ACC89C" target="_blank">http://127.0.0.1:59174/api/v1/vehicles?status&#x3D;PENDING_REVIEW&amp;search&#x3D;P7-PM-D1ACC89C</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">68ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">48ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">2.5KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -796,24 +812,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-510acc8a-cd4c-4661-984a-6c922ed1bd08" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-2485a351-bf51-455d-a789-8b8eb39932dd" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-510acc8a-cd4c-4661-984a-6c922ed1bd08">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-510acc8a-cd4c-4661-984a-6c922ed1bd08" aria-controls="collapseOne">Admin gets vehicle detail</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-2485a351-bf51-455d-a789-8b8eb39932dd">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-2485a351-bf51-455d-a789-8b8eb39932dd" aria-controls="collapseOne">Admin gets vehicle detail</a></h4>
                             </div>
             
-                            <div id="requestData-510acc8a-cd4c-4661-984a-6c922ed1bd08" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-510acc8a-cd4c-4661-984a-6c922ed1bd08">
+                            <div id="requestData-2485a351-bf51-455d-a789-8b8eb39932dd" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-2485a351-bf51-455d-a789-8b8eb39932dd">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Admin detail includes documents and current documents.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">GET</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">100ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">51ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">10.84KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -836,24 +852,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-472a4096-a331-4cf3-8769-7910c27f6397" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-d12ec9b1-e743-4b39-ad5c-df637d8de987" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-472a4096-a331-4cf3-8769-7910c27f6397">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-472a4096-a331-4cf3-8769-7910c27f6397" aria-controls="collapseOne">Start document review</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-d12ec9b1-e743-4b39-ad5c-df637d8de987">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-d12ec9b1-e743-4b39-ad5c-df637d8de987" aria-controls="collapseOne">Start document review</a></h4>
                             </div>
             
-                            <div id="requestData-472a4096-a331-4cf3-8769-7910c27f6397" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-472a4096-a331-4cf3-8769-7910c27f6397">
+                            <div id="requestData-d12ec9b1-e743-4b39-ad5c-df637d8de987" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-d12ec9b1-e743-4b39-ad5c-df637d8de987">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Moves the registration document to UNDER_REVIEW.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/e4451242-aa94-408d-91db-dbaf0ca85068/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/e4451242-aa94-408d-91db-dbaf0ca85068/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/f10c7496-debd-4a18-b22b-c98682e06553/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/f10c7496-debd-4a18-b22b-c98682e06553/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">254ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">121ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.12KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -876,24 +892,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-6beb77a6-be26-4598-920e-59d14fd7f02f" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-c835532f-cdc1-4c52-b16c-71cceb4a9b94" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-6beb77a6-be26-4598-920e-59d14fd7f02f">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-6beb77a6-be26-4598-920e-59d14fd7f02f" aria-controls="collapseOne">Reject document without reason is refused</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-c835532f-cdc1-4c52-b16c-71cceb4a9b94">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-c835532f-cdc1-4c52-b16c-71cceb4a9b94" aria-controls="collapseOne">Reject document without reason is refused</a></h4>
                             </div>
             
-                            <div id="requestData-6beb77a6-be26-4598-920e-59d14fd7f02f" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-6beb77a6-be26-4598-920e-59d14fd7f02f">
+                            <div id="requestData-c835532f-cdc1-4c52-b16c-71cceb4a9b94" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-c835532f-cdc1-4c52-b16c-71cceb4a9b94">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">A rejected document needs a reason.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/c1847e43-e5f1-4e3a-bd97-718a86f6f9ae/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/c1847e43-e5f1-4e3a-bd97-718a86f6f9ae/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/4a2aec97-ac42-43de-94d8-4f02e610a7ea/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/4a2aec97-ac42-43de-94d8-4f02e610a7ea/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">18ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">15ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">200B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -916,24 +932,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-259706aa-01d0-4070-87be-99ff0501b29b" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-375b9230-ce99-44f9-a054-5681aa1f0804" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-259706aa-01d0-4070-87be-99ff0501b29b">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-259706aa-01d0-4070-87be-99ff0501b29b" aria-controls="collapseOne">Reject document with reason</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-375b9230-ce99-44f9-a054-5681aa1f0804">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-375b9230-ce99-44f9-a054-5681aa1f0804" aria-controls="collapseOne">Reject document with reason</a></h4>
                             </div>
             
-                            <div id="requestData-259706aa-01d0-4070-87be-99ff0501b29b" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-259706aa-01d0-4070-87be-99ff0501b29b">
+                            <div id="requestData-375b9230-ce99-44f9-a054-5681aa1f0804" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-375b9230-ce99-44f9-a054-5681aa1f0804">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Rejects the insurance document with a mandatory reason.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/c1847e43-e5f1-4e3a-bd97-718a86f6f9ae/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/c1847e43-e5f1-4e3a-bd97-718a86f6f9ae/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/4a2aec97-ac42-43de-94d8-4f02e610a7ea/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/4a2aec97-ac42-43de-94d8-4f02e610a7ea/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">67ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">79ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.15KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -956,24 +972,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-826d14a9-f328-453e-8e65-d800bc3f8cb9" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-472984de-7ee5-4769-9fb6-d800d7985b6b" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-826d14a9-f328-453e-8e65-d800bc3f8cb9">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-826d14a9-f328-453e-8e65-d800bc3f8cb9" aria-controls="collapseOne">Replace insurance document</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-472984de-7ee5-4769-9fb6-d800d7985b6b">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-472984de-7ee5-4769-9fb6-d800d7985b6b" aria-controls="collapseOne">Replace insurance document</a></h4>
                             </div>
             
-                            <div id="requestData-826d14a9-f328-453e-8e65-d800bc3f8cb9" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-826d14a9-f328-453e-8e65-d800bc3f8cb9">
+                            <div id="requestData-472984de-7ee5-4769-9fb6-d800d7985b6b" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-472984de-7ee5-4769-9fb6-d800d7985b6b">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Creates version 2 and returns the vehicle to PENDING_REVIEW.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">118ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">170ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">14.76KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -996,24 +1012,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-02483478-4753-42f5-b48f-b3ff08930ad0" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-283e286c-c330-4e46-9e62-dea914fc5317" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-02483478-4753-42f5-b48f-b3ff08930ad0">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-02483478-4753-42f5-b48f-b3ff08930ad0" aria-controls="collapseOne">Approval before verification is refused</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-283e286c-c330-4e46-9e62-dea914fc5317">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-283e286c-c330-4e46-9e62-dea914fc5317" aria-controls="collapseOne">Approval before verification is refused</a></h4>
                             </div>
             
-                            <div id="requestData-02483478-4753-42f5-b48f-b3ff08930ad0" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-02483478-4753-42f5-b48f-b3ff08930ad0">
+                            <div id="requestData-283e286c-c330-4e46-9e62-dea914fc5317" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-283e286c-c330-4e46-9e62-dea914fc5317">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Every mandatory document must be verified before approval.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">37ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">43ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">377B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1036,24 +1052,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-707790e0-ea3f-4168-8741-fd0d9026bb90" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-3c8e3693-aab3-4716-bfa9-a75c5f3ac77b" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-707790e0-ea3f-4168-8741-fd0d9026bb90">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-707790e0-ea3f-4168-8741-fd0d9026bb90" aria-controls="collapseOne">Verify registration document</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-3c8e3693-aab3-4716-bfa9-a75c5f3ac77b">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-3c8e3693-aab3-4716-bfa9-a75c5f3ac77b" aria-controls="collapseOne">Verify registration document</a></h4>
                             </div>
             
-                            <div id="requestData-707790e0-ea3f-4168-8741-fd0d9026bb90" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-707790e0-ea3f-4168-8741-fd0d9026bb90">
+                            <div id="requestData-3c8e3693-aab3-4716-bfa9-a75c5f3ac77b" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-3c8e3693-aab3-4716-bfa9-a75c5f3ac77b">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Verifies the current registration document.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/e4451242-aa94-408d-91db-dbaf0ca85068/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/e4451242-aa94-408d-91db-dbaf0ca85068/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/f10c7496-debd-4a18-b22b-c98682e06553/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/f10c7496-debd-4a18-b22b-c98682e06553/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">82ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">73ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.14KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1076,24 +1092,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-6ecfc70f-e22f-4db2-8248-bb7692ff31c6" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-04745d78-8fab-4fd6-81ce-eda23d3a8765" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-6ecfc70f-e22f-4db2-8248-bb7692ff31c6">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-6ecfc70f-e22f-4db2-8248-bb7692ff31c6" aria-controls="collapseOne">Verify replacement insurance document</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-04745d78-8fab-4fd6-81ce-eda23d3a8765">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-04745d78-8fab-4fd6-81ce-eda23d3a8765" aria-controls="collapseOne">Verify replacement insurance document</a></h4>
                             </div>
             
-                            <div id="requestData-6ecfc70f-e22f-4db2-8248-bb7692ff31c6" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-6ecfc70f-e22f-4db2-8248-bb7692ff31c6">
+                            <div id="requestData-04745d78-8fab-4fd6-81ce-eda23d3a8765" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-04745d78-8fab-4fd6-81ce-eda23d3a8765">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Verifies the replacement insurance document.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/782e88cb-5546-4c97-a925-dcc3d2f02521/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/782e88cb-5546-4c97-a925-dcc3d2f02521/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/2e7c1b69-992c-4207-b245-8d759109e681/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/2e7c1b69-992c-4207-b245-8d759109e681/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">79ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">53ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.13KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1116,24 +1132,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-9e167f2e-9075-4636-9a89-43ac2176434a" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-37f92302-3eb5-4638-bb20-62d0fd8f2da8" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-9e167f2e-9075-4636-9a89-43ac2176434a">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-9e167f2e-9075-4636-9a89-43ac2176434a" aria-controls="collapseOne">Verify inspection document</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-37f92302-3eb5-4638-bb20-62d0fd8f2da8">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-37f92302-3eb5-4638-bb20-62d0fd8f2da8" aria-controls="collapseOne">Verify inspection document</a></h4>
                             </div>
             
-                            <div id="requestData-9e167f2e-9075-4636-9a89-43ac2176434a" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-9e167f2e-9075-4636-9a89-43ac2176434a">
+                            <div id="requestData-37f92302-3eb5-4638-bb20-62d0fd8f2da8" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-37f92302-3eb5-4638-bb20-62d0fd8f2da8">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Verifies the inspection document.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/da9d910e-5fd5-4d28-946d-f0d2f2fa0a00/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/documents/da9d910e-5fd5-4d28-946d-f0d2f2fa0a00/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/e722a2dc-b129-490e-9941-14ebe6191a64/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/documents/e722a2dc-b129-490e-9941-14ebe6191a64/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">70ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">48ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">1.14KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1156,24 +1172,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-4fd842bf-a778-4b99-900d-949ea06228b4" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-61f68c50-7a71-4132-ba44-ddbcb478edd8" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-4fd842bf-a778-4b99-900d-949ea06228b4">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-4fd842bf-a778-4b99-900d-949ea06228b4" aria-controls="collapseOne">Approve vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-61f68c50-7a71-4132-ba44-ddbcb478edd8">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-61f68c50-7a71-4132-ba44-ddbcb478edd8" aria-controls="collapseOne">Approve vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-4fd842bf-a778-4b99-900d-949ea06228b4" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-4fd842bf-a778-4b99-900d-949ea06228b4">
+                            <div id="requestData-61f68c50-7a71-4132-ba44-ddbcb478edd8" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-61f68c50-7a71-4132-ba44-ddbcb478edd8">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Approves the compliant vehicle.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">85ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">90ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">18.13KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1198,30 +1214,30 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                     </div>
             </div>
         </div>
-        <div class="panel-group" id="collapse-folder-9fd920dd-ba31-4cb2-9507-f31e1958e0b9" role="tablist" aria-multiselectable="true">
-            <div role="tab" id="folderHead-9fd920dd-ba31-4cb2-9507-f31e1958e0b9">
-                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-9fd920dd-ba31-4cb2-9507-f31e1958e0b9" aria-controls="collapseOne"><strong>03 - Lifecycle</strong></a></h4>
+        <div class="panel-group" id="collapse-folder-96d49837-5277-435c-90a5-f062ffe96228" role="tablist" aria-multiselectable="true">
+            <div role="tab" id="folderHead-96d49837-5277-435c-90a5-f062ffe96228">
+                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-96d49837-5277-435c-90a5-f062ffe96228" aria-controls="collapseOne"><strong>Part 7 - 03 - Lifecycle</strong></a></h4>
             </div>
             <br/>
-            <div id="folderData-9fd920dd-ba31-4cb2-9507-f31e1958e0b9" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-9fd920dd-ba31-4cb2-9507-f31e1958e0b9">
-                    <div class="panel-group" id="collapse-request-9e151164-2d5b-4a7c-975d-2bbbdd63ae8a" role="tablist" aria-multiselectable="true">
+            <div id="folderData-96d49837-5277-435c-90a5-f062ffe96228" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-96d49837-5277-435c-90a5-f062ffe96228">
+                    <div class="panel-group" id="collapse-request-d9faf7d3-d238-4368-a1b7-6125578067d1" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-9e151164-2d5b-4a7c-975d-2bbbdd63ae8a">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-9e151164-2d5b-4a7c-975d-2bbbdd63ae8a" aria-controls="collapseOne">Fleet Manager suspends vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-d9faf7d3-d238-4368-a1b7-6125578067d1">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-d9faf7d3-d238-4368-a1b7-6125578067d1" aria-controls="collapseOne">Fleet Manager suspends vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-9e151164-2d5b-4a7c-975d-2bbbdd63ae8a" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-9e151164-2d5b-4a7c-975d-2bbbdd63ae8a">
+                            <div id="requestData-d9faf7d3-d238-4368-a1b7-6125578067d1" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-d9faf7d3-d238-4368-a1b7-6125578067d1">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Suspends an approved vehicle.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/suspend" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/suspend</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/suspend" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/suspend</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">111ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">126ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">18.72KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1244,24 +1260,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-a9496528-adf8-4519-a066-a98f67bec352" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-a1ac5a0c-66ac-4419-bac0-c16763d78e7f" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-a9496528-adf8-4519-a066-a98f67bec352">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-a9496528-adf8-4519-a066-a98f67bec352" aria-controls="collapseOne">Admin reinstates vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-a1ac5a0c-66ac-4419-bac0-c16763d78e7f">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-a1ac5a0c-66ac-4419-bac0-c16763d78e7f" aria-controls="collapseOne">Admin reinstates vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-a9496528-adf8-4519-a066-a98f67bec352" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-a9496528-adf8-4519-a066-a98f67bec352">
+                            <div id="requestData-a1ac5a0c-66ac-4419-bac0-c16763d78e7f" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-a1ac5a0c-66ac-4419-bac0-c16763d78e7f">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Reinstates a suspended vehicle after compliance checks.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/reinstate" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/reinstate</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/reinstate" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/reinstate</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">78ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">95ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">19.19KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1284,24 +1300,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-0f8a87ad-0aa0-4418-b490-0e7a47be9bda" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-690493a0-0d19-4261-8aca-4a77d1852cee" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-0f8a87ad-0aa0-4418-b490-0e7a47be9bda">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-0f8a87ad-0aa0-4418-b490-0e7a47be9bda" aria-controls="collapseOne">Admin deactivates vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-690493a0-0d19-4261-8aca-4a77d1852cee">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-690493a0-0d19-4261-8aca-4a77d1852cee" aria-controls="collapseOne">Admin deactivates vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-0f8a87ad-0aa0-4418-b490-0e7a47be9bda" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-0f8a87ad-0aa0-4418-b490-0e7a47be9bda">
+                            <div id="requestData-690493a0-0d19-4261-8aca-4a77d1852cee" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-690493a0-0d19-4261-8aca-4a77d1852cee">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Deactivates the vehicle.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/deactivate" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/deactivate</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/deactivate" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/deactivate</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">91ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">74ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">19.79KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1324,24 +1340,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-96af9921-bf65-45c6-a17e-54f227c9f73d" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-364f6d12-fd5a-4d55-88ab-a9081c4ffa32" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-96af9921-bf65-45c6-a17e-54f227c9f73d">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-96af9921-bf65-45c6-a17e-54f227c9f73d" aria-controls="collapseOne">Admin reactivates vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-364f6d12-fd5a-4d55-88ab-a9081c4ffa32">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-364f6d12-fd5a-4d55-88ab-a9081c4ffa32" aria-controls="collapseOne">Admin reactivates vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-96af9921-bf65-45c6-a17e-54f227c9f73d" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-96af9921-bf65-45c6-a17e-54f227c9f73d">
+                            <div id="requestData-364f6d12-fd5a-4d55-88ab-a9081c4ffa32" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-364f6d12-fd5a-4d55-88ab-a9081c4ffa32">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Reactivation always returns the vehicle to PENDING_REVIEW.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/reactivate" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/reactivate</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/reactivate" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/reactivate</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">67ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">89ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">20.06KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1364,24 +1380,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-c1ee0794-eb09-481f-afea-eb6113295627" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-378f1b4e-79ed-46a0-ab64-b563fe7d18e9" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-c1ee0794-eb09-481f-afea-eb6113295627">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-c1ee0794-eb09-481f-afea-eb6113295627" aria-controls="collapseOne">Reject vehicle without reason is refused</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-378f1b4e-79ed-46a0-ab64-b563fe7d18e9">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-378f1b4e-79ed-46a0-ab64-b563fe7d18e9" aria-controls="collapseOne">Reject vehicle without reason is refused</a></h4>
                             </div>
             
-                            <div id="requestData-c1ee0794-eb09-481f-afea-eb6113295627" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-c1ee0794-eb09-481f-afea-eb6113295627">
+                            <div id="requestData-378f1b4e-79ed-46a0-ab64-b563fe7d18e9" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-378f1b4e-79ed-46a0-ab64-b563fe7d18e9">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Vehicle rejection requires a reason.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">13ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">12ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">183B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1404,24 +1420,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-0e8a22e2-fa0d-40a7-afed-58d7bdc467c6" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-b5662ea6-0aab-483d-a106-192423e13d6f" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-0e8a22e2-fa0d-40a7-afed-58d7bdc467c6">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-0e8a22e2-fa0d-40a7-afed-58d7bdc467c6" aria-controls="collapseOne">Reject vehicle with reason</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-b5662ea6-0aab-483d-a106-192423e13d6f">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-b5662ea6-0aab-483d-a106-192423e13d6f" aria-controls="collapseOne">Reject vehicle with reason</a></h4>
                             </div>
             
-                            <div id="requestData-0e8a22e2-fa0d-40a7-afed-58d7bdc467c6" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-0e8a22e2-fa0d-40a7-afed-58d7bdc467c6">
+                            <div id="requestData-b5662ea6-0aab-483d-a106-192423e13d6f" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-b5662ea6-0aab-483d-a106-192423e13d6f">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Rejects the vehicle with a mandatory reason.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">79ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">83ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">20.88KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1444,24 +1460,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-ddaeeeac-964a-48ec-a1ac-4f9b4c0eba1e" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-fd94a53e-75c9-4f2a-a237-88239c9a3e05" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-ddaeeeac-964a-48ec-a1ac-4f9b4c0eba1e">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-ddaeeeac-964a-48ec-a1ac-4f9b4c0eba1e" aria-controls="collapseOne">Operator edits rejected vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-fd94a53e-75c9-4f2a-a237-88239c9a3e05">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-fd94a53e-75c9-4f2a-a237-88239c9a3e05" aria-controls="collapseOne">Operator edits rejected vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-ddaeeeac-964a-48ec-a1ac-4f9b4c0eba1e" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-ddaeeeac-964a-48ec-a1ac-4f9b4c0eba1e">
+                            <div id="requestData-fd94a53e-75c9-4f2a-a237-88239c9a3e05" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-fd94a53e-75c9-4f2a-a237-88239c9a3e05">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Editing a rejected vehicle keeps it editable.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">51ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">72ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">21.45KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1484,24 +1500,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-b8203109-b910-4ce7-88ac-d46dbd942113" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-6a6f6cb1-1b30-4a16-8f3f-d6c2f4f6df7f" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-b8203109-b910-4ce7-88ac-d46dbd942113">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-b8203109-b910-4ce7-88ac-d46dbd942113" aria-controls="collapseOne">Operator resubmits vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-6a6f6cb1-1b30-4a16-8f3f-d6c2f4f6df7f">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-6a6f6cb1-1b30-4a16-8f3f-d6c2f4f6df7f" aria-controls="collapseOne">Operator resubmits vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-b8203109-b910-4ce7-88ac-d46dbd942113" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-b8203109-b910-4ce7-88ac-d46dbd942113">
+                            <div id="requestData-6a6f6cb1-1b30-4a16-8f3f-d6c2f4f6df7f" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-6a6f6cb1-1b30-4a16-8f3f-d6c2f4f6df7f">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Resubmits the corrected vehicle.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/submit" target="_blank">http://127.0.0.1:64248/api/v1/operator/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/submit</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/submit" target="_blank">http://127.0.0.1:59174/api/v1/operator/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/submit</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">61ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">79ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">21.73KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1524,24 +1540,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-e39afa42-c950-43b0-beae-7c3a2acf22a1" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-59436d61-dd88-4a1c-8344-d4f9c2850e11" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-e39afa42-c950-43b0-beae-7c3a2acf22a1">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-e39afa42-c950-43b0-beae-7c3a2acf22a1" aria-controls="collapseOne">Admin approves resubmitted vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-59436d61-dd88-4a1c-8344-d4f9c2850e11">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-59436d61-dd88-4a1c-8344-d4f9c2850e11" aria-controls="collapseOne">Admin approves resubmitted vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-e39afa42-c950-43b0-beae-7c3a2acf22a1" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-e39afa42-c950-43b0-beae-7c3a2acf22a1">
+                            <div id="requestData-59436d61-dd88-4a1c-8344-d4f9c2850e11" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-59436d61-dd88-4a1c-8344-d4f9c2850e11">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Approves the resubmitted vehicle.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">PATCH</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4/review</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b/review</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">73ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">72ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">22.43KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1566,31 +1582,31 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                     </div>
             </div>
         </div>
-        <div class="panel-group" id="collapse-folder-1d0916b5-edb2-4ae2-889b-a166666c88f6" role="tablist" aria-multiselectable="true">
-            <div role="tab" id="folderHead-1d0916b5-edb2-4ae2-889b-a166666c88f6">
-                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-1d0916b5-edb2-4ae2-889b-a166666c88f6" aria-controls="collapseOne"><strong>04 - Driver Read-only and History</strong></a></h4>
+        <div class="panel-group" id="collapse-folder-4bc2c34c-3657-47dd-a0cf-efb713550ee8" role="tablist" aria-multiselectable="true">
+            <div role="tab" id="folderHead-4bc2c34c-3657-47dd-a0cf-efb713550ee8">
+                <h4 style="font-size: 18px;" class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#folderData-4bc2c34c-3657-47dd-a0cf-efb713550ee8" aria-controls="collapseOne"><strong>Part 7 - 04 - Driver Read-only and History</strong></a></h4>
             </div>
             <br/>
-            <div id="folderData-1d0916b5-edb2-4ae2-889b-a166666c88f6" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-1d0916b5-edb2-4ae2-889b-a166666c88f6">
-                    <div class="panel-group" id="collapse-request-300e99dc-10ef-484c-afbb-48f571413ef2" role="tablist" aria-multiselectable="true">
+            <div id="folderData-4bc2c34c-3657-47dd-a0cf-efb713550ee8" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="folderHead-4bc2c34c-3657-47dd-a0cf-efb713550ee8">
+                    <div class="panel-group" id="collapse-request-08c75173-30be-44ca-b7df-46d44edcf5e2" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-300e99dc-10ef-484c-afbb-48f571413ef2">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-300e99dc-10ef-484c-afbb-48f571413ef2" aria-controls="collapseOne">Driver reads own vehicle</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-08c75173-30be-44ca-b7df-46d44edcf5e2">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-08c75173-30be-44ca-b7df-46d44edcf5e2" aria-controls="collapseOne">Driver reads own vehicle</a></h4>
                             </div>
             
-                            <div id="requestData-300e99dc-10ef-484c-afbb-48f571413ef2" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-300e99dc-10ef-484c-afbb-48f571413ef2">
+                            <div id="requestData-08c75173-30be-44ca-b7df-46d44edcf5e2" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-08c75173-30be-44ca-b7df-46d44edcf5e2">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">The Driver can read the vehicle of their ACTIVE assignment.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">GET</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/me" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/me</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/me" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/me</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">44ms</div><br/>
-                                    <div class="col-md-4">Mean size per request</div><div class="col-md-8">9.61KB</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">56ms</div><br/>
+                                    <div class="col-md-4">Mean size per request</div><div class="col-md-8">10.5KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
                                     <br/><div class="col-md-4">Total passed tests</div><div class="col-md-8">2</div>
@@ -1612,24 +1628,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-2ad36e82-c7a9-42c5-b246-0dd878e692a1" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-6c6b1664-49c5-41a1-8fe5-59263e2263ab" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-2ad36e82-c7a9-42c5-b246-0dd878e692a1">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-2ad36e82-c7a9-42c5-b246-0dd878e692a1" aria-controls="collapseOne">Driver vehicle creation is removed</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-6c6b1664-49c5-41a1-8fe5-59263e2263ab">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-6c6b1664-49c5-41a1-8fe5-59263e2263ab" aria-controls="collapseOne">Driver vehicle creation is removed</a></h4>
                             </div>
             
-                            <div id="requestData-2ad36e82-c7a9-42c5-b246-0dd878e692a1" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-2ad36e82-c7a9-42c5-b246-0dd878e692a1">
+                            <div id="requestData-6c6b1664-49c5-41a1-8fe5-59263e2263ab" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-6c6b1664-49c5-41a1-8fe5-59263e2263ab">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">The old Driver mutation route is gone.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">POST</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles" target="_blank">http://127.0.0.1:64248/api/v1/vehicles</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles" target="_blank">http://127.0.0.1:59174/api/v1/vehicles</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">6ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">10ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">138B</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>
@@ -1652,24 +1668,24 @@ Run with &#x60;npm run test:postman:vehicle&#x60; against a disposable developme
                             </div>
                         </div>
                     </div>
-                    <div class="panel-group" id="collapse-request-09e22e46-1134-48a9-8ff3-b424c437436f" role="tablist" aria-multiselectable="true">
+                    <div class="panel-group" id="collapse-request-457e92e9-70fb-4b9c-aca4-260ef67dc2cd" role="tablist" aria-multiselectable="true">
                         <div class="panel panel-default">
-                            <div class="panel-heading" role="tab" id="requestHead-09e22e46-1134-48a9-8ff3-b424c437436f">
-                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-09e22e46-1134-48a9-8ff3-b424c437436f" aria-controls="collapseOne">Admin final detail and history</a></h4>
+                            <div class="panel-heading" role="tab" id="requestHead-457e92e9-70fb-4b9c-aca4-260ef67dc2cd">
+                                <h4 class="panel-title"><a data-toggle="collapse" data-parent="#accordion" href="#requestData-457e92e9-70fb-4b9c-aca4-260ef67dc2cd" aria-controls="collapseOne">Admin final detail and history</a></h4>
                             </div>
             
-                            <div id="requestData-09e22e46-1134-48a9-8ff3-b424c437436f" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-09e22e46-1134-48a9-8ff3-b424c437436f">
+                            <div id="requestData-457e92e9-70fb-4b9c-aca4-260ef67dc2cd" class="panel-collapse collapse in" role="tabpanel" aria-labelledby="requestHead-457e92e9-70fb-4b9c-aca4-260ef67dc2cd">
                                 <div class="panel-body">
                                             <div class="col-md-4">Description</div><div class="col-md-8" style="white-space: pre-wrap;">Final detail contains the complete append-only history.</div>
                                             <div class="col-md-12">&nbsp;</div>
             
                                         <div class="col-md-4">Method</div><div class="col-md-8">GET</div>
-                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4" target="_blank">http://127.0.0.1:64248/api/v1/vehicles/245711f7-a05c-4aae-a08e-96c4d50489e4</a></div>
+                                        <div class="col-md-4">URL</div><div class="col-md-8"><a href="http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b" target="_blank">http://127.0.0.1:59174/api/v1/vehicles/790f829a-b04e-462b-a86c-2e381f8a754b</a></div>
             
                                     <div class="col-md-12">&nbsp;</div>
             
                                     <div class="col-md-12">&nbsp;</div>
-                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">44ms</div><br/>
+                                    <div class="col-md-4">Mean time per request</div><div class="col-md-8">40ms</div><br/>
                                     <div class="col-md-4">Mean size per request</div><div class="col-md-8">22.43KB</div><br/>
             
                                     <div class="col-md-12">&nbsp;</div>

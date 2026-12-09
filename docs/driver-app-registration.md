@@ -45,6 +45,8 @@ Completing a registration does not approve KYC, approving KYC does not complete 
 
 `POST /auth/driver/resend-otp` with `{ "authSessionId": "<uuid>" }` sends a new code.
 
+Local testing: when the server runs with `NODE_ENV=development`, a sign-up e-mail ending in `@deligo.test` always uses the code **`123456`** and no real e-mail is sent. Other addresses get a random code.
+
 (`POST /auth/verify-otp` also works for this code. It adds `data.isNewUser`.)
 
 `data.user`: `id`, `email`, `phone`, `firstName`, `lastName`, `role`, `status`, `profilePicture`, `preferredLanguage`, `referralCode`, `isEmailVerified`, `isPhoneVerified`, `createdAt`.

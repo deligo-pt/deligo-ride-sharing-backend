@@ -5,7 +5,7 @@ import { signAppleToken } from './helpers/fake-identity-providers';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 import { AuthService } from '../src/modules/auth/auth.service';
-import { ForbiddenError, UnauthorizedError } from '../src/utils/errors';
+import { UnauthorizedError } from '../src/utils/errors';
 import crypto from 'crypto';
 
 async function runTests() {
@@ -101,31 +101,29 @@ async function runTests() {
     });
     createdUserIds.push(pendingUser.id);
 
-    let pendingBlocked = false;
-    try {
-      await AuthService.appleLogin(
-        {
-          idToken: signAppleToken({ sub: `test-sub-${demoEmailPending}`, email: demoEmailPending }),
-          user: {
-            firstName: 'Real',
-            lastName: 'Owner',
-          },
-          preferredLanguage: 'EN',
-          rememberMe: false,
+    // Proving ownership of the e-mail through the provider is what the pending account was waiting
+    // for: the social login links to it and promotes it to ACTIVE (see the linking rules in
+    // docs/customer-app-registration.md).
+    const pendingLinked = await AuthService.appleLogin(
+      {
+        idToken: signAppleToken({ sub: `test-sub-${demoEmailPending}`, email: demoEmailPending }),
+        user: {
+          firstName: 'Real',
+          lastName: 'Owner',
         },
-        clientInfo,
-      );
-    } catch (err: unknown) {
-      if (err instanceof ForbiddenError) {
-        pendingBlocked = true;
-        console.log(`✅ Pending user correctly rejected with ForbiddenError: "${err.message}"`);
-      } else {
-        throw err;
-      }
+        preferredLanguage: 'EN',
+        rememberMe: false,
+      },
+      clientInfo,
+    );
+    if (pendingLinked.user.id !== pendingUser.id) {
+      throw new Error('Pending user was not linked by the social login.');
     }
-    if (!pendingBlocked) {
-      throw new Error('Pending verification user was NOT blocked from social login!');
+    const pendingAfter = await prisma.user.findUniqueOrThrow({ where: { id: pendingUser.id } });
+    if (pendingAfter.status !== 'ACTIVE' || !pendingAfter.isEmailVerified) {
+      throw new Error('Pending user was not promoted after ownership was proven.');
     }
+    console.log('✅ Pending user was linked and activated after the provider proved e-mail ownership');
 
     const demoEmailActive = `takeover_active_${testId}@example.com`;
     const unverifiedActiveUser = await prisma.user.create({

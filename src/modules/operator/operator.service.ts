@@ -81,11 +81,7 @@ const getOnboardingStatus = async (userId: string) => {
 
   const completedSteps = {
     business: Boolean(
-      operator.tradingName &&
-      operator.imtLicenceNumber &&
-      operator.nif &&
-      operator.licenceExpiresAt &&
-      operator.licenceExpiresAt.getTime() > Date.now(),
+      operator.tradingName && operator.imtLicenceNumber && operator.nif,
     ),
     location: Boolean(
       operator.latitude !== null &&
@@ -310,7 +306,6 @@ const submitOnboarding = async (userId: string, input: SubmitOnboardingInput) =>
   const missingFields: string[] = [];
   if (!operator.tradingName) missingFields.push('tradingName');
   if (!operator.imtLicenceNumber) missingFields.push('imtLicenceNumber');
-  if (!operator.licenceExpiresAt) missingFields.push('licenceExpiresAt');
   if (!operator.nif) missingFields.push('nif');
   if (operator.latitude === null || operator.latitude === undefined) missingFields.push('latitude');
   if (operator.longitude === null || operator.longitude === undefined)

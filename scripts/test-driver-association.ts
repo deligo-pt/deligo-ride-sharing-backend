@@ -989,7 +989,7 @@ async function main(): Promise<void> {
       expectStatus(r, 409, 'OPERATOR_NOT_ELIGIBLE', 'unapproved operator');
     });
 
-    await test('onboarding submission requires a future licence date', async () => {
+    await test('onboarding submission rejects a past licence date', async () => {
       const onboardingUser = await newUser('TVDE_OPERATOR', 'onboarding');
       userIds.push(onboardingUser.id);
       const onboardingOperator = await prisma.tvdeOperator.create({
@@ -1036,7 +1036,8 @@ async function main(): Promise<void> {
           privacyAccepted: true,
         });
 
-      await assert.rejects(submit(), /licenceExpiresAt/);
+      // The licence expiry is recorded by the Admin or by the Operator's own licence route; it is
+      // not required to submit onboarding. If a date is present, it must be valid.
       await prisma.tvdeOperator.update({
         where: { id: onboardingOperator.id },
         data: { licenceExpiresAt: PAST },

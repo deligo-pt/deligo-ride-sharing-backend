@@ -1,5 +1,5 @@
 /**
- * Structural verification for the standalone Part 7 Postman collection and environment.
+ * Structural verification for the Part 7 section of the unified Postman collection and environment.
  *
  * Run: `npm run postman:verify:part7`
  */
@@ -40,18 +40,8 @@ interface PostmanEnvironment {
 }
 
 const ROOT = path.resolve(__dirname, '..');
-const COLLECTION_PATH = path.join(
-  ROOT,
-  'Documents',
-  'Part-7',
-  'Part-7-Vehicle-Management.postman_collection.json',
-);
-const ENVIRONMENT_PATH = path.join(
-  ROOT,
-  'Documents',
-  'Part-7',
-  'Part-7-Local.postman_environment.json',
-);
+const COLLECTION_PATH = path.join(ROOT, 'postman', 'DeliGo Ride-Sharing API.postman_collection.json');
+const ENVIRONMENT_PATH = path.join(ROOT, 'postman', 'DeliGo-TVDE-Local.postman_environment.json');
 
 const collection = JSON.parse(fs.readFileSync(COLLECTION_PATH, 'utf8')) as PostmanCollection;
 const environment = JSON.parse(
@@ -66,8 +56,8 @@ const check = (condition: boolean, message: string): void => {
 const rawUrl = (request: PostmanRequest): string =>
   typeof request.url === 'string' ? request.url : request.url.raw;
 
-const groups = collection.item;
-check(groups.length === 5, `Expected 5 top-level folders, found ${groups.length}`);
+const groups = collection.item.filter((folder) => folder.name.startsWith('Part 7 - '));
+check(groups.length === 5, `Expected 5 Part 7 folders, found ${groups.length}`);
 
 const requests = groups.flatMap((group) => group.item ?? []);
 check(requests.length >= 35, `Expected at least 35 requests, found ${requests.length}`);
