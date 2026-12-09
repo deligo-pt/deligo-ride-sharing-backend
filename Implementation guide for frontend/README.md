@@ -170,6 +170,119 @@ sign in -> invite other administrators
 | [Shared: association lifecycle and contracts](05-operator-fleet-and-associations/shared-association-lifecycle-and-contracts.md) | Status transitions and contract rules |
 | [Errors and transitions](05-operator-fleet-and-associations/errors-and-transitions.md) | Domain errors and action visibility |
 
+### 06 — Vehicles and vehicle documents
+
+| Guide | Use |
+|---|---|
+| [Folder index](06-vehicles-and-vehicle-documents/README.md) | Vehicle endpoints and object |
+| [Operator panel: vehicle management](06-vehicles-and-vehicle-documents/operator-panel.md) | Create/update, photos, documents, submit |
+| [Admin panel: vehicle review](06-vehicles-and-vehicle-documents/admin-panel.md) | Approve/reject, document review, lifecycle |
+| [Driver app: my vehicle](06-vehicles-and-vehicle-documents/driver-app.md) | Read-only current vehicle |
+| [Shared: lifecycle and expiry](06-vehicles-and-vehicle-documents/shared-vehicle-lifecycle-and-expiry.md) | Statuses, expiry, renewal |
+| [Shared: fields and documents](06-vehicles-and-vehicle-documents/shared-vehicle-fields-and-documents.md) | Field rules and categories |
+| [Errors and validation](06-vehicles-and-vehicle-documents/errors-and-validation.md) | Vehicle error handling |
+
+### 07 — Driver–vehicle assignments
+
+| Guide | Use |
+|---|---|
+| [Folder index](07-driver-vehicle-assignments/README.md) | Assignment endpoints and object |
+| [Operator panel: assignments](07-driver-vehicle-assignments/operator-panel.md) | Create/change/suspend/reactivate/terminate |
+| [Fleet Manager panel: assignments](07-driver-vehicle-assignments/fleet-manager-panel.md) | Permission-scoped access |
+| [Driver app: my assignment](07-driver-vehicle-assignments/driver-app.md) | Read current vehicle/assignment |
+| [Admin panel: oversight](07-driver-vehicle-assignments/admin-panel.md) | Read-only global list/history |
+| [Shared: lifecycle and conflicts](07-driver-vehicle-assignments/shared-assignment-lifecycle-and-conflicts.md) | Status, validity, conflicts |
+| [Errors and troubleshooting](07-driver-vehicle-assignments/errors-and-troubleshooting.md) | Assignment errors |
+
+### 08 — Driver eligibility management
+
+| Guide | Use |
+|---|---|
+| [Folder index](08-driver-eligibility-management/README.md) | Verdict and endpoint map |
+| [Driver app: eligibility](08-driver-eligibility-management/driver-app.md) | Verdict and history |
+| [Operator panel: eligibility](08-driver-eligibility-management/operator-panel.md) | Associated Drivers and rechecks |
+| [Admin panel: eligibility management](08-driver-eligibility-management/admin-panel.md) | Queue, audit, recheck, overrides |
+| [Shared: verdict and reason catalog](08-driver-eligibility-management/shared-verdict-and-reason-catalog.md) | Every canonical reason and action |
+| [Shared: overrides and audit](08-driver-eligibility-management/shared-overrides-and-audit.md) | BLOCK/EXEMPTION and audit |
+| [Errors and troubleshooting](08-driver-eligibility-management/errors-and-troubleshooting.md) | Eligibility errors |
+
+### 09 — Rides and dispatch
+
+| Guide | Use |
+|---|---|
+| [Folder index](09-rides-and-dispatch/README.md) | Ride endpoints and statuses |
+| [Customer app: booking and fares](09-rides-and-dispatch/customer-app-booking-and-fares.md) | Estimate, request, cancel, share |
+| [Customer app: recurring rides](09-rides-and-dispatch/customer-app-recurring-rides.md) | Recurring profiles |
+| [Driver app: acceptance and trip status](09-rides-and-dispatch/driver-app-acceptance-and-trip-status.md) | Accept, status, location |
+| [Admin panel: ride oversight](09-rides-and-dispatch/admin-panel-ride-oversight.md) | Global list, admin cancel |
+| [Shared: lifecycle and fares](09-rides-and-dispatch/shared-ride-lifecycle-and-fares.md) | Status and fare model |
+| [Errors and troubleshooting](09-rides-and-dispatch/errors-and-troubleshooting.md) | Ride errors |
+
+### 10 — Promotions, reviews and ratings
+
+| Guide | Use |
+|---|---|
+| [Folder index](10-promotions-reviews-and-ratings/README.md) | Promo/review endpoints |
+| [Customer app: promotions](10-promotions-reviews-and-ratings/customer-app-promotions.md) | Validate/apply promo |
+| [Customer app: reviews](10-promotions-reviews-and-ratings/customer-app-reviews.md) | Review a Driver |
+| [Driver app: reviews](10-promotions-reviews-and-ratings/driver-app-reviews.md) | Review a Customer |
+| [Admin panel: promotions](10-promotions-reviews-and-ratings/admin-panel-promotions.md) | Create/deactivate promos |
+| [Shared: promo and review rules](10-promotions-reviews-and-ratings/shared-promo-and-review-rules.md) | Formula and rating rules |
+
+### 11 — Safety and support
+
+| Guide | Use |
+|---|---|
+| [Folder index](11-safety-and-support/README.md) | SOS/support endpoints |
+| [Customer app: safety and support](11-safety-and-support/customer-app-safety-and-support.md) | Contacts, SOS, tickets |
+| [Driver app: safety and support](11-safety-and-support/driver-app-safety-and-support.md) | Contacts, SOS, tickets |
+| [Admin panel: safety and support](11-safety-and-support/admin-panel-safety-and-support.md) | Resolve SOS, triage tickets |
+| [Shared: SOS and emergency contacts](11-safety-and-support/shared-sos-and-emergency-contacts.md) | Safety rules |
+| [Shared: support tickets](11-safety-and-support/shared-support-tickets.md) | Ticket model |
+| [Shared: realtime events](11-safety-and-support/shared-realtime-events.md) | Socket events |
+
+### 12 — Notifications and communications
+
+| Guide | Use |
+|---|---|
+| [Folder index](12-notifications-and-communications/README.md) | Inbox and broadcast |
+| [Customer and Driver inbox](12-notifications-and-communications/customer-and-driver-inbox.md) | List/read notifications |
+| [Admin panel: broadcast and test SMS](12-notifications-and-communications/admin-panel-broadcast-and-test-sms.md) | Broadcast and SMS |
+| [Shared: notification object](12-notifications-and-communications/shared-notification-object.md) | Fields/types |
+| [Shared: push device tokens](12-notifications-and-communications/shared-push-device-tokens.md) | FCM lifecycle |
+| [Shared: realtime events](12-notifications-and-communications/shared-realtime-notification-events.md) | Socket payloads |
+
+### 13 — Analytics, finance and reporting
+
+| Guide | Use |
+|---|---|
+| [Folder index](13-analytics-finance-and-reporting/README.md) | Admin-only endpoints |
+| [Admin panel: dashboard and trends](13-analytics-finance-and-reporting/admin-panel-dashboard.md) | Summary and trends |
+| [Admin panel: exports](13-analytics-finance-and-reporting/admin-panel-exports.md) | CSV download |
+| [Admin panel: finance and pricing](13-analytics-finance-and-reporting/admin-panel-finance-and-pricing.md) | Ledger and pricing |
+| [Shared: reporting formats](13-analytics-finance-and-reporting/shared-reporting-formats.md) | JSON vs CSV caveats |
+
+### 14 — Files and uploads
+
+| Guide | Use |
+|---|---|
+| [Folder index](14-files-and-uploads/README.md) | Upload endpoints/folders |
+| [Customer app: avatars](14-files-and-uploads/customer-app-avatars.md) | Avatar flow |
+| [Driver and Operator documents](14-files-and-uploads/driver-and-operator-documents.md) | Public document uploads |
+| [Admin panel: uploads](14-files-and-uploads/admin-panel-uploads.md) | Support/review assets |
+| [Shared: upload API](14-files-and-uploads/shared-upload-api.md) | Fields and response |
+| [Shared: public vs private](14-files-and-uploads/shared-public-vs-private-files.md) | Which route to use |
+| [Errors and troubleshooting](14-files-and-uploads/errors-and-troubleshooting.md) | Upload errors |
+
+### 15 — Legacy and deprecated APIs
+
+| Guide | Use |
+|---|---|
+| [Folder index](15-legacy-and-deprecated-apis/README.md) | Deprecated route map |
+| [Deprecated auth aliases](15-legacy-and-deprecated-apis/deprecated-auth-aliases.md) | `/auth/fleet-manager/*` |
+| [Legacy fleet onboarding](15-legacy-and-deprecated-apis/legacy-fleet-onboarding.md) | `/fleet/onboarding/*` |
+| [Legacy KYC document API](15-legacy-and-deprecated-apis/legacy-kyc-document-api.md) | Old `/kyc/documents` |
+
 ## 5. Status models at a glance
 
 ### Driver registration
