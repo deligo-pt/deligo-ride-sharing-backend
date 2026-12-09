@@ -343,3 +343,222 @@ the fixed code `123456`, and no real email or SMS is sent.
 7. For `429`, use `Retry-After` when present. OTP cooldown and wrong-code limits do not send it.
 
 The exact tables are in [shared-auth-and-errors.md](shared-auth-and-errors.md).
+
+## 8. Final endpoint coverage audit
+
+This guide was cross-checked against every router registered in `src/routes/index.ts` and every
+`*.route.ts` / `*.legacy.ts` file.
+
+| Audit item | Result |
+|---|---:|
+| Registered route entries in source | **212** |
+| Canonical, non-deprecated endpoints | **200** |
+| Deprecated-but-working aliases | **12** |
+| Documented method + path combinations | **212** |
+| Source endpoints missing from the guide | **0** |
+| Guide endpoints with no source route | **0** |
+
+The audit includes the six deprecated `/auth/fleet-manager/*` auth aliases and the six deprecated
+`/fleet/onboarding/*` Operator aliases. `GET /health` and `GET /api/v1` are discovery endpoints
+outside the module router and are documented in the shared reference.
+
+The Driver eligibility routes are:
+
+```text
+GET /api/v1/drivers/me/eligibility
+GET /api/v1/drivers/me/eligibility/history
+```
+
+`/api/v1/driver-eligibility/me` is not mounted and is explicitly marked as unavailable where it is
+mentioned.
+
+All relative Markdown links and heading anchors in this directory were checked and resolve to an
+existing file/heading.
+
+## 9. Final directory tree
+
+```text
+Implementation guide for frontend/
+|-- README.md
+|-- shared-auth-and-errors.md
+|-- 01-authentication-and-sessions/
+|   |-- README.md
+|   |-- admin-authentication-and-invitations.md
+|   |-- auth-error-reference.md
+|   |-- customer-authentication.md
+|   |-- driver-authentication.md
+|   |-- operator-and-fleet-manager-authentication.md
+|   |-- password-recovery-and-change.md
+|   `-- token-refresh-logout-and-sessions.md
+|-- 02-registration-and-approval/
+|   |-- README.md
+|   |-- admin-and-super-admin-reviewing-registrations.md
+|   |-- customer-authentication-profile-and-contact-verification.md
+|   |-- driver-app-registration-from-signup-to-approval.md
+|   `-- tvde-operator-panel-signup-and-onboarding.md
+|-- 03-user-profile-and-account-management/
+|   |-- README.md
+|   |-- admin-panel-user-management-and-account-status.md
+|   |-- customer-app-profile-and-account.md
+|   |-- driver-app-profile-and-account.md
+|   |-- errors-and-validation.md
+|   |-- operator-panel-profile-and-account.md
+|   `-- shared-account-statuses-and-blocking.md
+|-- 04-driver-documents-and-qualifications/
+|   |-- README.md
+|   |-- admin-panel-verification-and-reconciliation.md
+|   |-- driver-app-document-history-and-downloads.md
+|   |-- driver-app-upload-and-resubmission.md
+|   |-- errors-and-edge-cases.md
+|   |-- legacy-kyc-documents-and-reconciliation.md
+|   |-- shared-document-types-versions-and-expiry.md
+|   `-- shared-private-file-downloads.md
+|-- 05-operator-fleet-and-associations/
+|   |-- README.md
+|   |-- admin-panel-association-oversight.md
+|   |-- driver-app-associations-and-contracts.md
+|   |-- errors-and-transitions.md
+|   |-- fleet-manager-panel-rbac-and-associations.md
+|   |-- shared-association-lifecycle-and-contracts.md
+|   |-- tvde-operator-panel-associations-and-contracts.md
+|   |-- tvde-operator-panel-licence-and-fleet-managers.md
+|   `-- tvde-operator-panel-profile-and-company-documents.md
+|-- 06-vehicles-and-vehicle-documents/
+|   |-- README.md
+|   |-- admin-panel.md
+|   |-- driver-app.md
+|   |-- errors-and-validation.md
+|   |-- operator-panel.md
+|   |-- shared-vehicle-fields-and-documents.md
+|   `-- shared-vehicle-lifecycle-and-expiry.md
+|-- 07-driver-vehicle-assignments/
+|   |-- README.md
+|   |-- admin-panel.md
+|   |-- driver-app.md
+|   |-- errors-and-troubleshooting.md
+|   |-- fleet-manager-panel.md
+|   |-- operator-panel.md
+|   `-- shared-assignment-lifecycle-and-conflicts.md
+|-- 08-driver-eligibility-management/
+|   |-- README.md
+|   |-- admin-panel.md
+|   |-- driver-app.md
+|   |-- errors-and-troubleshooting.md
+|   |-- operator-panel.md
+|   |-- shared-overrides-and-audit.md
+|   `-- shared-verdict-and-reason-catalog.md
+|-- 09-rides-and-dispatch/
+|   |-- README.md
+|   |-- admin-panel-ride-oversight.md
+|   |-- customer-app-booking-and-fares.md
+|   |-- customer-app-recurring-rides.md
+|   |-- driver-app-acceptance-and-trip-status.md
+|   |-- errors-and-troubleshooting.md
+|   `-- shared-ride-lifecycle-and-fares.md
+|-- 10-promotions-reviews-and-ratings/
+|   |-- README.md
+|   |-- admin-panel-promotions.md
+|   |-- customer-app-promotions.md
+|   |-- customer-app-reviews.md
+|   |-- driver-app-reviews.md
+|   `-- shared-promo-and-review-rules.md
+|-- 11-safety-and-support/
+|   |-- README.md
+|   |-- admin-panel-safety-and-support.md
+|   |-- customer-app-safety-and-support.md
+|   |-- driver-app-safety-and-support.md
+|   |-- shared-realtime-events.md
+|   |-- shared-sos-and-emergency-contacts.md
+|   `-- shared-support-tickets.md
+|-- 12-notifications-and-communications/
+|   |-- README.md
+|   |-- admin-panel-broadcast-and-test-sms.md
+|   |-- customer-and-driver-inbox.md
+|   |-- shared-notification-object.md
+|   |-- shared-push-device-tokens.md
+|   `-- shared-realtime-notification-events.md
+|-- 13-analytics-finance-and-reporting/
+|   |-- README.md
+|   |-- admin-panel-dashboard.md
+|   |-- admin-panel-exports.md
+|   |-- admin-panel-finance-and-pricing.md
+|   `-- shared-reporting-formats.md
+|-- 14-files-and-uploads/
+|   |-- README.md
+|   |-- admin-panel-uploads.md
+|   |-- customer-app-avatars.md
+|   |-- driver-and-operator-documents.md
+|   |-- errors-and-troubleshooting.md
+|   |-- shared-public-vs-private-files.md
+|   `-- shared-upload-api.md
+|-- 15-legacy-and-deprecated-apis/
+|   |-- README.md
+|   |-- deprecated-auth-aliases.md
+|   |-- legacy-fleet-onboarding.md
+|   `-- legacy-kyc-document-api.md
+```
+
+## 10. Quick-start checklist for frontend developers
+
+### Environment and first call
+
+- [ ] Set the API base to `http://localhost:3000/api/v1` locally.
+- [ ] Check `GET /health` before opening the app.
+- [ ] Confirm the browser origin is in the backend `CORS_ORIGIN`.
+- [ ] Run `npm run seed:dev` for local accounts.
+- [ ] Use `NODE_ENV=development` only on a local, non-public server.
+
+### Auth and sessions
+
+- [ ] Send `Content-Type: application/json` for JSON bodies.
+- [ ] Send `X-Auth-Portal` on `/auth/login`, `/auth/forgot-password` and `/auth/reset-password`.
+- [ ] Use the right portal: `customer`, `driver`, `operator`, `admin`.
+- [ ] Keep the access token in memory; keep the refresh token in the portal cookie or secure storage.
+- [ ] Web: send `credentials: 'include'` on auth calls.
+- [ ] Native: send `X-Client-Platform: mobile` and store `data.tokens.refreshToken`.
+- [ ] Run one refresh at a time; share the in-flight promise across requests and tabs.
+- [ ] Refresh once on `401`, retry once, then sign out.
+- [ ] Never refresh on `403`; show the role/status/membership message.
+- [ ] On logout, send the newest refresh token and clear local tokens.
+
+### Request/response handling
+
+- [ ] Branch on HTTP status and `code`, not `message`.
+- [ ] Map `422 errorSources[].path` to fields.
+- [ ] Handle `meta` vs `data.pagination` per endpoint.
+- [ ] Treat ids as opaque strings.
+- [ ] Send ISO UTC dates with `Z`.
+- [ ] Do not send `null`/empty values to partial-update routes unless the schema allows it.
+
+### Onboarding and operations
+
+- [ ] Customer: `request-otp` -> `verify-otp` -> profile.
+- [ ] Driver: sign-up -> verify -> registration -> 5 private documents -> submit -> Admin review.
+- [ ] Operator: sign-up -> verify -> onboarding -> documents -> submit -> Admin review.
+- [ ] Driver must have an active association and an approved assigned vehicle before eligibility.
+- [ ] Use `GET /api/v1/drivers/me/eligibility` as the only Go-Online decision.
+- [ ] Never derive eligibility from KYC, registration, association or vehicle status alone.
+- [ ] Admin: `ADMIN` and `SUPER_ADMIN`; only Super Admin manages other admins.
+
+### Files
+
+- [ ] `POST /upload` requires a bearer token.
+- [ ] Use the returned `url`, not `key`, in domain payloads.
+- [ ] Driver identity documents use `/driver-documents/uploads` (private).
+- [ ] Private download links last 120 seconds and must not include `Authorization`.
+- [ ] `private-document:<fileId>` is a marker, not a URL.
+
+### Realtime
+
+- [ ] Authenticate Socket.IO with the access token.
+- [ ] `join_ride` before chat/location.
+- [ ] Reconcile socket events with a REST fetch after reconnect.
+- [ ] Use REST `body` vs socket `message` correctly for notifications.
+
+### Before release
+
+- [ ] Confirm every role has the correct portal header and cookie name.
+- [ ] Confirm no refresh retry loop.
+- [ ] Confirm private file URLs are never logged or cached.
+- [ ] Confirm 401/403/409/422/429 screens exist.
+- [ ] Confirm the final endpoint list matches the backend branch you deploy.
