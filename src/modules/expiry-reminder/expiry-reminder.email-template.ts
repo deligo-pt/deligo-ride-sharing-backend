@@ -6,7 +6,8 @@
  * does not import EmailService: that module opens an SMTP transport and reads config when loaded.
  * The wording lives in expiry-reminder.content.ts; the only file added to the templates folder is
  * `expiry-reminder.ejs`, and the existing templates are untouched. Every value is interpolated with
- * `<%= %>`, which HTML-escapes it.
+ * `<%= %>`, which HTML-escapes it. `footerYear` pins the layout's copyright year, so that a retry
+ * in a new year renders the same HTML under the same idempotency key.
  */
 import ejs from 'ejs';
 import fs from 'fs';
@@ -33,6 +34,7 @@ export const renderExpiryReminderEmailHtml = async (
     ExpiryReminderContent,
     'language' | 'subject' | 'heading' | 'documentLabel' | 'expiryDateText' | 'paragraphs'
   >,
+  footerYear?: number,
 ): Promise<string> => {
   const dir = resolveTemplatesDir();
   const templatePath = path.join(dir, TEMPLATE);
@@ -51,7 +53,7 @@ export const renderExpiryReminderEmailHtml = async (
   });
   return ejs.render(
     await fs.promises.readFile(layoutPath, 'utf-8'),
-    { ...data, body: inner, subject: content.subject },
+    { ...data, body: inner, subject: content.subject, footerYear },
     { filename: layoutPath },
   );
 };

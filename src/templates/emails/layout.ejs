@@ -90,7 +90,7 @@
               <%- body %>
             </div>
             <div class="footer">
-              <p>&copy; <%= new Date().getFullYear() %> Deligo Inc. <%= isPt ? 'Todos os direitos reservados.' : 'All rights reserved.' %></p>
+              <p>&copy; <%= locals.footerYear || new Date().getFullYear() %> Deligo Inc. <%= isPt ? 'Todos os direitos reservados.' : 'All rights reserved.' %></p>
               <p><%= isPt ? 'Esta é uma mensagem de segurança automática. Não responda diretamente a este e-mail.' : 'This is an automated security message. Please do not reply directly to this email.' %></p>
             </div>
           </div>

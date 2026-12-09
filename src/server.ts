@@ -8,6 +8,8 @@ import { config } from './config';
 import { NotificationService } from './modules/notification/notification.service';
 import { initSocketServer } from './sockets';
 import { rideWorker } from './queues/ride.worker';
+import { startExpiryReminderWorkers } from './queues/expiry-reminder.worker';
+import type { ExpiryReminderRuntime } from './queues/expiry-reminder.runtime';
 import { ensureRustFSBucketExists } from './utils/rustfs.util';
 import { seedSuperAdmin } from './seed/superadmin';
 
@@ -39,10 +41,12 @@ async function bootstrap(): Promise<void> {
 
   // 6. Initialize embedded worker if enabled
   let activeWorker: Worker | null = null;
+  let expiryReminders: ExpiryReminderRuntime | null = null;
 
   if (config.worker.embedded) {
     activeWorker = rideWorker;
     console.info('⚙️ Embedded BullMQ worker initialized in server process');
+    expiryReminders = await startExpiryReminderWorkers();
   } else {
     console.info('ℹ️ Embedded BullMQ worker disabled (ENABLE_WORKER=false)');
   }
@@ -62,6 +66,7 @@ async function bootstrap(): Promise<void> {
 
     const cleanup = async (): Promise<void> => {
       try {
+        await expiryReminders?.close();
         if (activeWorker) {
           await activeWorker.close();
           console.info('   BullMQ worker closed');

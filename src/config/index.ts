@@ -43,6 +43,12 @@ export const config = {
     embedded: env.ENABLE_WORKER,
   },
 
+  expiryReminders: {
+    enabled: env.ENABLE_EXPIRY_REMINDERS === true,
+    /** Raw value; see modules/expiry-reminder/expiry-reminder.audience.ts. */
+    recipients: env.EXPIRY_REMINDER_RECIPIENTS,
+  },
+
   /** Driver eligibility policy. Strict unless a local test explicitly opts out (see env.ts). */
   dispatch: {
     requireApprovedOperator: env.LOCAL_TEST_BYPASS_OPERATOR_RULES !== true,

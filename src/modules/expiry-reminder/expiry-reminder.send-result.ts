@@ -15,19 +15,27 @@
  *                               network). The caller bounds the attempts.
  *            `retryable: false` permanent: retrying the same send cannot succeed.
  *            `code` is a fixed machine-readable string, safe to store and log.
+ *            `retryAfterMs`     the wait the provider asked for, when it said.
  */
 export type ExpiryReminderSendResult<Reason extends string, Code extends string> =
   | { outcome: 'SENT'; providerMessageId?: string }
   | { outcome: 'SKIPPED'; reason: Reason }
-  | { outcome: 'FAILED'; retryable: boolean; code: Code };
+  | ExpiryReminderFailure<Code>;
 
 export type ExpiryReminderFailure<Code extends string> = {
   outcome: 'FAILED';
   retryable: boolean;
   code: Code;
+  retryAfterMs?: number;
 };
 
 export const failure = <Code extends string>(
   code: Code,
   retryable: boolean,
-): ExpiryReminderFailure<Code> => ({ outcome: 'FAILED', retryable, code });
+  retryAfterMs?: number,
+): ExpiryReminderFailure<Code> => ({
+  outcome: 'FAILED',
+  retryable,
+  code,
+  ...(retryAfterMs !== undefined && { retryAfterMs }),
+});

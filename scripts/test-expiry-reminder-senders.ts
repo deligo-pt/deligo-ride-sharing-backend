@@ -242,7 +242,7 @@ const main = async (): Promise<void> => {
     const cases: Array<[string, string]> = [
       ['messaging/server-unavailable', 'PUSH_PROVIDER_UNAVAILABLE'],
       ['messaging/internal-error', 'PUSH_PROVIDER_UNAVAILABLE'],
-      ['messaging/unknown-error', 'PUSH_PROVIDER_UNAVAILABLE'],
+      ['messaging/unknown-error', 'PUSH_UNKNOWN_ERROR'], // unreadable response: may have left
       ['messaging/message-rate-exceeded', 'PUSH_RATE_LIMITED'],
       ['messaging/device-message-rate-exceeded', 'PUSH_RATE_LIMITED'],
       ['messaging/topics-message-rate-exceeded', 'PUSH_RATE_LIMITED'],
@@ -540,7 +540,7 @@ const main = async (): Promise<void> => {
   await test('transient provider failures are retryable', async () => {
     const cases: Array<[string, number | null, string]> = [
       ['rate_limit_exceeded', 429, 'EMAIL_RATE_LIMITED'],
-      ['daily_quota_exceeded', 429, 'EMAIL_RATE_LIMITED'],
+      ['daily_quota_exceeded', 429, 'EMAIL_DAILY_QUOTA_EXCEEDED'],
       ['concurrent_idempotent_requests', 409, 'EMAIL_IDEMPOTENCY_IN_PROGRESS'],
       ['internal_server_error', 500, 'EMAIL_PROVIDER_UNAVAILABLE'],
       ['application_error', 503, 'EMAIL_PROVIDER_UNAVAILABLE'],

@@ -3,6 +3,7 @@ import Redis from 'ioredis';
 import prisma from './config/db';
 import { config } from './config';
 import { rideWorker } from './queues/ride.worker';
+import { startExpiryReminderWorkers } from './queues/expiry-reminder.worker';
 
 // Dedicated BullMQ Worker Service Entry Point
 
@@ -35,12 +36,15 @@ async function bootstrapWorker(): Promise<void> {
 
   console.info('🚀 BullMQ Worker Service is active and listening for scheduled ride jobs');
 
+  const expiryReminders = await startExpiryReminderWorkers();
+
   // ── 3. Graceful Shutdown ───────────────────────────────────────────────────
   const shutdown = async (signal: string): Promise<void> => {
     console.info(`\n🛑 Received ${signal}. Shutting down worker gracefully...`);
 
     try {
       await rideWorker.close();
+      await expiryReminders?.close();
       console.info('   BullMQ worker closed');
       await prisma.$disconnect();
       console.info('   Database disconnected');
@@ -68,4 +72,3 @@ async function bootstrapWorker(): Promise<void> {
 }
 
 void bootstrapWorker();
-

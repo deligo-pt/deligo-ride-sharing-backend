@@ -4,12 +4,13 @@
  *
  * Kept apart from the sender logic so that logic stays free of config, Firebase and database
  * imports and can be tested with stubs. Importing this file loads the app config and initialises
- * Firebase (as `NotificationService` does), so nothing in a test imports it. Nothing calls it yet:
- * the delivery step (a later part) will.
+ * Firebase (as `NotificationService` does), so nothing in a test imports it. Used by
+ * src/queues/expiry-reminder.worker.ts.
  */
 import { Resend } from 'resend';
 import { config } from '../../config';
 import prisma from '../../config/db';
+import { isDevTestRecipient } from '../../utils/devTestRecipient';
 import admin from '../../utils/firebase';
 import { createPrismaEmailContactStore, type EmailSenderDeps } from './expiry-reminder.email';
 import { createPrismaPushTokenStore, type PushSenderDeps } from './expiry-reminder.push';
@@ -24,4 +25,5 @@ export const createExpiryReminderEmailDeps = (): EmailSenderDeps => ({
   resend: config.resend.apiKey ? new Resend(config.resend.apiKey) : null,
   from: config.email.fromAddress,
   contacts: createPrismaEmailContactStore(prisma),
+  isSuppressedAddress: isDevTestRecipient,
 });

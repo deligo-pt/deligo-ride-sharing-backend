@@ -73,39 +73,23 @@ const envObject = z.object({
   FIREBASE_SERVICE_ACCOUNT_PATH: z.string().default('./firebase-service-account.json'),
   RESEND_API_KEY: z.string().optional(),
   MAPBOX_ACCESS_TOKEN: z.string().optional(),
-  /**
-   * LOCAL TESTING ONLY. Skips the Operator rules of driver eligibility (an active association with
-   * an approved Operator, and a vehicle owned by that Operator) so a developer can try the ride
-   * flow without setting an Operator up. It is never implied by NODE_ENV: eligibility is strict in
-   * every environment unless this is explicitly set to "true", and the app refuses to start with
-   * it set when NODE_ENV is not "development" or "test".
-   */
+
   LOCAL_TEST_BYPASS_OPERATOR_RULES: boolOptIn,
-  /**
-   * Whether a vehicle with no registration/insurance document on file is not dispatchable.
-   * Expiry dates that are on file are always enforced. Off by default: which vehicle documents
-   * are legally required is a pending compliance decision.
-   */
+
   REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH: boolOptIn,
-  /**
-   * Whether a vehicle document on file WITHOUT an expiry date blocks dispatch. Off by default
-   * (the API treats these dates as optional); the gap is reported as an eligibility warning.
-   */
+
   REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH: boolOptIn,
-  /**
-   * Whether an Operator without a licence expiry date (`licenceExpiresAt`) is not dispatchable.
-   * Off by default: nothing collects that date yet. An expiry date that IS set is always enforced.
-   */
+
   REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH: boolOptIn,
-  /** A scheduled ride may still be dispatched this long after its pickup time, never later. */
   SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
-  /** Wait between attempts while the customer still has another open ride. */
   SCHEDULED_RIDE_BUSY_RETRY_SECONDS: z.coerce.number().int().min(1).max(3600).default(120),
-  /** Upper bound on those attempts, whatever the window. */
   SCHEDULED_RIDE_MAX_BUSY_RETRIES: z.coerce.number().int().min(0).max(100).default(30),
   ENABLE_WORKER: z
     .preprocess((val) => String(val).toLowerCase() !== 'false', z.boolean())
     .default(true),
+
+  ENABLE_EXPIRY_REMINDERS: boolOptIn,
+  EXPIRY_REMINDER_RECIPIENTS: z.string().optional(),
   BULKGATE_APPLICATION_ID: z.string().optional(),
   BULKGATE_APPLICATION_TOKEN: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -147,6 +131,11 @@ const envSchema = envObject.superRefine((data, ctx) => {
     if (!data[key]?.trim()) {
       fail(key, `${key} must be set in production`);
     }
+  }
+
+  // Without a key every reminder email would fail permanently.
+  if (data.ENABLE_EXPIRY_REMINDERS && !data.RESEND_API_KEY?.trim()) {
+    fail('RESEND_API_KEY', 'RESEND_API_KEY must be set in production when expiry reminders are on');
   }
 
   if (!data.JWT_ACCESS_SECRET) {

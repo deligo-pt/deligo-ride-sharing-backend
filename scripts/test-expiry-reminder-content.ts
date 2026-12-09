@@ -18,7 +18,11 @@ import {
   type ExpiryReminderContentInput,
 } from '../src/modules/expiry-reminder/expiry-reminder.content';
 import { renderExpiryReminderEmailHtml } from '../src/modules/expiry-reminder/expiry-reminder.email-template';
-import type { LisbonDate } from '../src/modules/expiry-reminder/expiry-reminder.date';
+import {
+  evaluateExpiryReminder,
+  getReminderMilestone,
+  type LisbonDate,
+} from '../src/modules/expiry-reminder/expiry-reminder.date';
 
 let passed = 0;
 const failures: string[] = [];
@@ -179,23 +183,85 @@ const main = async (): Promise<void> => {
     }
   });
 
-  await test('milestone wording: days, tomorrow and today, in both languages', () => {
+  await test('30, 15 and 7: the title states the expiry date, never a day count, for every audience', () => {
+    for (const pair of POLICY_PAIRS) {
+      for (const milestone of [30, 15, 7] as const) {
+        const en = buildExpiryReminderContent(make({ ...pair, milestone }));
+        const pt = buildExpiryReminderContent(make({ ...pair, milestone, language: 'PT' }));
+        assert.ok(en.push.title.endsWith(' expires on 25 July 2030'), en.push.title);
+        assert.ok(pt.push.title.endsWith(' expira em 25 de julho de 2030'), pt.push.title);
+        for (const content of [en, pt]) {
+          assert.equal(content.subject, content.push.title);
+          assert.doesNotMatch(content.push.title, /\b(days|dias)\b/);
+        }
+      }
+    }
     const subject = (language: 'EN' | 'PT', milestone: ExpiryReminderMilestone): string =>
       buildExpiryReminderContent(make({ language, milestone })).subject;
-    assert.equal(subject('EN', 30), 'Driving Licence expires in 30 days');
-    assert.equal(subject('EN', 15), 'Driving Licence expires in 15 days');
-    assert.equal(subject('EN', 7), 'Driving Licence expires in 7 days');
+    for (const milestone of [30, 15, 7] as const) {
+      assert.equal(subject('EN', milestone), 'Driving Licence expires on 25 July 2030');
+      assert.equal(subject('PT', milestone), 'Carta de Condução expira em 25 de julho de 2030');
+    }
+  });
+
+  await test('1 and 0: the title still says tomorrow and today, in both languages', () => {
+    const subject = (language: 'EN' | 'PT', milestone: ExpiryReminderMilestone): string =>
+      buildExpiryReminderContent(make({ language, milestone })).subject;
     assert.equal(subject('EN', 1), 'Driving Licence expires tomorrow');
     assert.equal(subject('EN', 0), 'Driving Licence expires today');
-    assert.equal(subject('PT', 30), 'Carta de Condução expira daqui a 30 dias');
     assert.equal(subject('PT', 1), 'Carta de Condução expira amanhã');
     assert.equal(subject('PT', 0), 'Carta de Condução expira hoje');
-    const today = buildExpiryReminderContent(make({ milestone: 0 }));
-    assert.match(today.paragraphs[0], /expires today \(25 July 2030\)/);
-    const tomorrow = buildExpiryReminderContent(make({ language: 'PT', milestone: 1 }));
-    assert.match(tomorrow.paragraphs[0], /expira amanhã \(25 de julho de 2030\)/);
-    const later = buildExpiryReminderContent(make({ milestone: 7 }));
-    assert.match(later.paragraphs[0], /expires on 25 July 2030/);
+  });
+
+  await test('the body is unchanged for every milestone', () => {
+    const statements = (language: 'EN' | 'PT'): string[] =>
+      EXPIRY_REMINDER_MILESTONES.map(
+        (milestone) => buildExpiryReminderContent(make({ language, milestone })).paragraphs[0],
+      );
+    assert.deepEqual(statements('EN'), [
+      'Your Driving Licence expires today (25 July 2030).',
+      'Your Driving Licence expires tomorrow (25 July 2030).',
+      'Your Driving Licence expires on 25 July 2030.',
+      'Your Driving Licence expires on 25 July 2030.',
+      'Your Driving Licence expires on 25 July 2030.',
+    ]);
+    assert.deepEqual(statements('PT'), [
+      'A sua Carta de Condução expira hoje (25 de julho de 2030).',
+      'A sua Carta de Condução expira amanhã (25 de julho de 2030).',
+      'A sua Carta de Condução expira em 25 de julho de 2030.',
+      'A sua Carta de Condução expira em 25 de julho de 2030.',
+      'A sua Carta de Condução expira em 25 de julho de 2030.',
+    ]);
+    const content = buildExpiryReminderContent(make({}));
+    assert.equal(content.heading, 'Your Driving Licence is about to expire');
+    assert.equal(content.push.body, content.paragraphs.join(' '));
+  });
+
+  await test('milestones are unchanged, and a catch-up title shows the Lisbon expiry date', () => {
+    assert.deepEqual([31, 30, 16, 15, 10, 8, 7, 2, 1, 0, -1].map(getReminderMilestone), [
+      null,
+      30,
+      30,
+      15,
+      15,
+      15,
+      7,
+      7,
+      1,
+      0,
+      null,
+    ]);
+    // 23:30 UTC on 24 July is already 25 July in Lisbon (summer time); ten days remain.
+    const evaluation = evaluateExpiryReminder(
+      new Date('2030-07-24T23:30:00.000Z'),
+      new Date('2030-07-15T09:00:00.000Z'),
+    );
+    assert.equal(evaluation.daysRemaining, 10);
+    assert.equal(evaluation.milestone, 15);
+    const content = buildExpiryReminderContent(
+      make({ expiryLocalDate: evaluation.expiryDate, milestone: 15 }),
+    );
+    assert.equal(content.push.title, 'Driving Licence expires on 25 July 2030');
   });
 
   console.log('\nOperator reminders: Contact Support, no renewal workflow');

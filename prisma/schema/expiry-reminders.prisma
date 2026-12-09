@@ -85,15 +85,21 @@ model ExpiryReminderDelivery {
   /// retries.
   language        PreferredLanguage             @default(EN)
 
-  status        ExpiryReminderDeliveryStatus @default(PENDING)
-  attempts      Int                          @default(0)
-  maxAttempts   Int                          @default(5)
+  status         ExpiryReminderDeliveryStatus @default(PENDING)
+  attempts       Int                          @default(0)
+  /// The delivery code writes the limit in force (MAX_DELIVERY_ATTEMPTS) when it claims the row.
+  maxAttempts    Int                          @default(5)
   /// When a PENDING or RETRY_WAIT row is next due. null means due now.
-  nextAttemptAt DateTime?
+  nextAttemptAt  DateTime?
   /// While SENDING: the claim expires at this time and another worker may then take the row.
   /// Cleared on every other status.
-  leaseUntil    DateTime?
-  leaseOwner    String?
+  leaseUntil     DateTime?
+  leaseOwner     String?
+  /// When the provider was first called for this row. Written once and never reset: the email
+  /// idempotency window is measured from it.
+  firstAttemptAt DateTime?
+  /// Set while the row waits for our provider configuration or plan to be fixed.
+  holdStartedAt  DateTime?
 
   /// Machine-readable codes (never provider messages, addresses or tokens).
   outcomeCode       String?

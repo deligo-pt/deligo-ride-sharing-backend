@@ -9,7 +9,9 @@
  *
  * Wording rules:
  *  - names the document and shows the Lisbon expiry date as "25 July 2030" / "25 de julho de 2030";
- *  - says "today" / "tomorrow" for milestones 0 and 1 (the date is still shown);
+ *  - says "today" / "tomorrow" for milestones 0 and 1 (the body still shows the date);
+ *  - never counts days in the title for 7, 15 and 30: those milestones cover a range (10 days left
+ *    is milestone 15), so the title states the expiry date;
  *  - Operator onboarding documents and the IMT licence tell the reader to contact Deligo Support:
  *    approved Operators have no renewal-upload workflow, so nothing here says or implies one;
  *  - a Fleet Manager or Operator owner told about a Driver's licence gets no driver name or other
@@ -144,17 +146,6 @@ const audienceOf = (
   throw new RangeError(`No expiry reminder wording for ${kind} addressed to ${reason}`);
 };
 
-const timing = (milestone: ExpiryReminderMilestone, language: PreferredLanguage): string => {
-  if (language === 'PT') {
-    if (milestone === 0) return 'hoje';
-    if (milestone === 1) return 'amanhã';
-    return `daqui a ${milestone} dias`;
-  }
-  if (milestone === 0) return 'today';
-  if (milestone === 1) return 'tomorrow';
-  return `in ${milestone} days`;
-};
-
 /** "on 25 July 2030" / "today (25 July 2030)" / "tomorrow (25 July 2030)". */
 const whenPhrase = (
   milestone: ExpiryReminderMilestone,
@@ -169,6 +160,17 @@ const whenPhrase = (
   if (milestone === 0) return `today (${dateText})`;
   if (milestone === 1) return `tomorrow (${dateText})`;
   return `on ${dateText}`;
+};
+
+/** The title's timing: "today" / "tomorrow" for 0 and 1, otherwise the date, never a day count. */
+const titleWhen = (
+  milestone: ExpiryReminderMilestone,
+  dateText: string,
+  language: PreferredLanguage,
+): string => {
+  if (milestone === 0) return language === 'PT' ? 'hoje' : 'today';
+  if (milestone === 1) return language === 'PT' ? 'amanhã' : 'tomorrow';
+  return whenPhrase(milestone, dateText, language);
 };
 
 interface Copy {
@@ -252,7 +254,7 @@ export const buildExpiryReminderContent = (
 
   const documentLabel = DOCUMENT_LABEL[documentKind][language];
   const expiryDateText = formatExpiryDate(expiryLocalDate, language);
-  const title = copy.title(documentLabel, timing(milestone, language));
+  const title = copy.title(documentLabel, titleWhen(milestone, expiryDateText, language));
   const statement = copy.statement(documentLabel, whenPhrase(milestone, expiryDateText, language));
   const heading = copy.heading(documentLabel);
   const paragraphs = [statement, copy.action];

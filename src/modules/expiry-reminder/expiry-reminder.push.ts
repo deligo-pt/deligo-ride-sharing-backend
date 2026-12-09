@@ -80,11 +80,9 @@ const RATE_LIMITED = new Set([
   'messaging/device-message-rate-exceeded',
   'messaging/topics-message-rate-exceeded',
 ]);
-const UNAVAILABLE = new Set([
-  'messaging/server-unavailable',
-  'messaging/internal-error',
-  'messaging/unknown-error',
-]);
+// Not 'messaging/unknown-error': the SDK uses it for a response it cannot read (such as a gateway
+// 502 or 504), after which the message may have been accepted, so it stays an unknown error.
+const UNAVAILABLE = new Set(['messaging/server-unavailable', 'messaging/internal-error']);
 const NETWORK = new Set(['app/network-error', 'app/network-timeout']);
 const AUTH = new Set([
   'messaging/mismatched-credential',

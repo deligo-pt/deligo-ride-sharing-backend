@@ -33,14 +33,14 @@
  */
 import { failure, type ExpiryReminderSendResult } from './expiry-reminder.send-result';
 
-export type EmailSkipReason = 'NO_EMAIL' | 'EMAIL_NOT_VERIFIED';
+export type EmailSkipReason = 'NO_EMAIL' | 'EMAIL_NOT_VERIFIED' | 'DEV_TEST_RECIPIENT';
 
 export type EmailFailureCode =
   /** Resend refused the message itself (invalid or missing field, not found, ...). Permanent. */
   | 'EMAIL_REQUEST_REJECTED'
   /** API key, sender address or account access refused, or no Resend key configured. Permanent. */
   | 'EMAIL_PROVIDER_CONFIG'
-  /** The monthly sending quota is used up. Permanent for this reminder's attempt budget. */
+  /** The monthly sending quota is used up. Not retryable until the plan or month changes. */
   | 'EMAIL_QUOTA_EXCEEDED'
   /** Resend blocked the message (security check). Permanent. */
   | 'EMAIL_BLOCKED'
@@ -48,8 +48,10 @@ export type EmailFailureCode =
   | 'EMAIL_IDEMPOTENCY_KEY_REJECTED'
   /** Another request with the same idempotency key is still in progress. Transient. */
   | 'EMAIL_IDEMPOTENCY_IN_PROGRESS'
-  /** Request-rate or daily-quota limit. Transient. */
+  /** Request-rate limit. Transient. */
   | 'EMAIL_RATE_LIMITED'
+  /** The daily sending quota is used up. Transient: it frees up by the next day. */
+  | 'EMAIL_DAILY_QUOTA_EXCEEDED'
   /** Resend 5xx, or the request got no HTTP answer (network, DNS, timeout). Transient. */
   | 'EMAIL_PROVIDER_UNAVAILABLE'
   /** The address could not be read from the database. Transient. */
@@ -80,6 +82,8 @@ export interface ResendEmailPayload {
 export interface ResendEmailResponse {
   data: { id?: string } | null;
   error: { name?: string; statusCode?: number | null } | null;
+  /** Response headers, lower-cased names (the SDK sets null when there was no HTTP answer). */
+  headers?: Record<string, string> | null;
 }
 
 /** What the sender needs from the Resend SDK: `new Resend(key)` satisfies it. */
@@ -98,6 +102,11 @@ export interface EmailSenderDeps {
   /** The `from` address, as the existing Resend sender uses it (`config.email.fromAddress`). */
   from: string;
   contacts: EmailContactStore;
+  /**
+   * Addresses that must never be mailed (production wiring: the app's `isDevTestRecipient`, as
+   * `NotificationService.sendEmail` applies it). Such a send is SKIPPED, never reported as sent.
+   */
+  isSuppressedAddress?: (address: string) => boolean;
 }
 
 export interface SendExpiryReminderEmailInput {
@@ -134,7 +143,7 @@ const BY_NAME: Record<string, Classified> = {
   invalid_idempotent_request: { code: 'EMAIL_IDEMPOTENCY_KEY_REJECTED', retryable: false },
   concurrent_idempotent_requests: { code: 'EMAIL_IDEMPOTENCY_IN_PROGRESS', retryable: true },
   rate_limit_exceeded: { code: 'EMAIL_RATE_LIMITED', retryable: true },
-  daily_quota_exceeded: { code: 'EMAIL_RATE_LIMITED', retryable: true },
+  daily_quota_exceeded: { code: 'EMAIL_DAILY_QUOTA_EXCEEDED', retryable: true },
   internal_server_error: { code: 'EMAIL_PROVIDER_UNAVAILABLE', retryable: true },
 };
 
@@ -142,10 +151,15 @@ const BY_NAME: Record<string, Classified> = {
  * Maps a Resend `{ name, statusCode }` error to a failure. Known names win. `application_error` is
  * the SDK's catch-all (non-JSON error body, or no HTTP answer at all), so it and any name this
  * version does not know are judged by the status: none, 408, 425, 429 or 5xx can heal; any other
- * 4xx cannot. Only `name` and `statusCode` are read: the message is never used or returned.
+ * 4xx cannot. A 401 or 403 is our account or sender setup (Resend answers an unverified sending
+ * domain with `validation_error` 403). Only `name` and `statusCode` are read: the message is never
+ * used or returned.
  */
 export const classifyResendError = (error: unknown): Classified => {
   const { name, statusCode } = (error ?? {}) as { name?: unknown; statusCode?: unknown };
+  if (name === 'validation_error' && statusCode === 403) {
+    return { code: 'EMAIL_PROVIDER_CONFIG', retryable: false };
+  }
   const known = typeof name === 'string' ? BY_NAME[name] : undefined;
   if (known) return known;
 
@@ -158,8 +172,31 @@ export const classifyResendError = (error: unknown): Classified => {
   if (statusCode === 408 || statusCode === 425 || statusCode >= 500) {
     return { code: 'EMAIL_PROVIDER_UNAVAILABLE', retryable: true };
   }
+  if (statusCode === 401 || statusCode === 403) {
+    return { code: 'EMAIL_PROVIDER_CONFIG', retryable: false };
+  }
   if (statusCode >= 400) return { code: 'EMAIL_REQUEST_REJECTED', retryable: false };
   return { code: 'EMAIL_UNKNOWN_ERROR', retryable: true };
+};
+
+const HTTP_DATE_PATTERN = /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+/**
+ * The wait a `Retry-After` header asks for: whole seconds, or an HTTP date measured against the
+ * response's own `Date` header. Anything missing, malformed or already past gives undefined.
+ */
+export const parseRetryAfterMs = (
+  headers: Record<string, string> | null | undefined,
+): number | undefined => {
+  const value = headers?.['retry-after']?.trim();
+  if (!value) return undefined;
+  let ms: number;
+  if (/^\d+$/.test(value)) ms = Number(value) * 1000;
+  else if (HTTP_DATE_PATTERN.test(value)) {
+    const answeredAt = Date.parse(headers?.date ?? '');
+    ms = Date.parse(value) - (Number.isNaN(answeredAt) ? Date.now() : answeredAt);
+  } else return undefined;
+  return ms > 0 ? ms : undefined;
 };
 
 const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7e]+$/;
@@ -179,6 +216,9 @@ export const sendExpiryReminderEmail = async (
   if (!address) return { outcome: 'SKIPPED', reason: 'NO_EMAIL' };
   if (contact?.isEmailVerified !== true)
     return { outcome: 'SKIPPED', reason: 'EMAIL_NOT_VERIFIED' };
+  if (deps.isSuppressedAddress?.(address)) {
+    return { outcome: 'SKIPPED', reason: 'DEV_TEST_RECIPIENT' };
+  }
 
   if (input.idempotencyKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(input.idempotencyKey)) {
     return failure('EMAIL_IDEMPOTENCY_KEY_REJECTED', false);
@@ -198,7 +238,7 @@ export const sendExpiryReminderEmail = async (
     );
     if (response.error) {
       const classified = classifyResendError(response.error);
-      return failure(classified.code, classified.retryable);
+      return failure(classified.code, classified.retryable, parseRetryAfterMs(response.headers));
     }
     const id = response.data?.id;
     return typeof id === 'string' && id !== ''

@@ -123,6 +123,12 @@ export interface ReadExpiryCandidatesOptions {
   cursor?: ExpiryReaderCursor | null;
   /** 1..1000, default 500. */
   pageSize?: number;
+  /**
+   * Restrict to one source owner (DriverProfile.id for Driver documents, TvdeOperator.id for the
+   * Operator sources). Delivery-time revalidation uses it so that it applies exactly the rules of
+   * the scan; omit it to scan everything.
+   */
+  ownerId?: string;
 }
 
 export interface ExpiryCandidatePage {
@@ -174,7 +180,7 @@ const toPage = <Row extends SourceRow>(
  */
 export const readDriverLicenceCandidates = async (
   db: ExpirySourceDb,
-  { now, cursor, pageSize }: ReadExpiryCandidatesOptions,
+  { now, cursor, pageSize, ownerId }: ReadExpiryCandidatesOptions,
 ): Promise<ExpiryCandidatePage> => {
   const size = resolvePageSize(pageSize);
   const { from, to } = getReminderExpiryWindow(now);
@@ -182,6 +188,7 @@ export const readDriverLicenceCandidates = async (
     where: {
       verificationStatus: 'APPROVED',
       drivingLicenseExpiresAt: { gte: from, lt: to },
+      ...(ownerId !== undefined && { driverProfileId: ownerId }),
       driverProfile: { isDeleted: false, user: ACTIVE_ACCOUNT },
       ...(cursor
         ? {
@@ -223,13 +230,14 @@ export const readDriverLicenceCandidates = async (
  */
 export const readOperatorDocumentCandidates = async (
   db: ExpirySourceDb,
-  { now, cursor, pageSize }: ReadExpiryCandidatesOptions,
+  { now, cursor, pageSize, ownerId }: ReadExpiryCandidatesOptions,
 ): Promise<ExpiryCandidatePage> => {
   const size = resolvePageSize(pageSize);
   const { from, to } = getReminderExpiryWindow(now);
   const rows = await db.tvdeOperatorDocument.findMany({
     where: {
       type: { in: [...OPERATOR_DOCUMENT_REMINDER_TYPES] },
+      ...(ownerId !== undefined && { operatorId: ownerId }),
       isCurrent: true,
       status: 'VERIFIED',
       expiresAt: { gte: from, lt: to },
@@ -268,7 +276,7 @@ export const readOperatorDocumentCandidates = async (
  */
 export const readOperatorLicenceCandidates = async (
   db: ExpirySourceDb,
-  { now, cursor, pageSize }: ReadExpiryCandidatesOptions,
+  { now, cursor, pageSize, ownerId }: ReadExpiryCandidatesOptions,
 ): Promise<ExpiryCandidatePage> => {
   const size = resolvePageSize(pageSize);
   const { from, to } = getReminderExpiryWindow(now);
@@ -276,6 +284,7 @@ export const readOperatorLicenceCandidates = async (
     where: {
       status: 'APPROVED',
       licenceExpiresAt: { gte: from, lt: to },
+      ...(ownerId !== undefined && { id: ownerId }),
       user: ACTIVE_ACCOUNT,
       ...(cursor
         ? {
