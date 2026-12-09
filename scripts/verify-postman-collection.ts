@@ -1,14 +1,11 @@
 /**
- * Validates the standalone Part 6 Postman collection and environment after a Part 6 change.
+ * Validates the Part 6 section of the unified Postman collection and environment.
  *
  * - Parses both JSON files.
- * - Confirms every Driver-Operator association endpoint is present.
+ * - Confirms every Driver-Operator association endpoint is present in the `Part 6 - ...` folders.
  * - Confirms every Part 6 request has a test script and a description.
  * - Confirms every `{{variable}}` used by Part 6 exists in the environment.
- * - Confirms the licence-renewal request is in the Operator onboarding folder.
- *
- * The executable Part 6 collection lives in `postman/` and is no longer embedded in the
- * integrated Registration & Approval collection.
+ * - Confirms the licence-renewal request is present.
  *
  * Run: `npm run postman:verify`
  */
@@ -49,12 +46,8 @@ interface PostmanEnvironment {
 }
 
 const ROOT = path.resolve(__dirname, '..');
-const COLLECTION_PATH = path.join(
-  ROOT,
-  'postman',
-  'Part-6-Driver-Operator-Association.postman_collection.json',
-);
-const ENVIRONMENT_PATH = path.join(ROOT, 'postman', 'Part-6-Local.postman_environment.json');
+const COLLECTION_PATH = path.join(ROOT, 'postman', 'DeliGo Ride-Sharing API.postman_collection.json');
+const ENVIRONMENT_PATH = path.join(ROOT, 'postman', 'DeliGo-TVDE-Local.postman_environment.json');
 
 const collection = JSON.parse(fs.readFileSync(COLLECTION_PATH, 'utf8')) as PostmanCollection;
 const environment = JSON.parse(
@@ -111,8 +104,9 @@ const expected = [
   'PATCH /operator/licence',
 ];
 
-check(collection.item.length === 11, `Expected 11 folders, found ${collection.item.length}`);
-const requests = collection.item.flatMap((group) => group.item ?? []);
+const part6Folders = collection.item.filter((folder) => folder.name.startsWith('Part 6 - '));
+check(part6Folders.length === 11, `Expected 11 Part 6 folders, found ${part6Folders.length}`);
+const requests = part6Folders.flatMap((group) => group.item ?? []);
 check(requests.length === 71, `Expected 71 Part 6 requests, found ${requests.length}`);
 
 const endpoints = requests.map((item) => normalized(item.request as PostmanRequest));
@@ -162,6 +156,6 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `Part 6 Postman collection verified: ${requests.length} executable requests / ` +
-    `${collection.item.length} folders; ${expected.length} endpoints; all variables defined.`,
+  `Part 6 section verified: ${requests.length} executable requests / ` +
+    `${part6Folders.length} folders; ${expected.length} endpoints; all variables defined.`,
 );

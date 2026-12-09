@@ -1,24 +1,16 @@
 # Part 6 — Postman Collection
 
-There are two Postman artefacts for Part 6, both in the `postman/` folder:
+Part 6 lives inside the unified Postman collection:
 
-1. **The standalone executable collection** runs the whole role-switching workflow with its own
-   tokens, and is executed by Newman in CI/local verification.
-2. **The licence-renewal request** lives in the shared operator onboarding documentation; the API
-   route is `PATCH /operator/licence`.
+- `postman/DeliGo Ride-Sharing API.postman_collection.json` — collection name **DeliGo Ride-Sharing API**
+- `postman/DeliGo-TVDE-Local.postman_environment.json` — environment name **DeliGo-TVDE-Local**
 
-The integrated **Registration & Approval** collection is a separate, strictly scoped collection and
-does **not** contain Part 6 requests.
+The Part 6 workflow is in the top-level folders **`Part 6 - 00 - Setup & Logins`** through
+**`Part 6 - 10 - Final consistency checks`**. The licence-renewal request is
+`PATCH /operator/licence`.
 
-Standalone files (in `postman/`):
-
-- `Part-6-Driver-Operator-Association.postman_collection.json`
-- `Part-6-Local.postman_environment.json`
-
-The shared local environment for registration/onboarding is:
-
-- `DeliGo Ride-Sharing API.postman_collection.json` (collection name: **Registration & Approval**)
-- `DeliGo-TVDE-Local.postman_environment.json`
+The first five folders of the same collection are the Registration & Approval workflow. There are
+no separate Part 6 collection or environment files.
 
 ---
 
@@ -26,10 +18,9 @@ The shared local environment for registration/onboarding is:
 
 | Folder | Requests |
 |---|---|
-| 09 → Driver | 9: available Operators, list/get associations, driver request, accept, reject, termination request/confirm/decline |
-| 09 → Operator / Fleet Manager | 14: Drivers list, associations list/get, invite, contract update, confirm, reject, suspend, reinstate, termination request/confirm/decline, members list, permissions update |
-| 09 → Admin oversight | 4: list/get, force-suspend, force-terminate |
-| 04 → Operator Onboarding | `Licence dates (renewal)` — `PATCH /operator/licence` |
+| Part 6 - 00 | 9: setup logins and owner onboarding status |
+| Part 6 - 01 to 10 | 62: invitations, consent, contracts, Fleet Manager permissions, suspension, termination, licence renewal and final checks |
+| Operator licence | `PATCH /operator/licence` inside Part 6 - 09 |
 
 Every request includes:
 
@@ -43,11 +34,12 @@ signed in as that role.
 
 ---
 
-## 1a. Standalone executable collection
+## 1a. Executable folders
 
-The standalone collection contains **71 requests in 11 folders** and was designed to be run in one
-go. It logs in as the owner, the full-permission Fleet Manager, a `DRIVER_VIEW`-only Fleet Manager,
-four Drivers and the Admin; switches tokens per request; and walks every association status.
+The unified collection contains **71 Part 6 requests in 11 prefixed folders** and was designed to
+be run in order. It logs in as the owner, the full-permission Fleet Manager, a `DRIVER_VIEW`-only
+Fleet Manager, four Drivers and the Admin; switches tokens per request; and walks every association
+status.
 
 Run it with the repository runner:
 
@@ -60,7 +52,7 @@ The runner:
 1. checks the seed accounts and the approved Operator;
 2. creates four temporary Drivers and one limited Fleet Manager;
 3. starts the API in-process with the test-only Redis stand-in;
-4. runs the collection with **Newman**;
+4. runs the `Part 6 - ...` folders of the unified collection with **Newman**;
 5. removes the test data and restores the Operator licence dates.
 
 Latest result:
@@ -71,23 +63,25 @@ assertions 236   failed 0
 Part 6 Postman collection passed.
 ```
 
-For manual use, run `npm run seed:dev`, import both standalone files, create the four Driver accounts
-and the `DRIVER_VIEW`-only Fleet Manager (the environment contains placeholder e-mails), adjust
-`baseUrl`, then execute the folders in order. The runner is the easier and repeatable way.
+For manual use, run `npm run seed:dev` (it creates `driver.a` … `driver.d`), import the unified
+collection and `DeliGo-TVDE-Local.postman_environment.json`, set
+`ALLOW_DRIVER_INITIATED_ASSOCIATION=true` on the server, adjust `baseUrl`, then execute the
+`Part 6 - ...` folders in order. The runner is the easier and repeatable way.
 
 ## 2. Environment variables
 
 | Variable | Default | Used for |
 |---|---|---|
 | `baseUrl` | `http://localhost:5000/api/v1` | All requests |
-| `accessToken` | empty | Set by the login request |
-| `associationId` | empty | Path id; captured by create/list requests |
-| `operatorId` | empty | Driver-initiated request; captured by the available-Operators list |
-| `driverProfileId` | empty | Invitations; captured by `GET /operator/drivers` |
+| `ownerToken`, `fmToken`, `fmLimitedToken` | empty | Set by the setup logins |
+| `driverAToken` … `driverDToken` | empty | Set by the setup logins |
+| `associationAId` … `associationDId` | empty | Path ids captured by the workflow |
+| `part6OperatorId` | empty | Driver-initiated request; captured by the available-Operators list |
+| `driverAProfileId` … `driverDProfileId` | empty | Invitations; captured by `GET /operator/drivers` |
 | `fleetManagerMemberId` | empty | Permission update; captured by `GET /operator/members` |
-| `associationContractUrl` | `http://localhost:9000/deligo-ride-sharing/association-contracts/sample-contract.pdf` | Must be replaced with a real uploaded URL |
+| `associationContractUrl` | local sample contract URL | Must be replaced with a real uploaded URL |
 | `associationContractReference` | `CT-2026-001` | Contract reference |
-| `associationLicenceExpiresAt` | `2027-12-31T00:00:00.000Z` | Licence renewal |
+| `associationLicenceExpiresAt` | `2035-12-31T00:00:00.000Z` | Licence renewal |
 
 > The seeded IMT licence certificate and contract example URLs are placeholders. Upload a file
 > with `POST /upload` (`folder=association-contracts`) and put the returned URL in
@@ -109,8 +103,8 @@ and the `DRIVER_VIEW`-only Fleet Manager (the environment contains placeholder e
 3. The current local database also has the dedicated Part 6 Postman accounts below. If you reset the
    database, either re-create them (the runner does this automatically) or use the temporary
    accounts created by `npm run test:postman:association`.
-4. Import the standalone collection and `Part-6-Local.postman_environment.json`, select the
-   environment, and run **00 - Setup & Logins** first. Tokens are saved automatically.
+4. Import the unified collection and `DeliGo-TVDE-Local.postman_environment.json`, select the
+   environment, and run **Part 6 - 00 - Setup & Logins** first. Tokens are saved automatically.
 
 ### Local Part 6 Postman accounts
 
@@ -199,22 +193,20 @@ npm run postman:verify
 Expected output:
 
 ```text
-Postman collections verified: main 27 Part 6 requests / 27 unique endpoints; standalone 71 executable requests / 11 folders; licence renewal present; all variables defined.
+Postman collections verified: Part 6 section 71 executable requests / 11 folders; 28 endpoints; all variables defined.
 ```
 
 The verifier checks:
 
 - the collection and environment are valid JSON;
-- the Part 6 folder exists with Driver, Operator/Fleet Manager and Admin subfolders;
-- every expected method + path exists exactly once;
+- the `Part 6 - ...` folders exist;
+- every expected method + path exists;
 - every request has a description and a test script;
-- every `{{variable}}` exists in the environment;
-- the licence-renewal request is in the Operator onboarding folder and calls
-  `PATCH /operator/licence`;
-- the collection description mentions the Part 6 folder.
+- every `{{variable}}` exists in the unified environment;
+- the licence-renewal request calls `PATCH /operator/licence`.
 
 The same behaviours are covered automatically by `npm run test:association` (API-level) and
-`npm run test:postman:association` (the standalone collection through Newman). See
+`npm run test:postman:association` (the Part 6 folders of the unified collection through Newman). See
 [07 — Testing](./07-TESTING.md).
 
 ---

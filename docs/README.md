@@ -22,10 +22,10 @@ All Postman artefacts live in [`postman/`](../postman):
 
 | File | Use |
 |---|---|
-| `DeliGo Ride-Sharing API.postman_collection.json` (collection name **Registration & Approval**) | Registration, onboarding, KYC review and approval only. Run the Customer, Driver, Operator, Admin folders in that order. |
-| `DeliGo-TVDE-Local.postman_environment.json` | Shared local environment with seeded credentials, `baseUrl`, tokens and the fixed development OTP. |
-| `Part-6-Driver-Operator-Association.postman_collection.json` + `Part-6-Local.postman_environment.json` | Part 6 Driver–Operator association workflow. |
-| `Part-7-Vehicle-Management.postman_collection.json` + `Part-7-Local.postman_environment.json` | Part 7 vehicle management workflow. |
+| `DeliGo Ride-Sharing API.postman_collection.json` (collection name **DeliGo Ride-Sharing API**) | The single source of truth. The first five folders cover Registration & Approval; the `Part 6 - ...` and `Part 7 - ...` folders cover the association and vehicle workflows. |
+| `DeliGo-TVDE-Local.postman_environment.json` (environment name **DeliGo-TVDE-Local**) | Shared local environment with seeded credentials, `baseUrl`, all tokens, ids and fixed development OTP. |
 
-The Registration & Approval collection is deliberately scoped: it contains no Part 6, Part 7 or
-unrelated module requests.
+The Registration & Approval folders are ordered Admin, Customer, Driver, Operator, Reference. For a
+top-to-bottom run, execute Customer → Driver → Operator once first (so the Admin folder has data to
+review), then run the whole collection. The Part 6 Driver-initiated request also needs
+`ALLOW_DRIVER_INITIATED_ASSOCIATION=true` on the local server.

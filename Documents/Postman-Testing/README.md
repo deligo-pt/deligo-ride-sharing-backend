@@ -2,10 +2,10 @@
 
 Import the two files from the `postman/` folder:
 
-- `DeliGo Ride-Sharing API.postman_collection.json` (collection name: **Registration & Approval**)
+- `DeliGo Ride-Sharing API.postman_collection.json` (collection name: **DeliGo Ride-Sharing API**)
 - `DeliGo-TVDE-Local.postman_environment.json`
 
-Then select the **DeliGo TVDE Local** environment in Postman. Everything below is local
+Then select the **DeliGo-TVDE-Local** environment in Postman. Everything below is local
 development only; the credentials are the development seed, never production secrets.
 
 ---
@@ -53,20 +53,22 @@ All `@deligo.test` addresses use the fixed local code `123456` for code-based si
 
 ## 3. Which collection to open
 
-The files are deliberately separated:
+There is one collection and one environment:
 
-| Collection | Folders | Use |
-|---|---|---|
-| **Registration & Approval** (`DeliGo Ride-Sharing API.postman_collection.json`) | Admin review, Customer auth/profile, Driver registration, Operator onboarding, Shared reference | Registration, onboarding, KYC review and approval |
-| **Part 6** (`Part-6-Driver-Operator-Association.postman_collection.json`) | 00–10 workflow folders | Driver–Operator association |
-| **Part 7** (`Part-7-Vehicle-Management.postman_collection.json`) | 00–04 workflow folders | Vehicle management |
+- `DeliGo Ride-Sharing API.postman_collection.json` — collection name **DeliGo Ride-Sharing API**
+- `DeliGo-TVDE-Local.postman_environment.json` — environment name **DeliGo-TVDE-Local**
 
-The Registration & Approval collection has no Part 6 or Part 7 requests. Use the matching
-standalone collection for those features.
+The collection has 21 top-level folders:
+
+| Folders | Use |
+|---|---|
+| First five Registration & Approval folders | Admin review, Customer auth/profile, Driver registration, Operator onboarding, Shared reference |
+| `Part 6 - 00` … `Part 6 - 10` | Driver–Operator association lifecycle |
+| `Part 7 - 00` … `Part 7 - 04` | Vehicle management lifecycle |
 
 ### Registration & Approval: run order
 
-Run the five folders in this order:
+Run the five Registration & Approval folders in this order:
 
 1. **Customer Authentication, Profile & Contact Verification**
 2. **Driver App: Registration, from Sign-up to Approval**
@@ -78,18 +80,23 @@ Each folder has its own login/sign-up request and its own role token. No manual 
 needed. The driver and operator sign-up requests generate a fresh e-mail, NIF and IMT licence on
 every execution.
 
+For a single top-to-bottom run of the whole collection, run Customer → Driver → Operator once as a
+preparation pass, then run the whole collection with the exported environment. The Admin folder can
+then review the submitted Driver and Operator created by the preparation pass.
+
 ---
 
 ## 4. Part 6 — Driver–Operator Association
 
-Open the standalone **Part 6** collection and `Part-6-Local.postman_environment.json`.
+Open the unified collection and run the **Part 6 - 00 - Setup & Logins** folder first. The Part 6
+folders use the seeded `driver.a` … `driver.d` accounts from `npm run seed:dev`.
 
 ### Operator invites, Driver accepts, Operator confirms
 
-1. Run **00 - Setup & Logins** → **Login - OPERATOR owner** (or FLEET_MANAGER full).
-2. Operator / Fleet Manager → **Invite a Driver**. The response saves `associationId`.
-3. Run **Login - DRIVER A**.
-4. Driver → **Accept an invitation** (uses `associationId`).
+1. **Part 6 - 00 - Setup & Logins** → **Login - OPERATOR owner** (or FLEET_MANAGER full).
+2. Operator / Fleet Manager → **Invite Driver A**. The response saves `associationAId`.
+3. Run **Login - Driver A**.
+4. Driver → **Accept an invitation** (uses `associationAId`).
 5. Run **Login - OPERATOR owner** again.
 6. Operator / Fleet Manager → **Confirm association**. The association becomes `ACTIVE`; the
    Operator licence check runs here.
@@ -112,8 +119,8 @@ Open the standalone **Part 6** collection and `Part-6-Local.postman_environment.
 
 ### Driver eligibility
 
-- Driver → **List approved Operators** / **Request an association (flag on)** (driver-initiated
-  requests need `ALLOW_DRIVER_INITIATED_ASSOCIATION=true`).
+- Driver → **List approved Operators** / **Request an association** (driver-initiated requests need
+  `ALLOW_DRIVER_INITIATED_ASSOCIATION=true` on the server).
 - After activation, `GET /drivers/me/eligibility` should report the association/operator reasons.
   A missing operator licence, an expired licence or a suspended operator blocks eligibility.
 
@@ -125,17 +132,18 @@ Open the standalone **Part 6** collection and `Part-6-Local.postman_environment.
 
 ## 5. Part 7 — Vehicle Management
 
-Open the standalone **Part 7** collection and `Part-7-Local.postman_environment.json`.
-Run the subfolders in order.
+Open the unified collection and run the **Part 7 - 00 - Setup & Logins** folder first, then the
+remaining Part 7 folders in order.
 
-1. **00 - Setup & Logins** — Operator, full/limited Fleet Managers, Admin and Driver tokens.
-2. **01 - Vehicles and Documents** — create the vehicle (`vehicleId`), upload documents
-   (`registrationDocId`, `insuranceDocId`, `inspectionDocId`) and submit it for review.
-3. **02 - Review and Approval** — reject without a reason (422), reject with a reason, replace
-   insurance, verify all documents, approve the vehicle.
-4. **03 - Lifecycle** — suspend, reinstate, deactivate, reactivate, reject, resubmit and approve.
-5. **04 - Driver Read-only and History** — the Driver can only read their own vehicle, and the
-   final Admin detail shows the full history.
+1. **Part 7 - 00 - Setup & Logins** — Operator, full/limited Fleet Managers, Admin and Driver tokens.
+2. **Part 7 - 01 - Vehicles and Documents** — create the vehicle (`vehicleId`), upload documents
+   (`registrationDocId`, `insuranceDocId`, `inspectionDocId`) and submit it for review. The create
+   request rotates `vehiclePlate` and `vehicleVin` automatically.
+3. **Part 7 - 02 - Review and Approval** — reject without a reason (422), reject with a reason,
+   replace insurance, verify all documents, approve the vehicle.
+4. **Part 7 - 03 - Lifecycle** — suspend, reinstate, deactivate, reactivate, reject, resubmit and approve.
+5. **Part 7 - 04 - Driver Read-only and History** — the Driver can only read their own vehicle, and
+   the final Admin detail shows the full history.
 
 > `npm run test:postman:vehicle` runs the same workflow automatically with a unique plate and
 > cleans up after itself.
@@ -193,7 +201,8 @@ Registration & Approval environment:
 | `driverAvatarUrl`, `operatorDocumentUrl` | empty | Saved by the upload requests |
 | `baseUrl`/`serverUrl` port | `5000` | Change if your backend uses another port |
 
-Part 6 and Part 7 have their own environments with their own vehicle/contract defaults.
+Part 6 and Part 7 use the same environment. Their vehicle/contract defaults are included in
+`DeliGo-TVDE-Local.postman_environment.json`.
 
 Tokens and ids are filled automatically by request test scripts. If a request says a variable is
 missing, run its setup request first.
@@ -205,10 +214,10 @@ missing, run its setup request first.
 | Symptom | Cause / fix |
 |---|---|
 | `ECONNREFUSED` on health check | Backend not running, or `baseUrl`/`serverUrl` port differs from `PORT` |
-| `401` on a Part 6 request | Run **00 - Setup & Logins** for the right role first |
+| `401` on a Part 6 request | Run **Part 6 - 00 - Setup & Logins** for the right role first |
 | `403` on a Part 7 request | Use the matching login; read-only Fleet Manager tokens are intended to fail write requests |
 | `409` "identity locked" on Save registration | You are using an approved Driver. The fresh sign-up Driver created by the collection is the intended account |
-| `409` duplicate licence plate | Change `vehiclePlate` (and `vehicleVin`) in the Part 7 environment before a second run |
+| `409` duplicate licence plate | The create-vehicle request rotates `vehiclePlate`/`vehicleVin`; if you changed them manually, make them unique |
 | `429` on login or OTP | Auth limiter / OTP cooldown. Wait; do not loop requests |
 | Private upload returns `503` | `RUSTFS_PRIVATE_BUCKET` is not set; configure it and restart the server |
 | Admin folder says no submitted registration | Run the Driver folder first |

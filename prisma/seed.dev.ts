@@ -273,6 +273,55 @@ const FREE_DRIVER: SeedAccount = {
   isPhoneVerified: true,
 };
 
+/// Four unassociated Drivers used by the unified Part 6 Postman workflow. They are deliberately
+/// separate from driver.ready (which already has an association and vehicle) and driver.free.
+const PART6_DRIVERS: SeedAccount[] = [
+  {
+    email: 'driver.a@deligo.test',
+    password: 'Driver@123',
+    phone: '+15550009101',
+    referralCode: 'DEV-DRVA',
+    firstName: 'Driver',
+    lastName: 'A',
+    role: UserRole.DRIVER,
+    status: UserStatus.ACTIVE,
+    isPhoneVerified: true,
+  },
+  {
+    email: 'driver.b@deligo.test',
+    password: 'Driver@123',
+    phone: '+15550009102',
+    referralCode: 'DEV-DRVB',
+    firstName: 'Driver',
+    lastName: 'B',
+    role: UserRole.DRIVER,
+    status: UserStatus.ACTIVE,
+    isPhoneVerified: true,
+  },
+  {
+    email: 'driver.c@deligo.test',
+    password: 'Driver@123',
+    phone: '+15550009103',
+    referralCode: 'DEV-DRVC',
+    firstName: 'Driver',
+    lastName: 'C',
+    role: UserRole.DRIVER,
+    status: UserStatus.ACTIVE,
+    isPhoneVerified: true,
+  },
+  {
+    email: 'driver.d@deligo.test',
+    password: 'Driver@123',
+    phone: '+15550009104',
+    referralCode: 'DEV-DRVD',
+    firstName: 'Driver',
+    lastName: 'D',
+    role: UserRole.DRIVER,
+    status: UserStatus.ACTIVE,
+    isPhoneVerified: true,
+  },
+];
+
 const TEST_CUSTOMER: SeedAccount = {
   email: 'customer@deligo.test',
   password: 'Customer@123',
@@ -840,6 +889,22 @@ const seedAccounts = async (): Promise<void> => {
     await ensureWallet(tx, user.id, 0);
   });
 
+  for (const account of PART6_DRIVERS) {
+    await seedAccount(account, async (tx, user) => {
+      await tx.driverProfile.upsert({
+        where: { userId: user.id },
+        update: {},
+        create: {
+          userId: user.id,
+          kycStatus: KycStatus.PENDING_DOCS,
+          isAvailable: false,
+        },
+      });
+      // No association and no vehicle: the Part 6 collection starts each Driver from scratch.
+      await ensureWallet(tx, user.id, 0);
+    });
+  }
+
   await seedAccount(TEST_CUSTOMER, async (tx, user) => {
     await tx.customerProfile.upsert({
       where: { userId: user.id },
@@ -869,6 +934,7 @@ const printSummary = (): void => {
     PENDING_OPERATOR,
     FLEET_MANAGER,
     FLEET_MANAGER_LIMITED,
+    ...PART6_DRIVERS,
     TEST_CUSTOMER,
   ]) {
     console.log(`  ${account.email.padEnd(28)} ${account.password.padEnd(16)} ${account.role}`);

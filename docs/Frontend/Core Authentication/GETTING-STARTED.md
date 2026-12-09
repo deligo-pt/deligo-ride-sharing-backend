@@ -164,7 +164,7 @@ The seed also creates the pricing rules, two zones and the promo code `WELCOME20
 
 ## Postman Collection
 
-The `postman/` folder contains the Postman collections and environments. The scoped Registration & Approval collection (`DeliGo Ride-Sharing API.postman_collection.json`, named **Registration & Approval`) and its environment (`DeliGo-TVDE-Local.postman_environment.json`) cover registration, onboarding, KYC review and approval. Part 6 and Part 7 keep their own collections in the same folder. Every API page in this documentation names the matching Postman request in its `Postman` row. Postman is optional and for manual testing only.
+The `postman/` folder contains the Postman collections and environments. The unified collection (`DeliGo Ride-Sharing API.postman_collection.json`, named **DeliGo Ride-Sharing API**) and environment (`DeliGo-TVDE-Local.postman_environment.json`, named **DeliGo-TVDE-Local**) contain the five Registration & Approval folders plus the `Part 6 - ...` and `Part 7 - ...` workflows. Every API page in this documentation names the matching Postman request in its `Postman` row. Postman is optional and for manual testing only.
 
 **Port mismatch.** The backend listens on port `3000` by default, but the Postman files ship with `5000`. Either set `PORT=5000` in the backend `.env`, or change the environment values to `http://localhost:3000/api/v1` (`baseUrl`) and `http://localhost:3000` (`serverUrl`). A `connection refused` on the health check almost always means a port mismatch.
 

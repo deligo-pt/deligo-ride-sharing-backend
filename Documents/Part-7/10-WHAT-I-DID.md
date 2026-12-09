@@ -152,6 +152,6 @@ The seeded ready Driver remains eligible throughout.
 - Eligibility: `src/modules/driver/eligibility.service.ts`
 - Expiry worker: `src/queues/vehicle-expiry.*`
 - Tests: `scripts/test-vehicle-management.ts`, `scripts/test-vehicle-eligibility.ts`
-- Postman: `postman/Part-7-Vehicle-Management.postman_collection.json`,
-  `postman/Part-7-Local.postman_environment.json`
+- Postman: `Part 7 - ...` folders in `postman/DeliGo Ride-Sharing API.postman_collection.json`
+  and `postman/DeliGo-TVDE-Local.postman_environment.json`
 - Runner: `scripts/run-part7-postman.ts`

@@ -96,16 +96,16 @@ disposable development database.
 
 ## 6. Postman end-to-end (Newman)
 
-The standalone collection is executed with Newman:
+The Part 6 folders of the unified collection are executed with Newman:
 
 ```powershell
 $env:ALLOW_HOSTED_DB_TEST='true'; npm run test:postman:association
 ```
 
 The runner creates four temporary Drivers and a limited Fleet Manager, starts the API with the
-test-only Redis stand-in, runs
-`postman/Part-6-Driver-Operator-Association.postman_collection.json`, then removes the
-test data and restores the Operator licence dates.
+test-only Redis stand-in, runs the `Part 6 - ...` folders of
+`postman/DeliGo Ride-Sharing API.postman_collection.json`, then removes the test data and restores
+the Operator licence dates.
 
 Latest result:
 
@@ -115,5 +115,5 @@ assertions 236   failed 0
 Part 6 Postman collection passed.
 ```
 
-The standalone collection is also checked structurally by `npm run postman:verify`.
+The Part 6 folders are also checked structurally by `npm run postman:verify`.
 Details: [09 — Postman Collection](./09-POSTMAN.md).

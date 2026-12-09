@@ -2,13 +2,14 @@
 
 **Status:** Phase 5
 
-The Part 7 package contains a standalone executable collection and environment:
+Part 7 lives inside the unified Postman collection:
 
-- `Part-7-Vehicle-Management.postman_collection.json`
-- `Part-7-Local.postman_environment.json`
+- `postman/DeliGo Ride-Sharing API.postman_collection.json` — collection name **DeliGo Ride-Sharing API**
+- `postman/DeliGo-TVDE-Local.postman_environment.json` — environment name **DeliGo-TVDE-Local**
 
-The collection has **40 requests in 5 folders** and is designed to be executed in one run with
-Newman.
+The Part 7 workflow is in the top-level folders **`Part 7 - 00 - Setup & Logins`** through
+**`Part 7 - 04 - Driver Read-only and History`**. The collection has **40 Part 7 requests in 5
+folders** and is designed to be executed in one run with Newman.
 
 ---
 
@@ -16,11 +17,11 @@ Newman.
 
 | Folder | Requests | Purpose |
 |---|---|---|
-| `00 - Setup & Logins` | 5 | Operator, full/limited Fleet Managers, Admin and Driver tokens |
-| `01 - Vehicles and Documents` | 12 | create DRAFT, list/get/update, upload documents, submit |
-| `02 - Review and Approval` | 11 | document review, mandatory reasons, replacement, verification, approval |
-| `03 - Lifecycle` | 9 | suspension, reinstatement, deactivation, reactivation, rejection, resubmission |
-| `04 - Driver Read-only and History` | 3 | read-only Driver check and final history |
+| `Part 7 - 00 - Setup & Logins` | 5 | Operator, full/limited Fleet Managers, Admin and Driver tokens |
+| `Part 7 - 01 - Vehicles and Documents` | 12 | create DRAFT, list/get/update, upload documents, submit |
+| `Part 7 - 02 - Review and Approval` | 11 | document review, mandatory reasons, replacement, verification, approval |
+| `Part 7 - 03 - Lifecycle` | 9 | suspension, reinstatement, deactivation, reactivation, rejection, resubmission |
+| `Part 7 - 04 - Driver Read-only and History` | 3 | read-only Driver check and final history |
 
 Every request has:
 
@@ -112,9 +113,9 @@ The default `baseUrl` is `http://localhost:5000/api/v1`. Change it if the server
 1. Run `npm run seed:dev`.
 2. Apply migrations.
 3. Import the collection and environment into Postman.
-4. Set `vehiclePlate` and `vehicleVin` to unused values.
-5. Run `00 - Setup & Logins` first.
-6. Execute folders in order.
+4. The create-vehicle request rotates `vehiclePlate` and `vehicleVin` automatically.
+5. Run **Part 7 - 00 - Setup & Logins** first.
+6. Execute the remaining Part 7 folders in order.
 
 The collection creates data but has no delete endpoint. Use a development database, or let the
 runner clean up its uniquely prefixed vehicle.
@@ -123,7 +124,6 @@ runner clean up its uniquely prefixed vehicle.
 
 ## 6. Collection placement
 
-The Part 7 package provides a standalone executable collection in `postman/`. The Registration &
-Approval collection in the same folder is intentionally scoped to registration and approval and
-does not include Part 7 requests. `npm run postman:verify` verifies the standalone Part 6
-collection; `npm run postman:verify:part7` verifies this standalone Part 7 package.
+Part 7 is part of the unified `postman/DeliGo Ride-Sharing API.postman_collection.json`; there is
+no separate Part 7 collection or environment. `npm run postman:verify` checks the Part 6 section
+and `npm run postman:verify:part7` checks the Part 7 section of the same collection.

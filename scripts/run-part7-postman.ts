@@ -1,11 +1,11 @@
 /**
- * Executes the standalone Part 7 Postman collection end-to-end with Newman.
+ * Executes the Part 7 folders of the unified Postman collection end-to-end with Newman.
  *
  * It:
  *  - verifies the seed Operator/Admin/Fleet Manager/Driver accounts exist;
  *  - creates one temporary VEHICLE_VIEW-only Fleet Manager;
  *  - starts the API in-process with the test-only Redis stand-in;
- *  - runs `postman/Part-7-Vehicle-Management.postman_collection.json`;
+ *  - runs the `Part 7 - ...` folders of `postman/DeliGo Ride-Sharing API.postman_collection.json`;
  *  - removes the temporary vehicle, documents, Fleet Manager and related data.
  *
  * Run: `ALLOW_HOSTED_DB_TEST=true npm run test:postman:vehicle`
@@ -60,8 +60,8 @@ const prisma = (require('../src/config/db') as typeof import('../src/config/db')
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const ROOT = path.resolve(__dirname, '..');
-const COLLECTION = path.join('postman', 'Part-7-Vehicle-Management.postman_collection.json');
-const ENVIRONMENT = path.join('postman', 'Part-7-Local.postman_environment.json');
+const COLLECTION = path.join('postman', 'DeliGo Ride-Sharing API.postman_collection.json');
+const ENVIRONMENT = path.join('postman', 'DeliGo-TVDE-Local.postman_environment.json');
 const TEMP_ENVIRONMENT = path.join('.tmp-part7-postman-env.json');
 const PASSWORD = 'Test@12345';
 const RUN = crypto.randomBytes(4).toString('hex');
@@ -85,26 +85,34 @@ const runNewman = (): Promise<number> =>
   new Promise((resolve) => {
     const reports = path.join('Documents', 'Postman-Testing');
     fs.mkdirSync(reports, { recursive: true });
+    const collection = JSON.parse(fs.readFileSync(COLLECTION, 'utf8')) as {
+      item: { name: string }[];
+    };
+    const folders = collection.item
+      .filter((folder) => folder.name.startsWith('Part 7 - '))
+      .map((folder) => folder.name);
+    const args = [
+      '--yes',
+      'newman',
+      'run',
+      COLLECTION,
+      '-e',
+      TEMP_ENVIRONMENT,
+      ...folders.flatMap((folder) => ['--folder', folder]),
+      '--reporters',
+      'cli,json,html',
+      '--reporter-json-export',
+      path.join(reports, 'part7-newman.json'),
+      '--reporter-html-export',
+      path.join(reports, 'part7-newman.html'),
+      '--color',
+      'off',
+      '--timeout-request',
+      '30000',
+    ];
     const child = spawn(
       'npx',
-      [
-        '--yes',
-        'newman',
-        'run',
-        COLLECTION,
-        '-e',
-        TEMP_ENVIRONMENT,
-        '--reporters',
-        'cli,json,html',
-        '--reporter-json-export',
-        path.join(reports, 'part7-newman.json'),
-        '--reporter-html-export',
-        path.join(reports, 'part7-newman.html'),
-        '--color',
-        'off',
-        '--timeout-request',
-        '30000',
-      ],
+      args.map((arg) => `"${arg}"`),
       { cwd: ROOT, shell: true, stdio: 'inherit' },
     );
     child.on('close', (code) => resolve(code ?? 1));
@@ -210,6 +218,7 @@ async function main(): Promise<number> {
     setEnv(values, 'driverPassword', 'Driver@123');
     setEnv(values, 'vehiclePlate', VEHICLE_PLATE);
     setEnv(values, 'vehicleVin', VEHICLE_VIN);
+    setEnv(values, 'rotateVehicleIdentity', 'false');
 
     const activeServer = http.createServer(createApp());
     server = activeServer;

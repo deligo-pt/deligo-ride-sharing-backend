@@ -3,7 +3,7 @@
 **Status:** Phase 5
 
 Part 7 is covered by two integration suites, the existing Driver eligibility and Part 6 suites, and
-a standalone Postman/Newman collection.
+the `Part 7 - ...` folders of the unified Postman collection.
 
 ---
 

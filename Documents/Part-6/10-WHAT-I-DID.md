@@ -91,11 +91,10 @@ I used three layers:
 1. **The integration suite** — `npm run test:association` runs 47 checks against the real API and
    database. It covers permissions, invitations, consent, contract rules, suspension, both
    termination directions, licence activation and eligibility.
-2. **The standalone Postman collection** — I created
-   `postman/Part-6-Driver-Operator-Association.postman_collection.json` with 71 requests
-   and ran it with Newman via `npm run test:postman:association`. It finished with 71 requests,
-   236 assertions and 0 failures. The runner creates temporary Drivers/Fleet Manager and cleans
-   them up afterwards.
+2. **The unified Postman collection** — I added the 71 Part 6 requests as the `Part 6 - ...` folders
+   of `postman/DeliGo Ride-Sharing API.postman_collection.json` and ran them with Newman via
+   `npm run test:postman:association`. It finished with 71 requests, 236 assertions and 0 failures.
+   The runner creates temporary Drivers/Fleet Manager and cleans them up afterwards.
 3. **Static checks** — `npm run type-check`, `npm run build`, `npm run lint`, `prisma validate` and
    `prisma migrate status` all pass. Lint has 0 errors (only the project’s existing warnings).
 
