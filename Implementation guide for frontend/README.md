@@ -131,6 +131,45 @@ sign in -> invite other administrators
 | [Driver app: registration from sign-up to approval](02-registration-and-approval/driver-app-registration-from-signup-to-approval.md) | Self-registration, private documents, submission, rejection and approval |
 | [TVDE Operator panel: sign-up and onboarding](02-registration-and-approval/tvde-operator-panel-signup-and-onboarding.md) | Operator onboarding, documents, signing, submission and review |
 
+### 03 — User profile and account management
+
+| Guide | Use |
+|---|---|
+| [Folder index](03-user-profile-and-account-management/README.md) | Profile and account endpoints for every role |
+| [Customer app: profile and account](03-user-profile-and-account-management/customer-app-profile-and-account.md) | Customer profile, avatar, contact links |
+| [Driver app: profile and account](03-user-profile-and-account-management/driver-app-profile-and-account.md) | Driver profile, availability, dashboard |
+| [Operator panel: profile and account](03-user-profile-and-account-management/operator-panel-profile-and-account.md) | Company read model, locked profile, account status |
+| [Admin panel: user management and account status](03-user-profile-and-account-management/admin-panel-user-management-and-account-status.md) | User directory, status changes, block/unblock |
+| [Shared account statuses and blocking](03-user-profile-and-account-management/shared-account-statuses-and-blocking.md) | The account lifecycle and session effects |
+| [Errors and validation](03-user-profile-and-account-management/errors-and-validation.md) | Profile/status errors and field mapping |
+
+### 04 — Driver documents and qualifications
+
+| Guide | Use |
+|---|---|
+| [Folder index](04-driver-documents-and-qualifications/README.md) | Document endpoints and status model |
+| [Driver app: upload and resubmission](04-driver-documents-and-qualifications/driver-app-upload-and-resubmission.md) | Upload/submit, versions, expiry, resubmission |
+| [Driver app: history and downloads](04-driver-documents-and-qualifications/driver-app-document-history-and-downloads.md) | Current/latest versions, history, private links |
+| [Admin panel: verification and reconciliation](04-driver-documents-and-qualifications/admin-panel-verification-and-reconciliation.md) | Pending queue, review, reject, reconcile |
+| [Shared: document types, versions and expiry](04-driver-documents-and-qualifications/shared-document-types-versions-and-expiry.md) | Types, roles, statuses, expiry rules |
+| [Shared: private file downloads](04-driver-documents-and-qualifications/shared-private-file-downloads.md) | Signed URLs and legacy files |
+| [Legacy KYC documents and reconciliation](04-driver-documents-and-qualifications/legacy-kyc-documents-and-reconciliation.md) | Old URL-based KYC flow |
+| [Errors and edge cases](04-driver-documents-and-qualifications/errors-and-edge-cases.md) | Document error handling |
+
+### 05 — Operator, fleet and associations
+
+| Guide | Use |
+|---|---|
+| [Folder index](05-operator-fleet-and-associations/README.md) | Association endpoints and object |
+| [Operator panel: profile and company documents](05-operator-fleet-and-associations/tvde-operator-panel-profile-and-company-documents.md) | Company profile and documents |
+| [Operator panel: IMT licence and Fleet Managers](05-operator-fleet-and-associations/tvde-operator-panel-licence-and-fleet-managers.md) | Licence dates, members, RBAC |
+| [Operator panel: associations and contracts](05-operator-fleet-and-associations/tvde-operator-panel-associations-and-contracts.md) | Invite, confirm, contract, suspend, terminate |
+| [Fleet Manager panel: RBAC and associations](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md) | Permission-scoped panel |
+| [Driver app: associations and contracts](05-operator-fleet-and-associations/driver-app-associations-and-contracts.md) | Accept/reject, contract, termination |
+| [Admin panel: association oversight](05-operator-fleet-and-associations/admin-panel-association-oversight.md) | Global list, force-suspend, force-terminate |
+| [Shared: association lifecycle and contracts](05-operator-fleet-and-associations/shared-association-lifecycle-and-contracts.md) | Status transitions and contract rules |
+| [Errors and transitions](05-operator-fleet-and-associations/errors-and-transitions.md) | Domain errors and action visibility |
+
 ## 5. Status models at a glance
 
 ### Driver registration

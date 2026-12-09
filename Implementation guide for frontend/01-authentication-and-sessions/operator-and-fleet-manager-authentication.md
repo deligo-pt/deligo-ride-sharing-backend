@@ -155,7 +155,7 @@ Otherwise sign-in is `403 FORBIDDEN`:
 
 A Fleet Manager's access is decided by the Operator's granted permissions on every request. A role
 alone is not enough. Permission names are listed in the
-[association guide](../02-registration-and-approval/tvde-operator-panel-signup-and-onboarding.md#9-fleet-managers).
+[association guide](../02-registration-and-approval/tvde-operator-panel-signup-and-onboarding.md#12-fleet-managers).
 
 ## 4. Forgot and reset password
 
