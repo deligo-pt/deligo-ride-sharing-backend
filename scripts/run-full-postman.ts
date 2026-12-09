@@ -1,0 +1,223 @@
+/**
+ * Runs the entire unified Postman collection with Newman against an in-process API.
+ *
+ * - Uses the local development database and the seeded accounts.
+ * - Uses the test-only Redis stand-in so login rate limits do not poison a full run.
+ * - Creates a unique temporary environment (unique run id, contact phone and generated e-mails).
+ * - Writes reports to a temporary folder and removes it afterwards.
+ *
+ * Run: `npm run test:postman:full`
+ */
+import 'dotenv/config';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+const refuse = (reason: string): never => {
+  console.error(`Refusing to run the full Postman workflow: ${reason}`);
+  process.exit(1);
+};
+
+if (process.env.NODE_ENV === 'production') refuse('NODE_ENV must not be "production".');
+if (!process.env.DATABASE_URL) refuse('DATABASE_URL is not set.');
+
+const databaseHosts = (): string[] => {
+  try {
+    const url = new URL(process.env.DATABASE_URL as string);
+    const overrides = url.searchParams.getAll('host');
+    return (overrides.length > 0 ? overrides : [url.hostname]).map((host) => host.toLowerCase());
+  } catch {
+    return refuse('DATABASE_URL is not a valid connection URL.');
+  }
+};
+
+const remoteHosts = databaseHosts().filter((host) => !LOCAL_HOSTS.has(host));
+if (remoteHosts.length > 0 && process.env.ALLOW_HOSTED_DB_TEST !== 'true') {
+  refuse(
+    `DATABASE_URL points to a non-local host (${remoteHosts.join(', ')}). ` +
+      'Run with ALLOW_HOSTED_DB_TEST=true for a disposable development database.',
+  );
+}
+
+// Development keeps the local OTP/e-mail fallback; Redis is still the in-memory stand-in below.
+process.env.NODE_ENV = 'development';
+process.env.SMTP_USER = '';
+process.env.SMTP_PASS = '';
+process.env.BULKGATE_APPLICATION_ID = '';
+process.env.BULKGATE_APPLICATION_TOKEN = '';
+
+/* eslint-disable @typescript-eslint/no-require-imports -- app must load after the test env */
+const { createApp } = require('../src/app') as typeof import('../src/app');
+const prisma = (require('../src/config/db') as typeof import('../src/config/db')).default;
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+const ROOT = path.resolve(__dirname, '..');
+const COLLECTION = path.join('postman', 'DeliGo Ride-Sharing API.postman_collection.json');
+const ENVIRONMENT = path.join('postman', 'DeliGo-TVDE-Local.postman_environment.json');
+const TEMP_DIR = path.join(ROOT, '.tmp-full-postman');
+const TEMP_ENVIRONMENT = path.join(TEMP_DIR, 'environment.json');
+const REPORT_JSON = path.join(TEMP_DIR, 'full-newman.json');
+const RUN = crypto.randomBytes(4).toString('hex');
+
+interface EnvValue {
+  key: string;
+  value: string;
+  type?: string;
+  enabled?: boolean;
+}
+
+const template = JSON.parse(fs.readFileSync(ENVIRONMENT, 'utf8')) as { values: EnvValue[] };
+const values = template.values.map((entry) => ({ ...entry }));
+const setEnv = (key: string, value: string): void => {
+  const existing = values.find((item) => item.key === key);
+  if (existing) existing.value = value;
+  else values.push({ key, value, type: 'default', enabled: true });
+};
+
+setEnv('runId', RUN);
+setEnv('contactPhone', `+35191000000${crypto.randomInt(4, 10)}`);
+setEnv('newCustomerEmail', '');
+setEnv('newDriverEmail', '');
+setEnv('newOperatorEmail', '');
+setEnv('inviteEmail', '');
+setEnv('googleIdToken', '');
+setEnv('adminInviteToken', '');
+setEnv('accessToken', '');
+setEnv('refreshToken', '');
+for (const key of [
+  'adminToken',
+  'superAdminToken',
+  'customerToken',
+  'driverToken',
+  'driverFreeToken',
+  'operatorToken',
+  'fleetManagerToken',
+  'ownerToken',
+  'fmToken',
+  'fmLimitedToken',
+  'driverAToken',
+  'driverBToken',
+  'driverCToken',
+  'driverDToken',
+  'adminRefreshToken',
+  'customerRefreshToken',
+  'driverRefreshToken',
+  'operatorRefreshToken',
+]) {
+  setEnv(key, '');
+}
+setEnv('fullE2E', 'true');
+setEnv(
+  'fullE2eIp',
+  `10.${crypto.randomInt(10, 250)}.${crypto.randomInt(10, 250)}.${crypto.randomInt(10, 250)}`,
+);
+setEnv('fullE2eSeq', '0');
+
+const runNewman = (): Promise<number> =>
+  new Promise((resolve) => {
+    fs.mkdirSync(TEMP_DIR, { recursive: true });
+    const args = [
+      '--yes',
+      'newman',
+      'run',
+      COLLECTION,
+      '-e',
+      TEMP_ENVIRONMENT,
+      '--reporters',
+      'cli,json',
+      '--reporter-json-export',
+      REPORT_JSON,
+      '--color',
+      'off',
+      '--timeout-request',
+      '30000',
+    ];
+    const child = spawn('npx', args.map((arg) => `"${arg}"`), {
+      cwd: ROOT,
+      shell: true,
+      stdio: 'inherit',
+    });
+    child.on('close', (code) => resolve(code ?? 1));
+  });
+
+async function main(): Promise<number> {
+  const server = http.createServer(createApp());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/api/v1`;
+  const serverUrl = `http://127.0.0.1:${port}`;
+  setEnv('baseUrl', baseUrl);
+  setEnv('serverUrl', serverUrl);
+
+  fs.mkdirSync(TEMP_DIR, { recursive: true });
+  fs.writeFileSync(
+    TEMP_ENVIRONMENT,
+    JSON.stringify(
+      { name: 'DeliGo Full E2E (generated)', values, _postman_variable_scope: 'environment' },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  try {
+    console.log(`\nFull Postman workflow (run ${RUN})`);
+    console.log(`API: ${baseUrl}`);
+    const code = await runNewman();
+
+    if (fs.existsSync(REPORT_JSON)) {
+      const report = JSON.parse(fs.readFileSync(REPORT_JSON, 'utf8')) as {
+        run: {
+          stats: Record<string, { total?: number; failed?: number }>;
+          executions: Array<{
+            item: { name: string };
+            assertions: Array<{ assertion: string; error?: { message?: string } }>;
+          }>;
+        };
+      };
+      const stats = report.run.stats;
+      console.log(
+        `\nRequests ${stats.requests?.total ?? 0}, ` +
+          `assertions ${stats.assertions?.total ?? 0}, ` +
+          `failed assertions ${stats.assertions?.failed ?? 0}, ` +
+          `failed scripts ${stats.testScripts?.failed ?? 0}`,
+      );
+      const failures = report.run.executions.flatMap((execution) =>
+        (execution.assertions ?? [])
+          .filter((assertion) => assertion.error)
+          .map((assertion) => ({
+            item: execution.item.name,
+            assertion: assertion.assertion,
+            error: assertion.error?.message ?? '',
+          })),
+      );
+      for (const failure of failures.slice(0, 30)) {
+        console.log(` - ${failure.item}: ${failure.assertion} (${failure.error.split('\n')[0]})`);
+      }
+    }
+
+    if (process.env.KEEP_POSTMAN_REPORT === 'true') {
+      console.log(`Report kept at ${REPORT_JSON}`);
+    }
+    return code;
+  } finally {
+    if (process.env.KEEP_POSTMAN_REPORT !== 'true') {
+      fs.rmSync(TEMP_DIR, { recursive: true, force: true });
+    }
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await prisma.$disconnect();
+  }
+}
+
+void main()
+  .then((code) => {
+    process.exit(code);
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });

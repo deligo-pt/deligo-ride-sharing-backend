@@ -314,3 +314,41 @@ Customer â†’ Driver â†’ Operator once and exporting the environment.
 - Local merge commit contains the dev integration; follow-up commits contain the report, Postman
   reports, seed additions and documentation corrections.
 - Existing Part 6 and Part 7 commits are preserved; the merge is a union, not a rebase.
+
+---
+
+## 11. Part 8 addendum — Driver–Vehicle Assignment
+
+**Branch:** `Part-8-by-Mesbah`  
+**Status:** Phase 1 + Phase 2 + Phase 3 complete, committed and pushed to the Part 8 branch only.
+
+### Added
+
+- `DriverVehicleAssignment` lifecycle expansion: `ACTIVE`, `SUSPENDED`, `TERMINATED`, `REPLACED`
+  (legacy `PENDING` preserved), Operator relation, suspension/termination metadata, notes and
+  `previousAssignmentId` change chains.
+- Live-status partial unique indexes: one ACTIVE/SUSPENDED assignment per Driver and per Vehicle.
+- `DriverVehicleAssignmentHistory` append-only audit model.
+- Six Fleet Manager permissions: `ASSIGNMENT_VIEW`, `ASSIGNMENT_CREATE`, `ASSIGNMENT_UPDATE`,
+  `ASSIGNMENT_SUSPEND`, `ASSIGNMENT_REACTIVATE`, `ASSIGNMENT_TERMINATE`.
+- Operator/Fleet Manager assignment routes, candidate selection, dynamic operational validity and
+  Admin read-only oversight.
+- Part 8 documentation: `Documents/Part-8/`.
+- Part 8 Postman folders inside the Operator, Fleet Manager and Admin panels, plus
+  `test:postman:part8` and `test:postman:full` runners.
+
+### Results
+
+| Check | Result |
+|---|---|
+| `npm run test:driver-assignment` | 11 / 11 |
+| `npm run test:postman:part8` | 42 requests / 114 assertions / 0 failed |
+| `npm run test:postman:full` | 178 requests / 484 assertions / 0 failed / exit 0 |
+| `npm run test:association` | 47 / 47 |
+| `npm run test:vehicle-management` | 17 / 17 |
+| Prisma validate/status/diff | valid / up to date / empty |
+| Type-check, scripts type-check, test-safety | clean |
+
+The panel-oriented collection interleaves some stateful Part 6 Operator/Driver actions that require
+multiple passes. The single full run guards those specific requests; the complete Part 6 lifecycle
+is covered 47/47 by `test:association`.

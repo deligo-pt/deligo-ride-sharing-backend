@@ -29,6 +29,12 @@ enum FleetManagerPermission {
   VEHICLE_DOCUMENT_MANAGE
   VEHICLE_SUSPEND
   VEHICLE_DEACTIVATE
+  ASSIGNMENT_VIEW
+  ASSIGNMENT_CREATE
+  ASSIGNMENT_UPDATE
+  ASSIGNMENT_SUSPEND
+  ASSIGNMENT_REACTIVATE
+  ASSIGNMENT_TERMINATE
 }
 
 /// Reserved for the dev versioned-contract flow (association-contracts.prisma). No code writes this
