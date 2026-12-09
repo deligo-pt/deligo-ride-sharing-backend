@@ -1,0 +1,383 @@
+# TVDE Operator Panel: Sign-up and Onboarding
+
+For the Operator panel developer. All paths start with `/api/v1`. Shared headers, cookies and errors
+are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
+
+An Operator is a licensed TVDE business. The `TVDE_OPERATOR` user signs up with email + password,
+verifies the email code, completes onboarding, signs, submits, and waits for an Admin decision.
+
+A Fleet Manager is different: no self-service sign-up and no onboarding. See
+[operator-and-fleet-manager-authentication.md](../01-authentication-and-sessions/operator-and-fleet-manager-authentication.md).
+
+## 1. The whole flow
+
+```text
+1. Sign up and verify the email code. The Operator starts as DRAFT.
+2. Save business details, location, bank details and documents, in any order.
+3. Sign and submit.
+4. An Admin approves or rejects.
+5. If rejected, fix and submit again.
+6. Record or renew the IMT licence dates at any time.
+```
+
+## 2. Sign up and sign in
+
+| Step | Method and path | Body |
+|---|---|---|
+| Sign up | `POST /api/v1/auth/operator/signup` | `{ email, password, referralCode? }` |
+| Verify | `POST /api/v1/auth/operator/verify-otp` | `{ authSessionId, email, otp }` |
+| Resend | `POST /api/v1/auth/operator/resend-otp` | `{ authSessionId }` |
+| Sign in | `POST /api/v1/auth/operator/login` | `{ email, password, rememberMe? }` |
+| Forgot | `POST /api/v1/auth/operator/forget-password` | `{ email }` |
+| Reset | `POST /api/v1/auth/operator/reset-password` | `{ resetSessionId, otp, password }` |
+
+Verify returns `201` with `data.user` (`role: "TVDE_OPERATOR"`, `status: "PENDING_VERIFICATION"`)
+and `data.tokens`. The Operator can complete onboarding in that state. The API also creates a
+`TvdeOperator` profile with `status: "DRAFT"`.
+
+The shared login is `POST /api/v1/auth/login` with `X-Auth-Portal: operator`.
+
+Local testing: with `NODE_ENV=development`, any `@deligo.test` email uses `123456` and sends no real
+email.
+
+## 3. Operator status
+
+| `operator.status` | Meaning | Can edit onboarding? |
+|---|---|---|
+| `DRAFT` | Being filled in | Yes |
+| `SUBMITTED` | Waiting for Admin | No |
+| `UNDER_REVIEW` | Admin is reviewing | No |
+| `APPROVED` | Account is `ACTIVE` | No |
+| `REJECTED` | See `operator.rejectionReason` | Yes |
+| `SUSPENDED` | Blocked; sessions ended | No |
+| `DEACTIVATED` | Blocked; sessions ended | No |
+
+Saving or submitting while not editable is `403 FORBIDDEN`:
+`Onboarding profile cannot be modified in its current status`.
+
+## 4. Read onboarding status
+
+### `GET /api/v1/operator/onboarding/status`
+
+Requires a `TVDE_OPERATOR` Bearer token.
+
+`200`:
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Onboarding status retrieved successfully",
+  "data": {
+    "operator": {
+      "id": "o9b8...",
+      "userId": "u4...",
+      "tradingName": "Deligo Urban",
+      "legalCompanyName": "Deligo Urban Lda",
+      "imtLicenceNumber": "IMT-12345",
+      "licenceIssuedAt": "2025-01-01T00:00:00.000Z",
+      "licenceExpiresAt": "2027-12-31T00:00:00.000Z",
+      "nif": "123456789",
+      "contactEmail": "ops@deligo.test",
+      "contactPhone": "+351912345678",
+      "photoUrl": "https://files.example.com/fleet-documents/operator.jpg",
+      "latitude": 38.7223,
+      "longitude": -9.1393,
+      "street": "Rua Augusta 1",
+      "city": "Lisboa",
+      "district": "Lisboa",
+      "state": null,
+      "postalCode": "1100-053",
+      "country": "PT",
+      "accountHolderName": "Deligo Urban Lda",
+      "iban": "PT50123456789012345678901",
+      "signerType": "AUTHORIZED_REPRESENTATIVE",
+      "representativeName": "Maria Costa",
+      "representativeIdNumber": "12345678",
+      "signatureUrl": "https://files.example.com/fleet-documents/signature.png",
+      "termsAcceptedAt": "2026-12-10T09:00:00.000Z",
+      "privacyAcceptedAt": "2026-12-10T09:00:00.000Z",
+      "status": "SUBMITTED",
+      "rejectionReason": null,
+      "submittedAt": "2026-12-10T09:00:00.000Z",
+      "reviewedAt": null,
+      "documents": [
+        {
+          "id": "d1...",
+          "operatorId": "o9b8...",
+          "type": "IMT_LICENCE_CERTIFICATE",
+          "fileUrl": "https://files.example.com/fleet-documents/imt.pdf",
+          "version": 1,
+          "isCurrent": true,
+          "status": "SUBMITTED",
+          "issuedAt": null,
+          "expiresAt": null,
+          "uploadedById": "u4...",
+          "submittedAt": "2026-12-10T08:50:00.000Z",
+          "reviewedById": null,
+          "reviewedAt": null,
+          "rejectionReason": null,
+          "createdAt": "2026-12-10T08:50:00.000Z",
+          "updatedAt": "2026-12-10T08:50:00.000Z"
+        }
+      ]
+    },
+    "completedSteps": {
+      "business": true,
+      "location": true,
+      "bank": true,
+      "documents": true,
+      "submitted": true
+    }
+  }
+}
+```
+
+`completedSteps`:
+
+| Step | True when |
+|---|---|
+| `business` | `tradingName`, `imtLicenceNumber` and `nif` are present |
+| `location` | latitude, longitude, street, postalCode and country are present |
+| `bank` | accountHolderName and iban are present |
+| `documents` | `photoUrl` and all six required documents are on file |
+| `submitted` | `submittedAt` is set and status is `SUBMITTED`, `UNDER_REVIEW` or `APPROVED` |
+
+The IMT expiry date is recorded separately and is **not** part of `business`.
+
+## 5. Business details
+
+### `PATCH /api/v1/operator/onboarding/business`
+
+Each save replaces this step. Optional fields you leave out are cleared.
+
+```json
+{
+  "tradingName": "Deligo Urban",
+  "legalCompanyName": "Deligo Urban Lda",
+  "imtLicenceNumber": "IMT-12345",
+  "nif": "123456789",
+  "contactEmail": "ops@deligo.test",
+  "contactPhone": "+351912345678"
+}
+```
+
+| Field | Rule |
+|---|---|
+| `tradingName` | Required |
+| `imtLicenceNumber` | Required, unique |
+| `nif` | Required, unique; format is not checked |
+| `legalCompanyName` | Optional |
+| `contactEmail` | Optional email, or an empty string |
+| `contactPhone` | Optional |
+
+`409 CONFLICT` if the licence number or NIF belongs to another Operator.
+
+`licenceIssuedAt` and `licenceExpiresAt` are deliberately **not** writable here. Use
+`PATCH /api/v1/operator/licence`.
+
+## 6. Location
+
+### `PATCH /api/v1/operator/onboarding/location`
+
+```json
+{
+  "latitude": 38.7223,
+  "longitude": -9.1393,
+  "street": "Rua Augusta 1",
+  "city": "Lisboa",
+  "district": "Lisboa",
+  "state": null,
+  "postalCode": "1100-053",
+  "country": "PT"
+}
+```
+
+| Field | Rule |
+|---|---|
+| `latitude` | Required number, -90 to 90 |
+| `longitude` | Required number, -180 to 180 |
+| `street` | Required |
+| `postalCode` | Required |
+| `country` | Required |
+| `city`, `district`, `state` | Optional |
+
+This save replaces the step; omitted optional fields are cleared.
+
+## 7. Bank details
+
+### `PATCH /api/v1/operator/onboarding/bank`
+
+```json
+{
+  "accountHolderName": "Deligo Urban Lda",
+  "iban": "PT50 1234 5678 9012 3456 7890 1"
+}
+```
+
+| Field | Rule |
+|---|---|
+| `accountHolderName` | Required |
+| `iban` | Required; spaces removed and letters upper-cased; format checked |
+
+## 8. Documents
+
+First upload each file with `POST /api/v1/upload`, `folder=fleet-documents`, then send the returned
+URL. The upload route requires a Bearer token. These files are **public to anyone with the URL**.
+
+### `PATCH /api/v1/operator/onboarding/documents`
+
+Takes any subset, at least one field.
+
+| URL field | Expiry field (optional) |
+|---|---|
+| `photoUrl` (Operator photo) | none |
+| `imtLicenceCertificateUrl` | none; the Admin records the IMT expiry |
+| `representativeIdFrontUrl` | `representativeIdFrontExpiresAt` |
+| `representativeIdBackUrl` | `representativeIdBackExpiresAt` |
+| `proofOfRegisteredAddressUrl` | `proofOfRegisteredAddressExpiresAt` |
+| `companyRegistrationCertificateUrl` | `companyRegistrationCertificateExpiresAt` |
+| `ibanProofUrl` | `ibanProofExpiresAt` |
+
+```json
+{
+  "photoUrl": "https://files.example.com/fleet-documents/operator.jpg",
+  "imtLicenceCertificateUrl": "https://files.example.com/fleet-documents/imt.pdf",
+  "representativeIdFrontUrl": "https://files.example.com/fleet-documents/id-front.jpg",
+  "representativeIdFrontExpiresAt": "2030-12-31T00:00:00Z",
+  "representativeIdBackUrl": "https://files.example.com/fleet-documents/id-back.jpg",
+  "representativeIdBackExpiresAt": "2030-12-31T00:00:00Z",
+  "proofOfRegisteredAddressUrl": "https://files.example.com/fleet-documents/address.pdf",
+  "companyRegistrationCertificateUrl": "https://files.example.com/fleet-documents/company.pdf",
+  "ibanProofUrl": "https://files.example.com/fleet-documents/iban.pdf"
+}
+```
+
+Rules:
+
+- Expiry values are ISO UTC datetimes.
+- A new file creates a new version. Send its expiry again, or it is empty.
+- An expiry alone updates the existing document; `400` if there is none yet.
+- `imtLicenceCertificateExpiresAt` is not accepted here. Sending it is `422`.
+- `data` is the Operator with its current `documents[]`.
+
+Required for submission: `photoUrl` and all six document URL fields:
+`imtLicenceCertificateUrl`, `representativeIdFrontUrl`, `representativeIdBackUrl`,
+`proofOfRegisteredAddressUrl`, `companyRegistrationCertificateUrl`, `ibanProofUrl`.
+
+## 9. Sign and submit
+
+### `POST /api/v1/operator/onboarding/submit`
+
+```json
+{
+  "signerType": "AUTHORIZED_REPRESENTATIVE",
+  "representativeName": "Maria Costa",
+  "representativeIdNumber": "12345678",
+  "signatureUrl": "https://files.example.com/fleet-documents/signature.png",
+  "termsAccepted": true,
+  "privacyAccepted": true
+}
+```
+
+| Field | Rule |
+|---|---|
+| `signerType` | `MYSELF` or `AUTHORIZED_REPRESENTATIVE` |
+| `representativeName` | Required when `signerType` is `AUTHORIZED_REPRESENTATIVE` |
+| `representativeIdNumber` | Optional |
+| `signatureUrl` | Required; URL from `POST /upload` |
+| `termsAccepted` | Must be exactly `true` |
+| `privacyAccepted` | Must be exactly `true` |
+
+Required beforehand: `tradingName`, `imtLicenceNumber`, `nif`, `latitude`, `longitude`, `street`,
+`postalCode`, `country`, `accountHolderName`, `iban`, `photoUrl` and all six documents.
+
+`licenceExpiresAt` is **not** required to submit. If a value is present, it must be in the future and
+after `licenceIssuedAt`.
+
+`200` returns the Operator with `status: "SUBMITTED"`. Missing items return `400 BAD_REQUEST` with
+the field names in `message`.
+
+## 10. Record or renew the IMT licence dates
+
+### `PATCH /api/v1/operator/licence`
+
+Requires a `TVDE_OPERATOR` token. This route stays available after approval.
+
+```json
+{
+  "licenceIssuedAt": "2025-01-01T00:00:00Z",
+  "licenceExpiresAt": "2027-12-31T00:00:00Z"
+}
+```
+
+| Field | Rule |
+|---|---|
+| `licenceExpiresAt` | Required; future; after `licenceIssuedAt` |
+| `licenceIssuedAt` | Optional; omitted keeps the stored value; cannot be in the future |
+
+Requires an existing `imtLicenceNumber`; otherwise `400`. `200` returns the flat `TvdeOperator` row.
+This is how an approved Operator renews its licence after onboarding is locked.
+
+## 11. The Admin decision
+
+| Result | What the panel sees |
+|---|---|
+| Approved | Notification "KYC Approved"; `operator.status: "APPROVED"`, account `ACTIVE` |
+| Rejected | Notification "KYC Rejected"; `operator.status: "REJECTED"`, `rejectionReason`; Operator stays signed in and may edit and resubmit |
+| Blocked | All sessions end; sign-in is `403` |
+
+Admin endpoints:
+
+| Method | Path | Use |
+|---|---|---|
+| GET | `/api/v1/kyc/pending?role=TVDE_OPERATOR` | Operators with `SUBMITTED` or `UNDER_REVIEW` |
+| PATCH | `/api/v1/kyc/:userId/accept-user` | Approve the Operator as a whole |
+| PATCH | `/api/v1/kyc/:userId/reject-user` | Reject with `{ "rejectionReason": "..." }` |
+| PATCH | `/api/v1/kyc/operators/:userId/licence-expiry` | Record the IMT licence expiry |
+
+Accepting an Operator sets its current documents to `VERIFIED` (except expired ones), clears
+rejection/suspension reasons, and activates the account. Rejecting sets the current submitted
+documents to `REJECTED` and leaves the account `PENDING_VERIFICATION`.
+
+The Admin has no endpoint to view an Operator's address, bank details or signature, and no list of
+approved Operators. Keep the queue item while reviewing.
+
+## 12. Fleet Managers
+
+There is no API that creates a Fleet Manager. An existing Fleet Manager signs in with
+`POST /api/v1/auth/fleet-manager/login` or `/auth/login` with `X-Auth-Portal: operator`, and needs an
+`ACTIVE` membership under an Operator. They cannot use the onboarding routes.
+
+Fleet Manager permissions include `DRIVER_VIEW`, `DRIVER_INVITE`, association permissions, vehicle
+permissions and assignment permissions. The Operator owner implicitly has every permission. The
+owner manages members through `GET /api/v1/operator/members` and
+`PATCH /api/v1/operator/members/:memberId/permissions`.
+
+## 13. Deprecated `/fleet/onboarding/*`
+
+The old `GET /api/v1/fleet/onboarding/status` and
+`PATCH /api/v1/fleet/onboarding/{business,location,bank,documents}` and
+`POST /api/v1/fleet/onboarding/submit` still work and forward to the Operator implementation. They
+use old field names and return the old `FleetManagerProfile` shape. Do not build new screens on them;
+use `/operator/onboarding/*`.
+
+## 14. Errors
+
+| Status | `code` / message | Cause | What to do |
+|---|---|---|---|
+| `403` | `FORBIDDEN` `Onboarding profile cannot be modified in its current status` | Status is not `DRAFT` or `REJECTED` | Reload status; wait for review |
+| `409` | `CONFLICT` | Licence number or NIF already used | Correct the value |
+| `400` | `BAD_REQUEST` `Cannot submit onboarding. Missing required fields: ...` | Incomplete profile/documents | Show missing fields |
+| `400` | `BAD_REQUEST` `The IMT licence expiry date must be in the future...` | Expired licence | Correct the date |
+| `400` | `BAD_REQUEST` `Cannot set ...ExpiresAt: no ... document is on file yet...` | Expiry sent without file | Upload first |
+| `422` | `VALIDATION_ERROR` | Bad field, unknown field, bad date, IMT expiry sent by Operator | Map fields |
+| `404` | `NOT_FOUND` | No Operator profile | Restart sign-up/support |
+| `401` | `UNAUTHORIZED` | Token expired/revoked | Refresh or sign in |
+| `403` | `FORBIDDEN` | Account suspended/deactivated | Contact support |
+
+## 15. After approval
+
+The Operator can record/renew its licence, invite Drivers, manage associations, create vehicles,
+assign Drivers to vehicles, and see Driver eligibility. Those workflows are covered in the operator,
+vehicle and assignment folders of this guide.
