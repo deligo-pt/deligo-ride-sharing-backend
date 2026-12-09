@@ -14,6 +14,7 @@ import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { createPart9Fixtures } from './helpers/part9-fixtures';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -70,6 +71,8 @@ interface EnvValue {
 }
 
 const template = JSON.parse(fs.readFileSync(ENVIRONMENT, 'utf8')) as { values: EnvValue[] };
+const envValue = (key: string): string =>
+  template.values.find((entry) => entry.key === key)?.value ?? '';
 const values = template.values.map((entry) => ({ ...entry }));
 const setEnv = (key: string, value: string): void => {
   const existing = values.find((item) => item.key === key);
@@ -153,6 +156,21 @@ async function main(): Promise<number> {
   setEnv('baseUrl', baseUrl);
   setEnv('serverUrl', serverUrl);
 
+  let part9Fixtures: Awaited<ReturnType<typeof createPart9Fixtures>> | undefined;
+  try {
+    part9Fixtures = await createPart9Fixtures(prisma, envValue('ownerEmail'));
+    setEnv('part9OperatorId', part9Fixtures.operatorId);
+    setEnv('part9PrimaryDriverProfileId', part9Fixtures.primaryDriverProfileId);
+    setEnv('part9PrimaryDriverUserId', part9Fixtures.primaryDriverUserId);
+    setEnv('part9ExpiredDocumentDriverProfileId', part9Fixtures.expiredDocumentDriverProfileId);
+    setEnv('part9EligibleDriverProfileId', part9Fixtures.eligibleDriverProfileId);
+    setEnv('part9ForeignDriverProfileId', part9Fixtures.foreignDriverProfileId);
+    setEnv('part9BlockOverrideId', '');
+    setEnv('part9ExemptionOverrideId', '');
+  } catch (err) {
+    console.warn('Part 9 fixtures could not be created; Part 9 folders will not be meaningful:', err);
+  }
+
   fs.mkdirSync(TEMP_DIR, { recursive: true });
   fs.writeFileSync(
     TEMP_ENVIRONMENT,
@@ -205,6 +223,7 @@ async function main(): Promise<number> {
     }
     return code;
   } finally {
+    if (part9Fixtures) await part9Fixtures.cleanup();
     if (process.env.KEEP_POSTMAN_REPORT !== 'true') {
       fs.rmSync(TEMP_DIR, { recursive: true, force: true });
     }

@@ -6,6 +6,7 @@ import { isAdminRole } from '../../utils/roles';
 import { VehicleAccess, type VehicleActor } from './vehicle.access';
 import { VehicleExpiryService } from './vehicle.expiry.service';
 import { notifyVehicleParties } from './vehicle.notification';
+import { EligibilityService } from '../driver/eligibility.service';
 import {
   type AddVehicleDocumentInput,
   type AddVehiclePhotosInput,
@@ -881,6 +882,7 @@ const reviewVehicleDocument = async (
       { includeDriver: false },
     );
   }
+  void EligibilityService.observeDriversForVehicle(vehicle.id, 'VEHICLE_CHANGE');
 
   return {
     document: presentVehicleDocument(updated, now),
@@ -1041,6 +1043,7 @@ const reviewVehicle = async (
     notifyVehicleParties(vehicle, 'Vehicle approved', 'Your vehicle was approved for rides.', {
       status: 'APPROVED',
     });
+    void EligibilityService.observeDriversForVehicle(vehicle.id, 'VEHICLE_CHANGE');
 
     return presentVehicleDetail(updated);
   }
@@ -1086,6 +1089,7 @@ const reviewVehicle = async (
     `Your vehicle was rejected. Reason: ${reason}`,
     { status: 'REJECTED', reason },
   );
+  void EligibilityService.observeDriversForVehicle(vehicle.id, 'VEHICLE_CHANGE');
 
   return presentVehicleDetail(updated);
 };
@@ -1135,6 +1139,7 @@ const suspendVehicle = async (actor: VehicleActor, vehicleId: string, reason: st
       reason,
     },
   );
+  void EligibilityService.observeDriversForVehicle(vehicle.id, 'VEHICLE_CHANGE');
 
   return presentVehicleDetail(updated);
 };
@@ -1187,6 +1192,7 @@ const deactivateVehicle = async (actor: VehicleActor, vehicleId: string, reason:
     `Your vehicle was deactivated. Reason: ${reason}`,
     { status: 'DEACTIVATED', reason },
   );
+  void EligibilityService.observeDriversForVehicle(vehicle.id, 'VEHICLE_CHANGE');
 
   return presentVehicleDetail(updated);
 };
@@ -1248,6 +1254,7 @@ const reinstateVehicle = async (actor: VehicleActor, vehicleId: string, note?: s
   notifyVehicleParties(vehicle, 'Vehicle reinstated', 'Your vehicle was reinstated.', {
     status: 'APPROVED',
   });
+  void EligibilityService.observeDriversForVehicle(vehicle.id, 'VEHICLE_CHANGE');
 
   return presentVehicleDetail(updated);
 };
@@ -1304,6 +1311,7 @@ const reactivateVehicle = async (actor: VehicleActor, vehicleId: string, note?: 
     'Your vehicle was reactivated and is waiting for review.',
     { status: 'PENDING_REVIEW' },
   );
+  void EligibilityService.observeDriversForVehicle(vehicle.id, 'VEHICLE_CHANGE');
 
   return presentVehicleDetail(updated);
 };

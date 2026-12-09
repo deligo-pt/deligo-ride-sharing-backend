@@ -39,6 +39,7 @@ import {
 } from './driver-document.store';
 import { planReconciliation } from './driver-document.legacy';
 import { auditDocumentReconciliation } from './driver-document.audit';
+import { EligibilityService } from '../driver/eligibility.service';
 import { presentForAdmin, recordSelect } from './driver-document.query.service';
 import { latestSubmittableUploadAge } from './driver-document.cleanup';
 import type {
@@ -324,6 +325,7 @@ const reviewVersion = async (
   });
 
   if (result.outcome === 'APPLIED') {
+    void EligibilityService.observeDriverByUserId(userId, 'DOCUMENT_REVIEW');
     console.info(
       `[kyc] driver document ${input.decision} record=${recordId} user=${userId} reviewer=${reviewerId}`,
     );
@@ -406,6 +408,7 @@ const reconcileRecord = async (reviewerId: string, recordId: string, input: Reco
 
   const legacyRowUpdated = plan.outcome === 'APPLIED' && plan.rowExpiry !== null;
   if (plan.outcome === 'APPLIED') {
+    void EligibilityService.observeDriverByUserId(owner.driverProfile.userId, 'DOCUMENT_REVIEW');
     auditDocumentReconciliation({
       actorId: reviewerId,
       documentRecordId: recordId,

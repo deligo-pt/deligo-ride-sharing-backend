@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { OperatorDocumentType } from '@prisma/client';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { AuthService } from '../auth/auth.service';
+import { EligibilityService } from '../driver/eligibility.service';
 import {
   BankDetailsInput,
   BusinessDetailsInput,
@@ -168,13 +169,15 @@ const updateLicenceDates = async (userId: string, input: LicenceDatesInput) => {
     throw new BadRequestError('The IMT licence expiry date must be after its issue date.');
   }
 
-  return prisma.tvdeOperator.update({
+  const updated = await prisma.tvdeOperator.update({
     where: { id: operator.id },
     data: {
       licenceIssuedAt: issuedAt,
       licenceExpiresAt: expiresAt,
     },
   });
+  void EligibilityService.observeDriversForOperator(operator.id, 'OPERATOR_CHANGE');
+  return updated;
 };
 
 const updateLocationDetails = async (userId: string, input: LocationDetailsInput) => {

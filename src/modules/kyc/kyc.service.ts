@@ -2,6 +2,7 @@ import type { DriverDocument, KycStatus, OperatorStatus, Prisma, UserStatus } fr
 import prisma, { type TransactionClient } from '../../config/db';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { AuthService } from '../auth/auth.service';
+import { EligibilityService } from '../driver/eligibility.service';
 import {
   isoUtcDatetimeSchema,
   PendingKycQueryInput,
@@ -704,6 +705,13 @@ const acceptUser = async (adminId: string, userId: string): Promise<UserKycActio
     });
   });
 
+  if (user.tvdeOperatorProfile) {
+    void EligibilityService.observeDriversForOperator(
+      user.tvdeOperatorProfile.id,
+      'OPERATOR_CHANGE',
+    );
+  }
+
   void NotificationService.dispatch({
     userId,
     type: 'SYSTEM',
@@ -793,6 +801,13 @@ const rejectUser = async (
     });
   });
 
+  if (user.tvdeOperatorProfile) {
+    void EligibilityService.observeDriversForOperator(
+      user.tvdeOperatorProfile.id,
+      'OPERATOR_CHANGE',
+    );
+  }
+
   void NotificationService.dispatch({
     userId,
     type: 'SYSTEM',
@@ -872,6 +887,13 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
 
   await AuthService.revokeAllUserSessions(userId);
 
+  if (user.tvdeOperatorProfile) {
+    void EligibilityService.observeDriversForOperator(
+      user.tvdeOperatorProfile.id,
+      'OPERATOR_CHANGE',
+    );
+  }
+
   void NotificationService.dispatch({
     userId,
     type: 'SECURITY',
@@ -948,6 +970,13 @@ const unblockUser = async (adminId: string, userId: string): Promise<UserKycActi
     }
   });
 
+  if (user.tvdeOperatorProfile) {
+    void EligibilityService.observeDriversForOperator(
+      user.tvdeOperatorProfile.id,
+      'OPERATOR_CHANGE',
+    );
+  }
+
   void NotificationService.dispatch({
     userId,
     type: 'SECURITY',
@@ -1023,6 +1052,8 @@ const setOperatorLicenceExpiry = async (
 
     return { previous: current.licenceExpiresAt, updated: row };
   });
+
+  void EligibilityService.observeDriversForOperator(operatorId, 'OPERATOR_CHANGE');
 
   // The update is already committed here. A failing log sink must not turn it into an error response.
   try {

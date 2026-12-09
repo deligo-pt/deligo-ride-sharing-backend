@@ -166,9 +166,11 @@ It checks: user active and a driver; profile not deleted/suspended/blocked; KYC 
 
 Eligibility only governs _new_ dispatch: revoking it never cancels a ride in progress, and a driver whose eligibility was revoked mid-ride finishes the ride and then stays offline. Changes in standing eligibility are recorded in `driver_eligibility_history` (reason codes only, no document contents; a row is written only when the outcome changes). `GET /drivers/me/eligibility` lets a driver see their own result.
 
+Part 9 adds the management layer: Admin list/detail/history/audit/recheck, Operator and Fleet Manager read access scoped by `DRIVER_VIEW`, Driver self history, and audited `BLOCK`/`EXEMPTION` overrides. A `BLOCK` adds `DRIVER_MANUALLY_BLOCKED`; an `EXEMPTION` can suppress only a narrow documentary allow-list and never identity, KYC, association or assignment blockers. KYC, document, association, Operator, Vehicle, assignment and account-status changes now re-evaluate the affected Drivers after commit. See `Documents/Part-9/`.
+
 Active rides are limited by the database: partial unique indexes allow one `ACCEPTED`/`DRIVER_ARRIVED`/`IN_PROGRESS`/`EMERGENCY` ride per driver and one open ride (`REQUESTED` plus those) per customer. `SCHEDULED` rides do not count until dispatched. The scheduled-ride worker only ever performs a guarded `SCHEDULED -> REQUESTED` update, so a duplicate or retried job cannot reset a ride that has moved on.
 
-See `npm run test:driver-eligibility` and `npm run test:vehicle-eligibility` (strict by default; run either with `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` for the lenient variant) and `npm run test:eligibility-config`.
+See `npm run test:driver-eligibility` and `npm run test:vehicle-eligibility` (strict by default; run either with `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` for the lenient variant), `npm run test:eligibility-config` and, for the Part 9 management layer, `npm run test:driver-eligibility-management` / `npm run test:postman:part9`.
 
 ---
 

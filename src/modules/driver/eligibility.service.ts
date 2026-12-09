@@ -4,6 +4,7 @@ import { config } from '../../config';
 import { AppError } from '../../utils/errors';
 import { ACTIVE_DRIVER_RIDE_STATUSES } from '../ride/ride.constant';
 import { MANDATORY_VEHICLE_DOCUMENT_CATEGORIES } from '../vehicle/vehicle.constant';
+import { EXEMPTIBLE_REASON_CODES } from '../eligibility/eligibility.constant';
 
 /**
  * THE definition of "may this driver be dispatched / accept a ride right now?".
@@ -44,6 +45,10 @@ const REASONS = {
   DRIVER_PROFILE_DELETED: { scope: 'DRIVER', message: 'Driver profile has been deleted' },
   DRIVER_SUSPENDED: { scope: 'DRIVER', message: 'Driver is suspended' },
   DRIVER_BLOCKED: { scope: 'DRIVER', message: 'Driver is temporarily blocked' },
+  DRIVER_MANUALLY_BLOCKED: {
+    scope: 'DRIVER',
+    message: 'Driver eligibility is blocked by an administrator',
+  },
   KYC_NOT_APPROVED: { scope: 'DRIVER', message: 'Driver KYC verification is not approved' },
   DRIVER_DOCUMENTS_MISSING: {
     scope: 'DOCUMENTS',
@@ -158,6 +163,14 @@ export interface EligibilityReason {
   message: string;
 }
 
+export interface AppliedEligibilityOverride {
+  id: string;
+  kind: 'BLOCK' | 'EXEMPTION';
+  reasonCodes: string[];
+  reason: string;
+  expiresAt: Date | null;
+}
+
 export interface EligibilityResult {
   driverUserId: string;
   /** null when the user has no driver profile. */
@@ -177,6 +190,8 @@ export interface EligibilityResult {
    * (e.g. a vehicle document without an expiry date). Same codes as `reasons`.
    */
   warnings: EligibilityReason[];
+  /** Active manual overrides that changed this verdict. */
+  appliedOverrides: AppliedEligibilityOverride[];
 }
 
 export interface EligibilityPolicy {
@@ -209,7 +224,15 @@ export type EligibilityTriggerName =
   | 'SCHEDULED_DISPATCH'
   | 'RIDE_ACCEPTANCE'
   | 'RIDE_CLOSED'
-  | 'MANUAL_CHECK';
+  | 'MANUAL_CHECK'
+  | 'KYC_REVIEW'
+  | 'DOCUMENT_REVIEW'
+  | 'ASSOCIATION_CHANGE'
+  | 'OPERATOR_CHANGE'
+  | 'VEHICLE_CHANGE'
+  | 'ASSIGNMENT_CHANGE'
+  | 'OVERRIDE_CHANGE'
+  | 'USER_STATUS_CHANGE';
 
 /** 403 carrying the structured reasons. `errorSources` of the response lists code + message. */
 export class DriverNotEligibleError extends AppError {
@@ -299,6 +322,17 @@ const snapshotSelect = {
         where: { status: { in: [...ACTIVE_DRIVER_RIDE_STATUSES] }, isDeleted: false },
         select: { id: true },
         take: 1,
+      },
+      eligibilityOverrides: {
+        where: { status: 'ACTIVE' },
+        select: {
+          id: true,
+          kind: true,
+          reasonCodes: true,
+          reason: true,
+          startsAt: true,
+          expiresAt: true,
+        },
       },
     },
   },
@@ -686,6 +720,15 @@ const evaluateVehicle = (
   }
 };
 
+const EXEMPTIBLE = new Set<string>(EXEMPTIBLE_REASON_CODES);
+
+const isOverrideActive = (
+  override: { startsAt: Date; expiresAt: Date | null },
+  now: Date,
+): boolean =>
+  override.startsAt.getTime() <= now.getTime() &&
+  (override.expiresAt === null || override.expiresAt.getTime() > now.getTime());
+
 /** Pure: turns what the database holds into a verdict. */
 const evaluateSnapshot = (
   driverUserId: string,
@@ -697,6 +740,7 @@ const evaluateSnapshot = (
   const findings: Findings = { reasons: [], warnings: [] };
   const { reasons } = findings;
   const profile = snapshot?.driverProfile ?? null;
+  const appliedOverrides: AppliedEligibilityOverride[] = [];
 
   if (!snapshot) {
     reasons.push(reason('USER_NOT_FOUND'));
@@ -732,6 +776,35 @@ const evaluateSnapshot = (
       if (!options.ignoreActiveRide && profile.rides.length > 0) {
         reasons.push(reason('DRIVER_HAS_ACTIVE_RIDE'));
       }
+
+      for (const override of profile.eligibilityOverrides) {
+        if (!isOverrideActive(override, now)) continue;
+
+        if (override.kind === 'BLOCK') {
+          appliedOverrides.push({
+            id: override.id,
+            kind: override.kind,
+            reasonCodes: [],
+            reason: override.reason,
+            expiresAt: override.expiresAt,
+          });
+          reasons.push(reason('DRIVER_MANUALLY_BLOCKED', override.reason));
+          continue;
+        }
+
+        const exemptible = override.reasonCodes.filter((code) => EXEMPTIBLE.has(code));
+        if (exemptible.length === 0) continue;
+        appliedOverrides.push({
+          id: override.id,
+          kind: override.kind,
+          reasonCodes: exemptible,
+          reason: override.reason,
+          expiresAt: override.expiresAt,
+        });
+        for (let index = reasons.length - 1; index >= 0; index -= 1) {
+          if (exemptible.includes(reasons[index].code)) reasons.splice(index, 1);
+        }
+      }
     }
   }
 
@@ -748,6 +821,7 @@ const evaluateSnapshot = (
     isAvailable: profile?.isAvailable ?? false,
     reasons: uniqueReasons,
     warnings: unique(findings.warnings),
+    appliedOverrides,
   };
 };
 
@@ -963,6 +1037,92 @@ const resumeAvailabilityAfterRide = async (
   return result;
 };
 
+/**
+ * Re-evaluates a set of Driver profiles and records any standing change. Used after upstream
+ * mutations (KYC, documents, associations, Operator, Vehicle, assignment) so the history is current
+ * even when no dispatch or availability request happens. Never throws to the caller.
+ */
+const observeDriverProfiles = async (
+  driverProfileIds: readonly string[],
+  trigger: EligibilityTriggerName,
+): Promise<void> => {
+  const ids = [...new Set(driverProfileIds)];
+  if (ids.length === 0) return;
+
+  try {
+    const profiles = await prisma.driverProfile.findMany({
+      where: { id: { in: ids } },
+      select: { userId: true },
+    });
+    if (profiles.length === 0) return;
+    const results = await evaluate(
+      prisma,
+      profiles.map((profile) => profile.userId),
+    );
+    await observe([...results.values()], trigger);
+  } catch (err) {
+    console.error('[Eligibility] Could not re-evaluate Drivers after a change:', err);
+  }
+};
+
+const observeDriverByProfileId = async (
+  driverProfileId: string,
+  trigger: EligibilityTriggerName,
+): Promise<void> => observeDriverProfiles([driverProfileId], trigger);
+
+const observeDriverByUserId = async (
+  driverUserId: string,
+  trigger: EligibilityTriggerName,
+): Promise<void> => {
+  try {
+    const profile = await prisma.driverProfile.findUnique({
+      where: { userId: driverUserId },
+      select: { id: true },
+    });
+    if (!profile) return;
+    await observeDriverProfiles([profile.id], trigger);
+  } catch (err) {
+    console.error('[Eligibility] Could not re-evaluate a Driver after a change:', err);
+  }
+};
+
+/** Every Driver whose association with the Operator is still live. */
+const observeDriversForOperator = async (
+  operatorId: string,
+  trigger: EligibilityTriggerName,
+): Promise<void> => {
+  const profiles = await prisma.driverProfile.findMany({
+    where: {
+      operatorAssociations: {
+        some: {
+          tvdeOperatorId: operatorId,
+          status: { in: ['ACTIVE', 'SUSPENDED', 'TERMINATION_REQUESTED'] },
+        },
+      },
+    },
+    select: { id: true },
+  });
+  await observeDriverProfiles(
+    profiles.map((profile) => profile.id),
+    trigger,
+  );
+};
+
+/** Every Driver with a live assignment to the Vehicle. */
+const observeDriversForVehicle = async (
+  vehicleId: string,
+  trigger: EligibilityTriggerName,
+): Promise<void> => {
+  const profiles = await prisma.driverProfile.findMany({
+    where: { vehicleAssignments: { some: { vehicleId, status: { in: ['ACTIVE', 'SUSPENDED'] } } } },
+    select: { id: true },
+  });
+  await observeDriverProfiles(
+    profiles.map((profile) => profile.id),
+    trigger,
+  );
+};
+
 export const EligibilityService = {
   evaluate,
   evaluateOne,
@@ -970,6 +1130,11 @@ export const EligibilityService = {
   assertEligible,
   filterEligible,
   observe,
+  observeDriverProfiles,
+  observeDriverByProfileId,
+  observeDriverByUserId,
+  observeDriversForOperator,
+  observeDriversForVehicle,
   setAvailability,
   resumeAvailabilityAfterRide,
 };

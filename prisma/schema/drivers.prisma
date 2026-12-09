@@ -62,6 +62,8 @@ model DriverProfile {
   operatorAssociations DriverOperatorAssociation[]
   vehicleAssignments   DriverVehicleAssignment[]
   eligibilityHistory   DriverEligibilityHistory[]
+  eligibilityOverrides DriverEligibilityOverride[]
+  eligibilityAudits    DriverEligibilityAudit[]
 
   @@map("driver_profiles")
 }

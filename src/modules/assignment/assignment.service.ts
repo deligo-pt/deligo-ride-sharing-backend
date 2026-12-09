@@ -3,6 +3,7 @@ import prisma, { type TransactionClient } from '../../config/db';
 import { AppError, BadRequestError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
 import { VehicleExpiryService } from '../vehicle/vehicle.expiry.service';
+import { EligibilityService } from '../driver/eligibility.service';
 import { AssignmentAccess, type AssignmentActor } from './assignment.access';
 import {
   LIVE_ASSIGNMENT_STATUSES,
@@ -557,6 +558,10 @@ const createAssignment = async (actor: AssignmentActor, input: CreateAssignmentI
       return detailById(tx, assignment.id, context.operatorId, parties.now);
     });
 
+    void EligibilityService.observeDriverByProfileId(
+      created.driverProfileId,
+      'ASSIGNMENT_CHANGE',
+    );
     return created;
   } catch (err) {
     return mapUniqueConflict(err);
@@ -571,7 +576,7 @@ const changeAssignment = async (
   const context = await operatorContext(actor, 'ASSIGNMENT_UPDATE');
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const changed = await prisma.$transaction(async (tx) => {
       const current = await findAssignmentDetail(tx, id, context.operatorId);
       if (!REPLACEABLE_ASSIGNMENT_STATUSES.includes(current.status)) {
         throw invalidState(current.status, 'change');
@@ -663,6 +668,13 @@ const changeAssignment = async (
 
       return detailById(tx, replacement.id, context.operatorId, parties.now);
     });
+
+    const affected = [
+      changed.driverProfileId,
+      changed.previousAssignment?.driverProfileId,
+    ].filter((value): value is string => typeof value === 'string');
+    void EligibilityService.observeDriverProfiles(affected, 'ASSIGNMENT_CHANGE');
+    return changed;
   } catch (err) {
     return mapUniqueConflict(err);
   }
@@ -675,7 +687,7 @@ const suspendAssignment = async (
 ) => {
   const context = await operatorContext(actor, 'ASSIGNMENT_SUSPEND');
 
-  return prisma.$transaction(async (tx) => {
+  const suspended = await prisma.$transaction(async (tx) => {
     const current = await findAssignmentDetail(tx, id, context.operatorId);
     if (current.status !== 'ACTIVE') throw invalidState(current.status, 'suspend');
 
@@ -702,6 +714,12 @@ const suspendAssignment = async (
 
     return detailById(tx, current.id, context.operatorId, now);
   });
+
+  void EligibilityService.observeDriverByProfileId(
+    suspended.driverProfileId,
+    'ASSIGNMENT_CHANGE',
+  );
+  return suspended;
 };
 
 const reactivateAssignment = async (
@@ -712,7 +730,7 @@ const reactivateAssignment = async (
   const context = await operatorContext(actor, 'ASSIGNMENT_REACTIVATE');
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const reactivated = await prisma.$transaction(async (tx) => {
       const current = await findAssignmentDetail(tx, id, context.operatorId);
       if (current.status !== 'SUSPENDED') throw invalidState(current.status, 'reactivate');
 
@@ -750,6 +768,12 @@ const reactivateAssignment = async (
 
       return detailById(tx, current.id, context.operatorId, parties.now);
     });
+
+    void EligibilityService.observeDriverByProfileId(
+      reactivated.driverProfileId,
+      'ASSIGNMENT_CHANGE',
+    );
+    return reactivated;
   } catch (err) {
     return mapUniqueConflict(err);
   }
@@ -762,7 +786,7 @@ const terminateAssignment = async (
 ) => {
   const context = await operatorContext(actor, 'ASSIGNMENT_TERMINATE');
 
-  return prisma.$transaction(async (tx) => {
+  const terminated = await prisma.$transaction(async (tx) => {
     const current = await findAssignmentDetail(tx, id, context.operatorId);
     if (current.status !== 'ACTIVE' && current.status !== 'SUSPENDED') {
       throw invalidState(current.status, 'terminate');
@@ -791,6 +815,12 @@ const terminateAssignment = async (
 
     return detailById(tx, current.id, context.operatorId, now);
   });
+
+  void EligibilityService.observeDriverByProfileId(
+    terminated.driverProfileId,
+    'ASSIGNMENT_CHANGE',
+  );
+  return terminated;
 };
 
 export const AssignmentService = {

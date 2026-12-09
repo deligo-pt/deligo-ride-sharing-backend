@@ -28,6 +28,10 @@ import { pricingRouter } from '../modules/pricing/pricing.route';
 import { uploadRouter } from '../modules/upload/upload.route';
 import { driverDocumentRouter } from '../modules/driver-document/driver-document.route';
 import { driverRegistrationRouter } from '../modules/driver-registration/driver-registration.route';
+import {
+  adminEligibilityRouter,
+  operatorEligibilityRouter,
+} from '../modules/eligibility/eligibility.route';
 
 interface ModuleRoute {
   path: string;
@@ -44,9 +48,11 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/drivers', route: driverRouter },
   { path: '/operator/vehicles', route: operatorVehicleRouter },
   { path: '/operator/assignments', route: operatorAssignmentRouter },
+  { path: '/operator/driver-eligibility', route: operatorEligibilityRouter },
   { path: '/operator', route: operatorAssociationRouter },
   { path: '/operator', route: operatorRouter },
   { path: '/admin/assignments', route: adminAssignmentRouter },
+  { path: '/admin/driver-eligibility', route: adminEligibilityRouter },
   { path: '/associations', route: adminAssociationRouter },
   // Deprecated alias of /operator (old name of the Operator onboarding routes).
   { path: '/fleet', route: legacyFleetRouter },

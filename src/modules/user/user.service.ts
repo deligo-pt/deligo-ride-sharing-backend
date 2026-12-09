@@ -9,6 +9,7 @@ import type { ListUsersQuery, UpdateUserStatusInput } from './user.validation';
 import { activeAssignmentArgs, flattenCurrentVehicle } from '../vehicle/vehicle.util';
 import { isAdminRole } from '../../utils/roles';
 import { restoreDriverStanding } from '../kyc/kyc.transition';
+import { EligibilityService } from '../driver/eligibility.service';
 
 const saveFcmToken = async (userId: string, fcmToken: string): Promise<{ message: string }> => {
   await prisma.$transaction([
@@ -209,6 +210,10 @@ const updateUserStatus = async (
 
   if (payload.status !== 'ACTIVE') {
     await AuthService.revokeAllUserSessions(userId);
+  }
+
+  if (updated.role === 'DRIVER') {
+    void EligibilityService.observeDriverByUserId(userId, 'USER_STATUS_CHANGE');
   }
 
   const reason = payload.reason ? ` Reason: ${payload.reason}` : '';

@@ -11,6 +11,7 @@ import { config } from '../../config';
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
+import { EligibilityService } from '../driver/eligibility.service';
 import { AssociationAccess, type AssociationActor, type OperatorContext } from './association.access';
 import {
   CONTRACT_EDITABLE_STATUSES,
@@ -634,6 +635,10 @@ const acceptInvitation = async (actor: AssociationActor, id: string) => {
       'Driver association active',
       `${personName(result.row.driverProfile.user)} accepted the contract and the association is now active.`,
     );
+    void EligibilityService.observeDriverByProfileId(
+      result.row.driverProfileId,
+      'ASSOCIATION_CHANGE',
+    );
   } else {
     notifyOperator(
       result.row,
@@ -773,6 +778,10 @@ const confirmAssociation = async (
       `${operatorName(result.row.tvdeOperator)} approved your request. Review the final contract and accept it to activate the association.`,
     );
   }
+  void EligibilityService.observeDriverByProfileId(
+    result.row.driverProfileId,
+    'ASSOCIATION_CHANGE',
+  );
 
   return detailById(id);
 };
@@ -879,6 +888,7 @@ const suspendAssociation = async (
     'Driver association suspended',
     `Your association with ${operatorName(row.tvdeOperator)} was suspended. Reason: ${input.reason}.`,
   );
+  void EligibilityService.observeDriverByProfileId(row.driverProfileId, 'ASSOCIATION_CHANGE');
 
   return detailById(id);
 };
@@ -928,6 +938,7 @@ const reinstateAssociation = async (
     'Driver association reinstated',
     `Your association with ${operatorName(row.tvdeOperator)} is active again. You may go online if you are otherwise eligible.`,
   );
+  void EligibilityService.observeDriverByProfileId(row.driverProfileId, 'ASSOCIATION_CHANGE');
 
   return detailById(id);
 };
@@ -1118,6 +1129,10 @@ const requestTermination = async (params: {
       `${operatorName(result.row.tvdeOperator)} requested to terminate the association. Reason: ${reason}.`,
     );
   }
+  void EligibilityService.observeDriverByProfileId(
+    result.row.driverProfileId,
+    'ASSOCIATION_CHANGE',
+  );
 
   return detailById(row.id);
 };
@@ -1184,6 +1199,7 @@ const confirmTermination = async (params: {
       `${operatorName(result.tvdeOperator)} confirmed the termination. Your association is now terminated.`,
     );
   }
+  void EligibilityService.observeDriverByProfileId(result.driverProfileId, 'ASSOCIATION_CHANGE');
 
   return detailById(row.id);
 };
@@ -1246,6 +1262,7 @@ const declineTermination = async (params: {
       `${operatorName(result.tvdeOperator)} declined the termination request. The association remains ${result.previousStatus === 'SUSPENDED' ? 'suspended' : 'active'}.`,
     );
   }
+  void EligibilityService.observeDriverByProfileId(result.driverProfileId, 'ASSOCIATION_CHANGE');
 
   return detailById(row.id);
 };
@@ -1433,6 +1450,7 @@ const adminSuspendAssociation = async (
     'Driver association suspended',
     `An administrator suspended your association with ${operatorName(row.tvdeOperator)}. Reason: ${input.reason}.`,
   );
+  void EligibilityService.observeDriverByProfileId(row.driverProfileId, 'ASSOCIATION_CHANGE');
 
   return detailById(id);
 };
@@ -1485,6 +1503,7 @@ const adminTerminateAssociation = async (
     'Driver association terminated by an administrator',
     `An administrator terminated the association with ${personName(row.driverProfile.user)}. Reason: ${input.reason}.`,
   );
+  void EligibilityService.observeDriverByProfileId(row.driverProfileId, 'ASSOCIATION_CHANGE');
 
   return detailById(id);
 };

@@ -11,6 +11,7 @@ import {
   type DriverKycState,
 } from './kyc.policy';
 import { recordLegacyReview } from '../driver-document/driver-document.store';
+import { EligibilityService } from '../driver/eligibility.service';
 
 /**
  * The canonical Driver KYC transition. Every route that changes a Driver's review or suspension
@@ -243,6 +244,10 @@ const afterCommit = async (
   if (result.user.status !== 'ACTIVE') {
     await AuthService.revokeAllUserSessions(params.userId);
   }
+
+  // KYC approval, rejection, suspension and unblocking all change standing eligibility. Record the
+  // transition now instead of waiting for the next availability or dispatch request.
+  void EligibilityService.observeDriverByUserId(params.userId, 'KYC_REVIEW');
 };
 
 export const transitionDriverKyc = async (

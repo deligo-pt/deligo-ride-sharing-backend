@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { notifyVehicleParties, systemVehicleActor } from './vehicle.notification';
 import { presentVehicleDetail, vehicleDetailSelect, type VehicleDetailRow } from './vehicle.util';
+import { EligibilityService } from '../driver/eligibility.service';
 
 const isPast = (date: Date | null, now: Date): boolean =>
   date !== null && date.getTime() <= now.getTime();
@@ -150,6 +151,7 @@ const syncOne = async (vehicle: VehicleDetailRow, now: Date): Promise<VehicleDet
       },
     );
   }
+  void EligibilityService.observeDriversForVehicle(vehicle.id, 'VEHICLE_CHANGE');
 
   return updated;
 };

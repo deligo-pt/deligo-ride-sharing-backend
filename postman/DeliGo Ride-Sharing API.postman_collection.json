@@ -5700,6 +5700,81 @@
               "response": []
             }
           ]
+        },
+        {
+          "name": "Part 9 - Driver Eligibility History",
+          "item": [
+            {
+              "name": "Driver - my eligibility history",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Own eligibility history is returned', () => {",
+                      "    pm.expect(json.data.history).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.at.least(0);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/drivers/me/eligibility/history?page=1&limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "drivers",
+                    "me",
+                    "eligibility",
+                    "history"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The Driver sees only their own standing-eligibility history."
+              },
+              "response": []
+            }
+          ]
         }
       ]
     },
@@ -12389,6 +12464,507 @@
               "response": []
             }
           ]
+        },
+        {
+          "name": "Part 9 - Operator Driver Eligibility",
+          "item": [
+            {
+              "name": "Operator - list fleet eligibility",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Operator sees fleet Drivers with pagination', () => {",
+                      "    pm.expect(json.data.drivers).to.be.an('array').and.not.be.empty;",
+                      "    pm.expect(json.meta.total).to.be.at.least(1);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/driver-eligibility?limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "driver-eligibility"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Operator-scoped eligibility list. Requires DRIVER_VIEW."
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - get Driver eligibility",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Detail is the requested Driver', () => {",
+                      "    pm.expect(json.data.driver.driverProfileId).to.eql(pm.environment.get('part9PrimaryDriverProfileId'));",
+                      "    pm.expect(json.data.eligibility).to.be.an('object');",
+                      "    pm.expect(json.data.eligibility.reasons).to.be.an('array');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/driver-eligibility/{{part9PrimaryDriverProfileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "One Driver inside the Operator scope with reasons, overrides, history and audit."
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - read Driver eligibility history",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('History is returned', () => {",
+                      "    pm.expect(json.data.history).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.at.least(0);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/driver-eligibility/{{part9PrimaryDriverProfileId}}/history?limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "history"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Append-only standing-eligibility history for a Driver in the Operator scope."
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - read Driver eligibility audit",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Audit is returned', () => {",
+                      "    pm.expect(json.data.audit).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.at.least(0);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/driver-eligibility/{{part9PrimaryDriverProfileId}}/audit?limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "audit"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Management audit (rechecks and overrides) for a Driver in the Operator scope."
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - recheck Driver eligibility",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Recheck returns the current verdict', () => {",
+                      "    pm.expect(json.data.eligibility).to.be.an('object');",
+                      "    pm.expect(json.data.eligibility.reasons).to.be.an('array');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/driver-eligibility/{{part9PrimaryDriverProfileId}}/recheck",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "recheck"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"{{part9RecheckNote}}\"\n}"
+                },
+                "description": "Records a management recheck and refreshes history when the standing changed."
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - another Operator Driver is hidden",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 404', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([404]);",
+                      "});",
+                      "if ([404].includes(pm.response.code) && json) {",
+                      "  pm.test('Cross-Operator access answers 404', () => pm.expect(json.code).to.eql('NOT_FOUND'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/driver-eligibility/{{part9ForeignDriverProfileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "driver-eligibility",
+                    "{{part9ForeignDriverProfileId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Another Operator’s Driver is a 404, not a 403, to prevent ID probing."
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - Fleet Manager can read with DRIVER_VIEW",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Fleet Manager sees the fleet', () => pm.expect(json.data.drivers).to.be.an('array'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/driver-eligibility?limit=5",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "driver-eligibility"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "5"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{fmToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Part 9 reuses DRIVER_VIEW for read access."
+              },
+              "response": []
+            },
+            {
+              "name": "Operator - cannot create a manual override",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 403', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([403]);",
+                      "});",
+                      "if ([403].includes(pm.response.code) && json) {",
+                      "  pm.test('Override management is Admin-only', () => pm.expect(json.code).to.eql('FORBIDDEN'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/overrides",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "overrides"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"kind\": \"BLOCK\",\n  \"reason\": \"Part 9 operator must not override\"\n}"
+                },
+                "description": "Operators can read and recheck, but cannot grant themselves an override."
+              },
+              "response": []
+            }
+          ]
         }
       ]
     },
@@ -16842,6 +17418,990 @@
                   "raw": "{\n  \"reason\": \"Admin write attempt\"\n}"
                 },
                 "description": "Admin cannot terminate through the Operator route."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Part 9 - Admin Driver Eligibility Management",
+          "item": [
+            {
+              "name": "Admin - list Driver eligibility",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Admin sees eligibility with pagination', () => {",
+                      "    pm.expect(json.data.drivers).to.be.an('array').and.not.be.empty;",
+                      "    pm.expect(json.meta.total).to.be.at.least(1);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility?limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Global eligibility list with filters, reasons and applied overrides."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - filter ineligible Drivers",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Every returned Driver is ineligible', () => {",
+                      "    pm.expect(json.data.drivers).to.be.an('array').and.not.be.empty;",
+                      "    pm.expect(json.data.drivers.every((driver) => driver.eligible === false)).to.eql(true);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility?eligible=false&limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility"
+                  ],
+                  "query": [
+                    {
+                      "key": "eligible",
+                      "value": "false"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The eligibility filter is applied to the evaluated verdict, not a stored flag."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - get Driver eligibility",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Admin detail contains the Driver and verdict', () => {",
+                      "    pm.expect(json.data.driver.driverProfileId).to.eql(pm.environment.get('part9PrimaryDriverProfileId'));",
+                      "    pm.expect(json.data.eligibility.reasonCodes).to.be.an('array');",
+                      "    pm.expect(json.data.overrides).to.be.an('array');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "One Driver with verdict, overrides, recent history and recent audit."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - read eligibility history",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('History page is returned', () => pm.expect(json.data.history).to.be.an('array'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/history?limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "history"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Paginated append-only standing-eligibility history."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - read eligibility audit",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Audit page is returned', () => pm.expect(json.data.audit).to.be.an('array'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/audit?limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "audit"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Paginated management audit: rechecks, override creation, revocation and expiry."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - recheck Driver eligibility",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Recheck returns the verdict', () => pm.expect(json.data.eligibility).to.be.an('object'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/recheck",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "recheck"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"{{part9RecheckNote}}\"\n}"
+                },
+                "description": "Explicit manual recheck; writes history only when the standing changed."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - create manual BLOCK",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 201', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([201]);",
+                      "});",
+                      "if ([201].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([201].includes(pm.response.code) && json) {",
+                      "  const active = (json.data.overrides || []).find((override) => override.kind === 'BLOCK' && override.status === 'ACTIVE');",
+                      "  pm.test('BLOCK override is active and the Driver is ineligible', () => {",
+                      "    pm.expect(active).to.be.an('object');",
+                      "    pm.expect(json.data.eligibility.eligible).to.eql(false);",
+                      "    pm.expect(json.data.eligibility.reasons.some((reason) => reason.code === 'DRIVER_MANUALLY_BLOCKED')).to.eql(true);",
+                      "  });",
+                      "  pm.environment.set('part9BlockOverrideId', active ? active.id : '');",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/overrides",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "overrides"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"kind\": \"BLOCK\",\n  \"reason\": \"{{part9BlockReason}}\",\n  \"note\": \"Part 9 E2E override\"\n}"
+                },
+                "description": "Creates an audited BLOCK override and saves its id."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - blocked Driver is ineligible",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('The manual block is reported as a reason', () => {",
+                      "    pm.expect(json.data.eligibility.eligible).to.eql(false);",
+                      "    pm.expect(json.data.eligibility.reasons.some((reason) => reason.code === 'DRIVER_MANUALLY_BLOCKED')).to.eql(true);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The active BLOCK is visible in the current verdict."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - duplicate BLOCK is refused",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 409', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([409]);",
+                      "});",
+                      "if ([409].includes(pm.response.code) && json) {",
+                      "  pm.test('Duplicate active BLOCK is a conflict', () => pm.expect(json.code).to.eql('ELIGIBILITY_OVERRIDE_CONFLICT'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/overrides",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "overrides"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"kind\": \"BLOCK\",\n  \"reason\": \"Part 9 duplicate hold\"\n}"
+                },
+                "description": "Only one active override per Driver and kind is allowed."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - revoke BLOCK",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('BLOCK is revoked and audited', () => {",
+                      "    pm.expect(json.data.overrides.some((override) => override.kind === 'BLOCK' && override.status === 'REVOKED')).to.eql(true);",
+                      "    pm.expect(json.data.audit.some((entry) => entry.action === 'OVERRIDE_REVOKED')).to.eql(true);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/overrides/{{part9BlockOverrideId}}/revoke",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "overrides",
+                    "{{part9BlockOverrideId}}",
+                    "revoke"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"{{part9RevokeReason}}\"\n}"
+                },
+                "description": "Revokes the active BLOCK and records the actor and reason."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - create EXEMPTION",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 201', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([201]);",
+                      "});",
+                      "if ([201].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([201].includes(pm.response.code) && json) {",
+                      "  const active = (json.data.overrides || []).find((override) => override.kind === 'EXEMPTION' && override.status === 'ACTIVE');",
+                      "  pm.test('EXEMPTION is active', () => pm.expect(active).to.be.an('object'));",
+                      "  pm.environment.set('part9ExemptionOverrideId', active ? active.id : '');",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9ExpiredDocumentDriverProfileId}}/overrides",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9ExpiredDocumentDriverProfileId}}",
+                    "overrides"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"kind\": \"EXEMPTION\",\n  \"reason\": \"{{part9ExemptionReason}}\",\n  \"reasonCodes\": [\n    \"DRIVER_DOCUMENT_EXPIRED\"\n  ]\n}"
+                },
+                "description": "Creates an audited exemption for an allow-listed documentary reason."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - exemption suppresses the reason",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('The exempted reason no longer blocks', () => {",
+                      "    pm.expect(json.data.eligibility.reasons.some((reason) => reason.code === 'DRIVER_DOCUMENT_EXPIRED')).to.eql(false);",
+                      "    pm.expect(json.data.eligibility.appliedOverrides.some((override) => override.kind === 'EXEMPTION')).to.eql(true);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9ExpiredDocumentDriverProfileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9ExpiredDocumentDriverProfileId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The exemption is reflected in the current verdict and exposed as an applied override."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - revoke EXEMPTION",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('EXEMPTION is revoked and audited', () => {",
+                      "    pm.expect(json.data.overrides.some((override) => override.kind === 'EXEMPTION' && override.status === 'REVOKED')).to.eql(true);",
+                      "    pm.expect(json.data.audit.some((entry) => entry.action === 'OVERRIDE_REVOKED')).to.eql(true);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9ExpiredDocumentDriverProfileId}}/overrides/{{part9ExemptionOverrideId}}/revoke",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9ExpiredDocumentDriverProfileId}}",
+                    "overrides",
+                    "{{part9ExemptionOverrideId}}",
+                    "revoke"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"{{part9RevokeReason}}\"\n}"
+                },
+                "description": "Revokes the exemption; the underlying document reason returns."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - non-exemptible reason is refused",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 422', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([422]);",
+                      "});",
+                      "if ([422].includes(pm.response.code) && json) {",
+                      "  pm.test('KYC and identity blockers cannot be exempted', () => pm.expect(json.code).to.eql('VALIDATION_ERROR'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/overrides",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "overrides"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"kind\": \"EXEMPTION\",\n  \"reason\": \"Part 9 invalid exemption\",\n  \"reasonCodes\": [\n    \"KYC_NOT_APPROVED\"\n  ]\n}"
+                },
+                "description": "Only the narrow documentary allow-list is exemptible."
+              },
+              "response": []
+            },
+            {
+              "name": "Admin - expired override is ignored",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 201', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([201]);",
+                      "});",
+                      "if ([201].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([201].includes(pm.response.code) && json) {",
+                      "  pm.test('An expired override does not block', () => {",
+                      "    pm.expect(json.data.eligibility.reasons.some((reason) => reason.code === 'DRIVER_MANUALLY_BLOCKED')).to.eql(false);",
+                      "    pm.expect(json.data.overrides.some((override) => override.kind === 'BLOCK' && override.effectiveStatus === 'EXPIRED')).to.eql(true);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part9PrimaryDriverProfileId}}/overrides",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part9PrimaryDriverProfileId}}",
+                    "overrides"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"kind\": \"BLOCK\",\n  \"reason\": \"Part 9 expired hold\",\n  \"startsAt\": \"2026-01-01T00:00:00.000Z\",\n  \"expiresAt\": \"2026-01-02T00:00:00.000Z\"\n}"
+                },
+                "description": "A lapsed override is marked EXPIRED and has no effect on the verdict."
               },
               "response": []
             }

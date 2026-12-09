@@ -6,6 +6,14 @@ enum EligibilityTrigger {
   RIDE_ACCEPTANCE
   RIDE_CLOSED
   MANUAL_CHECK
+  KYC_REVIEW
+  DOCUMENT_REVIEW
+  ASSOCIATION_CHANGE
+  OPERATOR_CHANGE
+  VEHICLE_CHANGE
+  ASSIGNMENT_CHANGE
+  OVERRIDE_CHANGE
+  USER_STATUS_CHANGE
 }
 
 /// Append-only log of CHANGES in a driver's standing eligibility. A row is written only when the
@@ -34,4 +42,83 @@ model DriverEligibilityHistory {
   @@unique([driverProfileId, seq])
   @@index([driverProfileId, createdAt])
   @@map("driver_eligibility_history")
+}
+
+/// A management decision that changes a Driver's standing eligibility without rewriting the
+/// underlying account, KYC, association, assignment or vehicle state. BLOCK adds a blocking reason;
+/// EXEMPTION suppresses the listed standing reason codes. The row is kept when revoked or expired.
+///
+/// At most one ACTIVE override per (driver, kind) is enforced by a partial unique index in the
+/// migration, which Prisma cannot express.
+enum DriverEligibilityOverrideKind {
+  BLOCK
+  EXEMPTION
+}
+
+enum DriverEligibilityOverrideStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+model DriverEligibilityOverride {
+  id String @id @default(uuid())
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  kind   DriverEligibilityOverrideKind
+  status DriverEligibilityOverrideStatus @default(ACTIVE)
+
+  /// Only for EXEMPTION: standing reason codes this override suppresses. Empty for BLOCK.
+  reasonCodes String[] @default([])
+  reason      String   @db.Text
+
+  startsAt  DateTime  @default(now())
+  expiresAt DateTime?
+
+  createdById String?
+  createdBy   User?   @relation("EligibilityOverrideCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  revokedAt        DateTime?
+  revokedById      String?
+  revokedBy        User?     @relation("EligibilityOverrideRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+  revocationReason String?   @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([driverProfileId, status])
+  @@index([driverProfileId, kind, status])
+  @@index([status, expiresAt])
+  @@map("driver_eligibility_overrides")
+}
+
+/// Append-only audit of management actions (manual rechecks and override lifecycle). This is not
+/// the standing-state history: DriverEligibilityHistory records what the verdict became, while this
+/// records who asked for the action and why. Rows are never updated or deleted by the application.
+enum DriverEligibilityAuditAction {
+  RECHECKED
+  OVERRIDE_CREATED
+  OVERRIDE_REVOKED
+  OVERRIDE_EXPIRED
+}
+
+model DriverEligibilityAudit {
+  id String @id @default(uuid())
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  action    DriverEligibilityAuditAction
+  actorId   String?
+  actor     User?   @relation("EligibilityAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorRole String?
+  reason    String? @db.Text
+  metadata  Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([driverProfileId, createdAt])
+  @@map("driver_eligibility_audit")
 }
