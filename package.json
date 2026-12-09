@@ -41,6 +41,7 @@
     "test:driver-eligibility-management": "ts-node --transpile-only scripts/test-driver-eligibility-management.ts",
     "test:association": "ts-node scripts/test-driver-association.ts",
     "postman:verify": "ts-node scripts/verify-postman-collection.ts",
+    "postman:verify:part9": "ts-node --transpile-only scripts/verify-part9-postman.ts",
     "test:postman:association": "ts-node scripts/run-part6-postman.ts",
     "test:postman:vehicle": "ts-node scripts/run-part7-postman.ts",
     "test:postman:part8": "ts-node --transpile-only scripts/run-part8-postman.ts",

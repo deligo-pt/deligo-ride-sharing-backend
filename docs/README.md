@@ -29,6 +29,7 @@ Each panel contains its own logins and role-specific tokens. For manual use, run
 testing and use the setup requests inside it. The deterministic automated runs are:
 
 ```powershell
+npm run postman:verify:part9 # Part 9 duplicate-free audit
 npm run test:postman:part8   # Part 8 folders with fixtures and cleanup
 npm run test:postman:part9   # Part 9 folders with fixtures and cleanup
 npm run test:postman:full    # entire unified collection

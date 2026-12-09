@@ -125,6 +125,9 @@ model DriverOperatorAssociation {
   contractStatus      AssociationContractStatus @default(NOT_PROVIDED)
   contractSignedAt    DateTime?
   contractVersion     Int                       @default(1)
+  /// True when this association belongs to the contract workflow. Legacy/seed rows are false so the
+  /// eligibility engine can honour their historical data instead of retroactively blocking them.
+  contractRequired    Boolean                   @default(false)
 
   // Termination request / confirmation. A request is not final: TERMINATION_REQUESTED stays
   // operationally valid until the other party (or an administrator) confirms it.

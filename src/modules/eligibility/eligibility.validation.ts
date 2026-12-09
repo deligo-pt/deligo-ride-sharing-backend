@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   DriverEligibilityAuditAction,
   DriverEligibilityOverrideKind,
+  DriverEligibilityStatus,
   EligibilityTrigger,
   KycStatus,
 } from '@prisma/client';
@@ -28,6 +29,7 @@ const paginationShape = {
 const reasonCode = z.string().trim().min(1).max(80);
 
 const listQuerySchema = z.object({
+  status: z.nativeEnum(DriverEligibilityStatus).optional(),
   eligible: booleanQuery.optional(),
   qualified: booleanQuery.optional(),
   isAvailable: booleanQuery.optional(),

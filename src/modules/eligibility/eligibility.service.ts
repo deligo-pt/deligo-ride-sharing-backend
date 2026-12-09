@@ -137,14 +137,20 @@ const list = async (query: EligibilityListQuery, operatorId?: string) => {
     prisma,
     profiles.map((profile) => profile.userId),
   );
+  await EligibilityService.observe([...results.values()], 'MANUAL_CHECK');
 
   const items = profiles.flatMap((profile) => {
     const result = results.get(profile.userId);
     if (!result) return [];
+    if (query.status !== undefined && result.status !== query.status) return [];
     if (query.eligible !== undefined && result.eligible !== query.eligible) return [];
     if (query.qualified !== undefined && result.qualified !== query.qualified) return [];
     if (query.reasonCode) {
-      const codes: string[] = [...result.reasons, ...result.warnings].map((reason) => reason.code);
+      const codes: string[] = [
+        ...result.reasonCodes,
+        ...result.reasons.map((reason) => reason.code),
+        ...result.warnings.map((reason) => reason.code),
+      ];
       if (!codes.includes(query.reasonCode)) return [];
     }
     if (query.scope) {
@@ -168,6 +174,7 @@ const get = async (driverProfileId: string, operatorId?: string) => {
 
   const profile = await findProfile(driverProfileId);
   const result = await EligibilityService.evaluateOne(prisma, profile.userId);
+  await EligibilityService.observe([result], 'MANUAL_CHECK');
 
   const [overrides, history, audit] = await Promise.all([
     prisma.driverEligibilityOverride.findMany({

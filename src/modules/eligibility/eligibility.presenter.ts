@@ -132,13 +132,16 @@ export const presentEligibilityProfile = (profile: EligibilityProfileRow) => {
 
 export const presentEligibility = (result: EligibilityResult) => ({
   driverProfileId: result.driverProfileId,
+  status: result.status,
   eligible: result.eligible,
   qualified: result.qualified,
   isAvailable: result.isAvailable,
-  reasonCodes: result.reasons.map((reason) => reason.code),
+  reasonCodes: result.reasonCodes,
+  canonicalReasons: result.canonicalReasons,
   reasons: result.reasons,
   warnings: result.warnings,
   appliedOverrides: result.appliedOverrides,
+  calculatedAt: result.calculatedAt,
 });
 
 export const presentEligibilityItem = (
@@ -146,12 +149,15 @@ export const presentEligibilityItem = (
   result: EligibilityResult,
 ) => ({
   ...presentEligibilityProfile(profile),
+  status: result.status,
   eligible: result.eligible,
   qualified: result.qualified,
-  reasonCodes: result.reasons.map((reason) => reason.code),
+  reasonCodes: result.reasonCodes,
+  canonicalReasons: result.canonicalReasons,
   reasons: result.reasons,
   warnings: result.warnings,
   appliedOverrides: result.appliedOverrides,
+  calculatedAt: result.calculatedAt,
 });
 
 export const presentEligibilityHistory = (row: EligibilityHistoryRow) => row;

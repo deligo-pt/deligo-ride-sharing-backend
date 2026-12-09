@@ -28,8 +28,16 @@ Part 9 does **not** create a second eligibility engine. It exposes and manages t
 - automatic re-evaluation after KYC, Driver document, association, Operator, Vehicle, assignment and
   account-status changes.
 
-`BLOCK` adds the stable reason code `DRIVER_MANUALLY_BLOCKED`. `EXEMPTION` suppresses only a narrow
+The verdict carries a canonical status (`NOT_ELIGIBLE`, `ELIGIBILITY_REVIEW`, `ELIGIBLE`,
+`TEMPORARILY_BLOCKED`), canonical reason codes and the calculation time. Registration completion or
+account activation alone is never enough.
+
+`BLOCK` adds the stable reason code `DRIVER_MANUALLY_BLOCKED` and canonical
+`COMPLIANCE_RESTRICTION_ACTIVE` with `TEMPORARY` severity. `EXEMPTION` suppresses only a narrow
 documentary allow-list and can never exempt identity, KYC, association or assignment blockers.
 
 Overrides are never deleted. They move `ACTIVE` → `REVOKED` or `ACTIVE` → `EXPIRED`, and every
-management action is recorded in `driver_eligibility_audit`.
+management action and status change is recorded in `driver_eligibility_audit`.
+
+`validateDriverForDispatch` is the fail-closed check for booking/dispatch: unreadable data returns
+`NOT_ELIGIBLE` + `ELIGIBILITY_DATA_UNAVAILABLE`, never permission to continue.

@@ -18,11 +18,63 @@ Part 9 reuses `EligibilityService.evaluateOne` / `evaluate`. The pipeline is unc
 
 The verdict returns:
 
+- `status`: `NOT_ELIGIBLE`, `ELIGIBILITY_REVIEW`, `ELIGIBLE` or `TEMPORARILY_BLOCKED`;
 - `eligible`: may receive a dispatch / go online **now**;
 - `qualified`: eligible apart from request context (active ride, vehicle type);
-- `reasons`: blocking codes;
+- `reasonCodes` / `canonicalReasons`: the central Part 9 vocabulary;
+- `reasons`: the detailed legacy engine codes, kept for backward compatibility;
 - `warnings`: non-blocking gaps;
-- `appliedOverrides`: active overrides that changed the verdict.
+- `appliedOverrides`: active overrides that changed the verdict;
+- `calculatedAt`: calculation time.
+
+### Canonical status precedence
+
+1. any `TEMPORARY` reason → `TEMPORARILY_BLOCKED`;
+2. any `BLOCKING` reason → `NOT_ELIGIBLE`;
+3. any `REVIEW` reason → `ELIGIBILITY_REVIEW`;
+4. otherwise `ELIGIBLE`.
+
+Registration completion, account activation, an approved document or a new assignment is never enough
+by itself.
+
+### Additional Part 9 checks
+
+| Area | Check |
+|---|---|
+| Account | active, role `DRIVER`, not deleted |
+| Registration | when a `DriverRegistration` exists, it must be `COMPLETED`; required personal/address data must be present |
+| Identity | legacy document or current versioned identity/selfie/address/tax records verified and unexpired |
+| Licence | `licenseNumber` present; driving licence not expired |
+| Group 2 | represented by the verified driving licence plus `licenseNumber` |
+| CMTVDE/CMT | `imtDriverRegistrationNumber` present |
+| IMT TVDE registration | number present; `imtRegistrationExpiresAt` not expired |
+| Criminal record | when recorded: `PENDING` = review; `EXPIRED`/`REJECTED`/lapsed validity = blocking |
+| Operator | `APPROVED`, not suspended, IMT licence not expired |
+| Association | live `ACTIVE`/`SUSPENDED`/`TERMINATION_REQUESTED`; suspended is blocking |
+| Contract | when `contractRequired`, missing or expired contract blocks |
+| Vehicle | `APPROVED`; insurance, inspection, registration and TVDE registration current |
+| Vehicle documents | current documents verified and unexpired |
+| Assignment | one `ACTIVE` assignment, same Operator, no conflict |
+| Compliance | account/association/Vehicle/assignment restrictions and manual `BLOCK` |
+| Availability of data | dispatch validation fails closed if the calculation cannot read required data |
+
+### Fail-closed dispatch check
+
+`EligibilityService.validateDriverForDispatch(userId, options, db?)` returns:
+
+```ts
+{
+  eligible: boolean;
+  status: DriverEligibilityStatus;
+  reasons: CanonicalEligibilityReason[];
+  legacyReasons: EligibilityReason[];
+  result?: EligibilityResult;
+  error?: string;
+}
+```
+
+If the database or any required read fails, it returns `eligible: false`, `status: 'NOT_ELIGIBLE'`
+and `ELIGIBILITY_DATA_UNAVAILABLE`; it never throws permission to continue.
 
 ## 2. `BLOCK`
 
@@ -97,12 +149,15 @@ Part 9 closes the “stale until the next dispatch” gap. After the relevant tr
 |---|---|---|
 | KYC approve/reject/suspend/unblock | `kyc.transition.ts` | `KYC_REVIEW` |
 | Driver document verify/reject/reconcile | `driver-document.version.service.ts` | `DOCUMENT_REVIEW` |
+| Driver registration save/submit/cancel/complete | `driver-registration.service.ts` | `REGISTRATION_CHANGE` |
+| Association contract update | `association.service.ts` | `CONTRACT_CHANGE` |
 | Association activate/suspend/reinstate/terminate | `association.service.ts` | `ASSOCIATION_CHANGE` |
 | Operator approve/reject/suspend/unblock/licence | `kyc.service.ts`, `operator.service.ts` | `OPERATOR_CHANGE` |
 | Vehicle approve/reject/suspend/deactivate/reinstate/reactivate/expire/document review | `vehicle.service.ts`, `vehicle.expiry.service.ts` | `VEHICLE_CHANGE` |
 | Assignment create/change/suspend/reactivate/terminate | `assignment.service.ts` | `ASSIGNMENT_CHANGE` |
 | Admin changes Driver account status | `user.service.ts` | `USER_STATUS_CHANGE` |
 | Override create/revoke/expire | `eligibility.service.ts` | `OVERRIDE_CHANGE` |
+| Booking/dispatch check | `validateDriverForDispatch` | `DISPATCH_CHECK` |
 
 The hooks are non-blocking after commit: a history/observation failure cannot turn a committed
 business action into an error response. They are also best-effort by design; the authoritative

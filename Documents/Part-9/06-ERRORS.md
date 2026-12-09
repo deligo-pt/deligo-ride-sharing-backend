@@ -35,21 +35,54 @@ All errors use the shared envelope:
 | `NOT_FOUND` | 404 | Driver or override missing or outside scope |
 | `VALIDATION_ERROR` | 422 | Invalid query/body/params |
 
-## 3. Eligibility reason codes
+## 3. Canonical eligibility reasons
 
-Part 9 adds one blocker:
+Part 9 returns `status`, `reasonCodes` and `canonicalReasons` from the central registry
+(`src/modules/eligibility/eligibility.reason.ts`):
 
-| Code | Scope | Meaning |
+| Code | Scope | Typical severity |
 |---|---|---|
-| `DRIVER_MANUALLY_BLOCKED` | `DRIVER` | An active Admin `BLOCK` override applies |
+| `DRIVER_ACCOUNT_INACTIVE` | `ACCOUNT` | `BLOCKING` |
+| `REGISTRATION_INCOMPLETE` | `REGISTRATION` | `REVIEW` / `BLOCKING` when no profile |
+| `PERSONAL_INFORMATION_MISSING` | `REGISTRATION` | `REVIEW` |
+| `IDENTITY_DOCUMENT_NOT_VERIFIED` | `DOCUMENTS` | `REVIEW` / `BLOCKING` when rejected/expired |
+| `DRIVING_LICENCE_EXPIRED` | `QUALIFICATION` | `BLOCKING` |
+| `GROUP_2_QUALIFICATION_INVALID` | `QUALIFICATION` | `BLOCKING` |
+| `CMTVDE_CERTIFICATE_INVALID` | `QUALIFICATION` | `BLOCKING` |
+| `IMT_REGISTRATION_INVALID` | `QUALIFICATION` | `BLOCKING` |
+| `CRIMINAL_RECORD_CHECK_REQUIRED` | `COMPLIANCE` | `REVIEW` / `BLOCKING` |
+| `OPERATOR_NOT_APPROVED` | `OPERATOR` | `BLOCKING` |
+| `OPERATOR_LICENCE_EXPIRED` | `OPERATOR` | `BLOCKING` |
+| `OPERATOR_SUSPENDED` | `OPERATOR` | `BLOCKING` |
+| `DRIVER_OPERATOR_ASSOCIATION_INACTIVE` | `ASSOCIATION` | `BLOCKING` |
+| `CONTRACT_MISSING` | `CONTRACT` | `BLOCKING` |
+| `CONTRACT_EXPIRED` | `CONTRACT` | `BLOCKING` |
+| `VEHICLE_NOT_APPROVED` | `VEHICLE` | `BLOCKING` |
+| `VEHICLE_DOCUMENT_EXPIRED` | `VEHICLE` | `BLOCKING` |
+| `VEHICLE_INSURANCE_EXPIRED` | `VEHICLE` | `BLOCKING` |
+| `VEHICLE_INSPECTION_EXPIRED` | `VEHICLE` | `BLOCKING` |
+| `DRIVER_VEHICLE_ASSIGNMENT_MISSING` | `ASSIGNMENT` | `BLOCKING` |
+| `DRIVER_VEHICLE_ASSIGNMENT_INVALID` | `ASSIGNMENT` | `BLOCKING` |
+| `COMPLIANCE_RESTRICTION_ACTIVE` | `COMPLIANCE` | `BLOCKING` / `TEMPORARY` |
+| `ELIGIBILITY_DATA_UNAVAILABLE` | `COMPLIANCE` | `BLOCKING` (fail-closed) |
 
-The existing Part 2 codes are unchanged: `USER_NOT_FOUND`, `USER_NOT_DRIVER`, `USER_NOT_ACTIVE`,
-`USER_SUSPENDED`, `DRIVER_PROFILE_MISSING`, `DRIVER_PROFILE_DELETED`, `DRIVER_SUSPENDED`,
-`DRIVER_BLOCKED`, `KYC_NOT_APPROVED`, document reasons, Operator/association reasons,
-assignment/vehicle reasons, `VEHICLE_TYPE_MISMATCH` and `DRIVER_HAS_ACTIVE_RIDE`.
+### Status mapping
 
-Part 8 assignment validation keeps its own vocabulary (`ASSIGNMENT_*`, `DRIVER_LICENCE_*`,
-`VEHICLE_*`). Part 9 does not rename those codes.
+| Canonical status | Meaning |
+|---|---|
+| `ELIGIBLE` | No canonical reason. |
+| `ELIGIBILITY_REVIEW` | Only `REVIEW` reasons: registration/personal data/pending documents/pending criminal check. |
+| `NOT_ELIGIBLE` | At least one `BLOCKING` reason. |
+| `TEMPORARILY_BLOCKED` | At least one `TEMPORARY` reason (manual BLOCK, temporarily blocked documents). |
+
+### Legacy engine codes
+
+`reasonCodes` is canonical; `reasons` keeps the detailed Part 2 codes (`VEHICLE_ASSIGNMENT_MISSING`,
+`OPERATOR_SUSPENDED`, etc.) for backward compatibility. Part 8 assignment validation keeps its own
+`ASSIGNMENT_*` vocabulary; Part 9 does not rename those codes.
+
+`DRIVER_MANUALLY_BLOCKED` remains the legacy detail for an active Admin `BLOCK`; the canonical code
+is `COMPLIANCE_RESTRICTION_ACTIVE` with `TEMPORARY` severity.
 
 ## 4. Validation failures
 

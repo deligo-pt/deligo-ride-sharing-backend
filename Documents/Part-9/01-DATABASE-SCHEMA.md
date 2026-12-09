@@ -1,9 +1,10 @@
 # Part 9 — Database Schema
 
 **Module:** Driver Eligibility Management  
-**New tables:** `driver_eligibility_overrides`, `driver_eligibility_audit`  
-**Existing table extended:** `driver_eligibility_history` uses the extended `EligibilityTrigger` enum  
-**Migration:** `20261210120000_part9_driver_eligibility_management`
+**New tables:** `driver_eligibility`, `driver_eligibility_overrides`, `driver_eligibility_audit`
+**Existing table extended:** `driver_eligibility_history` (canonical status/reasons/calculatedAt)
+**Migrations:** `20261210120000_part9_driver_eligibility_management`,
+`20261210150000_part9_canonical_eligibility_status`
 
 ---
 
@@ -11,16 +12,18 @@
 
 | Table | Purpose |
 |---|---|
-| `driver_eligibility_history` | Append-only standing-eligibility changes (Part 2 / Sprint 2, reused). |
+| `driver_eligibility` | Latest calculated canonical status, reason codes and calculation time. A cache, never the source of truth. |
+| `driver_eligibility_history` | Append-only standing-eligibility changes (Part 2, extended with canonical status/reasons). |
 | `driver_eligibility_overrides` | Audited manual `BLOCK` / `EXEMPTION` decisions. |
-| `driver_eligibility_audit` | Append-only management audit: rechecks and override lifecycle. |
-| `driver_profiles` | The Driver being evaluated. |
+| `driver_eligibility_audit` | Append-only management audit: rechecks, override lifecycle and status changes. |
+| `driver_profiles` | The Driver being evaluated, plus IMT expiry and criminal-record evidence. |
 | `users` | Actor for overrides, audits and the Driver account. |
-| `driver_operator_associations` | Operator scope and live-association check. |
+| `driver_operator_associations` | Operator scope, live association and contract workflow marker. |
 | `vehicles`, `vehicle_documents`, `driver_vehicle_assignments` | Inputs to the verdict. |
 
 ```text
-driver_profiles 1 ──* driver_eligibility_overrides
+driver_profiles 1 ──1 driver_eligibility
+                 ├──* driver_eligibility_overrides
                  ├──* driver_eligibility_audit
                  └──* driver_eligibility_history
 
@@ -28,9 +31,37 @@ users 1 ──* driver_eligibility_overrides (createdBy / revokedBy)
 users 1 ──* driver_eligibility_audit    (actor)
 ```
 
+## 2. Canonical status
+
+`DriverEligibilityStatus`:
+
+| Value | Meaning |
+|---|---|
+| `ELIGIBLE` | Every mandatory condition is satisfied. |
+| `ELIGIBILITY_REVIEW` | A missing/pending requirement that can be resolved (registration, personal data, pending documents, pending criminal check). |
+| `NOT_ELIGIBLE` | A blocking failure: expired/rejected evidence, suspended Operator, inactive association, missing/expired contract, unapproved Vehicle, missing/invalid assignment. |
+| `TEMPORARILY_BLOCKED` | A temporary administrative or compliance restriction (`BLOCK`, temporarily blocked documents). |
+
+Precedence: `TEMPORARILY_BLOCKED` → `NOT_ELIGIBLE` → `ELIGIBILITY_REVIEW` → `ELIGIBLE`.
+
+### `driver_eligibility`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `TEXT` (UUID) | Primary key. |
+| `driverProfileId` | `TEXT` | Unique FK → `driver_profiles.id`, `ON DELETE CASCADE`. |
+| `status` | enum | Canonical status. |
+| `reasonCodes` | `TEXT[]` | Canonical codes. |
+| `reasons` | `JSONB?` | Structured canonical reasons. |
+| `calculatedAt` | `TIMESTAMP` | Calculation time. |
+| `trigger` | enum | What caused the calculation. |
+| `createdAt`, `updatedAt` | `TIMESTAMP` | |
+
+Indexes: `status`, `calculatedAt`, unique `driverProfileId`. Updated by `observe`; not editable through the API.
+
 ---
 
-## 2. `EligibilityTrigger`
+## 3. `EligibilityTrigger`
 
 Existing values:
 
@@ -49,12 +80,27 @@ Part 9 adds:
 | `ASSIGNMENT_CHANGE` | Assignment create/change/suspend/reactivate/terminate |
 | `OVERRIDE_CHANGE` | Manual override created, revoked or expired |
 | `USER_STATUS_CHANGE` | Admin changes a Driver account status |
+| `REGISTRATION_CHANGE` | Driver registration created, saved, submitted, completed or cancelled |
+| `CONTRACT_CHANGE` | Association contract updated |
+| `DISPATCH_CHECK` | Fail-closed ride booking/dispatch validation |
 
 A row is still written only when the **standing** verdict or its reason-code set changes.
 
+### Canonical columns added to `driver_eligibility_history`
+
+| Column | Type | Notes |
+|---|---|---|
+| `previousStatus` | enum? | Status before this calculation. |
+| `status` | enum | Canonical status at this calculation. |
+| `reasons` | `JSONB?` | Structured canonical reasons at this calculation. |
+| `calculatedAt` | `TIMESTAMP` | Calculation time. |
+
+The legacy `eligible` and `reasonCodes` columns remain for compatibility. New rows populate both the
+legacy and canonical representations.
+
 ---
 
-## 3. `driver_eligibility_overrides`
+## 4. `driver_eligibility_overrides`
 
 | Column | Type | Notes |
 |---|---|---|
@@ -96,7 +142,7 @@ A row is still written only when the **standing** verdict or its reason-code set
 
 ---
 
-## 4. `driver_eligibility_audit`
+## 5. `driver_eligibility_audit`
 
 | Column | Type | Notes |
 |---|---|---|
@@ -122,13 +168,40 @@ Both are needed: a recheck that finds no change writes an audit row but no histo
 
 ---
 
-## 5. Migration notes
+## 5.1 New compliance evidence on existing tables
 
-The migration is additive and forward-only:
+`driver_profiles`:
 
-1. adds the eight new `EligibilityTrigger` values;
-2. creates the two override/audit enums and tables;
+| Column | Type | Notes |
+|---|---|---|
+| `imtRegistrationExpiresAt` | `TIMESTAMP?` | IMT TVDE registration expiry; null means presence-only check. |
+| `criminalRecordStatus` | enum? | `NOT_REQUIRED`, `PENDING`, `VALID`, `EXPIRED`, `REJECTED`. Null means not applicable. |
+| `criminalRecordCheckedAt` | `TIMESTAMP?` | When the check was done. |
+| `criminalRecordValidUntil` | `TIMESTAMP?` | Validity end date. |
+
+`driver_operator_associations`:
+
+| Column | Type | Notes |
+|---|---|---|
+| `contractRequired` | `BOOLEAN` default `false` | True for associations using the contract workflow. Legacy/seed rows stay false so they are not retroactively blocked. |
+
+## 6. Migration notes
+
+The migrations are additive and forward-only.
+
+`20261210120000_part9_driver_eligibility_management`:
+
+1. adds the eight management `EligibilityTrigger` values;
+2. creates the override/audit enums and tables;
 3. adds the partial unique index and CHECK constraints;
 4. adds the foreign keys and lookup indexes.
 
-No existing table, column, enum value or row is changed or removed.
+`20261210150000_part9_canonical_eligibility_status`:
+
+1. adds the canonical status enum and `driver_eligibility` cache;
+2. adds canonical status/reasons/calculatedAt to history and backfills old rows;
+3. seeds the cache from each Driver's latest history row;
+4. adds IMT expiry and criminal-record evidence to `driver_profiles`;
+5. adds `contractRequired` to `driver_operator_associations`.
+
+No existing enum value, column or row is removed.

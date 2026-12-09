@@ -14,6 +14,19 @@ enum EligibilityTrigger {
   ASSIGNMENT_CHANGE
   OVERRIDE_CHANGE
   USER_STATUS_CHANGE
+  REGISTRATION_CHANGE
+  CONTRACT_CHANGE
+  DISPATCH_CHECK
+}
+
+/// The stored result of the centralized eligibility calculation. This is a cache of the latest
+/// calculation, never the source of truth: it is always recomputed from the Driver, Operator,
+/// documents, association/contract, Vehicle and assignment.
+enum DriverEligibilityStatus {
+  NOT_ELIGIBLE
+  ELIGIBILITY_REVIEW
+  ELIGIBLE
+  TEMPORARILY_BLOCKED
 }
 
 /// Append-only log of CHANGES in a driver's standing eligibility. A row is written only when the
@@ -34,14 +47,49 @@ model DriverEligibilityHistory {
   /// null for the first row of a driver.
   previousEligible Boolean?
   eligible         Boolean
+  /// Legacy engine codes, kept for compatibility with the Part 2 history reader.
   reasonCodes      String[]
-  trigger          EligibilityTrigger
+
+  /// Part 9 canonical status and reasons. `eligible` remains for old rows and readers.
+  previousStatus DriverEligibilityStatus?
+  status         DriverEligibilityStatus
+  /// Structured canonical reasons (code, scope, message, severity).
+  reasons        Json?
+  calculatedAt   DateTime
+  trigger        EligibilityTrigger
 
   createdAt DateTime @default(now())
 
   @@unique([driverProfileId, seq])
   @@index([driverProfileId, createdAt])
+  @@index([driverProfileId, status])
   @@map("driver_eligibility_history")
+}
+
+/// Latest calculated eligibility. One row per Driver. Updated by the central service; clients must
+/// never treat a manually written value as authoritative.
+model DriverEligibility {
+  id String @id @default(uuid())
+
+  driverProfileId String        @unique
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  status DriverEligibilityStatus
+
+  /// Canonical machine-readable codes.
+  reasonCodes String[] @default([])
+  /// Full canonical reason objects, including code, scope, message and severity.
+  reasons     Json?
+
+  calculatedAt DateTime
+  trigger      EligibilityTrigger
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([calculatedAt])
+  @@map("driver_eligibility")
 }
 
 /// A management decision that changes a Driver's standing eligibility without rewriting the
@@ -102,6 +150,7 @@ enum DriverEligibilityAuditAction {
   OVERRIDE_CREATED
   OVERRIDE_REVOKED
   OVERRIDE_EXPIRED
+  STATUS_CHANGED
 }
 
 model DriverEligibilityAudit {

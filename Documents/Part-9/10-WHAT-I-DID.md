@@ -14,11 +14,15 @@ remote branch still points at `c1af42e`.
 
 ## Schema
 
-- Extended `EligibilityTrigger` with management and upstream-change triggers.
+- Extended `EligibilityTrigger` with management, registration, contract, status and dispatch triggers.
+- Added `DriverEligibilityStatus`, `DriverEligibility` (latest calculated status/reasons/time) and
+  canonical columns on `DriverEligibilityHistory`.
 - Added `DriverEligibilityOverride` and its two enums.
-- Added an append-only `DriverEligibilityAudit`.
+- Added an append-only `DriverEligibilityAudit`, including `STATUS_CHANGED`.
 - Added a partial unique index and CHECK constraints for active overrides, windows, kind and
   revocation/expiry.
+- Added IMT registration expiry and criminal-record evidence to `DriverProfile`.
+- Added `contractRequired` to associations so legacy/seed rows are not retroactively blocked.
 - Kept `DriverEligibilityHistory` and the existing `seq` chain intact.
 
 ## Backend
@@ -31,13 +35,17 @@ remote branch still points at `c1af42e`.
   - create/revoke override;
   - expiry synchronisation.
 - `EligibilityService` now loads active overrides in its snapshot:
-  - `BLOCK` adds `DRIVER_MANUALLY_BLOCKED`;
-  - `EXEMPTION` removes only allow-listed reason codes;
+  - `BLOCK` adds `DRIVER_MANUALLY_BLOCKED` / `COMPLIANCE_RESTRICTION_ACTIVE`;
+  - `EXEMPTION` removes only allow-listed reason codes, including their canonical equivalents;
   - `appliedOverrides` is returned to management and Driver callers.
+- Added the central canonical reason registry (`eligibility.reason.ts`) and status mapping.
+- Added checks for registration, personal data, identity, licence, Group 2, CMTVDE/IMT,
+  criminal-record evidence, Operator, association, contract, Vehicle, documents and assignment.
+- Added `validateDriverForDispatch`, which fails closed on unreadable data.
 - Added `observeDriverProfiles`, `observeDriverByProfileId`, `observeDriverByUserId`,
   `observeDriversForOperator` and `observeDriversForVehicle` helpers.
-- Added non-blocking re-evaluation hooks after KYC, documents, associations, Operator, Vehicle,
-  assignment and account-status changes.
+- Added non-blocking re-evaluation hooks after KYC, documents, registration, contracts,
+  associations, Operator, Vehicle, assignment and account-status changes.
 
 ## API
 
@@ -62,8 +70,8 @@ Driver:
 
 ## Tests
 
-- `npm run test:driver-eligibility-management` → 13/13.
-- `npm run test:postman:part9` → 24 requests, 68 assertions, 0 failed.
+- `npm run test:driver-eligibility-management` → 30/30.
+- `npm run test:postman:part9` → 19 requests, 64 assertions, 0 failed.
 - `npm run test:driver-assignment` → 11/11.
 - `npm run test:driver-eligibility` → 55/55.
 - Prisma validate, migrate status, migrate diff, type-check and scripts type-check are clean.
@@ -73,6 +81,8 @@ Driver:
 - Added three Part 9 folders to the existing panel structure.
 - Added a dedicated runner and shared fixture helper.
 - Extended the full runner to create/clean Part 9 fixtures.
+- Added `postman:verify:part9`: zero duplicate Part 9 folders, request names, method + URL
+  endpoints, full request signatures and saved responses.
 - No hardcoded email; all ids/tokens use environment placeholders.
 
 ## Documentation

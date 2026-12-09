@@ -255,6 +255,7 @@ const INTEGRATION = new Set([
   'test-auth-shared',
   'test-driver-auth',
   'test-driver-eligibility',
+  'test-driver-eligibility-management',
   'test-driver-vehicle-assignment',
   'test-error-handler',
   'test-google-auth',
@@ -294,6 +295,7 @@ const TOOLING = new Set([
   'preview-fleet-manager-mapping',
   'verify-postman-collection',
   'verify-part7-postman',
+  'verify-part9-postman',
 ]);
 
 /**
@@ -307,6 +309,7 @@ const LOCAL_DB_SUITES = new Set([
   'run-part6-postman',
   'run-part7-postman',
   'run-part8-postman',
+  'run-part9-postman',
   'run-full-postman',
 ]);
 

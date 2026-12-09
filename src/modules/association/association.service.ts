@@ -203,6 +203,17 @@ const contractCreateData = (
   };
 };
 
+const contractIsProvided = (contract: ContractValues): boolean =>
+  Boolean(
+    contract.contractType ||
+      contract.contractReference ||
+      contract.contractStartDate ||
+      contract.contractEndDate ||
+      contract.contractDocumentUrl ||
+      contract.contractSignedAt ||
+      contract.contractStatus !== 'NOT_PROVIDED',
+  );
+
 const contractIsComplete = (contract: {
   contractType: AssociationContractType | null;
   contractReference: string | null;
@@ -456,6 +467,7 @@ const createInvitation = async (actor: AssociationActor, input: CreateInvitation
         requestedById: actor.id,
         ...contract,
         contractVersion: 1,
+        contractRequired: contractIsProvided(contract),
       },
       select: { id: true },
     });
@@ -990,6 +1002,7 @@ const updateContract = async (
       where: { id: current.id, status: current.status },
       data: {
         ...merged,
+        contractRequired: true,
         contractVersion: current.contractVersion + 1,
         ...(consentReset
           ? { status: nextStatus, driverConsentAt: null }
@@ -1020,6 +1033,10 @@ const updateContract = async (
       `${operatorName(result.row.tvdeOperator)} updated the association contract. Please review it and accept it again.`,
     );
   }
+  void EligibilityService.observeDriverByProfileId(
+    result.row.driverProfileId,
+    'CONTRACT_CHANGE',
+  );
 
   return detailById(id);
 };

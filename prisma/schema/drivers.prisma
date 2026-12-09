@@ -25,6 +25,15 @@ enum DocumentStatus {
   TEMPORARILY_BLOCKED
 }
 
+/// Where a market requires a criminal-record or equivalent compliance check.
+enum ComplianceCheckStatus {
+  NOT_REQUIRED
+  PENDING
+  VALID
+  EXPIRED
+  REJECTED
+}
+
 model DriverProfile {
   id     String @id @default(uuid())
   userId String @unique
@@ -46,6 +55,13 @@ model DriverProfile {
   nationality                 String?   @db.VarChar(2)
   nif                         String?   @unique @db.VarChar(20)
   imtDriverRegistrationNumber String?   @db.VarChar(50)
+  imtRegistrationExpiresAt    DateTime?
+
+  /// Criminal-record / equivalent compliance evidence. Null means the market does not require it;
+  /// PENDING is a review, EXPIRED/REJECTED is a blocker.
+  criminalRecordStatus     ComplianceCheckStatus?
+  criminalRecordCheckedAt  DateTime?
+  criminalRecordValidUntil DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -61,6 +77,7 @@ model DriverProfile {
 
   operatorAssociations DriverOperatorAssociation[]
   vehicleAssignments   DriverVehicleAssignment[]
+  eligibility          DriverEligibility?
   eligibilityHistory   DriverEligibilityHistory[]
   eligibilityOverrides DriverEligibilityOverride[]
   eligibilityAudits    DriverEligibilityAudit[]

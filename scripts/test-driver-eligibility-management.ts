@@ -23,6 +23,7 @@ import { EligibilityManagementService } from '../src/modules/eligibility/eligibi
 import { EligibilityAccess } from '../src/modules/eligibility/eligibility.access';
 import { EligibilityValidation } from '../src/modules/eligibility/eligibility.validation';
 import { AssignmentService } from '../src/modules/assignment/assignment.service';
+import { VehicleService } from '../src/modules/vehicle/vehicle.service';
 import { AppError } from '../src/utils/errors';
 
 const RUN = crypto.randomBytes(4).toString('hex');
@@ -228,6 +229,76 @@ const makeAssignment = async (
     select: { id: true },
   });
 
+const evaluate = (userId: string) => EligibilityService.evaluateOne(prisma, userId);
+
+const hasCanonical = (
+  result: Awaited<ReturnType<typeof EligibilityService.evaluateOne>>,
+  code: string,
+): boolean => result.reasonCodes.includes(code as never);
+
+const restoreOperator = async (operatorId: string) => {
+  await prisma.tvdeOperator.update({
+    where: { id: operatorId },
+    data: { status: 'APPROVED', licenceExpiresAt: FUTURE },
+  });
+};
+
+const restoreEligible = async (
+  profileId: string,
+  assignmentId: string,
+  vehicleId: string,
+) => {
+  await prisma.driverProfile.update({
+    where: { id: profileId },
+    data: {
+      licenseNumber: next('DL-RESTORE'),
+      licenseExpiresAt: FUTURE,
+      imtDriverRegistrationNumber: next('IMT-RESTORE'),
+      imtRegistrationExpiresAt: null,
+      criminalRecordStatus: null,
+      criminalRecordValidUntil: null,
+    },
+  });
+  await prisma.driverDocument.updateMany({
+    where: { driverProfileId: profileId },
+    data: {
+      verificationStatus: 'APPROVED',
+      drivingLicenseExpiresAt: FUTURE,
+      nationalIdUrl: DOC_URL,
+      driverSelfieUrl: DOC_URL,
+      proofOfAddressUrl: DOC_URL,
+      taxIdUrl: DOC_URL,
+    },
+  });
+  await prisma.driverOperatorAssociation.updateMany({
+    where: { driverProfileId: profileId },
+    data: {
+      status: 'ACTIVE',
+      contractRequired: false,
+      contractStatus: 'NOT_PROVIDED',
+      contractEndDate: null,
+    },
+  });
+  await prisma.driverVehicleAssignment.update({
+    where: { id: assignmentId },
+    data: { status: 'ACTIVE' },
+  });
+  await prisma.vehicle.update({
+    where: { id: vehicleId },
+    data: {
+      approvalStatus: 'APPROVED',
+      insuranceExpiryDate: FUTURE,
+      inspectionExpiryDate: FUTURE,
+      registrationExpiryDate: FUTURE,
+      tvdeRegistrationExpiryDate: FUTURE,
+    },
+  });
+  await prisma.vehicleDocument.updateMany({
+    where: { vehicleId },
+    data: { status: 'VERIFIED', expiresAt: FUTURE },
+  });
+};
+
 const cleanup = async (): Promise<void> => {
   const users = await prisma.user.findMany({
     where: { email: { startsWith: `p9.${RUN}.` } },
@@ -294,6 +365,9 @@ const cleanup = async (): Promise<void> => {
     where: { driverProfileId: { in: profileIds } },
   });
   await prisma.driverDocument.deleteMany({ where: { driverProfileId: { in: profileIds } } });
+  await prisma.driverRegistration.deleteMany({ where: { driverProfileId: { in: profileIds } } });
+  await prisma.driverAddress.deleteMany({ where: { driverProfileId: { in: profileIds } } });
+  await prisma.driverEligibility.deleteMany({ where: { driverProfileId: { in: profileIds } } });
   await prisma.driverProfile.deleteMany({ where: { id: { in: profileIds } } });
   await prisma.operatorMember.deleteMany({
     where: { OR: [{ userId: { in: userIds } }, { tvdeOperatorId: { in: operatorIds } }] },
@@ -427,8 +501,11 @@ async function main(): Promise<void> {
       );
 
       assert.equal(blocked.eligibility.eligible, false);
+      assert.equal(blocked.eligibility.status, 'TEMPORARILY_BLOCKED');
       assert.ok(
-        blocked.eligibility.reasons.some((reason) => reason.code === 'DRIVER_MANUALLY_BLOCKED'),
+        blocked.eligibility.canonicalReasons.some(
+          (reason) => reason.code === 'COMPLIANCE_RESTRICTION_ACTIVE',
+        ),
       );
       assert.ok(blocked.overrides.some((override) => override.kind === 'BLOCK'));
       assert.ok(blocked.audit.some((entry) => entry.action === 'OVERRIDE_CREATED'));
@@ -468,6 +545,7 @@ async function main(): Promise<void> {
         { reason: 'Part 9 compliance hold cleared' },
       );
       assert.equal(revoked.eligibility.eligible, true);
+      assert.equal(revoked.eligibility.status, 'ELIGIBLE');
       assert.ok(revoked.audit.some((entry) => entry.action === 'OVERRIDE_REVOKED'));
     });
 
@@ -489,10 +567,22 @@ async function main(): Promise<void> {
           (reason) => reason.code === 'DRIVER_DOCUMENT_EXPIRED',
         ),
       );
+      assert.ok(!exempted.eligibility.reasonCodes.includes('DRIVING_LICENCE_EXPIRED'));
       assert.ok(
         exempted.eligibility.appliedOverrides.some(
           (override) => override.kind === 'EXEMPTION',
         ),
+      );
+
+      const active = exempted.overrides.find(
+        (override) => override.kind === 'EXEMPTION' && override.status === 'ACTIVE',
+      );
+      assert.ok(active);
+      await EligibilityManagementService.revokeOverride(
+        adminActor,
+        expiredDocument.profileId,
+        active.id,
+        { reason: 'Part 9 exemption test cleanup' },
       );
     });
 
@@ -560,6 +650,8 @@ async function main(): Promise<void> {
         limit: 20,
       });
       assert.ok(history.items.some((entry) => entry.trigger === 'ASSIGNMENT_CHANGE'));
+
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
     });
 
     await test('13. driver self history reads only that Driver', async () => {
@@ -569,6 +661,335 @@ async function main(): Promise<void> {
       });
       assert.equal(own.driverProfileId, eligible.profileId);
       assert.ok(own.items.length >= 1);
+    });
+
+    await test('14. registration completion alone does not make a Driver eligible', async () => {
+      await prisma.driverRegistration.create({
+        data: {
+          driverProfileId: primary.profileId,
+          method: 'SELF',
+          status: 'DRAFT',
+          initiatedByUserId: primary.userId,
+        },
+      });
+      const draft = await evaluate(primary.userId);
+      assert.ok(hasCanonical(draft, 'REGISTRATION_INCOMPLETE'));
+
+      await prisma.driverRegistration.update({
+        where: { driverProfileId: primary.profileId },
+        data: { status: 'COMPLETED', completedAt: new Date() },
+      });
+      const completed = await evaluate(primary.userId);
+      assert.equal(completed.status, 'NOT_ELIGIBLE');
+      assert.ok(!hasCanonical(completed, 'REGISTRATION_INCOMPLETE'));
+      assert.ok(hasCanonical(completed, 'DRIVER_VEHICLE_ASSIGNMENT_MISSING'));
+    });
+
+    await test('15. a fully compliant Driver with a completed registration is ELIGIBLE', async () => {
+      await prisma.driverRegistration.create({
+        data: {
+          driverProfileId: eligible.profileId,
+          method: 'SELF',
+          status: 'DRAFT',
+          initiatedByUserId: eligible.userId,
+        },
+      });
+      await prisma.user.update({
+        where: { id: eligible.userId },
+        data: {
+          firstName: 'Eligible',
+          lastName: 'Driver',
+          phone: next('PHONE'),
+        },
+      });
+      await prisma.driverProfile.update({
+        where: { id: eligible.profileId },
+        data: {
+          dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+          nationality: 'PT',
+          nif: next('NIF'),
+        },
+      });
+      await prisma.driverAddress.create({
+        data: {
+          driverProfileId: eligible.profileId,
+          streetName: 'Rua Part 9',
+          buildingNumber: '1',
+          postalCode: '1000-001',
+          city: 'Lisboa',
+          countryCode: 'PT',
+        },
+      });
+      await prisma.driverRegistration.update({
+        where: { driverProfileId: eligible.profileId },
+        data: { status: 'COMPLETED', completedAt: new Date() },
+      });
+
+      const result = await evaluate(eligible.userId);
+      assert.equal(result.status, 'ELIGIBLE');
+      assert.equal(result.eligible, true);
+      assert.deepEqual(result.reasonCodes, []);
+    });
+
+    await test('16. missing identity documents block eligibility', async () => {
+      const missing = await makeDriver('missing-identity', {
+        operatorId: operator.operator.id,
+        withDocuments: false,
+      });
+      const result = await evaluate(missing.userId);
+      assert.ok(hasCanonical(result, 'IDENTITY_DOCUMENT_NOT_VERIFIED'));
+    });
+
+    await test('17. expired driving licence blocks eligibility', async () => {
+      const expected = await evaluate(expiredDocument.userId);
+      assert.ok(hasCanonical(expected, 'DRIVING_LICENCE_EXPIRED'));
+    });
+
+    await test('18. missing Group 2 evidence blocks eligibility', async () => {
+      await prisma.driverProfile.update({
+        where: { id: eligible.profileId },
+        data: { licenseNumber: null },
+      });
+      const result = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(result, 'GROUP_2_QUALIFICATION_INVALID'));
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+    });
+
+    await test('19. missing or expired CMTVDE/IMT registration blocks eligibility', async () => {
+      await prisma.driverProfile.update({
+        where: { id: eligible.profileId },
+        data: { imtDriverRegistrationNumber: null },
+      });
+      const missing = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(missing, 'CMTVDE_CERTIFICATE_INVALID'));
+      assert.ok(hasCanonical(missing, 'IMT_REGISTRATION_INVALID'));
+
+      await prisma.driverProfile.update({
+        where: { id: eligible.profileId },
+        data: {
+          imtDriverRegistrationNumber: next('IMT-VALID'),
+          imtRegistrationExpiresAt: PAST,
+        },
+      });
+      const expired = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(expired, 'IMT_REGISTRATION_INVALID'));
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+    });
+
+    await test('20. a criminal-record check can be required, pending or expired', async () => {
+      await prisma.driverProfile.update({
+        where: { id: eligible.profileId },
+        data: { criminalRecordStatus: 'PENDING' },
+      });
+      const pending = await evaluate(eligible.userId);
+      assert.equal(pending.status, 'ELIGIBILITY_REVIEW');
+      assert.ok(hasCanonical(pending, 'CRIMINAL_RECORD_CHECK_REQUIRED'));
+
+      await prisma.driverProfile.update({
+        where: { id: eligible.profileId },
+        data: { criminalRecordStatus: 'EXPIRED' },
+      });
+      const expired = await evaluate(eligible.userId);
+      assert.equal(expired.status, 'NOT_ELIGIBLE');
+      assert.ok(hasCanonical(expired, 'CRIMINAL_RECORD_CHECK_REQUIRED'));
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+    });
+
+    await test('21. suspended/unapproved Operator and expired Operator licence block eligibility', async () => {
+      await prisma.tvdeOperator.update({
+        where: { id: operator.operator.id },
+        data: { status: 'SUSPENDED' },
+      });
+      const suspended = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(suspended, 'OPERATOR_SUSPENDED'));
+      await prisma.tvdeOperator.update({
+        where: { id: operator.operator.id },
+        data: { status: 'APPROVED', licenceExpiresAt: PAST },
+      });
+      const expired = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(expired, 'OPERATOR_LICENCE_EXPIRED'));
+      await restoreOperator(operator.operator.id);
+    });
+
+    await test('22. inactive association and missing/expired contract block eligibility', async () => {
+      await prisma.driverOperatorAssociation.updateMany({
+        where: { driverProfileId: eligible.profileId },
+        data: { status: 'SUSPENDED' },
+      });
+      const inactive = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(inactive, 'DRIVER_OPERATOR_ASSOCIATION_INACTIVE'));
+
+      await prisma.driverOperatorAssociation.updateMany({
+        where: { driverProfileId: eligible.profileId },
+        data: { status: 'ACTIVE', contractRequired: true, contractStatus: 'NOT_PROVIDED' },
+      });
+      const missing = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(missing, 'CONTRACT_MISSING'));
+
+      await prisma.driverOperatorAssociation.updateMany({
+        where: { driverProfileId: eligible.profileId },
+        data: { contractStatus: 'EXPIRED' },
+      });
+      const expired = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(expired, 'CONTRACT_EXPIRED'));
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+    });
+
+    await test('23. unapproved Vehicle and expired insurance/inspection block eligibility', async () => {
+      await prisma.vehicle.update({
+        where: { id: eligibleVehicle.id },
+        data: { approvalStatus: 'SUSPENDED' },
+      });
+      const unapproved = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(unapproved, 'VEHICLE_NOT_APPROVED'));
+
+      await prisma.vehicle.update({
+        where: { id: eligibleVehicle.id },
+        data: { approvalStatus: 'APPROVED', insuranceExpiryDate: PAST },
+      });
+      const insurance = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(insurance, 'VEHICLE_INSURANCE_EXPIRED'));
+
+      await prisma.vehicle.update({
+        where: { id: eligibleVehicle.id },
+        data: { insuranceExpiryDate: FUTURE, inspectionExpiryDate: PAST },
+      });
+      const inspection = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(inspection, 'VEHICLE_INSPECTION_EXPIRED'));
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+    });
+
+    await test('24. expired Vehicle documents block eligibility', async () => {
+      await prisma.vehicleDocument.updateMany({
+        where: { vehicleId: eligibleVehicle.id },
+        data: { status: 'EXPIRED', expiresAt: PAST },
+      });
+      const result = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(result, 'VEHICLE_DOCUMENT_EXPIRED'));
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+    });
+
+    await test('25. missing or inactive assignment blocks eligibility', async () => {
+      await prisma.driverVehicleAssignment.update({
+        where: { id: eligibleAssignment.id },
+        data: {
+          status: 'TERMINATED',
+          terminatedAt: new Date(),
+          terminationReason: 'Part 9 test termination',
+        },
+      });
+      const missing = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(missing, 'DRIVER_VEHICLE_ASSIGNMENT_MISSING'));
+
+      await prisma.driverVehicleAssignment.update({
+        where: { id: eligibleAssignment.id },
+        data: { status: 'SUSPENDED' },
+      });
+      const invalid = await evaluate(eligible.userId);
+      assert.ok(
+        hasCanonical(invalid, 'DRIVER_VEHICLE_ASSIGNMENT_INVALID') ||
+          hasCanonical(invalid, 'DRIVER_VEHICLE_ASSIGNMENT_MISSING'),
+      );
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+    });
+
+    await test('26. temporary BLOCK sets TEMPORARILY_BLOCKED and unblock recalculates', async () => {
+      const blocked = await EligibilityManagementService.createOverride(
+        adminActor,
+        eligible.profileId,
+        { kind: 'BLOCK', reason: 'Part 9 temporary compliance block' },
+      );
+      assert.equal(blocked.eligibility.status, 'TEMPORARILY_BLOCKED');
+      assert.equal(blocked.eligibility.eligible, false);
+
+      const active = blocked.overrides.find(
+        (override) => override.kind === 'BLOCK' && override.status === 'ACTIVE',
+      );
+      assert.ok(active);
+      const unblocked = await EligibilityManagementService.revokeOverride(
+        adminActor,
+        eligible.profileId,
+        active.id,
+        { reason: 'Temporary restriction cleared' },
+      );
+      assert.equal(unblocked.eligibility.status, 'ELIGIBLE');
+      assert.equal(unblocked.eligibility.eligible, true);
+    });
+
+    await test('27. history and audit store previous/new status, reasons, time and trigger', async () => {
+      const rows = await prisma.driverEligibilityHistory.findMany({
+        where: { driverProfileId: eligible.profileId },
+        orderBy: { seq: 'desc' },
+        take: 5,
+      });
+      assert.ok(rows.length >= 1);
+      assert.ok(rows.every((row) => row.status !== null && row.calculatedAt !== null));
+      assert.ok(rows.some((row) => row.reasons !== null));
+      assert.ok(rows.some((row) => row.trigger === 'OVERRIDE_CHANGE'));
+
+      const audit = await prisma.driverEligibilityAudit.findMany({
+        where: { driverProfileId: eligible.profileId, action: 'STATUS_CHANGED' },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+      });
+      assert.ok(audit.length >= 1);
+      assert.ok(audit.every((entry) => entry.metadata !== null));
+    });
+
+    await test('28. validateDriverForDispatch fails closed on unavailable data', async () => {
+      const broken = {
+        user: {
+          findMany: async () => {
+            throw new Error('database unavailable');
+          },
+        },
+      } as never;
+      const result = await EligibilityService.validateDriverForDispatch(
+        eligible.userId,
+        {},
+        broken,
+      );
+      assert.equal(result.eligible, false);
+      assert.equal(result.status, 'NOT_ELIGIBLE');
+      assert.ok(result.reasons.some((reason) => reason.code === 'ELIGIBILITY_DATA_UNAVAILABLE'));
+    });
+
+    await test('29. validateDriverForDispatch detects a newly expired licence immediately', async () => {
+      await prisma.driverProfile.update({
+        where: { id: eligible.profileId },
+        data: { licenseExpiresAt: PAST },
+      });
+      await prisma.driverDocument.updateMany({
+        where: { driverProfileId: eligible.profileId },
+        data: { drivingLicenseExpiresAt: PAST },
+      });
+
+      const result = await EligibilityService.validateDriverForDispatch(eligible.userId);
+      assert.equal(result.eligible, false);
+      assert.equal(result.status, 'NOT_ELIGIBLE');
+      assert.ok(result.reasons.some((reason) => reason.code === 'DRIVING_LICENCE_EXPIRED'));
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+    });
+
+    await test('30. a Vehicle suspension triggers recalculation and history', async () => {
+      await VehicleService.suspendVehicle(
+        adminActor,
+        eligibleVehicle.id,
+        'Part 9 automatic vehicle recalculation test',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 250));
+
+      const suspended = await evaluate(eligible.userId);
+      assert.equal(suspended.eligible, false);
+      assert.ok(hasCanonical(suspended, 'VEHICLE_NOT_APPROVED'));
+      const history = await EligibilityManagementService.getHistory(eligible.profileId, {
+        page: 1,
+        limit: 20,
+      });
+      assert.ok(history.items.some((entry) => entry.trigger === 'VEHICLE_CHANGE'));
+
+      await restoreEligible(eligible.profileId, eligibleAssignment.id, eligibleVehicle.id);
+      await EligibilityService.observeDriverByProfileId(eligible.profileId, 'VEHICLE_CHANGE');
     });
 
     console.log(`\n${passed} Part 9 eligibility management tests passed.`);

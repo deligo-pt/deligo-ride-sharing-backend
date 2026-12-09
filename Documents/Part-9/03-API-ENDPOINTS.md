@@ -28,10 +28,11 @@ Query:
 
 | Field | Rules |
 |---|---|
+| `status` | `NOT_ELIGIBLE`, `ELIGIBILITY_REVIEW`, `ELIGIBLE`, `TEMPORARILY_BLOCKED` |
 | `eligible` | `true` / `false` |
 | `qualified` | `true` / `false`; ignores context-only reasons |
 | `isAvailable` | `true` / `false` |
-| `reasonCode` | stable reason code, e.g. `VEHICLE_ASSIGNMENT_MISSING` |
+| `reasonCode` | canonical or legacy reason code, e.g. `DRIVER_VEHICLE_ASSIGNMENT_MISSING` or `VEHICLE_ASSIGNMENT_MISSING` |
 | `scope` | `USER`, `DRIVER`, `DOCUMENTS`, `OPERATOR`, `VEHICLE`, `ASSIGNMENT`, `REQUEST`, `ACTIVE_RIDE` |
 | `operatorId` | UUID |
 | `kycStatus` | KYC enum |
@@ -62,12 +63,22 @@ Response:
         "operatorStatus": "APPROVED",
         "associationId": "…",
         "associationStatus": "ACTIVE",
+        "status": "NOT_ELIGIBLE",
         "eligible": false,
         "qualified": false,
-        "reasonCodes": ["VEHICLE_ASSIGNMENT_MISSING"],
+        "reasonCodes": ["DRIVER_VEHICLE_ASSIGNMENT_MISSING"],
+        "canonicalReasons": [
+          {
+            "code": "DRIVER_VEHICLE_ASSIGNMENT_MISSING",
+            "scope": "ASSIGNMENT",
+            "message": "The Driver has no active Vehicle assignment",
+            "severity": "BLOCKING"
+          }
+        ],
         "reasons": [{ "code": "VEHICLE_ASSIGNMENT_MISSING", "scope": "ASSIGNMENT", "message": "…" }],
         "warnings": [],
-        "appliedOverrides": []
+        "appliedOverrides": [],
+        "calculatedAt": "2026-12-10T…"
       }
     ],
     "total": 1
@@ -85,13 +96,16 @@ Returns:
   "data": {
     "driver": { "driverProfileId": "…", "userId": "…", "…": "…" },
     "eligibility": {
+      "status": "NOT_ELIGIBLE",
       "eligible": false,
       "qualified": false,
       "isAvailable": false,
-      "reasonCodes": ["VEHICLE_ASSIGNMENT_MISSING"],
+      "reasonCodes": ["DRIVER_VEHICLE_ASSIGNMENT_MISSING"],
+      "canonicalReasons": [],
       "reasons": [],
       "warnings": [],
-      "appliedOverrides": []
+      "appliedOverrides": [],
+      "calculatedAt": "2026-12-10T…"
     },
     "overrides": [],
     "history": [],
@@ -193,11 +207,22 @@ Existing Part 2 endpoint. Part 9 adds `appliedOverrides` to the response:
 ```json
 {
   "data": {
+    "status": "TEMPORARILY_BLOCKED",
     "eligible": false,
     "qualified": false,
     "isAvailable": false,
+    "reasonCodes": ["COMPLIANCE_RESTRICTION_ACTIVE"],
+    "canonicalReasons": [
+      {
+        "code": "COMPLIANCE_RESTRICTION_ACTIVE",
+        "scope": "COMPLIANCE",
+        "message": "An active compliance or operational restriction applies",
+        "severity": "TEMPORARY"
+      }
+    ],
     "reasons": [{ "code": "DRIVER_MANUALLY_BLOCKED", "message": "…" }],
     "warnings": [],
+    "calculatedAt": "2026-12-10T…",
     "appliedOverrides": [
       {
         "id": "…",

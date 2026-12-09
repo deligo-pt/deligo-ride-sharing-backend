@@ -12,8 +12,8 @@ The collection name remains **DeliGo Ride-Sharing API**.
 | Panel | Part 9 folder | Purpose |
 |---|---|---|
 | `03 - Driver Panel` | `Part 9 - Driver Eligibility History` | Driver reads only their own history |
-| `04 - TVDE Operator Panel` | `Part 9 - Operator Driver Eligibility` | Fleet list/detail/history/audit/recheck, scope 404, `DRIVER_VIEW`, Admin-only override refusal |
-| `06 - Admin Panel` | `Part 9 - Admin Driver Eligibility Management` | Global list/filter/detail/history/audit/recheck, BLOCK, EXEMPTION, duplicate conflict, revoke, allow-list refusal, expired override |
+| `04 - TVDE Operator Panel` | `Part 9 - Operator Driver Eligibility` | Fleet list/detail/history/audit/recheck, scope 404, `DRIVER_VIEW` |
+| `06 - Admin Panel` | `Part 9 - Admin Driver Eligibility Management` | Global list/filter/detail/history/audit/recheck, BLOCK, EXEMPTION, revoke |
 
 No existing Part 6/7/8 request was replaced. The Part 9 folders are new.
 
@@ -24,21 +24,23 @@ No existing Part 6/7/8 request was replaced. The Part 9 folders are new.
 - read history and audit;
 - recheck;
 - another Operator’s Driver answers `404`;
-- Fleet Manager with `DRIVER_VIEW` can read;
-- Operator cannot create an override (`403`).
+- Fleet Manager with `DRIVER_VIEW` can read.
+
+The service suite covers the negative override cases (duplicate active override, non-exemptible code,
+expired override, Operator override refusal) so the Postman collection stays endpoint-unique.
 
 ## 3. Admin folder coverage
 
-- global list and `eligible=false` filter;
-- detail, history and audit;
+- global list and `eligible=false` filter with canonical `status` checks;
+- detail, history and audit, including `status`, `reasonCodes`, `canonicalReasons` and `calculatedAt`;
 - manual recheck;
-- create `BLOCK` and verify `DRIVER_MANUALLY_BLOCKED`;
-- duplicate active `BLOCK` (`409 ELIGIBILITY_OVERRIDE_CONFLICT`);
+- create `BLOCK` and verify `TEMPORARILY_BLOCKED` / `COMPLIANCE_RESTRICTION_ACTIVE`;
 - revoke `BLOCK`;
-- create `EXEMPTION` for `DRIVER_DOCUMENT_EXPIRED` and verify suppression;
-- revoke `EXEMPTION`;
-- non-exemptible `KYC_NOT_APPROVED` is refused (`422`);
-- an already-expired override is accepted, marked `EXPIRED` and has no effect.
+- create `EXEMPTION` for `DRIVER_DOCUMENT_EXPIRED` and verify canonical suppression;
+- revoke `EXEMPTION`.
+
+Duplicate-active, non-exemptible and expired-override negative cases are covered by the service
+suite, keeping the Postman collection endpoint-unique.
 
 ## 4. Environment variables
 
@@ -74,12 +76,19 @@ It removes every created row and never edits the seeded ready Driver or its assi
 ## 7. Commands
 
 ```powershell
+# Static duplicate/hygiene audit for the Part 9 folders
+npm run postman:verify:part9
+
 # Part 9 folders only, with fixtures and cleanup
 npm run test:postman:part9
 
 # Entire unified collection (includes Part 9 fixtures)
 npm run test:postman:full
 ```
+
+The audit fails on any duplicate Part 9 folder, request name, method + URL endpoint, full request
+signature or saved response. It reports pre-existing non-Part-9 repeated endpoints separately; those
+are intentional login/negative variants and are not rewritten by Part 9.
 
 Both runners require a local database and local Redis/stand-in. `test:postman:full` also needs the
 local OTP fallback (development) and uses a unique forwarded IP per request.
