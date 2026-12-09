@@ -8,16 +8,6 @@ export interface AssociationActor {
   role: string;
 }
 
-/**
- * Who is acting for which Operator, and what they may do.
- *
- *  - TVDE_OPERATOR: the Operator whose `userId` is the actor. Holds every permission.
- *  - FLEET_MANAGER: only an Operator they hold an ACTIVE membership of, with the permissions the
- *    owner granted. A PENDING, SUSPENDED or REMOVED membership gives nothing.
- *
- * The role is re-checked against the database in the same query that proves the relationship, so a
- * token that still carries an old role cannot be used to reach an Operator.
- */
 export interface OperatorContext {
   operatorId: string;
   operatorUserId: string;
@@ -93,16 +83,10 @@ const getOperatorContext = async (actor: AssociationActor): Promise<OperatorCont
   throw new ForbiddenError('You do not have access to Operator resources.');
 };
 
-const hasPermission = (
-  context: OperatorContext,
-  permission: FleetManagerPermission,
-): boolean =>
+const hasPermission = (context: OperatorContext, permission: FleetManagerPermission): boolean =>
   context.permissions === 'ALL' || context.permissions.includes(permission);
 
-const requirePermission = (
-  context: OperatorContext,
-  permission: FleetManagerPermission,
-): void => {
+const requirePermission = (context: OperatorContext, permission: FleetManagerPermission): void => {
   if (!hasPermission(context, permission)) {
     throw new ForbiddenError(
       `Your Operator has not granted you the ${permission} permission for Driver associations.`,
@@ -121,7 +105,6 @@ const requireAnyPermission = (
   }
 };
 
-/** Admin oversight routes. Admins may view and force-suspend/terminate, never approve. */
 const assertAdmin = (actor: AssociationActor): void => {
   if (!isAdminRole(actor.role)) {
     throw new ForbiddenError('Administrator access is required.');

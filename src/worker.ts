@@ -4,8 +4,7 @@ import prisma from './config/db';
 import { config } from './config';
 import { rideWorker } from './queues/ride.worker';
 import { startExpiryReminderWorkers } from './queues/expiry-reminder.worker';
-
-// Dedicated BullMQ Worker Service Entry Point
+import { scheduleVehicleExpirySweep } from './queues/vehicle-expiry.queue';
 
 async function bootstrapWorker(): Promise<void> {
   console.info('🛠️  Starting Deligo Dedicated BullMQ Worker Service...');

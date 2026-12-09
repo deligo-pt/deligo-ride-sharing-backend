@@ -5,7 +5,6 @@ const PLACEHOLDER_SECRET_MARKERS = [
   'your_',
   'change_in_production',
   'changeme',
-  // Also covers the defaults that docker-compose.yml used to commit ("..._change_in_prod_32ch").
   'change_in_prod',
   'deligo_dev_',
   'deligo_development',
@@ -19,7 +18,6 @@ const looksLikePlaceholder = (value: string): boolean => {
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
 
-/** "true" turns it on; unset, empty or anything else leaves it off. */
 const boolOptIn = z.preprocess(
   (val) =>
     typeof val === 'string' && val.trim() !== '' ? val.trim().toLowerCase() === 'true' : undefined,
@@ -27,7 +25,6 @@ const boolOptIn = z.preprocess(
 );
 
 const envObject = z.object({
-  // Unset means production: development behaviour has to be asked for.
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   SAMESITE_COOKIE: z.enum(['lax', 'strict', 'none']).default('lax'),
   PORT: z.coerce.number().positive().default(3000),
@@ -38,7 +35,6 @@ const envObject = z.object({
   SUPER_ADMIN_LAST_NAME: z.string().optional(),
   SUPER_ADMIN_PHONE: z.string().optional(),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
-  /** @deprecated No longer used: the legacy access-token lifetime. Kept so existing .env files load. */
   JWT_EXPIRES_IN: z.string().default('7d'),
   JWT_ACCESS_SECRET: z.string().min(32).optional(),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
@@ -64,25 +60,19 @@ const envObject = z.object({
   RUSTFS_ACCESS_KEY: z.string().min(1, 'RUSTFS_ACCESS_KEY must be set'),
   RUSTFS_SECRET_KEY: z.string().min(1, 'RUSTFS_SECRET_KEY must be set'),
   RUSTFS_BUCKET: z.string().min(1, 'RUSTFS_BUCKET must be set'),
-  /** Private bucket for Driver Documents. Unset (or blank): that upload answers 503. */
   RUSTFS_PRIVATE_BUCKET: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z.string().trim().optional(),
   ),
-  /**
-   * Storage address as CLIENTS reach it; download links are signed for this host. There is no
-   * fallback to RUSTFS_ENDPOINT. Unset (or blank): private downloads answer 503.
-   */
+
   RUSTFS_SIGNING_ENDPOINT: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z.string().url('RUSTFS_SIGNING_ENDPOINT must be a valid URL').optional(),
   ),
-  /** How long an upload no document refers to is kept before the cleanup may delete it. */
   DRIVER_DOCUMENT_ORPHAN_RETENTION_HOURS: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z.coerce.number().int().min(2).max(8760).default(24),
   ),
-  /** Lifetime of a private download link. */
   RUSTFS_SIGNED_URL_TTL_SECONDS: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z.coerce.number().int().min(1).max(300).default(120),
@@ -104,24 +94,12 @@ const envObject = z.object({
   REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH: boolOptIn,
 
   REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH: boolOptIn,
-  /**
-   * Whether a Driver may ask to be associated with an Operator (instead of waiting for an
-   * invitation). Off by default: it is a business/legal decision, not an implementation default.
-   */
+
   ALLOW_DRIVER_INITIATED_ASSOCIATION: boolOptIn,
-  /**
-   * Whether a termination request must be confirmed by the other party. On by default: a Driver
-   * cannot end an Operator's association unilaterally, and vice versa. An administrator can still
-   * force-terminate.
-   */
+
   ASSOCIATION_TERMINATION_REQUIRES_CONFIRMATION: boolOptIn,
-  /**
-   * Whether a NEW association needs a signed contract (type, reference, start date, document and
-   * SIGNED status) before it can be activated. On by default. Existing ACTIVE associations are
-   * never re-validated against this rule.
-   */
+
   ASSOCIATION_REQUIRE_CONTRACT_ON_ACTIVATION: boolOptIn,
-  /** A scheduled ride may still be dispatched this long after its pickup time, never later. */
   SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
   SCHEDULED_RIDE_BUSY_RETRY_SECONDS: z.coerce.number().int().min(1).max(3600).default(120),
   SCHEDULED_RIDE_MAX_BUSY_RETRIES: z.coerce.number().int().min(0).max(100).default(30),
@@ -146,7 +124,6 @@ const envObject = z.object({
 });
 
 const envSchema = envObject.superRefine((data, ctx) => {
-  // A test-only switch must never be enabled where real rides could be dispatched.
   if (data.LOCAL_TEST_BYPASS_OPERATOR_RULES && data.NODE_ENV === 'production') {
     ctx.addIssue({
       code: 'custom',
@@ -156,7 +133,6 @@ const envSchema = envObject.superRefine((data, ctx) => {
     });
   }
 
-  // In every environment: private documents must never land in the shared, public bucket.
   if (data.RUSTFS_PRIVATE_BUCKET === data.RUSTFS_BUCKET) {
     ctx.addIssue({
       code: 'custom',
@@ -171,12 +147,10 @@ const envSchema = envObject.superRefine((data, ctx) => {
     ctx.addIssue({ code: 'custom', path: [path], message });
   };
 
-  // A download link is a bearer credential for an identity document: never over plain HTTP.
   if (data.RUSTFS_SIGNING_ENDPOINT && !/^https:\/\//i.test(data.RUSTFS_SIGNING_ENDPOINT)) {
     fail('RUSTFS_SIGNING_ENDPOINT', 'RUSTFS_SIGNING_ENDPOINT must use https in production');
   }
 
-  // Without these, sign-in codes and admin invitations cannot be delivered.
   for (const key of [
     'SMTP_USER',
     'SMTP_PASS',
@@ -188,7 +162,6 @@ const envSchema = envObject.superRefine((data, ctx) => {
     }
   }
 
-  // Without a key every reminder email would fail permanently.
   if (data.ENABLE_EXPIRY_REMINDERS && !data.RESEND_API_KEY?.trim()) {
     fail('RESEND_API_KEY', 'RESEND_API_KEY must be set in production when expiry reminders are on');
   }
@@ -203,19 +176,9 @@ const envSchema = envObject.superRefine((data, ctx) => {
     }
   }
 
-  // An access token must never double as a refresh token, or the other way round.
   if (data.JWT_ACCESS_SECRET && data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET) {
     fail('JWT_REFRESH_SECRET', 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET');
   }
-
-  // for (const key of ['APPLE_CLIENT_ID', 'APPLE_BUNDLE_ID'] as const) {
-  //   if (!data[key] || data[key].toLowerCase().includes('.demo')) {
-  //     fail(
-  //       key,
-  //       `${key} must be set to your real Apple identifier in production (not the demo value)`,
-  //     );
-  //   }
-  // }
 
   try {
     const { hostname } = new URL(data.ADMIN_FRONTEND_URL);
@@ -249,10 +212,6 @@ if (env.LOCAL_TEST_BYPASS_OPERATOR_RULES) {
   );
 }
 
-/**
- * True only when NODE_ENV was actually set to "development". Read from the raw variable so that no
- * default in the schema above can ever unlock development-only sign-in shortcuts.
- */
 export const isExplicitDevelopment = process.env.NODE_ENV === 'development';
 
 export type Env = typeof env;

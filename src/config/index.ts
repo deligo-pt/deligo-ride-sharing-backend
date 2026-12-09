@@ -17,7 +17,6 @@ export const config = {
   env: env.NODE_ENV,
   isProduction: env.NODE_ENV === 'production',
   isDevelopment: env.NODE_ENV === 'development',
-  /** Gate for development-only shortcuts such as the fixed test sign-in code. */
   isExplicitDevelopment,
   isTest: env.NODE_ENV === 'test',
   port: env.PORT,
@@ -45,11 +44,9 @@ export const config = {
 
   expiryReminders: {
     enabled: env.ENABLE_EXPIRY_REMINDERS === true,
-    /** Raw value; see modules/expiry-reminder/expiry-reminder.audience.ts. */
     recipients: env.EXPIRY_REMINDER_RECIPIENTS,
   },
 
-  /** Driver eligibility policy. Strict unless a local test explicitly opts out (see env.ts). */
   dispatch: {
     requireApprovedOperator: env.LOCAL_TEST_BYPASS_OPERATOR_RULES !== true,
     requireVehicleDocuments: env.REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH ?? false,
@@ -57,10 +54,6 @@ export const config = {
     requireOperatorLicenceExpiry: env.REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH ?? false,
   },
 
-  /**
-   * Driver–Operator association rules. The workflow itself always applies; these flags only choose
-   * which optional business rules are enforced.
-   */
   association: {
     allowDriverInitiated: env.ALLOW_DRIVER_INITIATED_ASSOCIATION ?? false,
     requireTerminationConfirmation: env.ASSOCIATION_TERMINATION_REQUIRES_CONFIRMATION ?? true,
@@ -74,8 +67,6 @@ export const config = {
   },
 
   jwt: {
-    // Access tokens are signed and verified with this one secret only. JWT_SECRET is a development
-    // convenience fallback for it; it is never accepted as a second verification key.
     accessSecret: env.JWT_ACCESS_SECRET || env.JWT_SECRET,
     accessExpiresIn: env.JWT_ACCESS_EXPIRES_IN,
     refreshSecret: env.JWT_REFRESH_SECRET,
