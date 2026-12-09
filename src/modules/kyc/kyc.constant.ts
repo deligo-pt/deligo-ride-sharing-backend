@@ -1,5 +1,5 @@
-import type { KycStatus, OperatorStatus, UserStatus } from '@prisma/client';
-import type { DocumentType, KycDecision, RequiredDocument } from './kyc.interface';
+import type { OperatorStatus } from '@prisma/client';
+import type { DocumentType, RequiredDocument } from './kyc.interface';
 
 export const REQUIRED_KYC_DOCUMENTS: RequiredDocument[] = [
   {
@@ -57,10 +57,3 @@ export const OPERATOR_LICENCE_EXPIRY_SETTABLE_STATUSES: readonly OperatorStatus[
 export const OPERATOR_LICENCE_EXPIRED_WARNING =
   'The licence expiry date is in the past. An expired Operator licence blocks dispatch eligibility ' +
   'immediately for every Driver associated with this Operator. Check the date if it was not intended.';
-
-export const KYC_OUTCOMES: Record<KycDecision, { kycStatus: KycStatus; userStatus: UserStatus }> = {
-  APPROVED: { kycStatus: 'APPROVED', userStatus: 'ACTIVE' },
-  REJECTED: { kycStatus: 'REJECTED', userStatus: 'PENDING_VERIFICATION' },
-  SUSPENDED: { kycStatus: 'SUSPENDED', userStatus: 'SUSPENDED' },
-  TEMPORARILY_BLOCKED: { kycStatus: 'SUSPENDED', userStatus: 'SUSPENDED' },
-};

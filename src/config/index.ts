@@ -57,6 +57,16 @@ export const config = {
     requireOperatorLicenceExpiry: env.REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH ?? false,
   },
 
+  /**
+   * Driver–Operator association rules. The workflow itself always applies; these flags only choose
+   * which optional business rules are enforced.
+   */
+  association: {
+    allowDriverInitiated: env.ALLOW_DRIVER_INITIATED_ASSOCIATION ?? false,
+    requireTerminationConfirmation: env.ASSOCIATION_TERMINATION_REQUIRES_CONFIRMATION ?? true,
+    requireContractOnActivation: env.ASSOCIATION_REQUIRE_CONTRACT_ON_ACTIVATION ?? true,
+  },
+
   scheduledRides: {
     dispatchGraceMs: env.SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES * 60_000,
     busyRetryDelayMs: env.SCHEDULED_RIDE_BUSY_RETRY_SECONDS * 1_000,
@@ -101,6 +111,10 @@ export const config = {
     accessKey: env.RUSTFS_ACCESS_KEY,
     secretKey: env.RUSTFS_SECRET_KEY,
     bucket: env.RUSTFS_BUCKET,
+    privateBucket: env.RUSTFS_PRIVATE_BUCKET,
+    signingEndpoint: env.RUSTFS_SIGNING_ENDPOINT,
+    signedUrlTtlSeconds: env.RUSTFS_SIGNED_URL_TTL_SECONDS,
+    orphanRetentionHours: env.DRIVER_DOCUMENT_ORPHAN_RETENTION_HOURS,
     publicUrl: env.RUSTFS_PUBLIC_URL,
     allowedUrlHosts: (env.UPLOAD_ALLOWED_URL_HOSTS ?? '')
       .split(',')

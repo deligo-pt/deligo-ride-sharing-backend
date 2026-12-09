@@ -46,7 +46,7 @@ Behaviours of the current backend that a client could easily get wrong. This pag
 | Behaviour | Details |
 |---|---|
 | Submitting KYC again, even after approval, puts the account back into review. | KYC - submit all documents (see Driver and KYC) |
-| Updating a vehicle or saving photos sets its approval back to `PENDING_REVIEW`. | Update my vehicle (see Vehicle Management), Save vehicle photos (see Vehicle Management) |
+| Editing an approved/expired vehicle or replacing a document sets it back to `PENDING_REVIEW`. | Operator update/document endpoints (see Vehicle Management) |
 | Which eligibility gaps block dispatch depends on backend settings; warnings are not returned. | Dispatch policy flags (see Driver and KYC) |
 | Operator document URLs only have to come from our storage; the folder is not checked. | Documents (see Operator Onboarding), Uploads (see File Upload) |
 | Re-uploading an Operator document creates a new version and supersedes the old one. | Documents and versions (see Operator Onboarding) |
@@ -56,7 +56,7 @@ Behaviours of the current backend that a client could easily get wrong. This pag
 | Behaviour | Details |
 |---|---|
 | `GET /users` without `role` lists every role and includes each user's `fcmToken`. | List users (see User and Profile) |
-| `GET /vehicles?status=` is not validated: a wrong value is `400 DATABASE_VALIDATION_ERROR`. | List vehicles (see Vehicle Management) |
+| `GET /vehicles?status=` is validated against `VehicleApprovalStatus` and a wrong value is `422 VALIDATION_ERROR`. | List vehicles (see Vehicle Management) |
 | KYC approve, reject and review answer `409` for a suspended or deactivated account. | Approve a Driver / Operator (see Driver and KYC) |
 | The dashboard commission is a fixed 20%; the ledger uses each vehicle type's fee. | Dashboard summary (see Analytics), Financial ledger summary (see Finance and Ledger) |
 | CSV export values are not quoted or escaped. | Export a CSV report (see Analytics) |
@@ -75,7 +75,7 @@ Behaviours of the current backend that a client could easily get wrong. This pag
 | `GET /drivers/me/eligibility` is not read-only: it records eligibility history and switches a no-longer-qualified Driver offline. | Driver and KYC |
 | A Driver can be reviewed through two Admin paths (user review and document review). They lead to the same states but use different ids (user id, document set id, driver profile id). | Driver and KYC |
 | Each Operator onboarding step replaces its whole data: an optional field that is left out is cleared. | Operator Onboarding |
-| No API creates Fleet Manager memberships, Driver-Operator associations or Driver-vehicle assignments (apart from the automatic assignment when a Driver registers a vehicle). | Fleet Management |
+| No API creates or removes Fleet Manager **memberships**, and no API assigns/unassigns a Driver-vehicle assignment separately. Vehicle management has a full Part 7 API; Driver vehicle registration/editing is removed. Driver-Operator associations have a full Part 6 API; only the Owner grants Fleet Manager permissions. | Fleet Management, Vehicle Management |
 | An SOS alert with a `rideId` moves the ride to `EMERGENCY` but sends no `ride_status_updated` event. | Safety and SOS, Real-time Communication (Socket.IO) |
 | Admins cannot read the messages of a support ticket. A ticket's `rideId` is not checked against the creator's rides. | Support |
 | Socket rooms are not restored after a reconnect, events are not replayed, and `driver_location_update` does not update the Driver search index. | Real-time Communication (Socket.IO) |

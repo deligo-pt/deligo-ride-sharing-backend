@@ -19,9 +19,10 @@ File Upload stores images and PDFs and returns a URL. Other APIs accept only tho
 | Panel | What it uses uploads for |
 |---|---|
 | Driver Panel | KYC documents, vehicle photos, vehicle registration and insurance documents. |
-| TVDE Operator Panel | Operator onboarding documents, photo and signature. |
+| TVDE Operator Panel | Operator onboarding documents, photo, signature, and association contract documents (`association-contracts`). |
+| Fleet Manager Panel | Association contract documents (`association-contracts`) when the Operator granted the invite/review permission. |
 | Customer Panel | Profile avatar. |
-| Fleet Manager, Admin and Super Admin panels | Any signed-in account can upload, but no API of these panels needs a file today. |
+| Admin and Super Admin panels | Any signed-in account can upload, but no Admin API needs a file today. |
 
 ## Upload Folders
 

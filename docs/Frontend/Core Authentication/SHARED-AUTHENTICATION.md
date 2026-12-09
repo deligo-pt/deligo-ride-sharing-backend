@@ -65,9 +65,9 @@ Every protected route first runs `authenticate`: it reads `Authorization: Bearer
 | Accept a ride, update ride status, location | - | Yes | - | - | - | - |
 | List, read, cancel and share rides | Yes | Yes | - | - | List and read | List and read |
 | Trigger an SOS alert | Yes | Yes | - | - | - | - |
-| Driver dashboard, eligibility, history, KYC submission, vehicle registration | - | Yes | - | - | - | - |
+| Driver dashboard, eligibility, history, KYC submission, read-only vehicle | - | Yes | - | - | - | - |
 | Operator onboarding | - | - | Yes | - | - | - |
-| KYC review, vehicle review, user list and status, promotions, pricing, finance, analytics, SOS resolution, ticket updates, broadcast, admin cancel | - | - | - | - | Yes | Yes |
+| KYC review, vehicle document verification and approval, vehicle lifecycle actions, user list and status, promotions, pricing, finance, analytics, SOS resolution, ticket updates, broadcast, admin cancel | - | - | - | - | Yes | Yes |
 | Invite an Admin | - | - | - | - | Yes | Yes |
 | Invite a Super Admin, change an administrator's status | - | - | - | - | - | Yes |
 
@@ -719,7 +719,7 @@ Related Documentation: API Error Handling.
 
 Creates a pending Driver sign-up session and e-mails a 6-digit code. Nothing is stored in the database until the code is verified. The e-mail must not belong to an existing account. The password must satisfy the policy (8-72 characters, upper case, lower case, digit and special character).
 
-**Next:** call *Verify code* (`/auth/verify-otp`). After that, complete onboarding (KYC documents and vehicle).
+**Next:** call *Verify code* (`/auth/verify-otp`). After that, complete Driver KYC. Vehicle management is handled by the Operator/Fleet Manager.
 
 **Request body**
 
@@ -760,7 +760,7 @@ Creates a pending Driver sign-up session and e-mails a 6-digit code. Nothing is 
 **Frontend integration notes (recommendations)**
 
 - Use an e-mail address that no account uses yet, and a password that satisfies the policy.
-- Next, call *Verify code* with the same `authSessionId`, then continue with KYC and vehicle registration (see Driver and KYC).
+- Next, call *Verify code* with the same `authSessionId`, then continue with Driver KYC (see Driver and KYC). Vehicle management is Operator/Fleet Manager only.
 
 Related Documentation: API Error Handling.
 

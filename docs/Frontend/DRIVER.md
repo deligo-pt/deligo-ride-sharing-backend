@@ -19,7 +19,7 @@ This guide shows what the Driver panel can do and which module page documents ea
 |---|---|---|
 | Sign-up and sign-in | Sign up with e-mail and password, sign in, password recovery, sessions | Authentication and Roles |
 | KYC | Read the required documents, submit documents, follow the status | Driver and KYC, File Upload |
-| Vehicle | Register, read, update and add photos to the vehicle | Vehicle Management |
+| Vehicle | Read the vehicle assigned by the Operator; vehicle management is Operator-only | Vehicle Management |
 | Eligibility and online switch | Check why rides cannot be received, go online or offline | Driver and KYC |
 | Dashboard and history | Dashboard data and trip history | Driver and KYC |
 | Rides | Receive requests, accept, arrive, start, complete, send location | Ride Management, Real-time Communication (Socket.IO) |
@@ -36,19 +36,19 @@ This guide shows what the Driver panel can do and which module page documents ea
 |---|---|---|
 | KYC | `NOT_SUBMITTED` -> `UNDER_REVIEW` -> `APPROVED` or `REJECTED` | The Driver submits, an Admin decides |
 | Account | `PENDING_VERIFICATION` -> `ACTIVE` | KYC approval |
-| Vehicle approval | `PENDING_REVIEW` -> `APPROVED`, `REJECTED` or `SUSPENDED` | The Driver registers or edits (back to `PENDING_REVIEW`), an Admin reviews |
+| Vehicle approval | `DRAFT`/`PENDING_REVIEW`/`REJECTED`/`EXPIRED` -> `APPROVED`/`REJECTED`/`EXPIRED`/`SUSPENDED`/`DEACTIVATED` | Operator/Fleet Manager manages; Admin verifies and approves. Driver has read-only access |
 | Availability | offline to online, and back | The Driver (needs eligibility to go online). Accepting a ride takes the Driver offline. |
 | Ride | `REQUESTED` -> `ACCEPTED` -> `DRIVER_ARRIVED` -> `IN_PROGRESS` -> `COMPLETED` | The Driver accepts and updates the status step by step |
 
-A Driver can go online only after KYC and vehicle approval and with an active Operator association (see Fleet Management for the missing association API).
+A Driver can go online only after KYC and vehicle approval and with a live Operator association (see Fleet Management and the Driver–Operator Association documentation).
 
 ## A. Overview
 
-- **Purpose:** drivers register, pass KYC, register a vehicle, go online and serve rides.
+- **Purpose:** drivers register, pass KYC, use the vehicle assigned by their Operator, go online and serve rides.
 - **Role:** `DRIVER`.
-- **Capabilities:** sign-up/sign-in; KYC documents; vehicle registration and photos; eligibility check; availability and location; accept rides and move them through their statuses; trip history; reviews, support, notifications.
+- **Capabilities:** sign-up/sign-in; KYC documents; read the current vehicle (`GET /vehicles/me`); eligibility check; availability and location; accept rides and move them through their statuses; trip history; reviews, support, notifications.
 - **Authentication:** Bearer access token + `X-Auth-Portal: driver` on password routes.
-- **Known backend gap - no Driver-Operator association API.** Dispatch eligibility requires an ACTIVE association with an approved Operator, but **no endpoint creates, accepts or ends one** (not for the Driver, not for the Operator, not for an Admin). A Driver who only signs up, passes KYC and registers a vehicle therefore stays ineligible (`OPERATOR_ASSOCIATION_MISSING`) and cannot go online or accept rides until the association is created outside the API (the development seed does this for `driver.ready@deligo.test`). See Local testing without an Operator (see Driver and KYC).
+- **Driver–Operator association.** An approved Operator (or an authorised Fleet Manager) invites the Driver; the Driver reviews the contract and accepts or rejects it at `PATCH /drivers/me/associations/:id/accept` or `…/reject`. A Driver may also request an Operator when `ALLOW_DRIVER_INITIATED_ASSOCIATION` is enabled. Suspension and termination are managed through the same association endpoints. A Driver with no live association stays ineligible with `OPERATOR_ASSOCIATION_MISSING`.
 
 ## B. Authentication flow
 
@@ -77,10 +77,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 | KYC - my status | GET | `/api/v1/kyc/status` | Driver and KYC |
 | KYC - submit all documents | POST | `/api/v1/kyc/documents` | Driver and KYC |
 | KYC - my submitted documents | GET | `/api/v1/kyc/documents/me` | Driver and KYC |
-| Register my vehicle | POST | `/api/v1/vehicles` | Vehicle Management |
-| My vehicle | GET | `/api/v1/vehicles/me` | Vehicle Management |
-| Update my vehicle | PATCH | `/api/v1/vehicles` | Vehicle Management |
-| Save vehicle photos | POST | `/api/v1/vehicles/photos` | Vehicle Management |
+| My vehicle (read-only) | GET | `/api/v1/vehicles/me` | Vehicle Management |
 | Update my live location | PATCH | `/api/v1/rides/location` | Ride Management |
 | Accept a ride | PATCH | `/api/v1/rides/:id/accept` | Ride Management |
 | Update ride status | PATCH | `/api/v1/rides/:id/status` | Ride Management |
@@ -123,10 +120,10 @@ Full request and response details are in the module pages. Endpoints that are sh
 2. `GET /kyc/requirements` -> the five documents (`DRIVING_LICENSE` needs an expiry date).
 3. For each document: `POST /upload` with `folder=kyc-documents` -> keep `data.url`.
 4. `POST /kyc/documents` with **all five** documents. Poll `GET /kyc/status` / `GET /kyc/documents/me` until an Admin decides.
-5. `POST /vehicles` and `POST /vehicles/photos` (photos from folder `vehicle-photos`). The API allows this at any time, before or after KYC approval; only dispatch eligibility needs the KYC approval.
+5. The Operator/Fleet Manager registers and manages the vehicle. The Driver uses `GET /vehicles/me` to see the current assignment and its approval status.
 6. `GET /drivers/me/eligibility` -> if `eligible` is false, show each `reasons[].message` (switch on `reasons[].code`).
-7. **Backend gap:** a newly registered Driver always gets `OPERATOR_ASSOCIATION_MISSING` here, because no API associates a Driver with an Operator yet. Show it as "Waiting for an Operator", do not offer "Go online", and do not treat it as a bug in the app. It is resolved outside the API today.
-8. If the Driver later edits the vehicle or its photos, the vehicle returns to `PENDING_REVIEW` and `VEHICLE_NOT_APPROVED` appears until an Admin approves it again.
+7. **Association:** a Driver with no live association gets `OPERATOR_ASSOCIATION_MISSING`. Show "Waiting for an Operator" and wait for an invitation (`GET /drivers/me/associations`). An invitation can be accepted or rejected from the Driver panel; an approved Driver-initiated request is accepted the same way. Show `warnings[]` separately from blocking `reasons[]`.
+8. Vehicle registration, editing and photo upload are not Driver capabilities. If an Operator edits an approved vehicle or replaces a document, it returns to `PENDING_REVIEW` and the Driver becomes ineligible until Admin approval.
 
 **Going online.** `PATCH /profile/me` with `{ "isAvailable": true }`. A `403 DRIVER_NOT_ELIGIBLE` carries the reasons in `errorSources[].path`. While online, send `PATCH /rides/location` periodically.
 
@@ -137,8 +134,8 @@ Full request and response details are in the module pages. Endpoints that are sh
 ## E. Permission restrictions
 
 - Driver-only APIs refuse every other role (`403`).
-- **Driver-Operator association:** a Driver may be associated with an Operator; when the association is ACTIVE, a newly registered vehicle is created under that Operator (which must be `APPROVED`). **No API creates or ends an association yet** - it is read by the eligibility check only.
-- **Driver-vehicle assignment:** registering a vehicle creates the Driver's ACTIVE assignment. A vehicle managed by an Operator **cannot be edited by the Driver** (`403`). One ACTIVE vehicle per driver.
+- **Driver–Operator association:** a Driver may have one live association with an Operator. Driver endpoints: `GET /drivers/me/associations`, `PATCH …/:id/accept`, `…/:id/reject`, `…/:id/termination-request`, `…/:id/termination-confirm`, `…/:id/termination-decline`; `GET /drivers/me/available-operators` lists Operators for an optional Driver-initiated request.
+- **Driver-vehicle assignment:** the Operator manages and assigns the vehicle. The Driver has read-only `GET /vehicles/me`. One ACTIVE vehicle per driver; assignment history is preserved.
 - **Eligibility-controlled operations:** going online, being listed in nearby-driver searches and accepting a ride all re-check eligibility from the database. Going **offline** is always allowed.
 - **Rides - what a Driver can do on someone else's ride** (see Ride ownership: which status you get (see Ride Management) for the full table):
   - `GET /rides` lists only rides assigned to this Driver; `GET /rides/:id` on any other ride answers `404` (same as a missing ride).
@@ -149,7 +146,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 ## F. Frontend developer notes
 
 - **Headers:** `Authorization`, `Content-Type: application/json`; `X-Auth-Portal: driver` on login / forgot / reset.
-- **Files:** upload first, then send URLs. KYC documents must come from `kyc-documents`, vehicle photos from `vehicle-photos` (max 5), vehicle documents from `vehicle-documents`.
-- **Validation:** `vehicleClass` `ECONOMY|COMFORT|PREMIUM`; `vehicleType` `SUV|Sedan|Hatchback|Micro|Motorcycle|PickupTruck` (case-sensitive); `year` 1990..next year; ISO 8601 for expiry dates; licence plate must be unique.
+- **Files:** KYC documents use `POST /upload` with folder `kyc-documents`; Vehicle documents and photos are uploaded by the Operator/Fleet Manager.
+- **Vehicle visibility:** `GET /vehicles/me` returns the ACTIVE assigned vehicle. Treat `404` as "no assigned vehicle", not a system error.
 - **Do not display** `data.message` of `POST /kyc/documents`: it says "7 documents" although five are required (use the outer `message`).
 - **Common mistakes:** sending fewer than five KYC documents; using a URL from the wrong upload folder; trying to go online before eligibility; forgetting `X-Auth-Portal`; treating `PENDING_VERIFICATION` as blocked (it is the normal onboarding state).

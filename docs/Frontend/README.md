@@ -68,12 +68,12 @@ Everybody should also read API Error Handling and Known Backend Behaviours.
 |---|---|
 | User and Profile | Profile, contacts, user administration, administrator invitations. |
 | Driver and KYC | Driver dashboard, eligibility, KYC, Admin review of Drivers and Operators. |
-| Vehicle Management | Vehicle registration, photos, review. |
+| Vehicle Management | Operator/Fleet Manager vehicle management, document versions, expiry and Admin review. |
 | Ride Management | Nearby drivers, request, list, accept, status, cancel, share, ownership rules. |
 | Fare and Pricing | Fare estimate and pricing rules. |
 | Recurring Rides | Recurring ride profiles and the scheduler. |
 | Operator Onboarding | The six onboarding steps and the Operator application. |
-| Fleet Management | Fleet Manager, association and assignment model (no API yet). |
+| Fleet Management | Driver–Operator association APIs, Fleet Manager permissions, assignment model. |
 | Promotions and Coupons | Promo codes. |
 | Notifications | Inbox, push token, broadcast, test SMS. |
 | Safety and SOS | SOS alerts and emergency contacts. |
@@ -147,7 +147,7 @@ Examples in these pages come from the backend code and the seed data. Ids, token
 
 ## Documentation Status
 
-- Written against the backend source at commit `4264b2c` (branch `dev-umayer`).
+- Written against the backend source on the `Mesbah---Part-6-Driver-Operator-Association` branch, including the full Part 6 Driver–Operator association module.
 - Local port: the backend code default and `.env.example` use port `3000`, while the shipped Postman `baseUrl` and `serverUrl` use `localhost:5000`. A developer's own `.env` may set a different `PORT`, so do not treat either value as a universal default. Either set `PORT=5000` in the backend `.env`, or change the Postman `baseUrl` and `serverUrl` to the port the backend really uses. A `connection refused` error almost always means that the two ports differ. See Getting Started.
 - Socket.IO events are documented from the socket code. Their end-to-end behaviour was not exercised against a running server.
-- Known gaps: the Fleet Manager and Operator management APIs do not exist, so those workflows are described as not available. See Fleet Management and Known Backend Behaviours.
+- Known gaps: Fleet Manager **membership** creation/suspension and vehicle assignment APIs do not exist. Driver–Operator associations and Fleet Manager permission management are available (Part 6). See Fleet Management and Known Backend Behaviours.

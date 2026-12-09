@@ -5,6 +5,41 @@ enum OperatorMemberStatus {
   REMOVED
 }
 
+/// What a Fleet Manager may do for their Operator. The Operator owner implicitly holds every
+/// permission; a Fleet Manager holds only what the owner has granted. An empty list is the safe
+/// default (view nothing, act on nothing).
+///
+/// This is the single stored permission type. It contains the Part 6 association permissions, the
+/// Part 7 vehicle permissions, and the three contract permissions introduced by the dev Driver
+/// Registration / association-contract work (ASSOCIATION_MANAGE, CONTRACT_UPLOAD, CONTRACT_ACCEPT).
+enum FleetManagerPermission {
+  DRIVER_VIEW
+  DRIVER_INVITE
+  ASSOCIATION_REVIEW
+  ASSOCIATION_SUSPEND
+  ASSOCIATION_REINSTATE
+  ASSOCIATION_TERMINATE
+  ASSOCIATION_TERMINATION_CONFIRM
+  ASSOCIATION_MANAGE
+  CONTRACT_UPLOAD
+  CONTRACT_ACCEPT
+  VEHICLE_VIEW
+  VEHICLE_CREATE
+  VEHICLE_UPDATE
+  VEHICLE_DOCUMENT_MANAGE
+  VEHICLE_SUSPEND
+  VEHICLE_DEACTIVATE
+}
+
+/// Reserved for the dev versioned-contract flow (association-contracts.prisma). No code writes this
+/// type today; it is kept so the dev schema/migration and any future contract UI stay compatible.
+enum OperatorMemberPermission {
+  DRIVER_INVITE
+  ASSOCIATION_MANAGE
+  CONTRACT_UPLOAD
+  CONTRACT_ACCEPT
+}
+
 /// A Fleet Manager's membership of an Operator. An Operator can have many members. A User can
 /// have many rows over time (history is kept), but only one that is not REMOVED, which is enforced
 /// by a partial unique index in the migration, which Prisma cannot express.
@@ -17,8 +52,10 @@ model OperatorMember {
   tvdeOperatorId String
   tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
 
-  status         OperatorMemberStatus  @default(PENDING)
+  status         OperatorMemberStatus     @default(PENDING)
   previousStatus OperatorMemberStatus?
+  /// Actions this member may perform for the Operator. Granted and revoked by the owner.
+  permissions    FleetManagerPermission[] @default([])
 
   invitedById String?
   invitedBy   User?    @relation("OperatorMemberInviter", fields: [invitedById], references: [id], onDelete: SetNull)
@@ -40,10 +77,6 @@ model OperatorMember {
   @@map("operator_members")
 }
 
-/// The legacy fleet_manager_profiles row of a user that the Sprint 1 migration did NOT turn into an
-/// Operator (no IMT licence number and NIF on file, so it may be an individual manager). The whole
-/// old row is kept as JSON so that nothing is lost; drop the table once these accounts have been
-/// reviewed by hand.
 model LegacyFleetManagerProfile {
   userId String @id
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)

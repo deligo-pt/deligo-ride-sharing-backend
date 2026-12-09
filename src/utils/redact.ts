@@ -43,13 +43,24 @@ const PERSONAL_KEYS: ReadonlySet<string> = new Set([
   'birthdate',
   'fcmtoken',
   'referralcode',
+  'imtdriverregistrationnumber',
 ]);
 
-const PERSONAL_SUFFIXES = ['email', 'phone', 'url'] as const;
+const PERSONAL_SUFFIXES = [
+  'email',
+  'phone',
+  'url',
+  'storagekey',
+  'storagekeys',
+  'documentnumber',
+] as const;
 
 const MAX_DEPTH = 8;
 
 const normalizeKey = (key: string): string => key.toLowerCase().replace(/[-_\s]/g, '');
+
+/** A query parameter of a signed storage link. */
+const isSignatureParam = (key: string): boolean => key.toLowerCase().startsWith('x-amz-');
 
 export function isSensitiveKey(key: string): boolean {
   const normalized = normalizeKey(key);
@@ -80,7 +91,9 @@ export function redact(value: unknown, depth = 0, seen: WeakSet<object> = new We
 const isPersonalKey = (key: string): boolean => {
   const normalized = normalizeKey(key);
   return (
-    PERSONAL_KEYS.has(normalized) || PERSONAL_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
+    PERSONAL_KEYS.has(normalized) ||
+    PERSONAL_SUFFIXES.some((suffix) => normalized.endsWith(suffix)) ||
+    isSignatureParam(key)
   );
 };
 
@@ -112,9 +125,35 @@ export function redactForLog(
   return out;
 }
 
-/** Masks email addresses and phone numbers in free text, such as a provider's error message. */
+/** The whole query of a signed link goes; its path is left to the storage key rule. */
+const maskSignedUrls = (text: string): string =>
+  text
+    .replace(/https?:\/\/[^\s"'<>]+/gi, (url) =>
+      /x-amz-/i.test(url) && url.includes('?')
+        ? `${url.slice(0, url.indexOf('?'))}?${REDACTED}`
+        : url,
+    )
+    // A signature quoted without its URL.
+    .replace(/(x-amz-(?:signature|credential|security-token)=)[^&\s"'<>[]+/gi, `$1${REDACTED}`);
+
+/** Private Driver Document keys. API paths under /driver-documents/ do not match. */
+const STORAGE_KEY =
+  /driver-documents\/[^/\s"'<>?]+\/(?:DRIVING_LICENCE|IDENTITY_DOCUMENT|DRIVER_SELFIE|PROOF_OF_ADDRESS|TAX_ID)\/[^\s"'<>?]+/g;
+
+/** `documentNumber: "..."` and the like, as database and parser errors quote them. */
+const QUOTED_FIELD =
+  /((?:storageKey|documentNumber|imtDriverRegistrationNumber)["']?\s*[:=]\s*)(["'])[^"']*\2/gi;
+
+/**
+ * Masks what can be recognised in free text, such as a provider's error message: email addresses,
+ * phone numbers, signed link queries, private storage keys and quoted document numbers. A document
+ * number written bare in a sentence cannot be recognised.
+ */
 export function redactContacts(text: string): string {
-  return text.replace(/[^\s@<>"'(),:;=]+@[^\s@<>"'(),:;=]+|\+\d{7,15}/g, REDACTED);
+  return maskSignedUrls(text)
+    .replace(STORAGE_KEY, REDACTED)
+    .replace(QUOTED_FIELD, `$1$2${REDACTED}$2`)
+    .replace(/[^\s@<>"'(),:;=]+@[^\s@<>"'(),:;=]+|\+\d{7,15}/g, REDACTED);
 }
 
 export function redactUrl(url: string): string {
@@ -136,7 +175,9 @@ export function redactUrl(url: string): string {
       } catch {
         /* keep raw key */
       }
-      return isSensitiveKey(key) ? `${pair.slice(0, eq)}=${REDACTED}` : pair;
+      return isSensitiveKey(key) || isSignatureParam(key)
+        ? `${pair.slice(0, eq)}=${REDACTED}`
+        : pair;
     })
     .join('&');
 

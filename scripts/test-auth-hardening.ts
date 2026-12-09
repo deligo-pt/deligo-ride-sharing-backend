@@ -1308,6 +1308,9 @@ async function statusTests(): Promise<void> {
     {
       documentType: 'DRIVING_LICENSE',
       documentUrl: `${config.rustfs.endpoint}/${config.rustfs.bucket}/kyc-documents/a.jpg`,
+      // Required since the licence expiry became mandatory; without it the submission is refused
+      // before the lock, and this test would no longer prove anything about the race.
+      expiryDate: '2030-12-31T00:00:00Z',
     },
     {
       documentType: 'NATIONAL_ID',
@@ -1384,6 +1387,11 @@ async function statusTests(): Promise<void> {
     await prisma.driverProfile.update({
       where: { id: profile.id },
       data: { kycStatus: 'APPROVED' },
+    });
+    // An account is only restored to ACTIVE if KYC and the document are both APPROVED, so the
+    // fixture has the approved document an ACTIVE driver always has.
+    await prisma.driverDocument.create({
+      data: { driverProfileId: profile.id, verificationStatus: 'APPROVED' },
     });
     await KycService.blockUser(admin.id, user.id);
     assert.equal(
@@ -1990,6 +1998,9 @@ async function cleanup(): Promise<void> {
   await prisma.tvdeOperatorDocument.deleteMany({ where: { operator: { userId: { in: ids } } } });
   await prisma.tvdeOperator.deleteMany({ where: { userId: { in: ids } } });
   await prisma.emergencyAlert.deleteMany({ where: { initiatorId: { in: ids } } });
+  const owned = { driverProfile: { userId: { in: ids } } };
+  await prisma.driverDocumentFile.deleteMany({ where: { documentRecord: owned } });
+  await prisma.driverDocumentRecord.deleteMany({ where: owned });
   await prisma.user.deleteMany({ where: { id: { in: ids } } });
   const keys = await redis.keys('rl:*');
   if (keys.length > 0) await redis.del(...keys);

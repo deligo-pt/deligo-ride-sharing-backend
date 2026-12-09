@@ -90,7 +90,7 @@ State changes: `kycStatus` `NOT_SUBMITTED` -> `UNDER_REVIEW` -> `APPROVED` or `R
 | 6    | `PATCH /profile/me` with `isAvailable: true`                   | Goes online. Refused with `403 DRIVER_NOT_ELIGIBLE` when not eligible.                            |
 | 7    | `PATCH /rides/location` on a timer                             | The position is stored so that Customers can find the Driver.                                     |
 
-State changes: vehicle `PENDING_REVIEW` -> `APPROVED` (or rejected or suspended by an Admin). A Driver without an active Operator association cannot become eligible in production, and no API creates the association (see Fleet Management).
+State changes: vehicle `PENDING_REVIEW` -> `APPROVED` (or rejected or suspended by an Admin). A Driver without a live Operator association cannot become eligible. The association is created through the Part 6 API: the Operator/Fleet Manager invites, the Driver accepts, the Operator confirms (see Fleet Management and `Documents/Part-6/04-WORKFLOWS.md`).
 
 ## Driver Accepts and Completes a Ride
 
@@ -140,9 +140,30 @@ Panel: Admin or Super Admin. Pages: Driver and KYC, Operator Onboarding.
 
 State changes: account `PENDING_VERIFICATION` -> `ACTIVE` (approved) or stays `PENDING_VERIFICATION` (rejected); `SUSPENDED` after a block. The applicant is notified in each case.
 
+## Operator or Fleet Manager Associates a Driver
+
+Panels: TVDE Operator or Fleet Manager, then Driver. Pages: Fleet Management, Driver and KYC.
+
+| Step | Call | Notes |
+|---|---|---|
+| 1 | `GET /operator/drivers` | Find the Driver. `availableForInvitation` shows whether an invitation can be sent. |
+| 2 | `POST /upload` with `folder=association-contracts` | Optional at invitation, required before acceptance when `ASSOCIATION_REQUIRE_CONTRACT_ON_ACTIVATION=true` (default). |
+| 3 | `POST /operator/associations` | Invite with the contract fields. Status `PENDING_ACCEPTANCE`. |
+| 4 | Driver: `PATCH /drivers/me/associations/:id/accept` with `{ "consent": true }` | Records explicit consent; status `PENDING_REVIEW` (or `ACTIVE` for a Driver-initiated request the Operator already approved). |
+| 5 | `PATCH /operator/associations/:id/confirm` | Operator confirmation; status `ACTIVE` after licence/contract validation. |
+| 6 | Driver: `GET /drivers/me/eligibility` | Shows remaining blockers (KYC, vehicle, assignment). |
+
+State changes: `INVITED` -> `PENDING_ACCEPTANCE` -> `PENDING_REVIEW` -> `ACTIVE`; from `ACTIVE` a
+suspension or termination request is possible. A Fleet Manager can perform only the actions granted
+by the Operator owner. Full details: `Documents/Part-6/04-WORKFLOWS.md`.
+
 ## Fleet Manager Assigns a Vehicle
 
-**Not available in the API today.** There is no endpoint to create a Fleet Manager, associate a Driver with an Operator, or assign a vehicle to a Driver. The only assignment that exists is created automatically when a Driver registers a vehicle (see Driver Registers a Vehicle and Goes Online). Do not design this workflow in a client until the backend team provides the endpoints. See Fleet Management.
+**Still not available as a separate API action.** There is no endpoint to create a Fleet Manager
+membership or to assign/unassign a vehicle. The only assignment that exists is created
+automatically when a Driver registers a vehicle (see Driver Registers a Vehicle and Goes Online).
+Do not design a vehicle-assignment screen until the backend provides it. Driver–Operator
+associations are available (see above and Fleet Management).
 
 ## SOS Alert
 

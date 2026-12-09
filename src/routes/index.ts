@@ -3,10 +3,15 @@ import { authRouter } from '../modules/auth/auth.route';
 import { userRouter } from '../modules/user/user.route';
 import { profileRouter } from '../modules/profile/profile.route';
 import { driverRouter } from '../modules/driver/driver.route';
+import {
+  adminAssociationRouter,
+  driverAssociationRouter,
+  operatorAssociationRouter,
+} from '../modules/association/association.route';
 import { operatorRouter } from '../modules/operator/operator.route';
 import { legacyFleetRouter } from '../modules/operator/operator.legacy';
 import { kycRouter } from '../modules/kyc/kyc.route';
-import { vehicleRouter } from '../modules/vehicle/vehicle.route';
+import { operatorVehicleRouter, vehicleRouter } from '../modules/vehicle/vehicle.route';
 import { rideRouter } from '../modules/ride/ride.route';
 import { promotionRouter } from '../modules/promotion/promotion.route';
 import { reviewRouter } from '../modules/review/review.route';
@@ -17,6 +22,8 @@ import { analyticsRouter } from '../modules/analytics/analytics.route';
 import { financeRouter } from '../modules/finance/finance.route';
 import { pricingRouter } from '../modules/pricing/pricing.route';
 import { uploadRouter } from '../modules/upload/upload.route';
+import { driverDocumentRouter } from '../modules/driver-document/driver-document.route';
+import { driverRegistrationRouter } from '../modules/driver-registration/driver-registration.route';
 
 interface ModuleRoute {
   path: string;
@@ -28,8 +35,13 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/auth', route: authRouter },
   { path: '/users', route: userRouter },
   { path: '/profile', route: profileRouter },
+  // More specific mounts come before /drivers and /operator so they are matched first.
+  { path: '/drivers/me', route: driverAssociationRouter },
   { path: '/drivers', route: driverRouter },
+  { path: '/operator/vehicles', route: operatorVehicleRouter },
+  { path: '/operator', route: operatorAssociationRouter },
   { path: '/operator', route: operatorRouter },
+  { path: '/associations', route: adminAssociationRouter },
   // Deprecated alias of /operator (old name of the Operator onboarding routes).
   { path: '/fleet', route: legacyFleetRouter },
   { path: '/kyc', route: kycRouter },
@@ -44,6 +56,8 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/finances', route: financeRouter },
   { path: '/pricing', route: pricingRouter },
   { path: '/upload', route: uploadRouter },
+  { path: '/driver-documents', route: driverDocumentRouter },
+  { path: '/driver-registrations', route: driverRegistrationRouter },
 ];
 
 const router: Router = Router();

@@ -14,7 +14,6 @@ enum UserStatus {
   DEACTIVATED
 }
 
-/// Scope label of an ADMIN. SUPER_ADMIN is a UserRole, so a SUPER_ADMIN has no label.
 enum AccessLabel {
   SUPPORT
   REGIONAL
@@ -27,7 +26,6 @@ enum AuthProvider {
   FACEBOOK
 }
 
-/// Why a session stopped being usable. Only replaying a ROTATED token is treated as token theft.
 enum SessionRevocationReason {
   ROTATED
   LOGGED_OUT
@@ -88,35 +86,52 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  account               Account[]
-  sessions              Session[]
-  customerProfile       CustomerProfile?
-  driverProfile         DriverProfile?
-  adminProfile          AdminProfile?
-  tvdeOperatorProfile   TvdeOperator?
-  operatorMemberships   OperatorMember[]       @relation("OperatorMemberUser")
-  legacyFleetManagerProfile LegacyFleetManagerProfile?
-  operatorMembersInvited OperatorMember[]      @relation("OperatorMemberInviter")
-  operatorMembersRemoved OperatorMember[]      @relation("OperatorMemberRemover")
-  driverAssociationsRequested DriverOperatorAssociation[] @relation("AssociationRequester")
-  driverAssociationsApproved  DriverOperatorAssociation[] @relation("AssociationApprover")
-  driverAssociationsSuspended DriverOperatorAssociation[] @relation("AssociationSuspender")
-  driverAssociationsTerminated DriverOperatorAssociation[] @relation("AssociationTerminator")
-  vehicleAssignmentsMade      DriverVehicleAssignment[]   @relation("AssignmentAssigner")
-  vehicleAssignmentsEnded     DriverVehicleAssignment[]   @relation("AssignmentTerminator")
-  notificationsReceived Notification[]
-  expiryRemindersReceived ExpiryReminderDelivery[] @relation("ExpiryReminderRecipient")
-  reviewsGiven          Review[]             @relation("ReviewAuthor")
-  reviewsReceived       Review[]             @relation("ReviewTarget")
-  tvdeOperatorsReviewed TvdeOperator[] @relation("TvdeOperatorReviewer")
-  tvdeOperatorDocumentsReviewed TvdeOperatorDocument[] @relation("TvdeOperatorDocumentReviewer")
-  wallet                Wallet?
-  promoUsages           PromoUsage[]
-  emergencyContacts     EmergencyContact[]
-  supportTickets        SupportTicket[]      @relation("TicketCreator")
-  assignedTickets       SupportTicket[]      @relation("TicketAdmin")
-  sosAlertsInitiated    EmergencyAlert[]     @relation("SosInitiator")
-  sosAlertsResolved     EmergencyAlert[]     @relation("SosResolver")
+  account                                Account[]
+  sessions                               Session[]
+  customerProfile                        CustomerProfile?
+  driverProfile                          DriverProfile?
+  adminProfile                           AdminProfile?
+  tvdeOperatorProfile                    TvdeOperator?
+  operatorMemberships                    OperatorMember[]                   @relation("OperatorMemberUser")
+  legacyFleetManagerProfile              LegacyFleetManagerProfile?
+  operatorMembersInvited                 OperatorMember[]                   @relation("OperatorMemberInviter")
+  operatorMembersRemoved                 OperatorMember[]                   @relation("OperatorMemberRemover")
+  driverAssociationsRequested            DriverOperatorAssociation[]        @relation("AssociationRequester")
+  driverAssociationsApproved             DriverOperatorAssociation[]        @relation("AssociationApprover")
+  driverAssociationsSuspended            DriverOperatorAssociation[]        @relation("AssociationSuspender")
+  driverAssociationsTerminated           DriverOperatorAssociation[]        @relation("AssociationTerminator")
+  driverAssociationsTerminationRequested DriverOperatorAssociation[]        @relation("AssociationTerminationRequester")
+  driverAssociationsTerminationConfirmed DriverOperatorAssociation[]        @relation("AssociationTerminationConfirmer")
+  associationHistoryEntries              DriverOperatorAssociationHistory[] @relation("AssociationHistoryActor")
+  driverContractsUploaded                DriverOperatorContract[]           @relation("DriverOperatorContractUploader")
+  contractAcceptancesMade                DriverOperatorContractAcceptance[] @relation("ContractAcceptanceUser")
+  associationEventsActed                 DriverOperatorAssociationEvent[]   @relation("AssociationEventActor")
+  driverRegistrationsInitiated           DriverRegistration[]               @relation("DriverRegistrationInitiator")
+  driverInvitationsSent                  DriverInvitation[]                 @relation("DriverInvitationInviter")
+  driverInvitationsAccepted              DriverInvitation[]                 @relation("DriverInvitationAcceptor")
+  vehicleAssignmentsMade                 DriverVehicleAssignment[]          @relation("AssignmentAssigner")
+  vehicleAssignmentsEnded                DriverVehicleAssignment[]          @relation("AssignmentTerminator")
+  vehiclesCreated                        Vehicle[]                          @relation("VehicleCreator")
+  vehiclesReviewed                       Vehicle[]                          @relation("VehicleReviewer")
+  vehicleDocumentsUploaded               VehicleDocument[]                  @relation("VehicleDocumentUploader")
+  vehicleDocumentsReviewed               VehicleDocument[]                  @relation("VehicleDocumentReviewer")
+  vehicleHistoryEntries                  VehicleHistory[]                   @relation("VehicleHistoryActor")
+  driverDocumentsUploaded                DriverDocumentRecord[]             @relation("DriverDocumentRecordUploader")
+  driverDocumentsReviewed                DriverDocumentRecord[]             @relation("DriverDocumentRecordReviewer")
+  driverDocumentFilesUploaded            DriverDocumentFile[]               @relation("DriverDocumentFileUploader")
+  notificationsReceived                  Notification[]
+  expiryRemindersReceived                ExpiryReminderDelivery[]           @relation("ExpiryReminderRecipient")
+  reviewsGiven                           Review[]                           @relation("ReviewAuthor")
+  reviewsReceived                        Review[]                           @relation("ReviewTarget")
+  tvdeOperatorsReviewed                  TvdeOperator[]                     @relation("TvdeOperatorReviewer")
+  tvdeOperatorDocumentsReviewed          TvdeOperatorDocument[]             @relation("TvdeOperatorDocumentReviewer")
+  wallet                                 Wallet?
+  promoUsages                            PromoUsage[]
+  emergencyContacts                      EmergencyContact[]
+  supportTickets                         SupportTicket[]                    @relation("TicketCreator")
+  assignedTickets                        SupportTicket[]                    @relation("TicketAdmin")
+  sosAlertsInitiated                     EmergencyAlert[]                   @relation("SosInitiator")
+  sosAlertsResolved                      EmergencyAlert[]                   @relation("SosResolver")
 
   @@index([referrerId])
   @@map("users")
@@ -163,19 +178,17 @@ model CustomerProfile {
 }
 
 model AdminProfile {
-  id             String      @id @default(uuid())
-  userId         String      @unique
+  id             String       @id @default(uuid())
+  userId         String       @unique
   accessLabel    AccessLabel? @default(SUPPORT)
   assignedRegion String?
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("admin_profiles")
 }
-
-
 
 model Wallet {
   id     String @id @default(uuid())

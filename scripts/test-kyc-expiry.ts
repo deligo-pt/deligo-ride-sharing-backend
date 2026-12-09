@@ -66,7 +66,8 @@ const withLicence = (expiryDate: unknown): DocOverride => ({
 /** Removes the key entirely, which is what a client omitting the field sends. */
 const withoutLicenceExpiry = (version: string): unknown[] =>
   buildDocuments(version).map((doc) => {
-    const { expiryDate: _omitted, ...rest } = doc as Record<string, unknown>;
+    const rest = { ...(doc as Record<string, unknown>) };
+    delete rest.expiryDate;
     return (doc as { documentType: string }).documentType === 'DRIVING_LICENSE' ? rest : doc;
   });
 
@@ -75,7 +76,7 @@ const parse = (documents: unknown[]) => KycValidation.submitDocuments.body.safeP
 const expiryIssues = (documents: unknown[]) => {
   const result = parse(documents);
   assert.equal(result.success, false);
-  return result.error!.issues.filter((i) => i.path.includes('expiryDate'));
+  return result.error.issues.filter((i) => i.path.includes('expiryDate'));
 };
 
 const makeDriver = async () => {
@@ -100,7 +101,7 @@ const makeDriver = async () => {
 const submit = async (userId: string, documents: unknown[]) => {
   const parsed = parse(documents);
   assert.equal(parsed.success, true, 'fixture must satisfy the request schema');
-  return KycService.submitAllDocuments(userId, parsed.data!.documents);
+  return KycService.submitAllDocuments(userId, parsed.data.documents);
 };
 
 const readState = async (userId: string, profileId: string) => {
@@ -207,7 +208,9 @@ const main = async (): Promise<void> => {
   await test('service rejects a missing licence expiry and writes nothing', async () => {
     const driver = await makeDriver();
     // Bypass the schema: the service must defend itself.
-    const documents = (withoutLicenceExpiry('v1') as SingleDocumentPayload[]).map((d) => ({ ...d }));
+    const documents = (withoutLicenceExpiry('v1') as SingleDocumentPayload[]).map((d) => ({
+      ...d,
+    }));
     await assert.rejects(
       () => KycService.submitAllDocuments(driver.userId, documents),
       (err: unknown) => err instanceof BadRequestError && err.statusCode === 400,
@@ -297,7 +300,7 @@ const main = async (): Promise<void> => {
     await submit(driver.userId, buildDocuments('v1'));
     const saved = await submit(
       driver.userId,
-      buildDocuments('v2', withLicence(EXPIRY_B) as DocOverride),
+      buildDocuments('v2', withLicence(EXPIRY_B)),
     );
     assert.equal(saved.drivingLicenseExpiresAt?.toISOString(), EXPIRY_B);
 
@@ -306,7 +309,10 @@ const main = async (): Promise<void> => {
     assert.equal(state.document?.drivingLicenseUrl, fileUrl('driving_license-v2'));
     assert.equal(state.document?.verificationStatus, 'PENDING');
     assert.equal(state.kycStatus, 'UNDER_REVIEW');
-    assert.equal(await prisma.driverDocument.count({ where: { driverProfileId: driver.profileId } }), 1);
+    assert.equal(
+      await prisma.driverDocument.count({ where: { driverProfileId: driver.profileId } }),
+      1,
+    );
   });
 
   await test('re-submission with the same expiry and a new file is accepted', async () => {
@@ -322,6 +328,9 @@ const main = async (): Promise<void> => {
 };
 
 const cleanup = async (): Promise<void> => {
+  const owned = { driverProfile: { userId: { in: userIds } } };
+  await prisma.driverDocumentFile.deleteMany({ where: { documentRecord: owned } });
+  await prisma.driverDocumentRecord.deleteMany({ where: owned });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 };
 

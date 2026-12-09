@@ -33,12 +33,12 @@ DeliGo is a TVDE (licensed ride-hailing) backend for Portugal. One API serves si
 |---|---|
 | User and Profile | Profile, contacts, user administration, administrator invitations. |
 | Driver and KYC | Driver dashboard, eligibility, KYC submission and Admin review. |
-| Vehicle Management | Vehicle registration, photos, review. |
+| Vehicle Management | Operator/Fleet Manager vehicle management, document versions, expiry, Admin review. |
 | Ride Management | Search, request, accept, status, cancel, share. |
 | Fare and Pricing | Fare estimate and pricing rules. |
 | Recurring Rides | Repeating ride profiles. |
 | Operator Onboarding | Operator application. |
-| Fleet Management | Fleet Manager, associations and assignments (no API yet). |
+| Fleet Management | Driver–Operator associations, Fleet Manager permissions and assignments. |
 | Promotions and Coupons | Promo codes. |
 | Notifications | Inbox, push token, broadcast. |
 | Safety and SOS | SOS alerts and emergency contacts. |
@@ -159,8 +159,8 @@ The seed also creates the pricing rules, two zones and the promo code `WELCOME20
 | Role | How to get a local test account |
 |---|---|
 | `ADMIN` | Sign in as the Super Admin and call *Invite an administrator* with an unused e-mail. In development without SMTP credentials the server prints the invitation link in its log (the value after `token=`). Send that token to *Accept invitation - set password*, then sign in with `portal=admin`. |
-| `FLEET_MANAGER` | No API creates one. A Fleet Manager can sign in only with an `ACTIVE` membership of an Operator. In your **local** database create a user (`role: FLEET_MANAGER`, `status: ACTIVE`, verified e-mail, unique referral code), a credentials account with a bcrypt password hash, and an operator member row (`status: ACTIVE`, the id of an approved Operator). `scripts/test-auth-review-fixes.ts` in the backend repository shows the exact fields. |
-| New Driver or Operator | Sign up through the API. The code is printed in the server log. A newly registered Driver has no Operator association, and no API creates one, so it cannot go online until a record is created by hand (the seed does this for `driver.ready@deligo.test`). |
+| `FLEET_MANAGER` | The local seed creates `fleet.manager@deligo.test` with an `ACTIVE` membership of the approved dev Operator and all association permissions. No API creates a membership; for another account, add the user/account and an `operator_members` row in your **local** database. `scripts/test-auth-review-fixes.ts` shows the exact fields. |
+| New Driver or Operator | Sign up through the API. The code is printed in the server log. A newly registered Driver has no association: an Operator/Fleet Manager invites it through `POST /operator/associations`, the Driver accepts from `/drivers/me/associations`, and the Operator confirms. |
 
 ## Postman Collection
 
@@ -172,8 +172,8 @@ The repository root contains a Postman collection (`DeliGo Ride-Sharing API.post
 
 ## Known Gaps and Cautions
 
-- **Fleet Manager and Operator management APIs do not exist yet.** There is no endpoint to appoint a Fleet Manager, associate a Driver with an Operator, assign a vehicle to a Driver, or list an Operator's drivers or vehicles. See Fleet Management.
-- **Driver-Operator association (backend gap):** nothing in the API creates one, so a newly registered Driver cannot become eligible without a manual database step. See Driver and KYC.
+- **Fleet Manager membership management and vehicle assignment APIs do not exist yet.** There is no endpoint to create/suspend a Fleet Manager membership or assign a vehicle to a Driver. Vehicle management and Operator vehicle listing are available (Part 7). Driver-Operator associations, Driver listing and Fleet Manager permission management are available (Part 6). See `Documents/Part-6/` and `Documents/Part-7/`.
+- **Driver–Operator association:** create and manage it through the Part 6 API. A newly registered Driver stays ineligible until an Operator invitation is accepted and confirmed (or a Driver-initiated request is approved and accepted). See `Documents/Part-6/04-WORKFLOWS.md`.
 - Several response bodies are Prisma records whose full field list is not frozen. They are marked as "Not verified" where the code could not confirm the shape.
 - Legacy routes still work, but new code must use the canonical routes. Only some are deprecated and send a `Deprecation` header. See Authentication and Roles.
 - Ride ownership answers differ per endpoint (`404` on reading, `403` on cancel, share, SOS). See Ride Management.

@@ -44,8 +44,6 @@ Approval and rejection never lift a suspension or deactivation: those accounts a
 
 The backend offers two ways to review a Driver. Both lead to the same states, and both notify the Driver.
 
-> **Expiry dates are driver-supplied.** The `...ExpiresAt` fields the Admin lists return are the dates the Driver entered at submission. The backend does not verify them against the document image. Do not present them as verified until the Admin has reviewed the corresponding document (`verificationStatus: APPROVED`). The API does not change its behaviour for this: it returns the stored date whatever the review state.
-
 | Path | APIs | Use it when |
 |---|---|---|
 | Unified user review | *Pending reviews*, then *Approve*, *Reject*, *Block*, *Unblock* (`/kyc/:id/...-user`) | You review Drivers and Operators in one queue. The id is the user id. |
@@ -61,7 +59,7 @@ Do not mix ids between the two paths: the unified path uses the **user** id, the
 |---|---|
 | Account | `USER_NOT_FOUND`, `USER_NOT_DRIVER`, `USER_NOT_ACTIVE`, `USER_SUSPENDED`, `DRIVER_PROFILE_MISSING`, `DRIVER_PROFILE_DELETED`, `DRIVER_SUSPENDED`, `DRIVER_BLOCKED`, `KYC_NOT_APPROVED` |
 | Documents | `DRIVER_DOCUMENTS_MISSING`, `DRIVER_DOCUMENTS_PENDING`, `DRIVER_DOCUMENTS_REJECTED`, `DRIVER_DOCUMENT_EXPIRED`, `DRIVER_DOCUMENT_EXPIRY_MISSING` |
-| Operator | `OPERATOR_ASSOCIATION_MISSING`, `OPERATOR_ASSOCIATION_PENDING`, `OPERATOR_ASSOCIATION_SUSPENDED`, `OPERATOR_ASSOCIATION_TERMINATED`, `OPERATOR_NOT_APPROVED`, `OPERATOR_SUSPENDED`, `OPERATOR_LICENCE_EXPIRED`, `OPERATOR_LICENCE_EXPIRY_MISSING` |
+| Operator | `OPERATOR_ASSOCIATION_MISSING`, `OPERATOR_ASSOCIATION_PENDING`, `OPERATOR_ASSOCIATION_REJECTED`, `OPERATOR_ASSOCIATION_SUSPENDED`, `OPERATOR_ASSOCIATION_TERMINATED`, `OPERATOR_NOT_APPROVED`, `OPERATOR_SUSPENDED`, `OPERATOR_LICENCE_MISSING`, `OPERATOR_LICENCE_EXPIRED`, `OPERATOR_LICENCE_EXPIRY_MISSING` |
 | Vehicle | `VEHICLE_ASSIGNMENT_MISSING`, `VEHICLE_ASSIGNMENT_NOT_ACTIVE`, `ASSIGNMENT_CONFLICT`, `VEHICLE_NOT_APPROVED`, `VEHICLE_SUSPENDED`, `VEHICLE_OPERATOR_MISMATCH`, `VEHICLE_DOCUMENT_MISSING`, `VEHICLE_DOCUMENT_EXPIRED`, `VEHICLE_DOCUMENT_EXPIRY_MISSING` |
 | Per request | `VEHICLE_TYPE_MISMATCH` (the driver's vehicle type does not fit the ride), `DRIVER_HAS_ACTIVE_RIDE` |
 
@@ -77,9 +75,8 @@ Three backend settings decide whether a gap blocks dispatch. All three are **off
 | `REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH` | A vehicle document on file without an expiry date blocks dispatch: `VEHICLE_DOCUMENT_EXPIRY_MISSING`. | The gap is only a warning. |
 | `REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH` | An approved Operator without a licence expiry date blocks dispatch: `OPERATOR_LICENCE_EXPIRY_MISSING`. | The gap is only a warning. |
 
-- The Operator licence expiry is entered by an Admin only (*Set an Operator's licence expiry*); an Operator cannot set it. It is stored in `TvdeOperator.licenceExpiresAt`, which is the only source the eligibility check reads.
 - An expiry date that **is** on file is always enforced, whatever the flags say (`VEHICLE_DOCUMENT_EXPIRED`, `OPERATOR_LICENCE_EXPIRED`, `DRIVER_DOCUMENT_EXPIRED`).
-- A missing **driving-licence** expiry always blocks (`DRIVER_DOCUMENT_EXPIRY_MISSING`); it does not depend on a flag. New KYC submissions can no longer omit it, so this only affects document sets saved before that rule.
+- A missing **driving-licence** expiry always blocks (`DRIVER_DOCUMENT_EXPIRY_MISSING`); it does not depend on a flag.
 - **Warnings are not returned by the API.** The server computes the non-blocking gaps, but `GET /drivers/me/eligibility` returns only `reasons` (each with `code` and `message`), so a client cannot show warnings.
 - The Operator rules have their own switch, `LOCAL_TEST_BYPASS_OPERATOR_RULES`, described next.
 
@@ -109,7 +106,6 @@ The Operator rules (the whole *Operator* row above, plus `VEHICLE_OPERATOR_MISMA
 | Reject a Driver / Operator | PATCH | `/api/v1/kyc/:id/reject-user` | Admin Panel, Super Admin Panel |
 | Block a Driver / Operator | PATCH | `/api/v1/kyc/:id/block-user` | Admin Panel, Super Admin Panel |
 | Unblock a Driver / Operator | PATCH | `/api/v1/kyc/:id/unblock-user` | Admin Panel, Super Admin Panel |
-| Set an Operator's licence expiry | PATCH | `/api/v1/kyc/operators/:id/licence-expiry` | Admin Panel, Super Admin Panel |
 | Driver document sets awaiting review | GET | `/api/v1/kyc/documents/pending` | Admin Panel, Super Admin Panel |
 | All driver document sets | GET | `/api/v1/kyc/documents/all` | Admin Panel, Super Admin Panel |
 | Review a driver document set | PATCH | `/api/v1/kyc/documents/:id/review` | Admin Panel, Super Admin Panel |
@@ -168,7 +164,7 @@ The Driver's profile with account, KYC document set and the current (ACTIVE) veh
 
 - Profile columns: `id`, `userId`, `licenseNumber`, `licenseExpiresAt`, `totalRides`, `totalReviews`, `averageRating`, `kycStatus`, `previousKycStatus`, `isAvailable`, `resumeOnlineAfterRide`, `currentLatitude`, `currentLongitude`, `createdAt`, `updatedAt`, `isDeleted`, `deletedAt`. The example above shows only some of them.
 - `user`: `id`, `firstName`, `lastName`, `email`, `phone`, `status`, `fcmToken`.
-- `document`: the submitted document set (`id`, the five `...Url` fields, the four `...ExpiresAt` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`), or `null`. Once documents are submitted it has the same shape as the `document` in *KYC - my status*. Expiry dates: `drivingLicenseExpiresAt` is mandatory for every submission made under the current validation, so a new submission cannot omit it. Legacy document records, saved before that rule, may still have `drivingLicenseExpiresAt: null`; the API preserves and returns that `null` as stored and never fills in a date. `nationalIdExpiresAt`, `proofOfAddressExpiresAt` and `taxIdExpiresAt` are returned too, but **may currently be `null`**: the backend does not yet store an expiry date for those three documents (a valid `expiryDate` sent for them is accepted and discarded). Treat `null` as "no expiry on file". All four are ISO 8601 UTC datetimes or `null`.
+- `document`: the submitted document set (`id`, the five `...Url` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`), or `null`. Expiry dates are not included.
 - `vehicle`: the current vehicle record, or `null`.
 
 **Possible error responses**
@@ -223,12 +219,17 @@ Evaluates dispatch eligibility from the database: KYC documents, Operator associ
         "code": "DRIVER_DOCUMENTS_MISSING",
         "message": "Driver KYC documents are missing"
       }
-    ]
+    ],
+    "warnings": []
   }
 }
 ```
 
 > **Note:** `message` is "Driver is eligible for dispatch" when `eligible` is true.
+>
+> `warnings` lists non-blocking gaps. `OPERATOR_ASSOCIATION_TERMINATION_REQUESTED` means a
+> termination was requested but the association is still operational until the other party or an
+> administrator confirms it.
 
 **Possible error responses**
 
@@ -523,39 +524,7 @@ The Driver's KYC status and review result.
 }
 ```
 
-After documents were submitted, `document` is the submitted document set (same shape as *KYC - my submitted documents*):
-
-```json
-{
-  "success": true,
-  "statusCode": 200,
-  "message": "KYC status retrieved successfully",
-  "data": {
-    "isComplete": true,
-    "isFullyApproved": false,
-    "document": {
-      "id": "<uuid>",
-      "drivingLicenseUrl": "https://storage.example.com/deligo/kyc-documents/license.jpg",
-      "drivingLicenseExpiresAt": "2030-12-31T00:00:00.000Z",
-      "nationalIdUrl": "https://storage.example.com/deligo/kyc-documents/national-id.jpg",
-      "nationalIdExpiresAt": null,
-      "driverSelfieUrl": "https://storage.example.com/deligo/kyc-documents/selfie.jpg",
-      "proofOfAddressUrl": "https://storage.example.com/deligo/kyc-documents/proof.jpg",
-      "proofOfAddressExpiresAt": null,
-      "taxIdUrl": "https://storage.example.com/deligo/kyc-documents/tax.jpg",
-      "taxIdExpiresAt": null,
-      "verificationStatus": "PENDING",
-      "reviewNote": null,
-      "rejectionReason": null,
-      "reviewedAt": null,
-      "createdAt": "2026-12-06T12:20:36.822Z",
-      "updatedAt": "2026-12-06T12:20:36.822Z"
-    }
-  }
-}
-```
-
-> **Note:** Expiry dates: `drivingLicenseExpiresAt` is mandatory for every submission made under the current validation, so a new submission cannot omit it. Legacy document records, saved before that rule, may still have `drivingLicenseExpiresAt: null`; the API preserves and returns that `null` as stored and never fills in a date. `nationalIdExpiresAt`, `proofOfAddressExpiresAt` and `taxIdExpiresAt` are returned too, but **may currently be `null`**: the backend does not yet store an expiry date for those three documents (a valid `expiryDate` sent for them is accepted and discarded). Treat `null` as "no expiry on file". All four are ISO 8601 UTC datetimes or `null`.
+> **Note:** `document` is the submitted document set (same shape as *KYC - my submitted documents*) once documents were submitted.
 
 **Possible error responses**
 
@@ -590,7 +559,7 @@ Related Documentation: API Error Handling.
 | **Request headers** | `Authorization: Bearer <accessToken>`; `Content-Type: application/json` |
 | **Postman** | 03 - Driver Panel › KYC onboarding › KYC - submit all documents |
 
-Submits **all five** documents at once (no partial submissions). Each `documentUrl` must be a URL returned by the upload API with `folder=kyc-documents`. Upload each file first with `folder=kyc-documents`. The driving licence **must** carry an `expiryDate`: a submission without a valid one is rejected with `422` and nothing is saved. Only the driving-licence expiry is stored; an `expiryDate` sent on the other documents is accepted and discarded (see *Business rules* below).
+Submits **all five** documents at once (no partial submissions). Each `documentUrl` must be a URL returned by the upload API with `folder=kyc-documents`. Upload each file first with `folder=kyc-documents`. The driving licence should carry an `expiryDate`: submission does not enforce it, but without it the Driver cannot be dispatched (`DRIVER_DOCUMENT_EXPIRY_MISSING`). Only the driving-licence expiry is stored; an `expiryDate` sent on the other four documents is accepted and discarded.
 
 **Request body**
 
@@ -624,8 +593,7 @@ Submits **all five** documents at once (no partial submissions). Each `documentU
 
 - All five document types are required (`DRIVING_LICENSE`, `NATIONAL_ID`, `DRIVER_SELFIE`, `PROOF_OF_ADDRESS`, `TAX_ID`), each exactly once.
 - Every document needs a `documentUrl` returned by `POST /upload` with `folder=kyc-documents`.
-- `expiryDate`: ISO 8601 UTC datetime with a `Z` suffix (for example `2030-12-31T00:00:00Z`). **Required for `DRIVING_LICENSE`**: missing, `null`, empty, date-only (`2030-12-31`), offset (`+01:00`) and impossible dates are all rejected. Optional for the other types; it is stored only for `DRIVING_LICENSE` and accepted but ignored for the other types. A value sent on an optional type is still validated: a malformed value (not a `Z` datetime, date-only, an offset, an impossible date, `null` or empty) is rejected with `422` and nothing is saved.
-- A re-submission needs a new licence `expiryDate` too. The new date is stored together with the new file; an old date is never kept.
+- `expiryDate`: ISO 8601 datetime. It is stored only for `DRIVING_LICENSE`; it is accepted but ignored for the other types. A re-submission without a licence expiry clears the one stored before.
 
 > **Warning - submitting again demotes the Driver.** Every successful submission, **even from an already approved Driver**, sets the document set to `PENDING`, the driver profile KYC status to `UNDER_REVIEW` and the account status to `PENDING_VERIFICATION`. The Driver is not eligible (cannot go online or accept rides) until an Admin approves the documents again. Only a `SUSPENDED` or `DEACTIVATED` account is refused (`409 CONFLICT`). Warn the user in the app before they re-submit.
 
@@ -636,7 +604,7 @@ Submits **all five** documents at once (no partial submissions). Each `documentU
 | `documents` | array | Yes | Exactly the five required types, each once. |
 | `documents[].documentType` | enum | Yes | `DRIVING_LICENSE`, `NATIONAL_ID`, `DRIVER_SELFIE`, `PROOF_OF_ADDRESS` or `TAX_ID`. |
 | `documents[].documentUrl` | URL | Yes | A URL from the upload API with folder `kyc-documents` (`422` otherwise). |
-| `documents[].expiryDate` | ISO 8601 datetime (UTC, `Z`) | **Yes for `DRIVING_LICENSE`**, no for the others | Stored only for `DRIVING_LICENSE`. Rejected with `422` when missing, `null`, empty or not a `Z` datetime on the licence. On the other types it may be omitted, but a malformed value that is sent is also rejected with `422`. |
+| `documents[].expiryDate` | ISO 8601 datetime (UTC, `Z`) | No | Stored only for `DRIVING_LICENSE`. Needed for dispatch. |
 
 **Success response** - `201`
 
@@ -647,26 +615,7 @@ Submits **all five** documents at once (no partial submissions). Each `documentU
   "message": "KYC documents submitted successfully",
   "data": {
     "message": "All 7 KYC documents submitted successfully. Your application is now under review.",
-    "document": {
-      "id": "<uuid>",
-      "driverProfileId": "<uuid>",
-      "drivingLicenseUrl": "https://storage.example.com/deligo/kyc-documents/license.jpg",
-      "drivingLicenseExpiresAt": "2030-12-31T00:00:00.000Z",
-      "nationalIdUrl": "https://storage.example.com/deligo/kyc-documents/national-id.jpg",
-      "nationalIdExpiresAt": null,
-      "driverSelfieUrl": "https://storage.example.com/deligo/kyc-documents/selfie.jpg",
-      "proofOfAddressUrl": "https://storage.example.com/deligo/kyc-documents/proof.jpg",
-      "proofOfAddressExpiresAt": null,
-      "taxIdUrl": "https://storage.example.com/deligo/kyc-documents/tax.jpg",
-      "taxIdExpiresAt": null,
-      "verificationStatus": "PENDING",
-      "previousVerificationStatus": null,
-      "reviewNote": null,
-      "reviewedAt": null,
-      "rejectionReason": null,
-      "createdAt": "2026-12-06T12:20:36.822Z",
-      "updatedAt": "2026-12-06T12:20:36.822Z"
-    }
+    "document": "<saved document set>"
   }
 }
 ```
@@ -677,7 +626,7 @@ Submits **all five** documents at once (no partial submissions). Each `documentU
 
 | Status | `code` | When |
 |---|---|---|
-| 422 | `VALIDATION_ERROR` | A document is missing/duplicated, a URL is not from the `kyc-documents` upload folder, the `DRIVING_LICENSE` `expiryDate` is missing or not an ISO 8601 UTC (`Z`) datetime, or an `expiryDate` sent on any other document is malformed. |
+| 422 | `VALIDATION_ERROR` | A document is missing/duplicated, or a URL is not from the `kyc-documents` upload folder. |
 | 409 | `CONFLICT` | The account standing does not allow a (re)submission. |
 | 404 | `NOT_FOUND` | No driver profile. |
 | 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
@@ -686,9 +635,6 @@ Submits **all five** documents at once (no partial submissions). Each `documentU
 **Validation rules (backend)**
 
 - A missing type, a duplicate type, or an unknown type fails with `422` (the message lists the missing types).
-- A missing or malformed `DRIVING_LICENSE` `expiryDate` fails with `422`; the error points at `documents[i].expiryDate`.
-- A malformed `expiryDate` on an optional document type (`NATIONAL_ID`, `DRIVER_SELFIE`, `PROOF_OF_ADDRESS`, `TAX_ID`) also fails with `422`. Omitting it there is fine; a valid one is accepted and discarded.
-- A new submission cannot omit the licence expiry. Only legacy document sets saved before this rule can have `drivingLicenseExpiresAt: null`, and the read endpoints return that `null` unchanged.
 
 **Business rules (backend)**
 
@@ -734,26 +680,20 @@ The Driver's submitted document set with its verification status, or `null` if n
   "message": "Documents retrieved successfully",
   "data": {
     "id": "<uuid>",
-    "drivingLicenseUrl": "https://storage.example.com/deligo/kyc-documents/license.jpg",
-    "drivingLicenseExpiresAt": "2030-12-31T00:00:00.000Z",
-    "nationalIdUrl": "https://storage.example.com/deligo/kyc-documents/national-id.jpg",
-    "nationalIdExpiresAt": null,
-    "driverSelfieUrl": "https://storage.example.com/deligo/kyc-documents/selfie.jpg",
-    "proofOfAddressUrl": "https://storage.example.com/deligo/kyc-documents/proof.jpg",
-    "proofOfAddressExpiresAt": null,
-    "taxIdUrl": "https://storage.example.com/deligo/kyc-documents/tax.jpg",
-    "taxIdExpiresAt": null,
+    "drivingLicenseUrl": "...",
+    "nationalIdUrl": "...",
+    "driverSelfieUrl": "...",
+    "proofOfAddressUrl": "...",
+    "taxIdUrl": "...",
     "verificationStatus": "PENDING",
     "reviewNote": null,
     "rejectionReason": null,
-    "reviewedAt": null,
-    "createdAt": "2026-12-06T12:20:36.822Z",
-    "updatedAt": "2026-12-06T12:20:36.822Z"
+    "reviewedAt": null
   }
 }
 ```
 
-**Expiry dates:** `drivingLicenseExpiresAt` is mandatory for every submission made under the current validation, so a new submission cannot omit it. Legacy document records, saved before that rule, may still have `drivingLicenseExpiresAt: null`; the API preserves and returns that `null` as stored and never fills in a date. `nationalIdExpiresAt`, `proofOfAddressExpiresAt` and `taxIdExpiresAt` are returned too, but **may currently be `null`**: the backend does not yet store an expiry date for those three documents (a valid `expiryDate` sent for them is accepted and discarded). Treat `null` as "no expiry on file". All four are ISO 8601 UTC datetimes or `null`.
+The response also has `createdAt` and `updatedAt`. **Expiry dates are not returned** by this endpoint (the licence expiry you submitted is stored but not shown).
 
 **Possible error responses**
 
@@ -765,8 +705,7 @@ The Driver's submitted document set with its verification status, or `null` if n
 
 **Business rules (backend)**
 
-- Returns `null` data until documents are submitted.
-- The four `...ExpiresAt` fields are always present in the object. `drivingLicenseExpiresAt` holds a date for every document set submitted under the current validation, but a legacy record may still return `null` for it (returned as stored). The other three may currently be `null`.
+- Returns `null` data until documents are submitted. Expiry dates are stored but not returned.
 
 **Frontend integration notes (recommendations)**
 
@@ -845,10 +784,10 @@ The unified review queue: Drivers with submitted KYC and Operators with a submit
 
 Each item is a **user** record (`id` is the user id): `id`, `firstName`, `lastName`, `email`, `phone`, `role`, `status`, `createdAt`, plus one of two profile blocks (the other is `null`):
 
-- `driverProfile` (Drivers): `id`, `licenseNumber`, `licenseExpiresAt`, `kycStatus`, `createdAt`, `document` (the document set: `id`, the five `...Url` fields, the four `...ExpiresAt` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`; or `null`) and `vehicle` (`id`, `brand`, `model`, `licensePlate`, `approvalStatus`; or `null`).
-- `tvdeOperatorProfile` (Operators): `id`, `tradingName`, `legalCompanyName`, `imtLicenceNumber`, `licenceExpiresAt` (the licence expiry an Admin entered with *Set an Operator's licence expiry*, or `null`), `nif`, `contactEmail`, `contactPhone`, `status`, `submittedAt`, `createdAt`, `photoUrl` and `documents[]` (the current version of each uploaded document, see TVDE Operator Panel Guide).
+- `driverProfile` (Drivers): `id`, `licenseNumber`, `licenseExpiresAt`, `kycStatus`, `createdAt`, `document` (the document set: `id`, the five `...Url` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`; or `null`) and `vehicle` (`id`, `brand`, `model`, `licensePlate`, `approvalStatus`; or `null`).
+- `tvdeOperatorProfile` (Operators): `id`, `tradingName`, `legalCompanyName`, `imtLicenceNumber`, `nif`, `contactEmail`, `contactPhone`, `status`, `submittedAt`, `createdAt`, `photoUrl` and `documents[]` (the current version of each uploaded document, see TVDE Operator Panel Guide).
 
-The `...ExpiresAt` dates are driver-supplied and unverified until the document review is complete (see *Admin Review Paths*). The example shows the document and vehicle blocks shortened. `meta` here also carries `totalPages` (the same number as `totalPage`).
+The example shows the document and vehicle blocks shortened. `meta` here also carries `totalPages` (the same number as `totalPage`).
 
 **Possible error responses**
 
@@ -1128,114 +1067,6 @@ Lifts a block placed with *Block*. `userId` is the **user** id from *Pending rev
 
 Related Documentation: API Error Handling.
 
-### Set an Operator's licence expiry
-
-| Field | Description |
-|---|---|
-| **Method** | `PATCH` |
-| **Endpoint** | `/api/v1/kyc/operators/:id/licence-expiry` |
-| **Purpose** | Records or corrects the expiry date of the Operator's IMT TVDE licence. |
-| **Used by** | Admin Panel, Super Admin Panel |
-| **Authentication** | Bearer access token |
-| **Required role** | `ADMIN`, `SUPER_ADMIN` |
-| **Path parameters** | `id` - the **user** id (UUID) of the Operator, as for *Approve a Driver / Operator*. |
-| **Query parameters** | None |
-| **Request headers** | `Authorization: Bearer <accessToken>`, `Content-Type: application/json` |
-| **Postman** | Not added to the collection yet. |
-
-Only an Admin enters this date. The Operator cannot send or change it: the onboarding calls ignore a `licenceExpiresAt` in their body (the field is dropped, the request still succeeds), and the Operator's own responses just show the stored value. Read the date from the licence certificate the Operator uploaded and type it in.
-
-**Request body**
-
-```json
-{
-  "licenceExpiresAt": "2030-12-31T00:00:00Z"
-}
-```
-
-| Field | Type | Required | Notes |
-|---|---|---|---|
-| `licenceExpiresAt` | ISO 8601 datetime, UTC (`Z`) | Yes | For example `2030-12-31T00:00:00Z`. Missing, `null`, empty, date-only (`2030-12-31`), offset (`+01:00`), local time without `Z`, impossible dates (`2030-02-30T00:00:00Z`) and non-strings are rejected with `422`. The date cannot be cleared. |
-
-No other key is accepted: any extra key, such as `licenceIssuedAt` or `status`, makes the request fail with `422` and nothing is saved.
-
-**Success response** - `200`
-
-```json
-{
-  "success": true,
-  "statusCode": 200,
-  "message": "Operator licence expiry updated successfully",
-  "data": {
-    "message": "Operator licence expiry updated successfully",
-    "userId": "b6c7d8e9-f0a1-4b2c-9d4e-5f6071829304",
-    "operator": {
-      "id": "c7d8e9f0-a1b2-4c3d-8e5f-607182930415",
-      "tradingName": "Lisbon Rides Lda",
-      "imtLicenceNumber": "IMT-12345",
-      "status": "APPROVED",
-      "licenceExpiresAt": "2030-12-31T00:00:00.000Z",
-      "updatedAt": "2026-12-06T12:20:36.822Z"
-    },
-    "previousLicenceExpiresAt": null,
-    "warning": null
-  }
-}
-```
-
-`data` is `{ message, userId, operator, previousLicenceExpiresAt, warning }`, and `message` is repeated at the top level. `previousLicenceExpiresAt` is the value before this call (`null` when none was on file). `warning` is `null` unless the new date is in the past.
-
-**Past dates are accepted, with a warning.** A date in the past is saved, and the response carries a warning (the other fields are as above):
-
-```json
-"licenceExpiresAt": "2020-01-01T00:00:00.000Z",
-"warning": "The licence expiry date is in the past. An expired Operator licence blocks dispatch eligibility immediately for every Driver associated with this Operator. Check the date if it was not intended."
-```
-
-**Possible error responses**
-
-| Status | `code` | When |
-|---|---|---|
-| 404 | `NOT_FOUND` | No such user, or an Operator account that has no Operator profile. |
-| 400 | `BAD_REQUEST` | The user is not a `TVDE_OPERATOR` (for example a Driver), or the Operator is still in `DRAFT` ("Operator has not submitted onboarding yet."). |
-| 401 | `UNAUTHORIZED` | Missing, expired or revoked access token, or the account is no longer usable. |
-| 403 | `FORBIDDEN` | The signed-in role may not call this endpoint (Driver, Fleet Manager, Operator, Customer). |
-| 422 | `VALIDATION_ERROR` | Invalid `id`, or `licenceExpiresAt` missing, `null` or not an ISO 8601 UTC (`Z`) datetime, or an extra key in the body (`errorSources[]` lists each field). |
-
-**Business rules (backend)**
-
-- `TvdeOperator.licenceExpiresAt` is the only source of truth for the Operator licence expiry. The eligibility check reads this column. `TvdeOperatorDocument.expiresAt` is **not** used for this feature and is not set.
-- Allowed Operator statuses: `SUBMITTED`, `UNDER_REVIEW`, `APPROVED`, `REJECTED`, `SUSPENDED` and `DEACTIVATED`. `DRAFT` is refused (`400`).
-- The call changes only `licenceExpiresAt`. It does not change the Operator status, the review or approval fields (`reviewedAt`, `reviewedById`, `lastVerifiedAt`), the account or any document. In particular it does **not** verify the uploaded licence certificate: documents are verified only by *Approve a Driver / Operator*.
-- Approving an Operator does not require an expiry date, and approval keeps a date that was entered earlier. An Operator can be approved without one.
-- Calling it again replaces the stored date. `previousLicenceExpiresAt` shows what was replaced.
-- The date is data an Admin typed in. It is not read from the certificate by the backend.
-
-**Effect on dispatch**
-
-- The eligibility check looks at the licence expiry only for an `APPROVED` Operator. Setting the date on an Operator in another status has no dispatch effect until it is approved.
-- A date in the past (or equal to now) gives the reason `OPERATOR_LICENCE_EXPIRED`, which always blocks. It takes effect at the next eligibility check, for **every Driver associated with that Operator**. A mistyped year can take a whole fleet offline, which is why the warning is returned.
-- An `APPROVED` Operator with no date gives `OPERATOR_LICENCE_EXPIRY_MISSING`, which blocks only when `REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH` is on (see *Dispatch policy flags*).
-
-**Side effects**
-
-- None for the user: no notification is sent and the status does not change.
-- The action is written to the server log (admin id, Operator id, old and new date). There is no audit table and `reviewedById` is not touched, so the Admin who set the date cannot be shown in any API.
-
-**Frontend integration notes (recommendations)**
-
-- Show the current `licenceExpiresAt` from *Pending reviews* (Operator items) next to the licence certificate, and call this endpoint from the review screen.
-- Show `warning` to the Admin when it is not `null`, and ask for confirmation before keeping a past date.
-- Treat the date as entered by an Admin, not verified against the certificate.
-
-**Not the same as the other Operator document expiries**
-
-- This endpoint sets the **IMT licence** expiry, stored in `TvdeOperator.licenceExpiresAt`. It is the only IMT expiry source, and it is entered by an Admin. New IMT certificate document versions created through the onboarding flow never write `TvdeOperatorDocument.expiresAt`. Historical migrated `IMT_LICENCE_CERTIFICATE` rows may contain a copied expiry value, which is not authoritative and must be ignored; a future reminder job must explicitly exclude those rows.
-- The Operator's other documents (ID front and back, proof of registered address, company registration certificate, IBAN proof) can carry an optional `expiresAt` that the **Operator** enters when uploading them (see *Document expiry dates* in Operator Onboarding). It is self-declared, is not changed by this endpoint, and is shown in `tvdeOperatorProfile.documents[].expiresAt` of *Pending reviews*. The Admin cannot edit it, only reject the document.
-- The dispatch eligibility check reads only `licenceExpiresAt`. The other document expiries do not affect dispatch.
-
-Related Documentation: Operator Onboarding, API Error Handling.
-
 ### Driver document sets awaiting review
 
 | Field | Description |
@@ -1280,7 +1111,7 @@ Driver profiles whose document set is `PENDING`. Not paginated. Use `document.id
 }
 ```
 
-Each item is a **driver profile**: its top-level `id` is the **driver profile id**, not the document set id. Fields: `id`, `licenseNumber`, `user` (`id`, `firstName`, `lastName`, `email`, `status`) and `document` (`id`, the five `...Url` fields, the four `...ExpiresAt` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`). The expiry fields are `null` when no date is stored; today only `drivingLicenseExpiresAt` is filled by submission. The **document set id** to use in *Review a driver document set* is `document.id`. The `...ExpiresAt` dates are driver-supplied and unverified until the document review is complete (see *Admin Review Paths*). The example shows the `document` block shortened.
+Each item is a **driver profile**: its top-level `id` is the **driver profile id**, not the document set id. Fields: `id`, `licenseNumber`, `user` (`id`, `firstName`, `lastName`, `email`, `status`) and `document` (`id`, the five `...Url` fields, `verificationStatus`, `reviewNote`, `rejectionReason`, `reviewedAt`, `createdAt`, `updatedAt`). The **document set id** to use in *Review a driver document set* is `document.id`. The example shows the `document` block shortened.
 
 **Possible error responses**
 
@@ -1327,7 +1158,7 @@ Every driver profile with a document set, any status. Not paginated.
 }
 ```
 
-> **Note:** Same item shape as *Driver document sets awaiting review*, including the four `...ExpiresAt` fields on `document`. The `...ExpiresAt` dates are driver-supplied and unverified until the document review is complete (see *Admin Review Paths*).
+> **Note:** Same item shape as *Driver document sets awaiting review*.
 
 **Possible error responses**
 
@@ -1478,7 +1309,7 @@ Driver profiles with submitted KYC documents.
 }
 ```
 
-Each profile has `id` (the **driver profile id**), `licenseNumber`, `kycStatus` (`UNDER_REVIEW` or `PENDING_DOCS` in this list), `isAvailable`, `averageRating`, `totalRides`, `createdAt`, `user`, `document` (the document set, including the four `...ExpiresAt` fields, or `null`) and `vehicle` (`id`, `vehicleClass`, `vehicleType`, `brand`, `model`, `licensePlate`, `approvalStatus`; or `null`). The `...ExpiresAt` dates are driver-supplied and unverified until the document review is complete (see *Admin Review Paths*).
+Each profile has `id` (the **driver profile id**), `licenseNumber`, `kycStatus` (`UNDER_REVIEW` or `PENDING_DOCS` in this list), `isAvailable`, `averageRating`, `totalRides`, `createdAt`, `user`, `document` (the document set, or `null`) and `vehicle` (`id`, `vehicleClass`, `vehicleType`, `brand`, `model`, `licensePlate`, `approvalStatus`; or `null`).
 
 **Possible error responses**
 
@@ -1591,14 +1422,14 @@ A new Driver can go online only after all of these are true:
 1. The account exists (sign-up and code verification, see Authentication and Roles).
 2. KYC documents are submitted and approved.
 3. A vehicle is registered and approved (see Vehicle Management).
-4. The Driver has an active Operator association and an active vehicle assignment (no API creates the association today, see Fleet Management).
+4. The Driver has a live Operator association (`ACTIVE`, or `TERMINATION_REQUESTED` while the termination is pending) and an active vehicle assignment. The Driver accepts invitations through `/drivers/me/associations`; see Fleet Management and the Driver–Operator Association documentation.
 5. `GET /drivers/me/eligibility` answers `eligible: true`.
 
 ## Related Modules
 
 - Vehicle Management: the vehicle and its approval.
 - Operator Onboarding: the Operator side of the same review queue.
-- Fleet Management: Driver-Operator associations and assignments (not available in the API).
+- Fleet Management: Driver–Operator associations (available in the Part 6 API); vehicle assignments are still not a separate API.
 - File Upload: KYC document files (folder `kyc-documents`).
 - Notifications: review results.
 - Ride Management: eligibility is re-checked when a ride is accepted.

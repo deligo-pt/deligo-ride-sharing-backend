@@ -4,39 +4,117 @@ import { validateRequest } from '../../middlewares/validateRequest';
 import { VehicleController } from './vehicle.controller';
 import { VehicleValidation } from './vehicle.validation';
 
-const router: Router = Router();
+/**
+ * Operator / Fleet Manager vehicle management, mounted at /operator/vehicles.
+ * The Operator is resolved from the authenticated membership; no operatorId is accepted.
+ */
+const operatorVehicleRouter: Router = Router();
 
-router.post(
+operatorVehicleRouter.get(
   '/',
   authenticate,
-  authorize('DRIVER'),
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  validateRequest(VehicleValidation.operatorList),
+  VehicleController.listOperatorVehicles,
+);
+
+operatorVehicleRouter.post(
+  '/',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
   validateRequest(VehicleValidation.create),
   VehicleController.createVehicle,
 );
-router.get('/me', authenticate, authorize('DRIVER'), VehicleController.getMyVehicle);
-router.patch(
-  '/',
+
+operatorVehicleRouter.get(
+  '/:id',
   authenticate,
-  authorize('DRIVER'),
-  validateRequest(VehicleValidation.update),
-  VehicleController.updateMyVehicle,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  validateRequest(VehicleValidation.id),
+  VehicleController.getOperatorVehicle,
 );
-router.post(
-  '/photos',
+
+operatorVehicleRouter.patch(
+  '/:id',
   authenticate,
-  authorize('DRIVER'),
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  validateRequest(VehicleValidation.update),
+  VehicleController.updateOperatorVehicle,
+);
+
+operatorVehicleRouter.post(
+  '/:id/photos',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
   validateRequest(VehicleValidation.addPhotos),
   VehicleController.addVehiclePhotos,
 );
 
-router.get(
+operatorVehicleRouter.post(
+  '/:id/submit',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  validateRequest(VehicleValidation.id),
+  VehicleController.submitVehicle,
+);
+
+operatorVehicleRouter.post(
+  '/:id/documents',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  validateRequest(VehicleValidation.document),
+  VehicleController.addVehicleDocument,
+);
+
+operatorVehicleRouter.get(
+  '/:id/documents',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  validateRequest(VehicleValidation.id),
+  VehicleController.listVehicleDocuments,
+);
+
+operatorVehicleRouter.patch(
+  '/:id/suspend',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  validateRequest(VehicleValidation.suspend),
+  VehicleController.suspendVehicle,
+);
+
+operatorVehicleRouter.patch(
+  '/:id/deactivate',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  validateRequest(VehicleValidation.deactivate),
+  VehicleController.deactivateVehicle,
+);
+
+/**
+ * Driver read-only endpoint and Admin vehicle review routes, mounted at /vehicles.
+ * Driver vehicle mutations are intentionally removed in Part 7.
+ */
+const vehicleRouter: Router = Router();
+
+vehicleRouter.get('/me', authenticate, authorize('DRIVER'), VehicleController.getMyVehicle);
+
+vehicleRouter.get(
   '/',
   authenticate,
   authorize('ADMIN'),
   validateRequest(VehicleValidation.list),
-  VehicleController.getAllVehicles,
+  VehicleController.listAllVehicles,
 );
-router.patch(
+
+vehicleRouter.get(
+  '/:id',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(VehicleValidation.id),
+  VehicleController.getVehicleById,
+);
+
+vehicleRouter.patch(
   '/:id/review',
   authenticate,
   authorize('ADMIN'),
@@ -44,4 +122,44 @@ router.patch(
   VehicleController.reviewVehicle,
 );
 
-export const vehicleRouter = router;
+vehicleRouter.patch(
+  '/:id/documents/:documentId/review',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(VehicleValidation.documentReview),
+  VehicleController.reviewVehicleDocument,
+);
+
+vehicleRouter.patch(
+  '/:id/suspend',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(VehicleValidation.suspend),
+  VehicleController.suspendVehicle,
+);
+
+vehicleRouter.patch(
+  '/:id/deactivate',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(VehicleValidation.deactivate),
+  VehicleController.deactivateVehicle,
+);
+
+vehicleRouter.patch(
+  '/:id/reinstate',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(VehicleValidation.reinstate),
+  VehicleController.reinstateVehicle,
+);
+
+vehicleRouter.patch(
+  '/:id/reactivate',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(VehicleValidation.reactivate),
+  VehicleController.reactivateVehicle,
+);
+
+export { operatorVehicleRouter, vehicleRouter };

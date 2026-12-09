@@ -1,8 +1,11 @@
 import { VehicleService } from './vehicle.service';
 import {
+  AddVehicleDocumentInput,
   AddVehiclePhotosInput,
+  AdminListVehiclesQuery,
   CreateVehicleInput,
-  ListVehiclesQuery,
+  OperatorListVehiclesQuery,
+  ReviewVehicleDocumentInput,
   ReviewVehicleInput,
   UpdateVehicleInput,
 } from './vehicle.validation';
@@ -10,11 +13,180 @@ import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 
 const createVehicle = catchAsync(async (req, res) => {
-  const vehicle = await VehicleService.createVehicle(req.user!.id, req.body as CreateVehicleInput);
+  const vehicle = await VehicleService.createVehicle(
+    { id: req.user!.id, role: req.user!.role },
+    req.body as CreateVehicleInput,
+  );
   sendResponse(res, {
     statusCode: 201,
     success: true,
     message: 'Vehicle created successfully',
+    data: vehicle,
+  });
+});
+
+const listOperatorVehicles = catchAsync(async (req, res) => {
+  const result = await VehicleService.listOperatorVehicles(
+    { id: req.user!.id, role: req.user!.role },
+    req.query as unknown as OperatorListVehiclesQuery,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicles retrieved successfully',
+    data: result.items,
+    meta: result.meta,
+  });
+});
+
+const getOperatorVehicle = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.getOperatorVehicle(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle retrieved successfully',
+    data: vehicle,
+  });
+});
+
+const updateOperatorVehicle = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.updateOperatorVehicle(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+    req.body as UpdateVehicleInput,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle updated successfully',
+    data: vehicle,
+  });
+});
+
+const addVehiclePhotos = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.addVehiclePhotos(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+    req.body as AddVehiclePhotosInput,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle photos saved successfully',
+    data: vehicle,
+  });
+});
+
+const submitVehicle = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.submitVehicle(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle submitted for review',
+    data: vehicle,
+  });
+});
+
+const addVehicleDocument = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.addVehicleDocument(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+    req.body as AddVehicleDocumentInput,
+  );
+  sendResponse(res, {
+    statusCode: 201,
+    success: true,
+    message: 'Vehicle document saved successfully',
+    data: vehicle,
+  });
+});
+
+const listVehicleDocuments = catchAsync(async (req, res) => {
+  const result = await VehicleService.listVehicleDocuments(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle documents retrieved successfully',
+    data: result,
+  });
+});
+
+const reviewVehicleDocument = catchAsync(async (req, res) => {
+  const result = await VehicleService.reviewVehicleDocument(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+    req.params.documentId as string,
+    req.body as ReviewVehicleDocumentInput,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle document reviewed successfully',
+    data: result,
+  });
+});
+
+const suspendVehicle = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.suspendVehicle(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+    (req.body as { reason: string }).reason,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle suspended successfully',
+    data: vehicle,
+  });
+});
+
+const deactivateVehicle = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.deactivateVehicle(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+    (req.body as { reason: string }).reason,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle deactivated successfully',
+    data: vehicle,
+  });
+});
+
+const reinstateVehicle = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.reinstateVehicle(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+    (req.body as { note?: string }).note,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle reinstated successfully',
+    data: vehicle,
+  });
+});
+
+const reactivateVehicle = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.reactivateVehicle(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+    (req.body as { note?: string }).note,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Vehicle reactivated successfully',
     data: vehicle,
   });
 });
@@ -29,44 +201,36 @@ const getMyVehicle = catchAsync(async (req, res) => {
   });
 });
 
-const getAllVehicles = catchAsync(async (req, res) => {
-  const { status } = req.query as ListVehiclesQuery;
-  const vehicles = await VehicleService.getAllVehicles(status);
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Vehicles retrieved successfully',
-    data: vehicles,
-  });
-});
-
-const updateMyVehicle = catchAsync(async (req, res) => {
-  const vehicle = await VehicleService.updateMyVehicle(
-    req.user!.id,
-    req.body as UpdateVehicleInput,
+const listAllVehicles = catchAsync(async (req, res) => {
+  const result = await VehicleService.listAllVehicles(
+    { id: req.user!.id, role: req.user!.role },
+    req.query as unknown as AdminListVehiclesQuery,
   );
   sendResponse(res, {
     statusCode: 200,
     success: true,
-    message: 'Vehicle updated successfully',
-    data: vehicle,
+    message: 'Vehicles retrieved successfully',
+    data: result.items,
+    meta: result.meta,
   });
 });
 
-const addVehiclePhotos = catchAsync(async (req, res) => {
-  const { photos } = req.body as AddVehiclePhotosInput;
-
-  const vehicle = await VehicleService.addVehiclePhotos(req.user!.id, photos);
+const getVehicleById = catchAsync(async (req, res) => {
+  const vehicle = await VehicleService.getVehicleById(
+    { id: req.user!.id, role: req.user!.role },
+    req.params.id as string,
+  );
   sendResponse(res, {
     statusCode: 200,
     success: true,
-    message: 'Vehicle photos saved successfully',
+    message: 'Vehicle retrieved successfully',
     data: vehicle,
   });
 });
 
 const reviewVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.reviewVehicle(
+    { id: req.user!.id, role: req.user!.role },
     req.params.id as string,
     req.body as ReviewVehicleInput,
   );
@@ -80,9 +244,20 @@ const reviewVehicle = catchAsync(async (req, res) => {
 
 export const VehicleController = {
   createVehicle,
-  getMyVehicle,
-  getAllVehicles,
-  updateMyVehicle,
+  listOperatorVehicles,
+  getOperatorVehicle,
+  updateOperatorVehicle,
   addVehiclePhotos,
+  submitVehicle,
+  addVehicleDocument,
+  listVehicleDocuments,
+  reviewVehicleDocument,
+  getMyVehicle,
+  listAllVehicles,
+  getVehicleById,
   reviewVehicle,
+  suspendVehicle,
+  deactivateVehicle,
+  reinstateVehicle,
+  reactivateVehicle,
 };

@@ -24,6 +24,8 @@ export interface ApplyKycDecisionParams {
   decision: KycDecision;
   reviewNote?: string | null;
   rejectionReason?: string | null;
+  /** The administrator deciding. */
+  reviewerId?: string | null;
 }
 
 export interface FlattenedKycDocuments {
@@ -47,6 +49,13 @@ export interface UserKycActionResponse {
   userId: string;
   role: string;
   status: string;
+  /**
+   * Present only for a Driver whose stored standing was missing or ambiguous and was not guessed
+   * (an unblock with no usable record). The Driver was returned to review.
+   */
+  reconciliationRequired?: boolean;
+  /** Present when the result differs from what the stored record alone would give, and why. */
+  note?: string;
 }
 
 export interface OperatorLicenceExpiryResponse {

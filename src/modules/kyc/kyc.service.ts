@@ -11,10 +11,10 @@ import {
   SetOperatorLicenceExpiryInput,
 } from './kyc.validation';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
-import { deleteFromRustFSInBackground } from '../../utils/rustfs.util';
 import type {
   ApplyKycDecisionParams,
   FlattenedKycDocuments,
+  KycDecision,
   KycRequirementItem,
   OperatorLicenceExpiryResponse,
   SingleDocumentPayload,
@@ -22,13 +22,17 @@ import type {
 } from './kyc.interface';
 import {
   EXPIRY_REQUIRED_TYPES,
-  KYC_OUTCOMES,
   OPERATOR_LICENCE_EXPIRED_WARNING,
   OPERATOR_LICENCE_EXPIRY_SETTABLE_STATUSES,
   REQUIRED_KYC_DOCUMENTS,
 } from './kyc.constant';
 import { activeAssignmentArgs, withCurrentVehicle } from '../vehicle/vehicle.util';
 import { currentDocumentsInclude } from '../operator/operator.service';
+import type { DriverKycAction } from './kyc.policy';
+import { transitionDriverKyc, type DriverTransitionResult } from './kyc.transition';
+import { isPrivateRef, RECORD_TYPE_BY_KYC_TYPE } from '../driver-document/driver-document.policy';
+import { LEGACY_COLUMNS } from '../driver-document/driver-document.projection';
+import { recordLegacySubmission } from '../driver-document/driver-document.store';
 
 export const documentSelect = {
   id: true,
@@ -107,6 +111,8 @@ export interface KycStatusResponse {
 }
 
 export interface ApplyKycDecisionResult {
+  /** UNCHANGED: the Driver was already in the requested state and nothing was written. */
+  outcome: 'APPLIED' | 'UNCHANGED';
   document: DriverDocument;
   profile: {
     id: string;
@@ -145,12 +151,32 @@ const buildFlattenedData = (documents: SingleDocumentPayload[]): FlattenedKycDoc
   };
 };
 
+/**
+ * The old flow sets only the licence date on the row. Where the slot it replaces held a private
+ * document, that document's expiry date must not stay behind on the new file.
+ */
+const replacedPrivateExpiries = (
+  row: DriverDocument | null,
+  documents: SingleDocumentPayload[],
+): Prisma.DriverDocumentUncheckedUpdateInput =>
+  Object.fromEntries(
+    documents.flatMap(({ documentType, expiryDate }) => {
+      const { url, expiry } = LEGACY_COLUMNS[RECORD_TYPE_BY_KYC_TYPE[documentType]];
+      return expiry && isPrivateRef(row?.[url])
+        ? [[expiry, expiryDate ? new Date(expiryDate) : null]]
+        : [];
+    }),
+  );
+
 const submitAllDocuments = async (
   userId: string,
   documents: SingleDocumentPayload[],
 ): Promise<DriverDocument> => {
+  // Only the profile's id is read here: it never changes. The account status can, so it is read
+  // below, after the user-row lock.
   const driverProfile = await prisma.driverProfile.findUnique({
     where: { userId },
+    select: { id: true },
   });
 
   if (!driverProfile) {
@@ -161,14 +187,28 @@ const submitAllDocuments = async (
 
   const flattenedData = buildFlattenedData(documents);
 
-  const previous = await prisma.driverDocument.findUnique({
-    where: { driverProfileId: driverProfile.id },
-  });
-
-  const upserted = await prisma.$transaction(async (tx) => {
+  // Files that this submission replaces stay in storage: KYC documents are retained, and the
+  // submission path never deletes one. The legacy row is overwritten in place; the document
+  // versions written beside it keep the history.
+  return prisma.$transaction(async (tx) => {
     const { status } = await lockAccountStatus(tx, userId);
     // A suspended or deactivated account cannot put itself back into review.
     assertKycMayChangeStatus(status, 'submit documents');
+
+    await recordLegacySubmission(tx, {
+      driverProfileId: driverProfile.id,
+      userId,
+      now: new Date(),
+      documents: documents.map((d) => ({
+        type: RECORD_TYPE_BY_KYC_TYPE[d.documentType],
+        url: d.documentUrl,
+        expiresAt: d.expiryDate ? new Date(d.expiryDate) : null,
+      })),
+    });
+
+    const existing = await tx.driverDocument.findUnique({
+      where: { driverProfileId: driverProfile.id },
+    });
 
     const document = await tx.driverDocument.upsert({
       where: { driverProfileId: driverProfile.id },
@@ -179,36 +219,25 @@ const submitAllDocuments = async (
       },
       update: {
         verificationStatus: 'PENDING',
+        previousVerificationStatus: null,
         reviewNote: null,
         rejectionReason: null,
         reviewedAt: null,
         ...flattenedData,
+        ...replacedPrivateExpiries(existing, documents),
       },
     });
     await tx.driverProfile.update({
       where: { id: driverProfile.id },
-      data: { kycStatus: 'UNDER_REVIEW' },
+      data: { kycStatus: 'UNDER_REVIEW', previousKycStatus: null },
     });
-    await tx.user.update({ where: { id: userId }, data: { status: 'PENDING_VERIFICATION' } });
+    await tx.user.update({
+      where: { id: userId },
+      data: { status: 'PENDING_VERIFICATION', previousStatus: null },
+    });
 
     return document;
   });
-
-  // Drop superseded objects in the background, but never one that was just re-submitted.
-  if (previous) {
-    const kept = new Set(documents.map((d) => d.documentUrl));
-    deleteFromRustFSInBackground(
-      ...[
-        previous.drivingLicenseUrl,
-        previous.nationalIdUrl,
-        previous.driverSelfieUrl,
-        previous.proofOfAddressUrl,
-        previous.taxIdUrl,
-      ].filter((url) => url && !kept.has(url)),
-    );
-  }
-
-  return upserted;
 };
 
 const getKycStatus = async (userId: string): Promise<KycStatusResponse> => {
@@ -252,110 +281,75 @@ const getAllDocuments = async (): Promise<DriverWithDocumentPayload[]> => {
   });
 };
 
+const DECISION_ACTIONS: Record<KycDecision, DriverKycAction> = {
+  APPROVED: { type: 'APPROVE' },
+  REJECTED: { type: 'REJECT' },
+  SUSPENDED: { type: 'SUSPEND', decision: 'SUSPENDED' },
+  TEMPORARILY_BLOCKED: { type: 'SUSPEND', decision: 'TEMPORARILY_BLOCKED' },
+};
+
+/**
+ * A review decision on a Driver's document set. A thin adapter over the canonical transition: the
+ * rules, the lock, the reads under it, the notification and the session revocation are all there.
+ */
 const applyKycDecision = async (
   params: ApplyKycDecisionParams,
 ): Promise<ApplyKycDecisionResult> => {
   const { driverProfileId, userId, decision } = params;
-  const outcome = KYC_OUTCOMES[decision];
 
-  const { document, profile, user } = await prisma.$transaction(async (tx) => {
-    const { status } = await lockAccountStatus(tx, userId);
-    // Approving or rejecting a review must not lift a suspension. Suspending is always allowed.
-    if (outcome.userStatus !== 'SUSPENDED') {
-      assertKycMayChangeStatus(status, `${decision.toLowerCase()} this review`);
-    }
-
-    const document = await tx.driverDocument.update({
-      where: { driverProfileId },
-      data: {
-        verificationStatus: decision,
-        reviewNote: params.reviewNote ?? null,
-        rejectionReason: decision === 'APPROVED' ? null : (params.rejectionReason ?? null),
-        reviewedAt: new Date(),
-      },
-    });
-    const profile = await tx.driverProfile.update({
-      where: { id: driverProfileId },
-      data: { kycStatus: outcome.kycStatus, isAvailable: false, resumeOnlineAfterRide: false },
-      select: { id: true, kycStatus: true, isAvailable: true },
-    });
-    const user = await tx.user.update({
-      where: { id: userId },
-      data: {
-        status: outcome.userStatus,
-        // Remember where the account was, so that an unblock can put it back.
-        ...(outcome.userStatus === 'SUSPENDED' && status !== 'SUSPENDED'
-          ? { previousStatus: status }
-          : {}),
-      },
-      select: { id: true, status: true },
-    });
-
-    return { document, profile, user };
+  const result = await transitionDriverKyc({
+    userId,
+    driverProfileId,
+    action: DECISION_ACTIONS[decision],
+    reviewerId: params.reviewerId ?? null,
+    reviewNote: params.reviewNote ?? null,
+    reason: params.rejectionReason ?? null,
+    // "Cannot approved this review" is the long-standing wording callers match on.
+    actionLabel: `${decision.toLowerCase()} this review`,
+    source: 'review',
+    requireDocument: true,
   });
 
-  const reason = params.rejectionReason ?? params.reviewNote ?? null;
-  const reasonText = reason ? ` Reason: ${reason}` : '';
-  const notice =
-    decision === 'APPROVED'
-      ? {
-          type: 'SYSTEM' as const,
-          title: 'KYC approved',
-          message: 'Your documents were approved. You can now go online and accept rides.',
-        }
-      : decision === 'REJECTED'
-        ? {
-            type: 'SYSTEM' as const,
-            title: 'KYC rejected',
-            message: `Your KYC submission was rejected.${reasonText} Please update your documents and resubmit.`,
-          }
-        : {
-            type: 'SECURITY' as const,
-            title: 'Driver account suspended',
-            message: `Your driver account was suspended after review.${reasonText}`,
-          };
-
-  void NotificationService.dispatch({
-    userId,
-    ...notice,
-    data: { kycStatus: outcome.kycStatus, decision, reason },
-  }).catch(logNotificationFailure('kyc-review'));
-
-  if (outcome.userStatus !== 'ACTIVE') {
-    await AuthService.revokeAllUserSessions(userId);
+  if (!result.document) {
+    throw new BadRequestError('This driver has not submitted any KYC documents yet.');
   }
 
-  return { document, profile, user };
+  return {
+    outcome: result.outcome,
+    document: result.document,
+    profile: result.profile,
+    user: result.user,
+  };
 };
 
 const reviewDocument = async (
   documentId: string,
   payload: ReviewDocumentInput,
+  reviewerId?: string | null,
 ): Promise<DriverDocument> => {
+  // The ids are read to find whose document this is; they never change. Whether the decision may
+  // apply is decided under the lock, in the transition.
   const existing = await prisma.driverDocument.findUnique({
     where: { id: documentId },
-    include: {
-      driverProfile: {
-        select: { userId: true, id: true },
-      },
-    },
+    select: { driverProfile: { select: { userId: true, id: true } } },
   });
 
   if (!existing) {
     throw new NotFoundError('Document set');
   }
 
-  if (existing.verificationStatus === payload.verificationStatus) {
-    throw new BadRequestError(`Document set is already ${existing.verificationStatus}.`);
-  }
-
-  const { document } = await applyKycDecision({
+  const { document, outcome } = await applyKycDecision({
     driverProfileId: existing.driverProfile.id,
     userId: existing.driverProfile.userId,
     decision: payload.verificationStatus,
     reviewNote: payload.reviewNote,
     rejectionReason: payload.rejectionReason,
+    reviewerId,
   });
+
+  if (outcome === 'UNCHANGED') {
+    throw new BadRequestError(`Document set is already ${document.verificationStatus}.`);
+  }
 
   return document;
 };
@@ -427,10 +421,13 @@ const getPendingKycProfiles = async (): Promise<DriverProfileKycPayload[]> => {
 const reviewDriverKyc = async (
   driverProfileId: string,
   payload: ReviewKycInput,
+  reviewerId?: string | null,
 ): Promise<ReviewDriverKycResult> => {
+  // The ids and whether a document exists are read to answer 404/400 early; the decision itself is
+  // validated again under the lock, in the transition.
   const profile = await prisma.driverProfile.findUnique({
     where: { id: driverProfileId },
-    include: { document: true, user: { select: { id: true } } },
+    select: { user: { select: { id: true } }, document: { select: { id: true } } },
   });
 
   if (!profile) {
@@ -447,6 +444,7 @@ const reviewDriverKyc = async (
     decision: payload.kycStatus,
     reviewNote: payload.reviewNote,
     rejectionReason: payload.rejectionReason,
+    reviewerId,
   });
 
   const updatedProfile = await prisma.driverProfile.findUniqueOrThrow({
@@ -624,15 +622,25 @@ const getPendingKyc = async (query: PendingKycQueryInput): Promise<PendingKycRes
   };
 };
 
+const driverActionResponse = (
+  message: string,
+  userId: string,
+  result: DriverTransitionResult,
+): UserKycActionResponse => ({
+  message,
+  userId,
+  role: 'DRIVER',
+  status: result.user.status,
+  ...(result.reconciliationRequired ? { reconciliationRequired: true } : {}),
+  ...(result.note ? { note: result.note } : {}),
+});
+
 const acceptUser = async (adminId: string, userId: string): Promise<UserKycActionResponse> => {
+  // Only the role and, for an Operator, its profile are read here. A Driver's standing is read in
+  // the transition, under the lock.
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
-    include: {
-      driverProfile: {
-        include: { document: true },
-      },
-      tvdeOperatorProfile: true,
-    },
+    include: { tvdeOperatorProfile: true },
   });
 
   if (!user) {
@@ -641,6 +649,17 @@ const acceptUser = async (adminId: string, userId: string): Promise<UserKycActio
 
   if (user.role !== 'DRIVER' && user.role !== 'TVDE_OPERATOR') {
     throw new BadRequestError('Only DRIVER or TVDE_OPERATOR accounts can be reviewed via KYC.');
+  }
+
+  if (user.role === 'DRIVER') {
+    const result = await transitionDriverKyc({
+      userId,
+      action: { type: 'APPROVE' },
+      reviewerId: adminId,
+      actionLabel: 'approve this account',
+      source: 'accept-user',
+    });
+    return driverActionResponse('Driver KYC approved successfully', userId, result);
   }
 
   await prisma.$transaction(async (tx) => {
@@ -652,73 +671,49 @@ const acceptUser = async (adminId: string, userId: string): Promise<UserKycActio
       data: { status: 'ACTIVE', previousStatus: null },
     });
 
-    if (user.role === 'DRIVER') {
-      if (!user.driverProfile || !user.driverProfile.document) {
-        throw new BadRequestError('Driver has not submitted KYC documents yet.');
-      }
-
-      await tx.driverProfile.update({
-        where: { id: user.driverProfile.id },
-        data: { kycStatus: 'APPROVED', previousKycStatus: null },
-      });
-
-      await tx.driverDocument.update({
-        where: { id: user.driverProfile.document.id },
-        data: {
-          verificationStatus: 'APPROVED',
-          previousVerificationStatus: null,
-          rejectionReason: null,
-          reviewedAt: new Date(),
-        },
-      });
-    } else {
-      const operator = user.tvdeOperatorProfile;
-      if (!operator) {
-        throw new BadRequestError('Operator profile not found.');
-      }
-      if (operator.status === 'DRAFT') {
-        throw new BadRequestError('Operator has not submitted onboarding yet.');
-      }
-
-      const reviewedAt = new Date();
-      await tx.tvdeOperator.update({
-        where: { id: operator.id },
-        data: {
-          status: 'APPROVED',
-          previousStatus: null,
-          rejectionReason: null,
-          suspensionReason: null,
-          reviewedAt,
-          reviewedById: adminId,
-          lastVerifiedAt: reviewedAt,
-        },
-      });
-
-      await tx.tvdeOperatorDocument.updateMany({
-        where: { operatorId: operator.id, isCurrent: true, status: { not: 'EXPIRED' } },
-        data: {
-          status: 'VERIFIED',
-          rejectionReason: null,
-          reviewedAt,
-          reviewedById: adminId,
-        },
-      });
+    const operator = user.tvdeOperatorProfile;
+    if (!operator) {
+      throw new BadRequestError('Operator profile not found.');
     }
+    if (operator.status === 'DRAFT') {
+      throw new BadRequestError('Operator has not submitted onboarding yet.');
+    }
+
+    const reviewedAt = new Date();
+    await tx.tvdeOperator.update({
+      where: { id: operator.id },
+      data: {
+        status: 'APPROVED',
+        previousStatus: null,
+        rejectionReason: null,
+        suspensionReason: null,
+        reviewedAt,
+        reviewedById: adminId,
+        lastVerifiedAt: reviewedAt,
+      },
+    });
+
+    await tx.tvdeOperatorDocument.updateMany({
+      where: { operatorId: operator.id, isCurrent: true, status: { not: 'EXPIRED' } },
+      data: {
+        status: 'VERIFIED',
+        rejectionReason: null,
+        reviewedAt,
+        reviewedById: adminId,
+      },
+    });
   });
 
   void NotificationService.dispatch({
     userId,
     type: 'SYSTEM',
     title: 'KYC Approved',
-    message:
-      user.role === 'DRIVER'
-        ? 'Your KYC documents were approved. You can now go online and accept rides.'
-        : 'Your Operator profile has been verified and approved.',
+    message: 'Your Operator profile has been verified and approved.',
     data: { role: user.role, status: 'ACTIVE' },
   }).catch(logNotificationFailure('accept-user'));
 
   return {
-    message: `${user.role === 'DRIVER' ? 'Driver' : 'Operator'} KYC approved successfully`,
+    message: 'Operator KYC approved successfully',
     userId,
     role: user.role,
     status: 'ACTIVE',
@@ -732,12 +727,7 @@ const rejectUser = async (
 ): Promise<UserKycActionResponse> => {
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
-    include: {
-      driverProfile: {
-        include: { document: true },
-      },
-      tvdeOperatorProfile: true,
-    },
+    include: { tvdeOperatorProfile: true },
   });
 
   if (!user) {
@@ -746,6 +736,18 @@ const rejectUser = async (
 
   if (user.role !== 'DRIVER' && user.role !== 'TVDE_OPERATOR') {
     throw new BadRequestError('Only DRIVER or TVDE_OPERATOR accounts can be reviewed via KYC.');
+  }
+
+  if (user.role === 'DRIVER') {
+    const result = await transitionDriverKyc({
+      userId,
+      action: { type: 'REJECT' },
+      reviewerId: adminId,
+      reason: payload.rejectionReason,
+      actionLabel: 'reject this account',
+      source: 'reject-user',
+    });
+    return driverActionResponse('Driver KYC rejected successfully', userId, result);
   }
 
   await prisma.$transaction(async (tx) => {
@@ -757,58 +759,38 @@ const rejectUser = async (
       data: { status: 'PENDING_VERIFICATION' },
     });
 
-    if (user.role === 'DRIVER') {
-      if (!user.driverProfile || !user.driverProfile.document) {
-        throw new BadRequestError('Driver has not submitted KYC documents yet.');
-      }
-
-      await tx.driverProfile.update({
-        where: { id: user.driverProfile.id },
-        data: { kycStatus: 'REJECTED', isAvailable: false, resumeOnlineAfterRide: false },
-      });
-
-      await tx.driverDocument.update({
-        where: { id: user.driverProfile.document.id },
-        data: {
-          verificationStatus: 'REJECTED',
-          rejectionReason: payload.rejectionReason,
-          reviewedAt: new Date(),
-        },
-      });
-    } else {
-      const operator = user.tvdeOperatorProfile;
-      if (!operator) {
-        throw new BadRequestError('Operator profile not found.');
-      }
-      if (operator.status === 'DRAFT') {
-        throw new BadRequestError('Operator has not submitted onboarding yet.');
-      }
-
-      const reviewedAt = new Date();
-      await tx.tvdeOperator.update({
-        where: { id: operator.id },
-        data: {
-          status: 'REJECTED',
-          rejectionReason: payload.rejectionReason,
-          reviewedAt,
-          reviewedById: adminId,
-        },
-      });
-
-      await tx.tvdeOperatorDocument.updateMany({
-        where: {
-          operatorId: operator.id,
-          isCurrent: true,
-          status: { in: ['SUBMITTED', 'UNDER_REVIEW'] },
-        },
-        data: {
-          status: 'REJECTED',
-          rejectionReason: payload.rejectionReason,
-          reviewedAt,
-          reviewedById: adminId,
-        },
-      });
+    const operator = user.tvdeOperatorProfile;
+    if (!operator) {
+      throw new BadRequestError('Operator profile not found.');
     }
+    if (operator.status === 'DRAFT') {
+      throw new BadRequestError('Operator has not submitted onboarding yet.');
+    }
+
+    const reviewedAt = new Date();
+    await tx.tvdeOperator.update({
+      where: { id: operator.id },
+      data: {
+        status: 'REJECTED',
+        rejectionReason: payload.rejectionReason,
+        reviewedAt,
+        reviewedById: adminId,
+      },
+    });
+
+    await tx.tvdeOperatorDocument.updateMany({
+      where: {
+        operatorId: operator.id,
+        isCurrent: true,
+        status: { in: ['SUBMITTED', 'UNDER_REVIEW'] },
+      },
+      data: {
+        status: 'REJECTED',
+        rejectionReason: payload.rejectionReason,
+        reviewedAt,
+        reviewedById: adminId,
+      },
+    });
   });
 
   void NotificationService.dispatch({
@@ -820,7 +802,7 @@ const rejectUser = async (
   }).catch(logNotificationFailure('reject-user'));
 
   return {
-    message: `${user.role === 'DRIVER' ? 'Driver' : 'Operator'} KYC rejected successfully`,
+    message: 'Operator KYC rejected successfully',
     userId,
     role: user.role,
     status: 'PENDING_VERIFICATION',
@@ -834,12 +816,7 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
 
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
-    include: {
-      driverProfile: {
-        include: { document: true },
-      },
-      tvdeOperatorProfile: true,
-    },
+    include: { tvdeOperatorProfile: true },
   });
 
   if (!user) {
@@ -848,6 +825,17 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
 
   if (user.role !== 'DRIVER' && user.role !== 'TVDE_OPERATOR') {
     throw new BadRequestError('Only DRIVER or TVDE_OPERATOR accounts can be blocked here.');
+  }
+
+  if (user.role === 'DRIVER') {
+    const result = await transitionDriverKyc({
+      userId,
+      action: { type: 'SUSPEND', decision: 'SUSPENDED', failIfSuspended: true },
+      reviewerId: adminId,
+      actionLabel: 'block this account',
+      source: 'block-user',
+    });
+    return driverActionResponse('Driver blocked successfully', userId, result);
   }
 
   if (user.status === 'SUSPENDED') {
@@ -869,27 +857,7 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
       },
     });
 
-    if (user.role === 'DRIVER' && user.driverProfile) {
-      await tx.driverProfile.update({
-        where: { id: user.driverProfile.id },
-        data: {
-          previousKycStatus: user.driverProfile.kycStatus,
-          kycStatus: 'SUSPENDED',
-          isAvailable: false,
-          resumeOnlineAfterRide: false,
-        },
-      });
-
-      if (user.driverProfile.document) {
-        await tx.driverDocument.update({
-          where: { id: user.driverProfile.document.id },
-          data: {
-            previousVerificationStatus: user.driverProfile.document.verificationStatus,
-            verificationStatus: 'SUSPENDED',
-          },
-        });
-      }
-    } else if (user.role === 'TVDE_OPERATOR' && user.tvdeOperatorProfile) {
+    if (user.tvdeOperatorProfile) {
       await tx.tvdeOperator.update({
         where: { id: user.tvdeOperatorProfile.id },
         data: {
@@ -913,7 +881,7 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
   }).catch(logNotificationFailure('block-user'));
 
   return {
-    message: `${user.role === 'DRIVER' ? 'Driver' : 'Operator'} blocked successfully`,
+    message: 'Operator blocked successfully',
     userId,
     role: user.role,
     status: 'SUSPENDED',
@@ -923,12 +891,7 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
 const unblockUser = async (adminId: string, userId: string): Promise<UserKycActionResponse> => {
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
-    include: {
-      driverProfile: {
-        include: { document: true },
-      },
-      tvdeOperatorProfile: true,
-    },
+    include: { tvdeOperatorProfile: true },
   });
 
   if (!user) {
@@ -937,6 +900,17 @@ const unblockUser = async (adminId: string, userId: string): Promise<UserKycActi
 
   if (user.role !== 'DRIVER' && user.role !== 'TVDE_OPERATOR') {
     throw new BadRequestError('Only DRIVER or TVDE_OPERATOR accounts can be unblocked here.');
+  }
+
+  if (user.role === 'DRIVER') {
+    const result = await transitionDriverKyc({
+      userId,
+      action: { type: 'UNBLOCK' },
+      reviewerId: adminId,
+      actionLabel: 'unblock this account',
+      source: 'unblock-user',
+    });
+    return driverActionResponse('Driver unblocked successfully', userId, result);
   }
 
   if (user.status !== 'SUSPENDED') {
@@ -959,27 +933,7 @@ const unblockUser = async (adminId: string, userId: string): Promise<UserKycActi
       },
     });
 
-    if (user.role === 'DRIVER' && user.driverProfile) {
-      const restoredKyc = user.driverProfile.previousKycStatus ?? 'PENDING_DOCS';
-      await tx.driverProfile.update({
-        where: { id: user.driverProfile.id },
-        data: {
-          kycStatus: restoredKyc,
-          previousKycStatus: null,
-        },
-      });
-
-      if (user.driverProfile.document) {
-        const restoredDoc = user.driverProfile.document.previousVerificationStatus ?? 'PENDING';
-        await tx.driverDocument.update({
-          where: { id: user.driverProfile.document.id },
-          data: {
-            verificationStatus: restoredDoc,
-            previousVerificationStatus: null,
-          },
-        });
-      }
-    } else if (user.role === 'TVDE_OPERATOR' && user.tvdeOperatorProfile) {
+    if (user.tvdeOperatorProfile) {
       const restoredOperatorStatus = user.tvdeOperatorProfile.previousStatus ?? 'DRAFT';
       await tx.tvdeOperator.update({
         where: { id: user.tvdeOperatorProfile.id },
@@ -1003,7 +957,7 @@ const unblockUser = async (adminId: string, userId: string): Promise<UserKycActi
   }).catch(logNotificationFailure('unblock-user'));
 
   return {
-    message: `${user.role === 'DRIVER' ? 'Driver' : 'Operator'} unblocked successfully`,
+    message: 'Operator unblocked successfully',
     userId,
     role: user.role,
     status: restoredUserStatus,

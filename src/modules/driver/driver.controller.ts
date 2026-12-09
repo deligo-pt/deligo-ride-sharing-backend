@@ -31,6 +31,9 @@ const getMyEligibility = catchAsync(async (req, res) => {
       qualified: result.qualified,
       isAvailable: result.isAvailable,
       reasons: result.reasons.map(({ code, message }) => ({ code, message })),
+      // Gaps that do not block dispatch but that the Driver should resolve, e.g. a pending
+      // association termination request (still operational until confirmed).
+      warnings: result.warnings.map(({ code, message }) => ({ code, message })),
     },
   });
 });

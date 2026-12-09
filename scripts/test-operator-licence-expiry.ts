@@ -122,10 +122,10 @@ const operatorRow = (operatorId: string) =>
   prisma.tvdeOperator.findUniqueOrThrow({ where: { id: operatorId } });
 
 /** Everything on the row except the two columns this endpoint is allowed to touch. */
-const untouchedColumns = (row: Awaited<ReturnType<typeof operatorRow>>): Json => {
-  const { licenceExpiresAt: _licence, updatedAt: _updated, ...rest } = row;
-  return rest;
-};
+const untouchedColumns = (row: Awaited<ReturnType<typeof operatorRow>>): Json =>
+  Object.fromEntries(
+    Object.entries(row).filter(([key]) => key !== 'licenceExpiresAt' && key !== 'updatedAt'),
+  );
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 

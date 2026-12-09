@@ -34,7 +34,14 @@ async function bootstrapWorker(): Promise<void> {
     process.exit(1);
   }
 
-  console.info('🚀 BullMQ Worker Service is active and listening for scheduled ride jobs');
+  try {
+    await scheduleVehicleExpirySweep();
+    console.info('🗓️ Vehicle expiry sweep scheduled');
+  } catch (err) {
+    console.error('⚠️ Could not schedule the vehicle expiry sweep:', err);
+  }
+
+  console.info('🚀 BullMQ Worker Service is active and listening for scheduled jobs');
 
   const expiryReminders = await startExpiryReminderWorkers();
 

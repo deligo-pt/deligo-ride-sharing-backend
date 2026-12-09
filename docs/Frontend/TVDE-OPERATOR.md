@@ -18,12 +18,13 @@ This guide shows what the TVDE Operator panel can do and which module page docum
 | Feature | What the Operator can do | Module page |
 |---|---|---|
 | Sign-up and sign-in | Sign up with e-mail and password, sign in, password recovery, sessions | Authentication and Roles |
-| Onboarding | Business details, address, bank details, documents, signed submission | Operator Onboarding |
+| Onboarding | Business details (IMT licence number), address, bank details, documents, signed submission; IMT dates via `PATCH /operator/licence` | Operator Onboarding |
+| Licence renewal | Update the IMT licence issue/expiry dates before they expire | Operator Onboarding |
 | Uploads | Photo, documents and signature | File Upload |
 | Profile | Read the profile (editing is not supported for this role) | User and Profile |
 | Notifications | Review results, push token | Notifications |
 | Support | Create and follow support tickets, emergency contacts | Support, Safety and SOS |
-| Fleet operations | No API today: Fleet Managers, drivers and vehicles of the Operator | Fleet Management |
+| Fleet operations | Driver invitations and association lifecycle, Fleet Manager permissions, licence renewal, own-vehicle management and document management | Fleet Management, Vehicle Management |
 
 ## Status Transitions
 
@@ -40,10 +41,10 @@ The Operator can edit steps only in `DRAFT` and `REJECTED`. See Operator Onboard
 
 ## A. Overview
 
-- **Purpose:** a TVDE Operator is the **licensed business** that owns drivers and vehicles. Today the panel covers sign-up and the onboarding/approval application.
+- **Purpose:** a TVDE Operator is the **licensed business** that owns drivers and vehicles. The panel covers sign-up, the onboarding/approval application, licence renewal, and Driver–Operator association management.
 - **Role:** `TVDE_OPERATOR`.
-- **Capabilities available in the API:** sign-up/sign-in, the six-step onboarding application, shared APIs (profile, notifications, support, uploads).
-- **Not available yet:** managing drivers, vehicles, Fleet Managers or earnings. There are no such endpoints.
+- **Capabilities available in the API:** sign-up/sign-in, the six-step onboarding application, licence renewal, Driver search/invitations, association review/suspension/termination, Fleet Manager permission management, own-vehicle CRUD/document management/submission/suspension/deactivation, shared APIs (profile, notifications, support, uploads).
+- **Not available yet:** Fleet Manager membership creation/removal, vehicle-to-Driver assignment APIs and earnings. Vehicle approval is Admin-only.
 
 ## B. Authentication flow
 
@@ -70,6 +71,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 | 4. Save bank details | PATCH | `/api/v1/operator/onboarding/bank` | Operator Onboarding |
 | 5. Save documents | PATCH | `/api/v1/operator/onboarding/documents` | Operator Onboarding |
 | 6. Submit for review | POST | `/api/v1/operator/onboarding/submit` | Operator Onboarding |
+| Licence dates (renewal) | PATCH | `/api/v1/operator/licence` | Operator Onboarding |
 | Get my profile | GET | `/api/v1/profile/me` | User and Profile |
 | Save my push (FCM) token | PATCH | `/api/v1/users/fcm-token` | Notifications |
 | Reviews about me | GET | `/api/v1/reviews/me` | Reviews and Ratings |
@@ -101,7 +103,7 @@ Full request and response details are in the module pages. Endpoints that are sh
 1. `GET /operator/onboarding/status` -> `data.completedSteps` (`business`, `location`, `bank`, `documents`, `submitted`). Open the wizard at the first incomplete step.
 2. `PATCH /operator/onboarding/business`, `/location`, `/bank`: each saves one step and can be repeated.
 3. Documents: upload each file (`POST /upload`, folder `fleet-documents`), then `PATCH /operator/onboarding/documents` with the URLs (any subset per call; at least one).
-4. `POST /operator/onboarding/submit` with the signature image URL and the two acceptances. The application leaves the editable state.
+4. `POST /operator/onboarding/submit` with the signature image URL and the two acceptances. The application leaves the editable state. A future `licenceExpiresAt` is required and can be renewed later with `PATCH /operator/licence`.
 5. Show the status from `data.operator.status`: `DRAFT` (editable) -> `SUBMITTED` -> `UNDER_REVIEW` -> `APPROVED`; or `REJECTED` (editable again), `SUSPENDED`, `DEACTIVATED`.
 
 An Admin approves or rejects the application (Admin panel > *Approve / Reject a Driver / Operator*).

@@ -7,6 +7,7 @@ import {
   BankDetailsInput,
   BusinessDetailsInput,
   DocumentsInput,
+  LicenceDatesInput,
   LocationDetailsInput,
   SubmitOnboardingInput,
 } from './operator.validation';
@@ -79,7 +80,13 @@ const getOnboardingStatus = async (userId: string) => {
   const documentTypes = new Set<OperatorDocumentType>(operator.documents.map((d) => d.type));
 
   const completedSteps = {
-    business: Boolean(operator.tradingName && operator.imtLicenceNumber && operator.nif),
+    business: Boolean(
+      operator.tradingName &&
+      operator.imtLicenceNumber &&
+      operator.nif &&
+      operator.licenceExpiresAt &&
+      operator.licenceExpiresAt.getTime() > Date.now(),
+    ),
     location: Boolean(
       operator.latitude !== null &&
       operator.longitude !== null &&
@@ -118,6 +125,9 @@ const updateBusinessDetails = async (userId: string, input: BusinessDetailsInput
         nif: input.nif,
         contactEmail: input.contactEmail || null,
         contactPhone: input.contactPhone || null,
+        // IMT licence dates are deliberately NOT writable here: an Admin records/renews them
+        // (PATCH /kyc/operators/:id/licence-expiry) and the Operator owner can renew them through
+        // PATCH /operator/licence. Onboarding ignores them even when a client sends them.
       },
     });
   } catch (err: unknown) {
@@ -127,6 +137,48 @@ const updateBusinessDetails = async (userId: string, input: BusinessDetailsInput
     }
     throw err;
   }
+};
+
+/**
+ * Records or renews the IMT licence dates. Unlike onboarding, this stays available after approval:
+ * an Operator whose licence is about to expire (or an older Operator with no date on file) must be
+ * able to supply one before its Driver associations can be activated.
+ */
+const updateLicenceDates = async (userId: string, input: LicenceDatesInput) => {
+  const operator = await prisma.tvdeOperator.findUnique({
+    where: { userId },
+    select: {
+      id: true,
+      imtLicenceNumber: true,
+      licenceIssuedAt: true,
+    },
+  });
+
+  if (!operator) {
+    throw operatorNotFound();
+  }
+  if (!operator.imtLicenceNumber) {
+    throw new BadRequestError(
+      'Add the IMT licence number before recording its validity dates.',
+    );
+  }
+
+  const issuedAt = input.licenceIssuedAt
+    ? new Date(input.licenceIssuedAt)
+    : operator.licenceIssuedAt;
+  const expiresAt = new Date(input.licenceExpiresAt);
+
+  if (issuedAt && expiresAt.getTime() <= issuedAt.getTime()) {
+    throw new BadRequestError('The IMT licence expiry date must be after its issue date.');
+  }
+
+  return prisma.tvdeOperator.update({
+    where: { id: operator.id },
+    data: {
+      licenceIssuedAt: issuedAt,
+      licenceExpiresAt: expiresAt,
+    },
+  });
 };
 
 const updateLocationDetails = async (userId: string, input: LocationDetailsInput) => {
@@ -253,10 +305,12 @@ const submitOnboarding = async (userId: string, input: SubmitOnboardingInput) =>
     select: { type: true },
   });
   const documentTypes = new Set<OperatorDocumentType>(documents.map((d) => d.type));
+  const now = new Date();
 
   const missingFields: string[] = [];
   if (!operator.tradingName) missingFields.push('tradingName');
   if (!operator.imtLicenceNumber) missingFields.push('imtLicenceNumber');
+  if (!operator.licenceExpiresAt) missingFields.push('licenceExpiresAt');
   if (!operator.nif) missingFields.push('nif');
   if (operator.latitude === null || operator.latitude === undefined) missingFields.push('latitude');
   if (operator.longitude === null || operator.longitude === undefined)
@@ -277,8 +331,20 @@ const submitOnboarding = async (userId: string, input: SubmitOnboardingInput) =>
     );
   }
 
+  if (operator.licenceExpiresAt && operator.licenceExpiresAt.getTime() <= now.getTime()) {
+    throw new BadRequestError(
+      'The IMT licence expiry date must be in the future before submitting onboarding.',
+    );
+  }
+  if (
+    operator.licenceIssuedAt &&
+    operator.licenceExpiresAt &&
+    operator.licenceExpiresAt.getTime() <= operator.licenceIssuedAt.getTime()
+  ) {
+    throw new BadRequestError('The IMT licence expiry date must be after its issue date.');
+  }
+
   const isRepresentative = input.signerType === 'AUTHORIZED_REPRESENTATIVE';
-  const now = new Date();
 
   return await prisma.$transaction(async (tx) => {
     // Documents that were rejected earlier go back into review together with the resubmission.
@@ -318,6 +384,7 @@ export const OperatorService = {
   assertApprovedForVehicles,
   getOnboardingStatus,
   updateBusinessDetails,
+  updateLicenceDates,
   updateLocationDetails,
   updateBankDetails,
   updateDocuments,

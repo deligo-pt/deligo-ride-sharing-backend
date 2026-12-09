@@ -669,12 +669,12 @@ const main = async (): Promise<void> => {
     assert.ok(selects.length <= 5, `got ${selects.length}`);
     for (let i = 0; i < 12; i += 1) {
       const [driverResult, docResult, imtResult] = results.slice(i * 3, i * 3 + 3);
-      assert.deepEqual(describe(driverResult!.recipients), [
+      assert.deepEqual(describe(driverResult.recipients), [
         `bulk${i}-drv:${DRIVER_SELF}`,
         `bulk${i}-fm:${FLEET_MANAGER}`,
       ]);
-      assert.deepEqual(describe(docResult!.recipients), [`bulk${i}-owner:${OPERATOR_OWNER}`]);
-      assert.deepEqual(describe(imtResult!.recipients), [
+      assert.deepEqual(describe(docResult.recipients), [`bulk${i}-owner:${OPERATOR_OWNER}`]);
+      assert.deepEqual(describe(imtResult.recipients), [
         `bulk${i}-owner:${OPERATOR_OWNER}`,
         `bulk${i}-fm:${FLEET_MANAGER}`,
       ]);
@@ -717,8 +717,8 @@ const main = async (): Promise<void> => {
     );
     // the owner lookup, then the owner's language
     assert.equal(selects.length, 2);
-    assert.match(selects[0]!, /"tvde_operators"/);
-    assert.match(selects[1]!, /"users"/);
+    assert.match(selects[0], /"tvde_operators"/);
+    assert.match(selects[1], /"users"/);
     assert.doesNotMatch(
       selects.join('\n'),
       /operator_members|driver_profiles|driver_operator_associations/,
@@ -742,7 +742,7 @@ const main = async (): Promise<void> => {
     const results = await resolveExpiryRecipients(db, batch);
     assert.equal(results.length, batch.length);
     results.forEach((r, i) => assert.equal(r.candidate, batch[i]));
-    assert.deepEqual(results[0]!.recipients, results[5]!.recipients);
+    assert.deepEqual(results[0].recipients, results[5].recipients);
   });
 
   await test('duplicate candidates never produce duplicate recipients within a candidate', async () => {
