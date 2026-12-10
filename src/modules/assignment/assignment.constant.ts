@@ -42,10 +42,11 @@ export const ASSIGNMENT_HISTORY_ACTIONS: DriverVehicleAssignmentAction[] = [
 ];
 
 /**
- * The platform stores a Driver's IMT registration number (the CMTVDE/CMT reference) but no expiry
- * date. Driver registration collects it, so Part 8 requires it before an assignment: absence is a
- * blocking reason. If a future market treats it as optional, set this flag to false; the engine will
- * then report the same reason as a warning.
+ * The platform stores a Driver's IMT registration number (the CMTVDE/CMT reference) and its expiry
+ * date (`imtRegistrationExpiresAt`). Part 8 requires both before an assignment: absence of the
+ * number is a blocking reason and a past expiry date is a blocking reason. If a future market treats
+ * the registration as optional, set this flag to false; the engine will then report the missing
+ * number as a warning (the expiry check still applies whenever the number is present).
  */
 export const REQUIRE_DRIVER_IMT_REGISTRATION = true;
 
