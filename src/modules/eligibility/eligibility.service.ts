@@ -1,0 +1,510 @@
+import { Prisma, type DriverEligibilityOverrideKind } from '@prisma/client';
+import prisma from '../../config/db';
+import { AppError, NotFoundError } from '../../utils/errors';
+import { buildPaginationMeta } from '../../types/api.types';
+import { EligibilityService } from '../driver/eligibility.service';
+import { NotificationService, logNotificationFailure } from '../notification/notification.service';
+import { EligibilityAccess } from './eligibility.access';
+import { EXEMPTIBLE_REASON_CODES } from './eligibility.constant';
+import {
+  eligibilityAuditSelect,
+  eligibilityHistorySelect,
+  eligibilityOverrideSelect,
+  eligibilityProfileSelect,
+  presentEligibility,
+  presentEligibilityAudit,
+  presentEligibilityHistory,
+  presentEligibilityItem,
+  presentEligibilityOverride,
+  presentEligibilityProfile,
+} from './eligibility.presenter';
+import type {
+  EligibilityAuditQuery,
+  EligibilityHistoryQuery,
+  EligibilityListQuery,
+  EligibilityOverrideInput,
+  EligibilityRecheckInput,
+  RevokeEligibilityOverrideInput,
+} from './eligibility.validation';
+
+interface EligibilityActor {
+  id: string;
+  role: string;
+}
+
+const LIVE_ASSOCIATION_STATUSES = ['ACTIVE', 'SUSPENDED', 'TERMINATION_REQUESTED'] as const;
+
+const isUniqueViolation = (err: unknown): boolean =>
+  err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+
+const findProfile = async (driverProfileId: string) => {
+  const profile = await prisma.driverProfile.findUnique({
+    where: { id: driverProfileId },
+    select: eligibilityProfileSelect,
+  });
+  if (!profile) throw new NotFoundError('Driver profile');
+  return profile;
+};
+
+const scopeProfile = async (driverProfileId: string, operatorId?: string): Promise<void> => {
+  if (operatorId) await EligibilityAccess.assertDriverInOperatorScope(driverProfileId, operatorId);
+};
+
+/** Marks lapsed active overrides EXPIRED, audits it and re-evaluates the affected Driver. */
+const syncExpiredOverrides = async (driverProfileId: string): Promise<void> => {
+  const now = new Date();
+  const expired = await prisma.driverEligibilityOverride.findMany({
+    where: {
+      driverProfileId,
+      status: 'ACTIVE',
+      expiresAt: { not: null, lte: now },
+    },
+    select: { id: true, driverProfileId: true, kind: true, expiresAt: true },
+  });
+  if (expired.length === 0) return;
+
+  const changedProfiles: string[] = [];
+  await prisma.$transaction(async (tx) => {
+    for (const row of expired) {
+      const updated = await tx.driverEligibilityOverride.updateMany({
+        where: { id: row.id, status: 'ACTIVE' },
+        data: { status: 'EXPIRED' },
+      });
+      if (updated.count === 0) continue;
+      changedProfiles.push(row.driverProfileId);
+      await tx.driverEligibilityAudit.create({
+        data: {
+          driverProfileId: row.driverProfileId,
+          action: 'OVERRIDE_EXPIRED',
+          actorRole: 'SYSTEM',
+          reason: 'Override expired automatically',
+          metadata: {
+            overrideId: row.id,
+            kind: row.kind,
+            expiresAt: row.expiresAt?.toISOString() ?? null,
+          },
+        },
+      });
+    }
+  });
+
+  if (changedProfiles.length > 0) {
+    await EligibilityService.observeDriverProfiles(changedProfiles, 'OVERRIDE_CHANGE');
+  }
+};
+
+const searchWhere = (search?: string): Prisma.DriverProfileWhereInput =>
+  search
+    ? {
+        OR: [
+          { licenseNumber: { contains: search, mode: 'insensitive' } },
+          { imtDriverRegistrationNumber: { contains: search, mode: 'insensitive' } },
+          { user: { is: { firstName: { contains: search, mode: 'insensitive' } } } },
+          { user: { is: { lastName: { contains: search, mode: 'insensitive' } } } },
+          { user: { is: { email: { contains: search, mode: 'insensitive' } } } },
+          { user: { is: { phone: { contains: search, mode: 'insensitive' } } } },
+        ],
+      }
+    : {};
+
+const list = async (query: EligibilityListQuery, operatorId?: string) => {
+  const scopedOperatorId = operatorId ?? query.operatorId;
+  const where: Prisma.DriverProfileWhereInput = {
+    isDeleted: false,
+    ...(query.kycStatus ? { kycStatus: query.kycStatus } : {}),
+    ...(query.isAvailable !== undefined ? { isAvailable: query.isAvailable } : {}),
+    user: { is: { role: 'DRIVER', isDeleted: false } },
+    ...(scopedOperatorId
+      ? {
+          operatorAssociations: {
+            some: {
+              tvdeOperatorId: scopedOperatorId,
+              status: { in: [...LIVE_ASSOCIATION_STATUSES] },
+            },
+          },
+        }
+      : {}),
+    ...searchWhere(query.search),
+  };
+
+  const profiles = await prisma.driverProfile.findMany({
+    where,
+    select: eligibilityProfileSelect,
+    orderBy: { createdAt: 'desc' },
+  });
+
+  const results = await EligibilityService.evaluate(
+    prisma,
+    profiles.map((profile) => profile.userId),
+  );
+  await EligibilityService.observe([...results.values()], 'MANUAL_CHECK');
+
+  const items = profiles.flatMap((profile) => {
+    const result = results.get(profile.userId);
+    if (!result) return [];
+    if (query.status !== undefined && result.status !== query.status) return [];
+    if (query.eligible !== undefined && result.eligible !== query.eligible) return [];
+    if (query.qualified !== undefined && result.qualified !== query.qualified) return [];
+    if (query.reasonCode) {
+      const codes: string[] = [
+        ...result.reasonCodes,
+        ...result.reasons.map((reason) => reason.code),
+        ...result.warnings.map((reason) => reason.code),
+      ];
+      if (!codes.includes(query.reasonCode)) return [];
+    }
+    if (query.scope) {
+      const scopes = [...result.reasons, ...result.warnings].map((reason) => reason.scope);
+      if (!scopes.includes(query.scope)) return [];
+    }
+    return [presentEligibilityItem(profile, result)];
+  });
+
+  const total = items.length;
+  const start = (query.page - 1) * query.limit;
+  return {
+    items: items.slice(start, start + query.limit),
+    meta: buildPaginationMeta(total, query.page, query.limit),
+  };
+};
+
+const get = async (driverProfileId: string, operatorId?: string) => {
+  await scopeProfile(driverProfileId, operatorId);
+  await syncExpiredOverrides(driverProfileId);
+
+  const profile = await findProfile(driverProfileId);
+  const result = await EligibilityService.evaluateOne(prisma, profile.userId);
+  await EligibilityService.observe([result], 'MANUAL_CHECK');
+
+  const [overrides, history, audit] = await Promise.all([
+    prisma.driverEligibilityOverride.findMany({
+      where: { driverProfileId },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      select: eligibilityOverrideSelect,
+    }),
+    prisma.driverEligibilityHistory.findMany({
+      where: { driverProfileId },
+      orderBy: { seq: 'desc' },
+      take: 20,
+      select: eligibilityHistorySelect,
+    }),
+    prisma.driverEligibilityAudit.findMany({
+      where: { driverProfileId },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      select: eligibilityAuditSelect,
+    }),
+  ]);
+
+  return {
+    driver: presentEligibilityProfile(profile),
+    eligibility: presentEligibility(result),
+    overrides: overrides.map((override) => presentEligibilityOverride(override)),
+    history: history.map((entry) => presentEligibilityHistory(entry)),
+    audit: audit.map((entry) => presentEligibilityAudit(entry)),
+  };
+};
+
+const queryHistory = async (driverProfileId: string, query: EligibilityHistoryQuery) => {
+  const where: Prisma.DriverEligibilityHistoryWhereInput = {
+    driverProfileId,
+    ...(query.trigger ? { trigger: query.trigger } : {}),
+    ...(query.eligible !== undefined ? { eligible: query.eligible } : {}),
+  };
+
+  const [total, rows] = await Promise.all([
+    prisma.driverEligibilityHistory.count({ where }),
+    prisma.driverEligibilityHistory.findMany({
+      where,
+      orderBy: { seq: 'desc' },
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+      select: eligibilityHistorySelect,
+    }),
+  ]);
+
+  return {
+    items: rows.map((row) => presentEligibilityHistory(row)),
+    meta: buildPaginationMeta(total, query.page, query.limit),
+  };
+};
+
+const getHistory = async (
+  driverProfileId: string,
+  query: EligibilityHistoryQuery,
+  operatorId?: string,
+) => {
+  await scopeProfile(driverProfileId, operatorId);
+  const profile = await findProfile(driverProfileId);
+  const result = await queryHistory(profile.id, query);
+  return {
+    driverProfileId: profile.id,
+    driverUserId: profile.userId,
+    ...result,
+  };
+};
+
+const getDriverHistory = async (driverUserId: string, query: EligibilityHistoryQuery) => {
+  const profile = await prisma.driverProfile.findUnique({
+    where: { userId: driverUserId },
+    select: { id: true, userId: true },
+  });
+  if (!profile) throw new NotFoundError('Driver profile');
+  const result = await queryHistory(profile.id, query);
+  return {
+    driverProfileId: profile.id,
+    driverUserId: profile.userId,
+    ...result,
+  };
+};
+
+const getAudit = async (
+  driverProfileId: string,
+  query: EligibilityAuditQuery,
+  operatorId?: string,
+) => {
+  await scopeProfile(driverProfileId, operatorId);
+  const profile = await findProfile(driverProfileId);
+  const where: Prisma.DriverEligibilityAuditWhereInput = {
+    driverProfileId: profile.id,
+    ...(query.action ? { action: query.action } : {}),
+  };
+
+  const [total, rows] = await Promise.all([
+    prisma.driverEligibilityAudit.count({ where }),
+    prisma.driverEligibilityAudit.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+      select: eligibilityAuditSelect,
+    }),
+  ]);
+
+  return {
+    driverProfileId: profile.id,
+    driverUserId: profile.userId,
+    items: rows.map((row) => presentEligibilityAudit(row)),
+    meta: buildPaginationMeta(total, query.page, query.limit),
+  };
+};
+
+const recheck = async (
+  actor: EligibilityActor,
+  driverProfileId: string,
+  input: EligibilityRecheckInput,
+  operatorId?: string,
+) => {
+  await scopeProfile(driverProfileId, operatorId);
+  await syncExpiredOverrides(driverProfileId);
+
+  const profile = await findProfile(driverProfileId);
+  const result = await EligibilityService.evaluateOne(prisma, profile.userId);
+  await EligibilityService.observe([result], 'MANUAL_CHECK');
+
+  await prisma.driverEligibilityAudit.create({
+    data: {
+      driverProfileId: profile.id,
+      action: 'RECHECKED',
+      actorId: actor.id,
+      actorRole: actor.role,
+      reason: input.note ?? null,
+      metadata: {
+        eligible: result.eligible,
+        qualified: result.qualified,
+        reasonCodes: result.reasons.map((reason) => reason.code),
+      },
+    },
+  });
+
+  return {
+    driver: presentEligibilityProfile(profile),
+    eligibility: presentEligibility(result),
+  };
+};
+
+const notifyOverride = (
+  driverUserId: string,
+  kind: DriverEligibilityOverrideKind,
+  action: 'created' | 'revoked',
+): void => {
+  const title =
+    action === 'created'
+      ? kind === 'BLOCK'
+        ? 'Eligibility restricted'
+        : 'Eligibility exemption applied'
+      : 'Eligibility override lifted';
+  const message =
+    action === 'created'
+      ? kind === 'BLOCK'
+        ? 'An administrator has restricted your eligibility to receive rides. Please contact support.'
+        : 'An administrator has applied a temporary eligibility exemption to your account.'
+      : 'An administrator has lifted an eligibility override. Your eligibility has been recalculated.';
+
+  void NotificationService.dispatch({
+    userId: driverUserId,
+    type: 'SECURITY',
+    title,
+    message,
+    data: { kind, action },
+  }).catch(logNotificationFailure('eligibility-override'));
+};
+
+const createOverride = async (
+  actor: EligibilityActor,
+  driverProfileId: string,
+  input: EligibilityOverrideInput,
+) => {
+  await scopeProfile(driverProfileId);
+  await syncExpiredOverrides(driverProfileId);
+  const profile = await findProfile(driverProfileId);
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.driverEligibilityOverride.findFirst({
+        where: { driverProfileId: profile.id, kind: input.kind, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (existing) {
+        throw new AppError(
+          `An active ${input.kind} override already exists for this Driver. Revoke it first.`,
+          409,
+          'ELIGIBILITY_OVERRIDE_CONFLICT',
+        );
+      }
+
+      const reasonCodes =
+        input.kind === 'EXEMPTION' ? (input.reasonCodes ?? []).filter((code) =>
+          (EXEMPTIBLE_REASON_CODES as readonly string[]).includes(code),
+        ) : [];
+
+      const override = await tx.driverEligibilityOverride.create({
+        data: {
+          driverProfileId: profile.id,
+          kind: input.kind,
+          reasonCodes,
+          reason: input.reason,
+          startsAt: input.startsAt ?? new Date(),
+          expiresAt: input.expiresAt ?? null,
+          createdById: actor.id,
+        },
+        select: { id: true, kind: true, startsAt: true, expiresAt: true },
+      });
+
+      await tx.driverEligibilityAudit.create({
+        data: {
+          driverProfileId: profile.id,
+          action: 'OVERRIDE_CREATED',
+          actorId: actor.id,
+          actorRole: actor.role,
+          reason: input.reason,
+          metadata: {
+            overrideId: override.id,
+            kind: override.kind,
+            reasonCodes,
+            startsAt: override.startsAt.toISOString(),
+            expiresAt: override.expiresAt?.toISOString() ?? null,
+            note: input.note ?? null,
+          },
+        },
+      });
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw new AppError(
+        `An active ${input.kind} override already exists for this Driver. Revoke it first.`,
+        409,
+        'ELIGIBILITY_OVERRIDE_CONFLICT',
+      );
+    }
+    throw err;
+  }
+
+  await EligibilityService.observeDriverProfiles([profile.id], 'OVERRIDE_CHANGE');
+  notifyOverride(profile.userId, input.kind, 'created');
+  return get(profile.id);
+};
+
+const revokeOverride = async (
+  actor: EligibilityActor,
+  driverProfileId: string,
+  overrideId: string,
+  input: RevokeEligibilityOverrideInput,
+) => {
+  await scopeProfile(driverProfileId);
+  await syncExpiredOverrides(driverProfileId);
+  const profile = await findProfile(driverProfileId);
+
+  const override = await prisma.$transaction(async (tx) => {
+    const current = await tx.driverEligibilityOverride.findFirst({
+      where: { id: overrideId, driverProfileId: profile.id },
+      select: { id: true, kind: true, status: true, expiresAt: true },
+    });
+    if (!current) throw new NotFoundError('Eligibility override');
+
+    if (current.status === 'EXPIRED') {
+      throw new AppError(
+        'This override has already expired.',
+        409,
+        'ELIGIBILITY_OVERRIDE_EXPIRED',
+      );
+    }
+    if (current.status === 'REVOKED') {
+      throw new AppError(
+        'This override has already been revoked.',
+        409,
+        'ELIGIBILITY_OVERRIDE_ALREADY_REVOKED',
+      );
+    }
+
+    const updated = await tx.driverEligibilityOverride.updateMany({
+      where: { id: current.id, status: 'ACTIVE' },
+      data: {
+        status: 'REVOKED',
+        revokedAt: new Date(),
+        revokedById: actor.id,
+        revocationReason: input.reason,
+      },
+    });
+    if (updated.count === 0) {
+      throw new AppError(
+        'The override changed while it was being revoked. Reload and try again.',
+        409,
+        'ELIGIBILITY_OVERRIDE_CONFLICT',
+      );
+    }
+
+    await tx.driverEligibilityAudit.create({
+      data: {
+        driverProfileId: profile.id,
+        action: 'OVERRIDE_REVOKED',
+        actorId: actor.id,
+        actorRole: actor.role,
+        reason: input.reason,
+        metadata: {
+          overrideId: current.id,
+          kind: current.kind,
+          expiresAt: current.expiresAt?.toISOString() ?? null,
+        },
+      },
+    });
+
+    return current;
+  });
+
+  await EligibilityService.observeDriverProfiles([profile.id], 'OVERRIDE_CHANGE');
+  notifyOverride(profile.userId, override.kind, 'revoked');
+  return get(profile.id);
+};
+
+export const EligibilityManagementService = {
+  list,
+  get,
+  getHistory,
+  getDriverHistory,
+  getAudit,
+  recheck,
+  createOverride,
+  revokeOverride,
+};

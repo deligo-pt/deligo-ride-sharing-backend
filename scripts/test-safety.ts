@@ -255,6 +255,8 @@ const INTEGRATION = new Set([
   'test-auth-shared',
   'test-driver-auth',
   'test-driver-eligibility',
+  'test-driver-eligibility-management',
+  'test-driver-vehicle-assignment',
   'test-error-handler',
   'test-google-auth',
   'test-kyc-expiry',
@@ -276,8 +278,10 @@ const INTEGRATION = new Set([
 
 /** Never read .env; they need an explicit local throwaway URL in their own variable. */
 const OPT_IN_URL = new Set([
+  'test-expiry-reminder-delivery',
   'test-expiry-reminder-ledger',
   'test-expiry-reminder-recipients',
+  'test-expiry-reminder-retry',
   'test-expiry-reminder-reconciler',
   'test-expiry-reminder-sources',
   'test-expiry-reminder-sql-agreement',
@@ -291,6 +295,7 @@ const TOOLING = new Set([
   'preview-fleet-manager-mapping',
   'verify-postman-collection',
   'verify-part7-postman',
+  'verify-part9-postman',
 ]);
 
 /**
@@ -303,6 +308,9 @@ const LOCAL_DB_SUITES = new Set([
   'test-vehicle-management',
   'run-part6-postman',
   'run-part7-postman',
+  'run-part8-postman',
+  'run-part9-postman',
+  'run-full-postman',
 ]);
 
 const GUARD_IMPORT =

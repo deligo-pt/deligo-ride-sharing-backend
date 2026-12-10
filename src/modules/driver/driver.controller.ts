@@ -27,13 +27,24 @@ const getMyEligibility = catchAsync(async (req, res) => {
       ? 'Driver is eligible for dispatch'
       : 'Driver is not eligible for dispatch',
     data: {
+      status: result.status,
       eligible: result.eligible,
       qualified: result.qualified,
       isAvailable: result.isAvailable,
+      reasonCodes: result.reasonCodes,
+      canonicalReasons: result.canonicalReasons,
       reasons: result.reasons.map(({ code, message }) => ({ code, message })),
       // Gaps that do not block dispatch but that the Driver should resolve, e.g. a pending
       // association termination request (still operational until confirmed).
       warnings: result.warnings.map(({ code, message }) => ({ code, message })),
+      // Active administrative overrides that changed this verdict.
+      appliedOverrides: result.appliedOverrides.map(({ id, kind, reason, expiresAt }) => ({
+        id,
+        kind,
+        reason,
+        expiresAt,
+      })),
+      calculatedAt: result.calculatedAt,
     },
   });
 });

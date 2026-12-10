@@ -103,12 +103,13 @@ model TvdeOperator {
   reviewedById String?
   reviewedBy   User?   @relation("TvdeOperatorReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
 
-  members            OperatorMember[]
-  vehicles           Vehicle[]
-  driverAssociations DriverOperatorAssociation[]
-  driverInvitations  DriverInvitation[]
-  driverContracts    DriverOperatorContract[]
-  documents          TvdeOperatorDocument[]
+  members                  OperatorMember[]
+  vehicles                 Vehicle[]
+  driverAssociations       DriverOperatorAssociation[]
+  driverInvitations        DriverInvitation[]
+  driverContracts          DriverOperatorContract[]
+  driverVehicleAssignments DriverVehicleAssignment[]
+  documents                TvdeOperatorDocument[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

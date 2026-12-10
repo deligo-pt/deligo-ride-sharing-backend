@@ -22,10 +22,20 @@ All Postman artefacts live in [`postman/`](../postman):
 
 | File | Use |
 |---|---|
-| `DeliGo Ride-Sharing API.postman_collection.json` (collection name **DeliGo Ride-Sharing API**) | The single source of truth. The first five folders cover Registration & Approval; the `Part 6 - ...` and `Part 7 - ...` folders cover the association and vehicle workflows. |
-| `DeliGo-TVDE-Local.postman_environment.json` (environment name **DeliGo-TVDE-Local**) | Shared local environment with seeded credentials, `baseUrl`, all tokens, ids and fixed development OTP. |
+| `DeliGo Ride-Sharing API.postman_collection.json` (collection name **DeliGo Ride-Sharing API**) | The single source of truth. The eight top-level folders are panel-based: Getting Started, Shared Authentication, Customer, Driver, TVDE Operator, Fleet Manager, Admin and Shared Resources. Part 6, Part 7, Part 8 and Part 9 requests live inside the relevant panel. |
+| `DeliGo-TVDE-Local.postman_environment.json` (environment name **DeliGo-TVDE-Local**) | Shared local environment with seeded credentials, `baseUrl`, all tokens, ids and fixed development OTP. Part 8 adds assignment ids and `part8*` variables; Part 9 adds eligibility fixture ids and `part9*` variables. |
 
-The Registration & Approval folders are ordered Admin, Customer, Driver, Operator, Reference. For a
-top-to-bottom run, execute Customer → Driver → Operator once first (so the Admin folder has data to
-review), then run the whole collection. The Part 6 Driver-initiated request also needs
+Each panel contains its own logins and role-specific tokens. For manual use, run the panel you are
+testing and use the setup requests inside it. The deterministic automated runs are:
+
+```powershell
+npm run postman:verify:part9 # Part 9 duplicate-free audit
+npm run test:postman:part8   # Part 8 folders with fixtures and cleanup
+npm run test:postman:part9   # Part 9 folders with fixtures and cleanup
+npm run test:postman:full    # entire unified collection
+```
+
+Part 8 documentation is in [`Documents/Part-8/`](../Documents/Part-8/README.md). Part 9
+(Driver Eligibility Management) documentation is in
+[`Documents/Part-9/`](../Documents/Part-9/README.md). The Part 6 Driver-initiated request also needs
 `ALLOW_DRIVER_INITIATED_ASSOCIATION=true` on the local server.

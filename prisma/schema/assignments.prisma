@@ -62,9 +62,16 @@ enum AssociationHistoryAction {
 }
 
 enum DriverVehicleAssignmentStatus {
+  /// Legacy value written before Part 8. It is kept so existing rows survive the migration, but
+  /// new code never writes it: a Part 8 assignment is created ACTIVE, then SUSPENDED, TERMINATED
+  /// or REPLACED.
   PENDING
   ACTIVE
+  SUSPENDED
   TERMINATED
+  /// The assignment ended because a newer assignment replaced it. The row stays as history and is
+  /// linked through previousAssignmentId, so the change chain is never overwritten.
+  REPLACED
 }
 
 /// The relationship between a Driver and an Operator, with its own lifecycle:
@@ -118,6 +125,9 @@ model DriverOperatorAssociation {
   contractStatus      AssociationContractStatus @default(NOT_PROVIDED)
   contractSignedAt    DateTime?
   contractVersion     Int                       @default(1)
+  /// True when this association belongs to the contract workflow. Legacy/seed rows are false so the
+  /// eligibility engine can honour their historical data instead of retroactively blocking them.
+  contractRequired    Boolean                   @default(false)
 
   // Termination request / confirmation. A request is not final: TERMINATION_REQUESTED stays
   // operationally valid until the other party (or an administrator) confirms it.
@@ -186,39 +196,116 @@ model DriverOperatorAssociationHistory {
   @@map("driver_operator_association_history")
 }
 
-/// Which Driver drives which Vehicle, with history. A Vehicle and a Driver outlive their
-/// assignments, and TERMINATED rows are kept.
+/// Which Driver drives which Vehicle for an Operator, with history. A Driver, a Vehicle and an
+/// Operator outlive their assignments; no lifecycle action deletes a row. An assignment is always
+/// created as a new row, and a change that replaces it marks the old row REPLACED and links the new
+/// row through previousAssignmentId.
 ///
-/// Invariants enforced by partial unique indexes in the migration, which Prisma cannot express:
-///  - a Driver has at most one ACTIVE assignment;
-///  - a Vehicle has at most one ACTIVE assignment (one Driver at a time).
-/// The service layer additionally requires the Driver's ACTIVE association and the Vehicle to
-/// belong to the same Operator.
+/// Part 8 names the three core relations driverId, vehicleId and operatorId. This codebase uses
+/// driverProfileId (the Driver's DriverProfile) and tvdeOperatorId (the Operator) everywhere, so the
+/// assignment uses the same names: driverProfileId === Part 8 driverId, tvdeOperatorId === Part 8
+/// operatorId. tvdeOperatorId is nullable only because assignments created before Part 8 (and
+/// legacy operator-less vehicles) have no Operator; every Part 8-created assignment must set it.
+///
+/// Conflict rule, enforced by partial unique indexes in the migration (Prisma cannot express
+/// partial unique indexes):
+///  - a Driver cannot have more than one simultaneous live assignment
+///    (ACTIVE or SUSPENDED), so a Driver cannot be assigned to two Vehicles at once;
+///  - a Vehicle cannot have more than one simultaneous live assignment
+///    (ACTIVE or SUSPENDED), so a Vehicle cannot be assigned to two Drivers at once.
+/// SUSPENDED is included because a suspended assignment still reserves the Driver/Vehicle pair
+/// until it is reinstated or terminated. Only ACTIVE assignments make a Driver dispatch-eligible.
+///
+/// The service layer additionally requires the assignment's Operator to match the Driver's ACTIVE
+/// Driver-Operator association and the Vehicle's Operator, and only approved + document-compliant
+/// vehicles (Part 7) may be assigned.
 model DriverVehicleAssignment {
   id String @id @default(uuid())
 
+  // Driver and Vehicle. Part 8 calls driverProfileId "driverId".
   driverProfileId String
   driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
   vehicleId       String
   vehicle         Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
 
-  status DriverVehicleAssignmentStatus @default(PENDING)
+  // Operator the assignment belongs to. Part 8 calls this "operatorId". Required for every new
+  // assignment; nullable only for legacy rows that predate Part 8.
+  tvdeOperatorId String?
+  tvdeOperator   TvdeOperator? @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
 
+  /// New Part 8 assignments default to ACTIVE. PENDING is legacy and is never written by Part 8.
+  status DriverVehicleAssignmentStatus @default(ACTIVE)
+
+  // Creation / assignment metadata.
   assignedById String?
-  assignedBy   User?    @relation("AssignmentAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
-  assignedAt   DateTime @default(now())
+  assignedBy   User?     @relation("AssignmentAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  assignedAt   DateTime  @default(now())
+  activatedAt  DateTime?
+  notes        String?   @db.Text
 
-  activatedAt DateTime?
+  // Suspension. A suspended assignment is still live for the conflict rule and can be reinstated.
+  suspendedAt      DateTime?
+  suspendedById    String?
+  suspendedBy      User?     @relation("AssignmentSuspender", fields: [suspendedById], references: [id], onDelete: SetNull)
+  suspensionReason String?   @db.Text
 
+  // Termination and replacement. TERMINATED and REPLACED are closed states; the row is history.
   terminatedAt      DateTime?
   terminatedById    String?
   terminatedBy      User?     @relation("AssignmentTerminator", fields: [terminatedById], references: [id], onDelete: SetNull)
-  terminationReason String?
+  terminationReason String?   @db.Text
+
+  /// Change-chain link: the assignment this row replaced, when it was created as a replacement.
+  /// Unique, so one historical assignment can have at most one direct successor. The reverse
+  /// relation replacedByAssignment exposes the successor and its id (Part 8 replacedByAssignmentId).
+  previousAssignmentId String?                  @unique
+  previousAssignment   DriverVehicleAssignment? @relation("AssignmentReplacement", fields: [previousAssignmentId], references: [id], onDelete: SetNull)
+  replacedByAssignment DriverVehicleAssignment? @relation("AssignmentReplacement")
+
+  history DriverVehicleAssignmentHistory[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([driverProfileId, status])
   @@index([vehicleId, status])
+  @@index([tvdeOperatorId, status])
   @@map("driver_vehicle_assignments")
+}
+
+/// What happened to an assignment. One row is appended in the same transaction as the change, so
+/// a lifecycle transition can never be recorded without its actor and reason.
+enum DriverVehicleAssignmentAction {
+  CREATED
+  REPLACED
+  SUSPENDED
+  REACTIVATED
+  TERMINATED
+}
+
+/// Append-only audit log and history for Part 8. Rows are never updated or deleted by the
+/// application. `metadata` holds the before/after context needed to reconstruct the change without
+/// duplicating sensitive data.
+model DriverVehicleAssignmentHistory {
+  id String @id @default(uuid())
+
+  assignmentId String
+  assignment   DriverVehicleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  action     DriverVehicleAssignmentAction
+  fromStatus DriverVehicleAssignmentStatus?
+  toStatus   DriverVehicleAssignmentStatus?
+
+  actorId   String?
+  actor     User?   @relation("AssignmentHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+  /// The role held at the time of the action, so a later role change does not rewrite history.
+  actorRole String?
+
+  reason   String? @db.Text
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([assignmentId, createdAt])
+  @@map("driver_vehicle_assignment_history")
 }

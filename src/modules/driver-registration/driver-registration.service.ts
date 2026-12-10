@@ -10,6 +10,7 @@ import { Prisma, type DriverRegistration } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { AuthService } from '../auth/auth.service';
 import { loadHistory } from '../driver-document/driver-document.store';
+import { EligibilityService } from '../driver/eligibility.service';
 import { AppError, ConflictError, NotFoundError } from '../../utils/errors';
 import {
   assessRegistration,
@@ -154,8 +155,8 @@ const presentDriver = (driver: Driver) => {
 
 const getMine = async (userId: string) => presentDriver(await loadDriver(prisma, userId));
 
-const saveMine = async (userId: string, input: SaveRegistrationInput) =>
-  prisma.$transaction(async (tx) => {
+const saveMine = async (userId: string, input: SaveRegistrationInput) => {
+  const result = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'edit the registration');
     const { id: driverProfileId, registration } = driver.profile;
     assertSelf(registration);
@@ -228,9 +229,12 @@ const saveMine = async (userId: string, input: SaveRegistrationInput) =>
 
     return presentDriver(await loadDriver(tx, userId));
   });
+  void EligibilityService.observeDriverByUserId(userId, 'REGISTRATION_CHANGE');
+  return result;
+};
 
-const submitMine = async (userId: string) =>
-  prisma.$transaction(async (tx) => {
+const submitMine = async (userId: string) => {
+  const result = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'submit the registration');
     const registration = requireRegistration(driver.profile.registration);
     if (registration.status === 'SUBMITTED') {
@@ -259,9 +263,12 @@ const submitMine = async (userId: string) =>
 
     return { outcome: 'APPLIED' as const, ...presentDriver(await loadDriver(tx, userId)) };
   });
+  void EligibilityService.observeDriverByUserId(userId, 'REGISTRATION_CHANGE');
+  return result;
+};
 
-const cancelMine = async (userId: string) =>
-  prisma.$transaction(async (tx) => {
+const cancelMine = async (userId: string) => {
+  const result = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'cancel the registration');
     const registration = requireRegistration(driver.profile.registration);
     if (registration.status === 'CANCELLED') {
@@ -276,6 +283,9 @@ const cancelMine = async (userId: string) =>
     });
     return { outcome: 'APPLIED' as const, ...presentDriver(await loadDriver(tx, userId)) };
   });
+  void EligibilityService.observeDriverByUserId(userId, 'REGISTRATION_CHANGE');
+  return result;
+};
 
 // ---- administrators ------------------------------------------------------------------------------
 
@@ -382,6 +392,7 @@ const complete = async (reviewerId: string, id: string) => {
   if (result.outcome === 'APPLIED') {
     // The table has no reviewer column, so this log records who completed it.
     console.info(`[driver-registration] completed registration=${id} reviewer=${reviewerId}`);
+    void EligibilityService.observeDriverByUserId(userId, 'REGISTRATION_CHANGE');
   }
   return result;
 };

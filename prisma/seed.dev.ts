@@ -225,6 +225,12 @@ const FLEET_MANAGER_PERMISSIONS: FleetManagerPermission[] = [
   'VEHICLE_DOCUMENT_MANAGE',
   'VEHICLE_SUSPEND',
   'VEHICLE_DEACTIVATE',
+  'ASSIGNMENT_VIEW',
+  'ASSIGNMENT_CREATE',
+  'ASSIGNMENT_UPDATE',
+  'ASSIGNMENT_SUSPEND',
+  'ASSIGNMENT_REACTIVATE',
+  'ASSIGNMENT_TERMINATE',
 ];
 
 /// A Fleet Manager with read-only permissions. Used by the Part 7 collection to prove that a
@@ -614,9 +620,8 @@ const seedAccounts = async (): Promise<void> => {
       if (existing.tvdeOperatorId !== operator.id) {
         throw new SeedConflict('the dev Fleet Manager already belongs to another Operator.');
       }
-      const missingVehiclePermissions = FLEET_MANAGER_PERMISSIONS.filter(
-        (permission) =>
-          permission.startsWith('VEHICLE_') && !existing.permissions.includes(permission),
+      const missingNewPermissions = FLEET_MANAGER_PERMISSIONS.filter(
+        (permission) => !existing.permissions.includes(permission),
       );
 
       await tx.operatorMember.update({
@@ -625,12 +630,13 @@ const seedAccounts = async (): Promise<void> => {
           status: 'ACTIVE',
           activatedAt: new Date(),
           // Never overwrite a permission set the owner deliberately changed. An empty set left by
-          // an older seed run gets the full default; an existing set only receives the new Part 7
-          // vehicle permissions so local vehicle testing works after an upgrade.
+          // an older seed run gets the full default; an existing set only receives permissions
+          // introduced by a newer part (Part 7 vehicles, Part 8 assignments) so local testing works
+          // after an upgrade.
           permissions:
             existing.permissions.length === 0
               ? FLEET_MANAGER_PERMISSIONS
-              : [...existing.permissions, ...missingVehiclePermissions],
+              : [...existing.permissions, ...missingNewPermissions],
         },
       });
       return;
@@ -691,12 +697,13 @@ const seedAccounts = async (): Promise<void> => {
     if (!operator) throw new SeedConflict('the approved dev Operator was not seeded.');
     const profile = await tx.driverProfile.upsert({
       where: { userId: user.id },
-      update: {},
+      update: { imtDriverRegistrationNumber: 'IMT-DRV-100001' },
       create: {
         userId: user.id,
         kycStatus: KycStatus.APPROVED,
         licenseNumber: 'DL-DEV-100001',
         licenseExpiresAt: DOCUMENT_EXPIRY,
+        imtDriverRegistrationNumber: 'IMT-DRV-100001',
         isAvailable: true,
         currentLatitude: LISBON_CENTRE.lat,
         currentLongitude: LISBON_CENTRE.lng,
@@ -853,8 +860,10 @@ const seedAccounts = async (): Promise<void> => {
         data: {
           driverProfileId: profile.id,
           vehicleId: vehicle.id,
+          tvdeOperatorId: operator.id,
           status: 'ACTIVE',
           assignedById: user.id,
+          assignedAt: new Date(),
           activatedAt: new Date(),
         },
       });
@@ -865,12 +874,13 @@ const seedAccounts = async (): Promise<void> => {
   await seedAccount(FREE_DRIVER, async (tx, user) => {
     const profile = await tx.driverProfile.upsert({
       where: { userId: user.id },
-      update: {},
+      update: { imtDriverRegistrationNumber: 'IMT-DRV-100002' },
       create: {
         userId: user.id,
         kycStatus: KycStatus.APPROVED,
         licenseNumber: 'DL-DEV-100002',
         licenseExpiresAt: DOCUMENT_EXPIRY,
+        imtDriverRegistrationNumber: 'IMT-DRV-100002',
         isAvailable: false,
       },
     });

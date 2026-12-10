@@ -135,7 +135,9 @@ const makeDriver = async (spec: DriverSpec = {}, sharedOperatorId?: string) => {
     data: {
       userId: user.id,
       kycStatus: spec.kycStatus ?? 'APPROVED',
+      licenseNumber: `DL-${RUN}-${tag}`,
       licenseExpiresAt: licenceExpiry,
+      imtDriverRegistrationNumber: `IMT-DRV-${RUN}-${tag}`,
       isAvailable: spec.available ?? true,
     },
   });
@@ -1507,7 +1509,10 @@ async function run(): Promise<void> {
         driverProfileId: d.profileId,
         seq: 1,
         eligible: true,
+        status: 'ELIGIBLE',
         reasonCodes: [],
+        reasons: [],
+        calculatedAt: new Date(),
         trigger: 'MANUAL_CHECK',
       },
     });
@@ -1517,7 +1522,10 @@ async function run(): Promise<void> {
           driverProfileId: d.profileId,
           seq: 1,
           eligible: true,
+          status: 'ELIGIBLE',
           reasonCodes: [],
+          reasons: [],
+          calculatedAt: new Date(),
           trigger: 'MANUAL_CHECK',
         },
       }),

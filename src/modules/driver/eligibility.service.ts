@@ -1,9 +1,19 @@
-import type { Prisma, VehicleType } from '@prisma/client';
+import type { DriverEligibilityStatus, Prisma, VehicleType } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { config } from '../../config';
 import { AppError } from '../../utils/errors';
 import { ACTIVE_DRIVER_RIDE_STATUSES } from '../ride/ride.constant';
 import { MANDATORY_VEHICLE_DOCUMENT_CATEGORIES } from '../vehicle/vehicle.constant';
+import { EXEMPTIBLE_REASON_CODES } from '../eligibility/eligibility.constant';
+import {
+  EXEMPTION_CANONICAL_REMOVALS,
+  LEGACY_TO_CANONICAL,
+  addCanonicalReason,
+  canonicalReason,
+  canonicalStatusFor,
+  type CanonicalEligibilityReason,
+  type CanonicalEligibilityReasonCode,
+} from '../eligibility/eligibility.reason';
 
 /**
  * THE definition of "may this driver be dispatched / accept a ride right now?".
@@ -44,6 +54,10 @@ const REASONS = {
   DRIVER_PROFILE_DELETED: { scope: 'DRIVER', message: 'Driver profile has been deleted' },
   DRIVER_SUSPENDED: { scope: 'DRIVER', message: 'Driver is suspended' },
   DRIVER_BLOCKED: { scope: 'DRIVER', message: 'Driver is temporarily blocked' },
+  DRIVER_MANUALLY_BLOCKED: {
+    scope: 'DRIVER',
+    message: 'Driver eligibility is blocked by an administrator',
+  },
   KYC_NOT_APPROVED: { scope: 'DRIVER', message: 'Driver KYC verification is not approved' },
   DRIVER_DOCUMENTS_MISSING: {
     scope: 'DOCUMENTS',
@@ -158,6 +172,14 @@ export interface EligibilityReason {
   message: string;
 }
 
+export interface AppliedEligibilityOverride {
+  id: string;
+  kind: 'BLOCK' | 'EXEMPTION';
+  reasonCodes: string[];
+  reason: string;
+  expiresAt: Date | null;
+}
+
 export interface EligibilityResult {
   driverUserId: string;
   /** null when the user has no driver profile. */
@@ -177,6 +199,16 @@ export interface EligibilityResult {
    * (e.g. a vehicle document without an expiry date). Same codes as `reasons`.
    */
   warnings: EligibilityReason[];
+  /** Active manual overrides that changed this verdict. */
+  appliedOverrides: AppliedEligibilityOverride[];
+  /** Part 9 canonical status. */
+  status: DriverEligibilityStatus;
+  /** Canonical machine-readable reason codes. */
+  reasonCodes: CanonicalEligibilityReasonCode[];
+  /** Structured canonical reasons. */
+  canonicalReasons: CanonicalEligibilityReason[];
+  /** Time this verdict was calculated. */
+  calculatedAt: Date;
 }
 
 export interface EligibilityPolicy {
@@ -209,7 +241,18 @@ export type EligibilityTriggerName =
   | 'SCHEDULED_DISPATCH'
   | 'RIDE_ACCEPTANCE'
   | 'RIDE_CLOSED'
-  | 'MANUAL_CHECK';
+  | 'MANUAL_CHECK'
+  | 'KYC_REVIEW'
+  | 'DOCUMENT_REVIEW'
+  | 'ASSOCIATION_CHANGE'
+  | 'OPERATOR_CHANGE'
+  | 'VEHICLE_CHANGE'
+  | 'ASSIGNMENT_CHANGE'
+  | 'OVERRIDE_CHANGE'
+  | 'USER_STATUS_CHANGE'
+  | 'REGISTRATION_CHANGE'
+  | 'CONTRACT_CHANGE'
+  | 'DISPATCH_CHECK';
 
 /** 403 carrying the structured reasons. `errorSources` of the response lists code + message. */
 export class DriverNotEligibleError extends AppError {
@@ -230,13 +273,34 @@ const snapshotSelect = {
   id: true,
   role: true,
   status: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+  phone: true,
+  isDeleted: true,
   driverProfile: {
     select: {
       id: true,
       kycStatus: true,
       isDeleted: true,
       isAvailable: true,
+      licenseNumber: true,
       licenseExpiresAt: true,
+      dateOfBirth: true,
+      nationality: true,
+      nif: true,
+      imtDriverRegistrationNumber: true,
+      imtRegistrationExpiresAt: true,
+      criminalRecordStatus: true,
+      criminalRecordValidUntil: true,
+      address: { select: { id: true } },
+      registration: {
+        select: { status: true, submittedAt: true, completedAt: true, method: true },
+      },
+      documentRecords: {
+        where: { isCurrent: true },
+        select: { type: true, status: true, expiresAt: true, reconciliationRequired: true },
+      },
       document: {
         select: {
           verificationStatus: true,
@@ -258,13 +322,21 @@ const snapshotSelect = {
         select: {
           status: true,
           tvdeOperatorId: true,
+          contractRequired: true,
+          contractStatus: true,
+          contractType: true,
+          contractReference: true,
+          contractStartDate: true,
+          contractEndDate: true,
+          contractSignedAt: true,
+          previousStatus: true,
           tvdeOperator: {
             select: { status: true, imtLicenceNumber: true, licenceExpiresAt: true },
           },
         },
       },
       vehicleAssignments: {
-        where: { status: { in: ['ACTIVE', 'PENDING'] } },
+        where: { status: { in: ['ACTIVE', 'PENDING', 'SUSPENDED'] } },
         select: {
           status: true,
           vehicle: {
@@ -299,6 +371,17 @@ const snapshotSelect = {
         where: { status: { in: [...ACTIVE_DRIVER_RIDE_STATUSES] }, isDeleted: false },
         select: { id: true },
         take: 1,
+      },
+      eligibilityOverrides: {
+        where: { status: 'ACTIVE' },
+        select: {
+          id: true,
+          kind: true,
+          reasonCodes: true,
+          reason: true,
+          startsAt: true,
+          expiresAt: true,
+        },
       },
     },
   },
@@ -686,6 +769,320 @@ const evaluateVehicle = (
   }
 };
 
+const EXEMPTIBLE = new Set<string>(EXEMPTIBLE_REASON_CODES);
+
+const hasText = (value: string | null | undefined): boolean =>
+  typeof value === 'string' && value.trim().length > 0;
+
+const CANONICAL_DOCUMENT_TYPES = [
+  'DRIVING_LICENCE',
+  'IDENTITY_DOCUMENT',
+  'DRIVER_SELFIE',
+  'PROOF_OF_ADDRESS',
+  'TAX_ID',
+] as const;
+
+/**
+ * Part 9 canonical layer. It keeps the existing detailed engine output and adds the central status
+ * and reason vocabulary required by the platform contract.
+ */
+const buildCanonicalReasons = (
+  snapshot: Snapshot | undefined,
+  profile: NonNullable<Snapshot['driverProfile']> | null,
+  legacyReasons: readonly EligibilityReason[],
+  now: Date,
+  policy: EligibilityPolicy,
+): CanonicalEligibilityReason[] => {
+  const reasons = new Map<CanonicalEligibilityReasonCode, CanonicalEligibilityReason>();
+  const add = (
+    code: CanonicalEligibilityReasonCode,
+    severity?: 'BLOCKING' | 'REVIEW' | 'TEMPORARY',
+    detail?: string,
+  ): void => addCanonicalReason(reasons, canonicalReason(code, { severity, detail }));
+
+  for (const legacy of legacyReasons) {
+    if (!STANDING_SCOPES.has(legacy.scope)) continue;
+    for (const code of LEGACY_TO_CANONICAL[legacy.code] ?? []) {
+      let severity: 'BLOCKING' | 'REVIEW' | 'TEMPORARY' | undefined;
+      if (code === 'IDENTITY_DOCUMENT_NOT_VERIFIED') {
+        severity =
+          legacy.code === 'DRIVER_DOCUMENTS_REJECTED' || legacy.code === 'DRIVER_DOCUMENT_EXPIRED'
+            ? 'BLOCKING'
+            : 'REVIEW';
+      }
+      if (code === 'COMPLIANCE_RESTRICTION_ACTIVE') {
+        severity =
+          legacy.code === 'DRIVER_BLOCKED' || legacy.code === 'DRIVER_MANUALLY_BLOCKED'
+            ? 'TEMPORARY'
+            : 'BLOCKING';
+      }
+      if (code === 'DRIVER_OPERATOR_ASSOCIATION_INACTIVE') {
+        severity =
+          legacy.code === 'OPERATOR_ASSOCIATION_PENDING' ||
+          legacy.code === 'OPERATOR_ASSOCIATION_MISSING'
+            ? 'REVIEW'
+            : 'BLOCKING';
+      }
+      add(code, severity, legacy.message);
+    }
+  }
+
+  if (!snapshot) {
+    add('DRIVER_ACCOUNT_INACTIVE', 'BLOCKING');
+    return [...reasons.values()];
+  }
+
+  if (snapshot.role !== 'DRIVER' || snapshot.status !== 'ACTIVE' || snapshot.isDeleted) {
+    add('DRIVER_ACCOUNT_INACTIVE', 'BLOCKING');
+  }
+
+  if (!profile) {
+    add('REGISTRATION_INCOMPLETE', 'BLOCKING');
+    return [...reasons.values()];
+  }
+
+  // Registration and required personal information. Legacy Drivers without a registration row use
+  // the profile/account data path; the registration contract applies when the flow created a row.
+  if (profile.registration) {
+    if (profile.registration.status !== 'COMPLETED') {
+      add('REGISTRATION_INCOMPLETE', 'REVIEW');
+    }
+    const personalMissing =
+      !hasText(snapshot.firstName) ||
+      !hasText(snapshot.lastName) ||
+      !hasText(snapshot.email) ||
+      !hasText(snapshot.phone) ||
+      profile.dateOfBirth === null ||
+      !hasText(profile.nationality) ||
+      !hasText(profile.nif) ||
+      profile.address === null;
+    if (personalMissing) add('PERSONAL_INFORMATION_MISSING', 'REVIEW');
+  }
+
+  // Identity and documents.
+  if (!profile.document) {
+    add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'REVIEW');
+  } else {
+    switch (profile.document.verificationStatus) {
+      case 'APPROVED':
+        break;
+      case 'PENDING':
+        add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'REVIEW');
+        break;
+      case 'REJECTED':
+        add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'BLOCKING');
+        break;
+      case 'SUSPENDED':
+        add('COMPLIANCE_RESTRICTION_ACTIVE', 'BLOCKING');
+        break;
+      case 'TEMPORARILY_BLOCKED':
+        add('COMPLIANCE_RESTRICTION_ACTIVE', 'TEMPORARY');
+        break;
+    }
+    const missingIdentityFields = [
+      ['driving licence', profile.document.drivingLicenseUrl],
+      ['national identity document', profile.document.nationalIdUrl],
+      ['driver selfie', profile.document.driverSelfieUrl],
+      ['proof of address', profile.document.proofOfAddressUrl],
+      ['tax ID', profile.document.taxIdUrl],
+    ]
+      .filter(([, value]) => !value)
+      .map(([label]) => label);
+    if (missingIdentityFields.length > 0) {
+      add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'REVIEW', missingIdentityFields.join(', '));
+    }
+  }
+
+  if (profile.documentRecords.length > 0) {
+    for (const type of CANONICAL_DOCUMENT_TYPES) {
+      const record = profile.documentRecords.find((row) => row.type === type);
+      if (!record) {
+        add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'REVIEW', type);
+        continue;
+      }
+      if (record.reconciliationRequired) {
+        add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'REVIEW', `${type} reconciliation required`);
+        continue;
+      }
+      if (record.status !== 'VERIFIED') {
+        const blocking =
+          record.status === 'REJECTED' ||
+          record.status === 'RESUBMISSION_REQUIRED' ||
+          record.status === 'EXPIRED';
+        if (type === 'DRIVING_LICENCE' && blocking) {
+          add('DRIVING_LICENCE_EXPIRED', 'BLOCKING', `document is ${record.status}`);
+        } else {
+          add('IDENTITY_DOCUMENT_NOT_VERIFIED', blocking ? 'BLOCKING' : 'REVIEW', type);
+        }
+        continue;
+      }
+      if (isExpired(record.expiresAt, now)) {
+        if (type === 'DRIVING_LICENCE') add('DRIVING_LICENCE_EXPIRED', 'BLOCKING');
+        else add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'BLOCKING', `${type} expired`);
+      }
+    }
+  }
+
+  // Professional qualifications. Group 2 is represented by the verified driving licence and
+  // licenseNumber; CMTVDE/CMT and IMT TVDE registration use the IMT registration fields.
+  if (!hasText(profile.licenseNumber)) {
+    add('GROUP_2_QUALIFICATION_INVALID', 'BLOCKING', 'licenseNumber is missing');
+  }
+  const licenceExpiry = profile.document?.drivingLicenseExpiresAt ?? profile.licenseExpiresAt;
+  if (licenceExpiry === null) {
+    add('DRIVING_LICENCE_EXPIRED', 'BLOCKING', 'no expiry date on file');
+  } else if (isExpired(licenceExpiry, now)) {
+    add('DRIVING_LICENCE_EXPIRED', 'BLOCKING');
+  }
+  if (!hasText(profile.imtDriverRegistrationNumber)) {
+    add('CMTVDE_CERTIFICATE_INVALID', 'BLOCKING', 'IMT/CMTVDE registration number is missing');
+    add('IMT_REGISTRATION_INVALID', 'BLOCKING', 'IMT registration number is missing');
+  }
+  if (profile.imtRegistrationExpiresAt !== null && isExpired(profile.imtRegistrationExpiresAt, now)) {
+    add('IMT_REGISTRATION_INVALID', 'BLOCKING');
+  }
+
+  // Criminal-record / equivalent check, where the market records one.
+  if (profile.criminalRecordStatus === 'PENDING') {
+    add('CRIMINAL_RECORD_CHECK_REQUIRED', 'REVIEW');
+  } else if (
+    profile.criminalRecordStatus === 'EXPIRED' ||
+    profile.criminalRecordStatus === 'REJECTED' ||
+    (profile.criminalRecordStatus === 'VALID' &&
+      profile.criminalRecordValidUntil !== null &&
+      isExpired(profile.criminalRecordValidUntil, now))
+  ) {
+    add('CRIMINAL_RECORD_CHECK_REQUIRED', 'BLOCKING');
+  }
+
+  // Operator, association and contract.
+  const liveAssociation = profile.operatorAssociations.find(
+    (association) =>
+      association.status === 'ACTIVE' ||
+      association.status === 'SUSPENDED' ||
+      association.status === 'TERMINATION_REQUESTED',
+  );
+  if (policy.requireApprovedOperator) {
+    if (!liveAssociation) {
+      add('DRIVER_OPERATOR_ASSOCIATION_INACTIVE', 'BLOCKING');
+    } else {
+      if (liveAssociation.status === 'SUSPENDED') {
+        add('DRIVER_OPERATOR_ASSOCIATION_INACTIVE', 'BLOCKING');
+      }
+      switch (liveAssociation.tvdeOperator.status) {
+        case 'APPROVED':
+          break;
+        case 'SUSPENDED':
+          add('OPERATOR_SUSPENDED', 'BLOCKING');
+          break;
+        default:
+          add('OPERATOR_NOT_APPROVED', 'BLOCKING');
+      }
+      if (liveAssociation.tvdeOperator.licenceExpiresAt !== null) {
+        if (isExpired(liveAssociation.tvdeOperator.licenceExpiresAt, now)) {
+          add('OPERATOR_LICENCE_EXPIRED', 'BLOCKING');
+        }
+      }
+      if (liveAssociation.contractRequired) {
+        if (liveAssociation.contractStatus === 'NOT_PROVIDED') {
+          add('CONTRACT_MISSING', 'BLOCKING');
+        } else if (
+          liveAssociation.contractStatus === 'EXPIRED' ||
+          liveAssociation.contractStatus === 'TERMINATED'
+        ) {
+          add('CONTRACT_EXPIRED', 'BLOCKING');
+        } else if (
+          liveAssociation.contractEndDate !== null &&
+          isExpired(liveAssociation.contractEndDate, now)
+        ) {
+          add('CONTRACT_EXPIRED', 'BLOCKING');
+        } else if (
+          liveAssociation.contractStatus === 'DRAFT' ||
+          liveAssociation.contractStatus === 'PENDING_SIGNATURE'
+        ) {
+          add('CONTRACT_MISSING', 'BLOCKING', `contract is ${liveAssociation.contractStatus}`);
+        }
+      }
+    }
+  }
+
+  // Vehicle and assignment.
+  const activeAssignments = profile.vehicleAssignments.filter(
+    (assignment) => assignment.status === 'ACTIVE',
+  );
+  if (activeAssignments.length === 0) {
+    add('DRIVER_VEHICLE_ASSIGNMENT_MISSING', 'BLOCKING');
+  } else {
+    const assignment = activeAssignments[0];
+    const vehicle = assignment.vehicle;
+    if (vehicle.approvalStatus !== 'APPROVED') add('VEHICLE_NOT_APPROVED', 'BLOCKING');
+    if (vehicle.insuranceExpiryDate !== null && isExpired(vehicle.insuranceExpiryDate, now)) {
+      add('VEHICLE_INSURANCE_EXPIRED', 'BLOCKING');
+    }
+    if (vehicle.inspectionExpiryDate !== null && isExpired(vehicle.inspectionExpiryDate, now)) {
+      add('VEHICLE_INSPECTION_EXPIRED', 'BLOCKING');
+    }
+    if (vehicle.registrationExpiryDate !== null && isExpired(vehicle.registrationExpiryDate, now)) {
+      add('VEHICLE_DOCUMENT_EXPIRED', 'BLOCKING', 'registration');
+    }
+    if (
+      vehicle.tvdeRegistrationExpiryDate !== null &&
+      isExpired(vehicle.tvdeRegistrationExpiryDate, now)
+    ) {
+      add('VEHICLE_DOCUMENT_EXPIRED', 'BLOCKING', 'TVDE registration');
+    }
+    if (
+      vehicle.documents.some(
+        (document) =>
+          document.status === 'EXPIRED' ||
+          document.status === 'REJECTED' ||
+          document.status === 'RESUBMISSION_REQUIRED',
+      )
+    ) {
+      add('VEHICLE_DOCUMENT_EXPIRED', 'BLOCKING');
+    }
+    if (
+      liveAssociation &&
+      vehicle.tvdeOperatorId !== null &&
+      vehicle.tvdeOperatorId !== liveAssociation.tvdeOperatorId
+    ) {
+      add('DRIVER_VEHICLE_ASSIGNMENT_INVALID', 'BLOCKING', 'Vehicle belongs to another Operator');
+    }
+    if (
+      activeAssignments.length > 1 ||
+      vehicle.assignments.some((row) => row.driverProfileId !== profile.id)
+    ) {
+      add('DRIVER_VEHICLE_ASSIGNMENT_INVALID', 'BLOCKING', 'conflicting active assignment');
+    }
+  }
+
+  // Active overrides are applied last so they can also suppress canonical checks derived directly
+  // from the underlying data.
+  for (const override of profile.eligibilityOverrides) {
+    if (!isOverrideActive(override, now)) continue;
+    if (override.kind === 'BLOCK') {
+      add('COMPLIANCE_RESTRICTION_ACTIVE', 'TEMPORARY', override.reason);
+      continue;
+    }
+    for (const exempted of override.reasonCodes) {
+      for (const canonical of EXEMPTION_CANONICAL_REMOVALS[exempted] ??
+        LEGACY_TO_CANONICAL[exempted] ??
+        []) {
+        reasons.delete(canonical);
+      }
+    }
+  }
+
+  return [...reasons.values()];
+};
+
+const isOverrideActive = (
+  override: { startsAt: Date; expiresAt: Date | null },
+  now: Date,
+): boolean =>
+  override.startsAt.getTime() <= now.getTime() &&
+  (override.expiresAt === null || override.expiresAt.getTime() > now.getTime());
+
 /** Pure: turns what the database holds into a verdict. */
 const evaluateSnapshot = (
   driverUserId: string,
@@ -697,6 +1094,7 @@ const evaluateSnapshot = (
   const findings: Findings = { reasons: [], warnings: [] };
   const { reasons } = findings;
   const profile = snapshot?.driverProfile ?? null;
+  const appliedOverrides: AppliedEligibilityOverride[] = [];
 
   if (!snapshot) {
     reasons.push(reason('USER_NOT_FOUND'));
@@ -732,6 +1130,35 @@ const evaluateSnapshot = (
       if (!options.ignoreActiveRide && profile.rides.length > 0) {
         reasons.push(reason('DRIVER_HAS_ACTIVE_RIDE'));
       }
+
+      for (const override of profile.eligibilityOverrides) {
+        if (!isOverrideActive(override, now)) continue;
+
+        if (override.kind === 'BLOCK') {
+          appliedOverrides.push({
+            id: override.id,
+            kind: override.kind,
+            reasonCodes: [],
+            reason: override.reason,
+            expiresAt: override.expiresAt,
+          });
+          reasons.push(reason('DRIVER_MANUALLY_BLOCKED', override.reason));
+          continue;
+        }
+
+        const exemptible = override.reasonCodes.filter((code) => EXEMPTIBLE.has(code));
+        if (exemptible.length === 0) continue;
+        appliedOverrides.push({
+          id: override.id,
+          kind: override.kind,
+          reasonCodes: exemptible,
+          reason: override.reason,
+          expiresAt: override.expiresAt,
+        });
+        for (let index = reasons.length - 1; index >= 0; index -= 1) {
+          if (exemptible.includes(reasons[index].code)) reasons.splice(index, 1);
+        }
+      }
     }
   }
 
@@ -739,15 +1166,22 @@ const evaluateSnapshot = (
   const unique = (list: EligibilityReason[]): EligibilityReason[] =>
     list.filter((r, i) => list.findIndex((o) => o.code === r.code) === i);
   const uniqueReasons = unique(reasons);
+  const canonicalReasons = buildCanonicalReasons(snapshot, profile, uniqueReasons, now, policy);
+  const status = canonicalStatusFor(canonicalReasons);
 
   return {
     driverUserId,
     driverProfileId: profile?.id ?? null,
-    eligible: uniqueReasons.length === 0,
-    qualified: uniqueReasons.every((r) => !STANDING_SCOPES.has(r.scope)),
+    eligible: uniqueReasons.length === 0 && status === 'ELIGIBLE',
+    qualified: status === 'ELIGIBLE',
     isAvailable: profile?.isAvailable ?? false,
     reasons: uniqueReasons,
     warnings: unique(findings.warnings),
+    appliedOverrides,
+    status,
+    reasonCodes: canonicalReasons.map((reason) => reason.code),
+    canonicalReasons,
+    calculatedAt: now,
   };
 };
 
@@ -812,12 +1246,12 @@ const appendHistoryIfChanged = async (
     const latest = await prisma.driverEligibilityHistory.findFirst({
       where: { driverProfileId: result.driverProfileId },
       orderBy: { seq: 'desc' },
-      select: { seq: true, eligible: true, reasonCodes: true },
+      select: { seq: true, eligible: true, status: true, reasonCodes: true },
     });
 
     const unchanged =
       latest !== null &&
-      latest.eligible === result.qualified &&
+      (latest.status ?? (latest.eligible ? 'ELIGIBLE' : 'NOT_ELIGIBLE')) === result.status &&
       [...latest.reasonCodes].sort().join(',') === codes.join(',');
     if (unchanged) return;
 
@@ -828,7 +1262,11 @@ const appendHistoryIfChanged = async (
           seq: (latest?.seq ?? 0) + 1,
           previousEligible: latest?.eligible ?? null,
           eligible: result.qualified,
+          previousStatus: latest?.status ?? null,
+          status: result.status,
           reasonCodes: codes,
+          reasons: result.canonicalReasons as unknown as Prisma.InputJsonValue,
+          calculatedAt: result.calculatedAt,
           trigger,
         },
       });
@@ -860,6 +1298,50 @@ const observe = async (
     } catch (err) {
       console.error('[Eligibility] Could not record eligibility history:', err);
     }
+
+    try {
+      const previous = await prisma.driverEligibility.findUnique({
+        where: { driverProfileId: result.driverProfileId },
+        select: { status: true },
+      });
+      await prisma.driverEligibility.upsert({
+        where: { driverProfileId: result.driverProfileId },
+        create: {
+          driverProfileId: result.driverProfileId,
+          status: result.status,
+          reasonCodes: result.reasonCodes,
+          reasons: result.canonicalReasons as unknown as Prisma.InputJsonValue,
+          calculatedAt: result.calculatedAt,
+          trigger,
+        },
+        update: {
+          status: result.status,
+          reasonCodes: result.reasonCodes,
+          reasons: result.canonicalReasons as unknown as Prisma.InputJsonValue,
+          calculatedAt: result.calculatedAt,
+          trigger,
+        },
+      });
+      if (previous && previous.status !== result.status) {
+        await prisma.driverEligibilityAudit.create({
+          data: {
+            driverProfileId: result.driverProfileId,
+            action: 'STATUS_CHANGED',
+            actorRole: 'SYSTEM',
+            reason: `Eligibility changed from ${previous.status} to ${result.status}`,
+            metadata: {
+              previousStatus: previous.status,
+              status: result.status,
+              reasonCodes: result.reasonCodes,
+              trigger,
+              calculatedAt: result.calculatedAt.toISOString(),
+            },
+          },
+        });
+      }
+    } catch (err) {
+      console.error('[Eligibility] Could not persist the current eligibility state:', err);
+    }
   }
 
   // A driver who is no longer qualified cannot stay online, whatever they switched on earlier,
@@ -888,6 +1370,47 @@ const assertEligible = async (
   const result = await evaluateOne(db, driverUserId, options);
   if (!result.eligible) throw new DriverNotEligibleError(result);
   return result;
+};
+
+export interface DispatchEligibilityValidation {
+  eligible: boolean;
+  status: DriverEligibilityStatus;
+  reasons: CanonicalEligibilityReason[];
+  legacyReasons: EligibilityReason[];
+  result?: EligibilityResult;
+  error?: string;
+}
+
+/**
+ * The fail-closed check used by ride booking and dispatch. Unlike `assertEligible`, a database or
+ * data-read failure returns NOT_ELIGIBLE instead of propagating an error that a caller might treat
+ * as permission to continue.
+ */
+const validateDriverForDispatch = async (
+  driverUserId: string,
+  options: EligibilityOptions = {},
+  db: Db = prisma,
+): Promise<DispatchEligibilityValidation> => {
+  try {
+    const result = await evaluateOne(db, driverUserId, options);
+    await observe([result], 'DISPATCH_CHECK');
+    return {
+      eligible: result.eligible,
+      status: result.status,
+      reasons: result.canonicalReasons,
+      legacyReasons: result.reasons,
+      result,
+    };
+  } catch (err) {
+    console.error('[Eligibility] Dispatch validation failed closed:', err);
+    return {
+      eligible: false,
+      status: 'NOT_ELIGIBLE',
+      reasons: [canonicalReason('ELIGIBILITY_DATA_UNAVAILABLE', { severity: 'BLOCKING' })],
+      legacyReasons: [],
+      error: err instanceof Error ? err.message : 'Eligibility data is unavailable',
+    };
+  }
 };
 
 /**
@@ -963,13 +1486,105 @@ const resumeAvailabilityAfterRide = async (
   return result;
 };
 
+/**
+ * Re-evaluates a set of Driver profiles and records any standing change. Used after upstream
+ * mutations (KYC, documents, associations, Operator, Vehicle, assignment) so the history is current
+ * even when no dispatch or availability request happens. Never throws to the caller.
+ */
+const observeDriverProfiles = async (
+  driverProfileIds: readonly string[],
+  trigger: EligibilityTriggerName,
+): Promise<void> => {
+  const ids = [...new Set(driverProfileIds)];
+  if (ids.length === 0) return;
+
+  try {
+    const profiles = await prisma.driverProfile.findMany({
+      where: { id: { in: ids } },
+      select: { userId: true },
+    });
+    if (profiles.length === 0) return;
+    const results = await evaluate(
+      prisma,
+      profiles.map((profile) => profile.userId),
+    );
+    await observe([...results.values()], trigger);
+  } catch (err) {
+    console.error('[Eligibility] Could not re-evaluate Drivers after a change:', err);
+  }
+};
+
+const observeDriverByProfileId = async (
+  driverProfileId: string,
+  trigger: EligibilityTriggerName,
+): Promise<void> => observeDriverProfiles([driverProfileId], trigger);
+
+const observeDriverByUserId = async (
+  driverUserId: string,
+  trigger: EligibilityTriggerName,
+): Promise<void> => {
+  try {
+    const profile = await prisma.driverProfile.findUnique({
+      where: { userId: driverUserId },
+      select: { id: true },
+    });
+    if (!profile) return;
+    await observeDriverProfiles([profile.id], trigger);
+  } catch (err) {
+    console.error('[Eligibility] Could not re-evaluate a Driver after a change:', err);
+  }
+};
+
+/** Every Driver whose association with the Operator is still live. */
+const observeDriversForOperator = async (
+  operatorId: string,
+  trigger: EligibilityTriggerName,
+): Promise<void> => {
+  const profiles = await prisma.driverProfile.findMany({
+    where: {
+      operatorAssociations: {
+        some: {
+          tvdeOperatorId: operatorId,
+          status: { in: ['ACTIVE', 'SUSPENDED', 'TERMINATION_REQUESTED'] },
+        },
+      },
+    },
+    select: { id: true },
+  });
+  await observeDriverProfiles(
+    profiles.map((profile) => profile.id),
+    trigger,
+  );
+};
+
+/** Every Driver with a live assignment to the Vehicle. */
+const observeDriversForVehicle = async (
+  vehicleId: string,
+  trigger: EligibilityTriggerName,
+): Promise<void> => {
+  const profiles = await prisma.driverProfile.findMany({
+    where: { vehicleAssignments: { some: { vehicleId, status: { in: ['ACTIVE', 'SUSPENDED'] } } } },
+    select: { id: true },
+  });
+  await observeDriverProfiles(
+    profiles.map((profile) => profile.id),
+    trigger,
+  );
+};
+
 export const EligibilityService = {
   evaluate,
   evaluateOne,
   evaluateSnapshot,
   assertEligible,
+  validateDriverForDispatch,
   filterEligible,
   observe,
+  observeDriverProfiles,
+  observeDriverByProfileId,
+  observeDriverByUserId,
+  observeDriversForOperator,
+  observeDriversForVehicle,
   setAvailability,
   resumeAvailabilityAfterRide,
 };
