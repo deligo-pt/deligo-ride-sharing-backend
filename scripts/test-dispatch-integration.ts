@@ -445,14 +445,14 @@ async function main(): Promise<void> {
         data: { status: 'TERMINATED', terminatedAt: new Date(), terminationReason: 'Part 10 test' },
       });
 
-      const err = (await (async () => {
+      const err = await (async () => {
         try {
           await EligibilityService.setAvailability(driver.userId, true);
         } catch (e) {
           return e as DriverNotEligibleError;
         }
         throw new Error('expected the call to be rejected');
-      })()) as DriverNotEligibleError;
+      })();
       assert.ok(err instanceof DriverNotEligibleError);
       assert.equal(err.statusCode, 403);
       assert.equal(err.code, 'DRIVER_NOT_ELIGIBLE');
