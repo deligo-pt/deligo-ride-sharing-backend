@@ -14,6 +14,12 @@ import {
   type CanonicalEligibilityReason,
   type CanonicalEligibilityReasonCode,
 } from '../eligibility/eligibility.reason';
+import {
+  clearDriverDispatchState,
+  hasDriverDispatchState,
+  markDriverAvailable,
+} from '../dispatch/dispatch.redis';
+import { recordDispatchAudit, syncEligibilityDispatchState } from '../dispatch/dispatch.audit';
 
 /**
  * THE definition of "may this driver be dispatched / accept a ride right now?".
@@ -1339,13 +1345,30 @@ const observe = async (
           },
         });
       }
+
+      // Part 10 — Dispatch Integration: keep Redis availability/location records and the dispatch
+      // audit in step with the standing verdict. Runs only when the stored status changed (or on
+      // the very first calculation), so repeated checks with the same outcome do nothing here.
+      const statusChanged = previous === null || previous.status !== result.status;
+      if (statusChanged) {
+        await syncEligibilityDispatchState({
+          driverUserId: result.driverUserId,
+          driverProfileId: result.driverProfileId,
+          previousStatus: previous?.status ?? null,
+          status: result.status,
+          reasonCodes: result.reasonCodes,
+          trigger,
+          calculatedAt: result.calculatedAt,
+        });
+      }
     } catch (err) {
       console.error('[Eligibility] Could not persist the current eligibility state:', err);
     }
   }
 
   // A driver who is no longer qualified cannot stay online, whatever they switched on earlier,
-  // and does not come back on their own either.
+  // and does not come back on their own either. Their Redis availability/location records are
+  // removed idempotently so a stale entry can never make an ineligible Driver dispatchable.
   const toOffline = withProfile.filter((r) => !r.qualified);
   if (toOffline.length === 0) return;
   try {
@@ -1356,6 +1379,11 @@ const observe = async (
       },
       data: { isAvailable: false, resumeOnlineAfterRide: false },
     });
+    await Promise.all(
+      toOffline.map((r) =>
+        clearDriverDispatchState(r.driverUserId).catch(() => undefined),
+      ),
+    );
   } catch (err) {
     console.error('[Eligibility] Could not switch an unqualified driver offline:', err);
   }
@@ -1442,12 +1470,39 @@ const setAvailability = async (driverUserId: string, available: boolean): Promis
       where: { id: profile.id },
       data: { isAvailable: false, resumeOnlineAfterRide: false },
     });
+    // The Driver is offline: their Redis availability/location records are removed idempotently so
+    // they are never rediscovered while they are intentionally offline.
+    await clearDriverDispatchState(driverUserId).catch(() => undefined);
     return;
   }
 
   const result = await evaluateOne(prisma, driverUserId);
+  // Capture whether a stale Redis record existed before observe performs its own cleanup, so the
+  // go-online block can record the standalone invalidation as its own audit action.
+  const staleRedis = result.eligible
+    ? false
+    : await hasDriverDispatchState(driverUserId).catch(() => false);
   await observe([result], 'AVAILABILITY_REQUEST');
-  if (!result.eligible) throw new DriverNotEligibleError(result);
+  if (!result.eligible) {
+    // Blocked from going online: preserve the structured reasons and make sure no stale Redis
+    // record can resurface this Driver. The invalidation is audited only when something existed.
+    if (staleRedis) {
+      await clearDriverDispatchState(driverUserId).catch(() => undefined);
+      if (result.driverProfileId) {
+        await recordDispatchAudit({
+          driverProfileId: result.driverProfileId,
+          action: 'REDIS_INVALIDATED',
+          reason: `Driver attempted to go online while ${result.status}`,
+          metadata: {
+            status: result.status,
+            reasonCodes: result.reasonCodes,
+            trigger: 'AVAILABILITY_REQUEST',
+          },
+        });
+      }
+    }
+    throw new DriverNotEligibleError(result);
+  }
 
   // Guarded again at write time: a ride that was accepted in between keeps the driver offline.
   await prisma.driverProfile.updateMany({
@@ -1457,6 +1512,8 @@ const setAvailability = async (driverUserId: string, available: boolean): Promis
     },
     data: { isAvailable: true, resumeOnlineAfterRide: false },
   });
+  // The Driver is now online: record the explicit Redis availability signal.
+  await markDriverAvailable(driverUserId).catch(() => undefined);
 };
 
 /**
@@ -1483,6 +1540,14 @@ const resumeAvailabilityAfterRide = async (
     where: { id: driverProfileId },
     data: { isAvailable: resume, resumeOnlineAfterRide: false },
   });
+
+  // Keep the Redis availability record in step with the resume decision. Redis is outside the
+  // transaction, so this is best-effort and never fails the ride close.
+  if (resume) {
+    void markDriverAvailable(driverUserId).catch(() => undefined);
+  } else {
+    void clearDriverDispatchState(driverUserId).catch(() => undefined);
+  }
   return result;
 };
 

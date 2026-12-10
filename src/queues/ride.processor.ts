@@ -8,6 +8,7 @@ import {
 } from '../modules/notification/notification.service';
 import { NEARBY_DRIVER_RADIUS_KM } from '../modules/ride/ride.constant';
 import { EligibilityService } from '../modules/driver/eligibility.service';
+import { DispatchEligibilityService } from '../modules/dispatch/dispatch.service';
 import { PromotionService } from '../modules/promotion/promotion.service';
 import { config } from '../config';
 import { addBusyRetryJob, type ScheduledRideJobData } from './ride.queue';
@@ -123,10 +124,17 @@ const dispatchToEligibleDrivers = async (ride: {
   }
 
   // Redis only proposes; eligibility is decided from the database.
-  const dispatchedDriverIds = await EligibilityService.filterEligible(
+  const discoveredDriverIds = await EligibilityService.filterEligible(
     candidateUserIds,
     'SCHEDULED_DISPATCH',
     { vehicleType: ride.vehicleType },
+  );
+
+  // Part 10 — Dispatch Integration: final live eligibility validation immediately before sending
+  // the scheduled ride request. Ineligible candidates are removed from Redis, audited and skipped.
+  const { eligibleUserIds: dispatchedDriverIds } = await DispatchEligibilityService.gateCandidates(
+    discoveredDriverIds,
+    { vehicleType: ride.vehicleType, rideId: ride.id },
   );
 
   console.info(
