@@ -1,7 +1,8 @@
 # 08 — Driver Eligibility Management
 
 This folder covers the centralized Driver eligibility verdict, history, audit, Operator visibility
-and Admin overrides.
+and Admin overrides. It also covers how the verdict drives dispatch (Part 10: go-online gating, the
+pre-dispatch check, restoration and mid-ride behaviour).
 
 Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
@@ -18,6 +19,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | [Admin panel: eligibility management](admin-panel.md) | Queue, filters, detail, audit, recheck, overrides |
 | [Shared: verdict and reason catalog](shared-verdict-and-reason-catalog.md) | Statuses, severity, every canonical reason |
 | [Shared: overrides and audit](shared-overrides-and-audit.md) | BLOCK/EXEMPTION, revocation, history |
+| [Shared: eligibility and dispatch integration](shared-dispatch-integration.md) | Go-online gating, dispatch behaviour, restoration, mid-ride, visibility |
 | [Errors and troubleshooting](errors-and-troubleshooting.md) | Domain errors and UI handling |
 
 ## 2. Endpoint map
@@ -128,3 +130,17 @@ If a batch endpoint is required, it needs a backend change.
 The complete 23-code canonical catalog and user actions are in
 [shared-verdict-and-reason-catalog.md](shared-verdict-and-reason-catalog.md). Use
 `canonicalReasons`, not `reasonCodes`, for UI.
+
+## 7. Dispatch integration (Part 10)
+
+The verdict is enforced on every dispatch path; no new endpoint was added. The key client rules:
+
+- Only `ELIGIBLE` Drivers can go online and receive requests; the other three statuses are blocked.
+- A refused go-online is `403 DRIVER_NOT_ELIGIBLE` with blocking reasons in `errorSources`.
+- `dispatchedDriverIds` only lists Drivers who passed the final pre-dispatch check; it can be empty.
+- Restoration to `ELIGIBLE` never auto-onlines the Driver — they must go online again.
+- An eligibility change never cancels an active ride; the Driver finishes it, then stays offline.
+- Admin/Operator can read `DISPATCH_RESTRICTED`, `REDIS_INVALIDATED`, `PRE_DISPATCH_REJECTED` and
+  `ELIGIBILITY_RESTORED` in the audit.
+
+Full detail: [shared-dispatch-integration.md](shared-dispatch-integration.md).

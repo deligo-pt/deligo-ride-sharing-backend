@@ -116,6 +116,11 @@ The latest estimate is cached for 5 minutes per customer. Requesting a ride must
 Scheduled ride: `scheduled: true`, `ride.status: "SCHEDULED"`, `dispatchedDriverIds: []`, and the
 message names `scheduledAt`. Driver search begins 30 minutes before pickup.
 
+`dispatchedDriverIds` only contains Drivers who passed the final live eligibility check at send time.
+It can be empty even when Drivers appear nearby: no eligible Driver was found. That is a normal
+"looking for a driver" state for the customer, not an error. A candidate who becomes ineligible after
+discovery is skipped and dispatch continues.
+
 Errors:
 
 - `409 CONFLICT` if the customer already has an active ride.

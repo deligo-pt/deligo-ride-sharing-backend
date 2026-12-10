@@ -211,6 +211,7 @@ sign in -> invite other administrators
 | [Admin panel: eligibility management](08-driver-eligibility-management/admin-panel.md) | Queue, audit, recheck, overrides |
 | [Shared: verdict and reason catalog](08-driver-eligibility-management/shared-verdict-and-reason-catalog.md) | Every canonical reason and action |
 | [Shared: overrides and audit](08-driver-eligibility-management/shared-overrides-and-audit.md) | BLOCK/EXEMPTION and audit |
+| [Shared: eligibility and dispatch integration](08-driver-eligibility-management/shared-dispatch-integration.md) | Go-online gating, dispatch behaviour, restoration, mid-ride, visibility |
 | [Errors and troubleshooting](08-driver-eligibility-management/errors-and-troubleshooting.md) | Eligibility errors |
 
 ### 09 — Rides and dispatch
@@ -327,6 +328,12 @@ sign in -> invite other administrators
 Use `eligible` for the "Go online" button. Never derive eligibility from KYC, registration or
 vehicle status yourself.
 
+Eligibility is enforced on every dispatch path (Part 10): only `ELIGIBLE` Drivers can go online or
+receive requests, a refused go-online is `403 DRIVER_NOT_ELIGIBLE` with reasons in `errorSources`,
+`dispatchedDriverIds` only lists Drivers who passed the final check, restoration never auto-onlines,
+and an eligibility change never cancels an active ride. See
+[08 — shared dispatch integration](08-driver-eligibility-management/shared-dispatch-integration.md).
+
 ## 6. Local development accounts
 
 `npm run seed:dev` creates these accounts on a local database. The seed prints the passwords.
@@ -376,6 +383,12 @@ This guide was cross-checked against every router registered in `src/routes/inde
 The audit includes the six deprecated `/auth/fleet-manager/*` auth aliases and the six deprecated
 `/fleet/onboarding/*` Operator aliases. `GET /health` and `GET /api/v1` are discovery endpoints
 outside the module router and are documented in the shared reference.
+
+Part 10 (eligibility and dispatch integration) adds **no** route and **no** new endpoint: it is
+enforcement inside the existing profile, ride and eligibility-audit routes. The audit above is
+therefore unchanged. Its client behaviour is documented in
+[08 — shared dispatch integration](08-driver-eligibility-management/shared-dispatch-integration.md)
+and the ride guides in [09 — rides and dispatch](09-rides-and-dispatch/README.md).
 
 The Driver eligibility routes are:
 
@@ -460,6 +473,7 @@ Implementation guide for frontend/
 |   |-- driver-app.md
 |   |-- errors-and-troubleshooting.md
 |   |-- operator-panel.md
+|   |-- shared-dispatch-integration.md
 |   |-- shared-overrides-and-audit.md
 |   `-- shared-verdict-and-reason-catalog.md
 |-- 09-rides-and-dispatch/

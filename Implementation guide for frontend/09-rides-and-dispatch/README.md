@@ -69,3 +69,22 @@ Cancellation is a separate endpoint. `EMERGENCY` is set by SOS, not by the Drive
 - A cancelled ride releases a promo redemption.
 - A Driver on an active ride is not available for another.
 - `share` creates a 24-hour tracking token/URL; it is not the same as the socket location stream.
+
+## 7. Dispatch eligibility (Part 10)
+
+Dispatch is gated by the centralized eligibility verdict on every path. The client contract:
+
+| Driver state | Discovery | Ride request sent | Accept |
+|---|---|---|---|
+| `ELIGIBLE` + online | ✅ | ✅ | ✅ |
+| `NOT_ELIGIBLE` / `TEMPORARILY_BLOCKED` / `ELIGIBILITY_REVIEW` | ❌ | ❌ | `403 DRIVER_NOT_ELIGIBLE` |
+
+- `data.dispatchedDriverIds` in the request response lists only Drivers who passed the final live
+  check; it can be empty even when Drivers appear nearby.
+- A candidate who becomes ineligible after discovery is skipped and dispatch continues; the customer
+  still sees the normal "looking for a driver" state.
+- An eligibility change never cancels an active ride; the Driver finishes it and then stays offline.
+- Restoration never auto-onlines the Driver.
+
+The full rules are in
+[08 — Driver eligibility management: shared dispatch integration](../08-driver-eligibility-management/shared-dispatch-integration.md).
