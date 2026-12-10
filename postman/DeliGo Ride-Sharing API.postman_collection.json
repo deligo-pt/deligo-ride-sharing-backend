@@ -6405,6 +6405,78 @@
               }
             }
           ]
+        },
+        {
+          "name": "Part 10 - Driver Dispatch Integration",
+          "item": [
+            {
+              "name": "Driver go-online is blocked while ineligible",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 403', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(403);",
+                      "});",
+                      "pm.test('Blocked with DRIVER_NOT_ELIGIBLE', () => {",
+                      "  pm.expect(json.code).to.eql('DRIVER_NOT_ELIGIBLE');",
+                      "});",
+                      "pm.test('Structured blocking reasons are returned', () => {",
+                      "  pm.expect(json.errorSources).to.be.an('array').and.not.be.empty;",
+                      "  pm.expect(json.errorSources.every((r) => typeof r.path === 'string' && typeof r.message === 'string')).to.eql(true);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"isAvailable\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/profile/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "profile",
+                    "me"
+                  ]
+                },
+                "description": "A manually BLOCKED Driver (TEMPORARILY_BLOCKED) is refused when they try to go online. The response preserves the structured blocking reasons in errorSources, and the restriction is audited as DISPATCH_RESTRICTED.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
         }
       ]
     },
@@ -19707,6 +19779,72 @@
                   ]
                 }
               }
+            }
+          ]
+        },
+        {
+          "name": "Part 10 - Admin Dispatch Integration",
+          "item": [
+            {
+              "name": "Admin reads dispatch restriction audit",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test('Standard envelope', () => {",
+                      "  pm.expect(json.success).to.eql(true);",
+                      "  pm.expect(json.statusCode).to.eql(200);",
+                      "});",
+                      "pm.test('Dispatch restriction is audited', () => {",
+                      "  pm.expect(json.data.audit).to.be.an('array').and.not.be.empty;",
+                      "  pm.expect(json.data.audit.every((a) => a.action === 'DISPATCH_RESTRICTED')).to.eql(true);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{part10BlockedDriverProfileId}}/audit?action=DISPATCH_RESTRICTED",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{part10BlockedDriverProfileId}}",
+                    "audit"
+                  ],
+                  "query": [
+                    {
+                      "key": "action",
+                      "value": "DISPATCH_RESTRICTED"
+                    }
+                  ]
+                },
+                "description": "Reads the dispatch-specific audit rows for the Part 10 blocked Driver, filtered to DISPATCH_RESTRICTED.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
             }
           ]
         }
