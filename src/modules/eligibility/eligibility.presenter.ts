@@ -52,6 +52,10 @@ export const eligibilityHistorySelect = {
   previousEligible: true,
   eligible: true,
   reasonCodes: true,
+  previousStatus: true,
+  status: true,
+  reasons: true,
+  calculatedAt: true,
   trigger: true,
   createdAt: true,
 } as const satisfies Prisma.DriverEligibilityHistorySelect;
