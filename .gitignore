@@ -19,3 +19,11 @@ client
 AUDIT_REPORT.md
 
 .env.prod
+# Generated test / Postman run artifacts (reports, temp environments, coverage dumps)
+.tmp-*/
+*.newman.html
+*.newman.json
+Documents/Postman-Testing/*-newman.html
+Documents/Postman-Testing/*-newman.json
+newman-report*
+*.lcov
