@@ -9,6 +9,9 @@ import { sendEmail } from '../../utils/email.service';
 import { isDevTestRecipient } from '../../utils/devTestRecipient';
 import { sha256Hex as hashSha256 } from '../../utils/hash';
 import { OtpService } from './otp.service';
+import { WALLET_CURRENCY } from '../wallet/wallet.constant';
+import { ReferralService } from '../referral/referral.service';
+import { CUSTOM_REFERRAL_CODE_PATTERN } from '../referral/referral.constant';
 import { normalizePortuguesePhone } from '../../utils/phone';
 import { disconnectSessionSockets, disconnectUserSockets } from '../../sockets/socket.control';
 import { revokeSessionAccessTokens, revokeUserAccessTokens } from '../../utils/revocation';
@@ -132,7 +135,7 @@ const ensureCustomerRecords = async (userId: string): Promise<void> => {
   await prisma.$transaction([
     prisma.customerProfile.createMany({ data: [{ userId }], skipDuplicates: true }),
     prisma.wallet.createMany({
-      data: [{ userId, balance: 0, currency: 'USD' }],
+      data: [{ userId, balance: 0, currency: WALLET_CURRENCY }],
       skipDuplicates: true,
     }),
   ]);
@@ -233,21 +236,32 @@ const INVALID_REFERRAL_CODE_MESSAGE = 'Invalid referral code provided';
 const normalizeReferralCode = (code: string | null | undefined): string =>
   (code ?? '').trim().toUpperCase();
 
-const isReferralCodeFormat = (code: string): boolean =>
+/**
+ * A code is only looked up where its shape says it could live: a generated code (DL + 6) or, outside
+ * production, a seed's DEV- code in `referralCode`; an admin's custom code in `customReferralCode`.
+ * Matching each shape against its own column is what keeps a `DEV-` code refused in production:
+ * its shape also fits the custom format, but no custom code can ever start with `DEV-`.
+ */
+const isIssuedCodeFormat = (code: string): boolean =>
   REFERRAL_CODE_PATTERN.test(code) ||
   (!config.isProduction && DEV_REFERRAL_CODE_PATTERN.test(code));
+
+const isCustomCodeFormat = (code: string): boolean => CUSTOM_REFERRAL_CODE_PATTERN.test(code);
 
 const resolveReferrer = async (
   code: string | null | undefined,
   { tx }: { tx?: TransactionClient } = {},
 ): Promise<string | null> => {
   const normalized = normalizeReferralCode(code);
-  if (!normalized || !isReferralCodeFormat(normalized)) return null;
+  const matches: Prisma.UserWhereInput[] = [];
+  if (isIssuedCodeFormat(normalized)) matches.push({ referralCode: normalized });
+  if (isCustomCodeFormat(normalized)) matches.push({ customReferralCode: normalized });
+  if (matches.length === 0) return null;
 
   const db: TransactionClient = tx ?? prisma;
   const referrer = await db.user.findFirst({
     where: {
-      referralCode: normalized,
+      OR: matches,
       status: 'ACTIVE',
       isDeleted: false,
       role: { notIn: [...NON_REFERRER_ROLES] },
@@ -276,6 +290,25 @@ const referrerForNewAccount = async (
     console.warn('[AUTH] The referrer is no longer eligible; the account was created without one.');
   }
   return referrerId;
+};
+
+/**
+ * Writes the Referral row for a new account that signed up with a code. Call it in the same
+ * transaction as the user insert; without a referrer it does nothing.
+ */
+const recordReferral = async (
+  tx: TransactionClient,
+  referrerId: string | null,
+  referee: { id: string; role: UserRole },
+  code: string | null | undefined,
+): Promise<void> => {
+  if (!referrerId) return;
+  await ReferralService.createForNewUser(tx, {
+    referrerId,
+    refereeId: referee.id,
+    refereeRole: referee.role,
+    codeUsed: normalizeReferralCode(code),
+  });
 };
 
 const randomReferralCode = (): string => {
@@ -681,6 +714,7 @@ export const verifyCustomerAuthOtp = async (
             isPhoneVerified: session.otp.channel === 'PHONE',
           },
         });
+        await recordReferral(tx, referrerId, user, session.payload.referralCode);
 
         await tx.account.create({
           data: {
@@ -701,7 +735,7 @@ export const verifyCustomerAuthOtp = async (
           data: {
             userId: user.id,
             balance: 0,
-            currency: 'USD',
+            currency: WALLET_CURRENCY,
           },
         });
 
@@ -935,6 +969,7 @@ const verifySignupOtp = async (
             isPhoneVerified: session.otp.channel === 'PHONE',
           },
         });
+        await recordReferral(tx, referrerId, user, session.payload.referralCode);
 
         await tx.account.create({
           data: {
@@ -968,7 +1003,7 @@ const verifySignupOtp = async (
           data: {
             userId: user.id,
             balance: 0,
-            currency: 'USD',
+            currency: WALLET_CURRENCY,
           },
         });
 
@@ -1468,6 +1503,7 @@ const handleSocialAuth = async (
             isPhoneVerified: false,
           },
         });
+        await recordReferral(tx, referrerId, user, options.referralCode);
 
         await tx.account.upsert({
           where: {
@@ -1498,7 +1534,7 @@ const handleSocialAuth = async (
           data: {
             userId: user.id,
             balance: 0,
-            currency: 'USD',
+            currency: WALLET_CURRENCY,
           },
         });
 

@@ -129,6 +129,7 @@ Pagination is **not** the same everywhere. Use the shape belonging to the endpoi
 | `/driver-registrations`, `/driver-documents`, `/kyc/pending`, `/driver-documents/records/pending` | `meta: { page, limit, total, totalPages, totalPage }` |
 | `/users` | `meta: { page, limit, total, totalPage }` |
 | `/associations`, `/operator/associations`, `/operator/assignments`, `/admin/assignments`, `/admin/driver-eligibility`, `/operator/driver-eligibility` | `meta: { page, limit, total, totalPage }` |
+| `/referrals/me/list`, `/wallet/me/transactions`, `/admin/referrals` | `meta: { page, limit, total, totalPage }` |
 | `/notifications` | `data.pagination: { page, limit, total, totalPages }` |
 | `/drivers/me/history` | `data.pagination: { total, page, limit, totalPages, hasNextPage, hasPrevPage }` |
 
@@ -151,6 +152,7 @@ lists default to `50`; most other lists default to `20`.
 | `403` | `FORBIDDEN` | Wrong role or portal, inactive account, suspended/deactivated account, missing Operator membership or Fleet Manager permission. Do not refresh. |
 | `404` | `NOT_FOUND` | Unknown id, someone else's resource, expired OTP/reset session, or unknown URL. |
 | `409` | `CONFLICT` | Duplicate, or the current state does not allow the action. Reload and show `message`. |
+| `409` | `REFERRAL_NOT_VOIDABLE`, `REFERRAL_CODE_TAKEN` | Referral program conflicts. See [16 — Referrals and wallet](16-referrals-and-wallet/README.md#6-errors-specific-to-this-folder). |
 | `413` | `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` | File or body over the limit. |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | Non-JSON body on an auth route. |
 | `422` | `VALIDATION_ERROR` | Map `errorSources[].path` to form fields. |

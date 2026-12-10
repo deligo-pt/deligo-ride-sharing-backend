@@ -89,6 +89,13 @@ sign up -> verify email OTP -> save business, location and bank details
         -> assign Drivers to vehicles
 ```
 
+### Referrals (any app)
+
+```text
+share the referral code -> a friend signs up with it -> their first qualifying ride is completed
+        -> the reward is paid into the wallet (GET /referrals/me, GET /wallet/me)
+```
+
 ### Admin / Super Admin
 
 ```text
@@ -283,6 +290,14 @@ sign in -> invite other administrators
 | [Legacy fleet onboarding](15-legacy-and-deprecated-apis/legacy-fleet-onboarding.md) | `/fleet/onboarding/*` |
 | [Legacy KYC document API](15-legacy-and-deprecated-apis/legacy-kyc-document-api.md) | Old `/kyc/documents` |
 
+### 16 — Referrals and wallet
+
+| Guide | Use |
+|---|---|
+| [Folder index](16-referrals-and-wallet/README.md) | Endpoint map, how the program works, statuses, money format, referral codes, errors |
+| [Customer, Driver and Operator apps: referrals and wallet](16-referrals-and-wallet/user-apps-referrals-and-wallet.md) | Share screen, referral list, wallet balance and history |
+| [Admin panel: referral program](16-referrals-and-wallet/admin-panel-referral-program.md) | Program settings, referral oversight, voiding, custom (vanity) codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
@@ -351,10 +366,10 @@ This guide was cross-checked against every router registered in `src/routes/inde
 
 | Audit item | Result |
 |---|---:|
-| Registered route entries in source | **212** |
-| Canonical, non-deprecated endpoints | **200** |
+| Registered route entries in source | **222** |
+| Canonical, non-deprecated endpoints | **210** |
 | Deprecated-but-working aliases | **12** |
-| Documented method + path combinations | **212** |
+| Documented method + path combinations | **222** |
 | Source endpoints missing from the guide | **0** |
 | Guide endpoints with no source route | **0** |
 
@@ -496,6 +511,10 @@ Implementation guide for frontend/
 |   |-- deprecated-auth-aliases.md
 |   |-- legacy-fleet-onboarding.md
 |   `-- legacy-kyc-document-api.md
+`-- 16-referrals-and-wallet/
+    |-- README.md
+    |-- admin-panel-referral-program.md
+    `-- user-apps-referrals-and-wallet.md
 ```
 
 ## 10. Quick-start checklist for frontend developers

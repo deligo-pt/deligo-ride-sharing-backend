@@ -52,6 +52,7 @@ Requires a Bearer token.
 | `role` | Always `CUSTOMER` |
 | `countryCode` | ISO country code, or `null` |
 | `avatar` | Profile picture URL; maps from `profilePicture` |
+| `referralCode` | The **generated** code. To show the code to share (it may be a custom code), use `GET /referrals/me` from [16 — Referrals and wallet](../16-referrals-and-wallet/README.md) |
 | `preferredLanguage` | Lowercase `en` or `pt` |
 | `profile.totalRides` | Completed ride count |
 | `profile.averageRating` | Rating average |

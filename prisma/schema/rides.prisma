@@ -85,6 +85,8 @@ model Ride {
   tickets     SupportTicket[]
   stops       RideStop[]
 
+  qualifiedReferrals Referral[] @relation("ReferralQualifyingRide")
+
   @@index([customerId, status])
   @@index([driverProfileId, status])
   @@index([status, scheduledAt])

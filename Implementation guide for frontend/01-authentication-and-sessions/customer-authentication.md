@@ -27,7 +27,7 @@ POST /auth/customer/request-otp
 
 ### 1.1 `POST /api/v1/auth/customer/request-otp`
 
-Send exactly one of `email` or `contactNumber`. `referralCode` is optional.
+Send exactly one of `email` or `contactNumber`. `referralCode` is optional: a generated code (`DLBY2A34`) or a custom code an Admin assigned (`DELIGO2026`); see [16 — Referrals and wallet](../16-referrals-and-wallet/README.md#5-referral-codes).
 
 ```json
 { "email": "ana@example.com" }
@@ -196,7 +196,7 @@ Optional fields for all three:
 | Field | Default | Notes |
 |---|---|---|
 | `rememberMe` | `true` | `true` = 30-day session; `false` = 1 day |
-| `referralCode` | none | Used only when a new account is created. Invalid value is `400`. |
+| `referralCode` | none | Used only when a new account is created. A generated or a custom code, any letter case. Invalid value is `400`. |
 | `preferredLanguage` | `"EN"` | Uppercase `"EN"` or `"PT"` only. Used only for a new account. |
 | `includeRefreshToken` | none | Native fallback; prefer the header |
 

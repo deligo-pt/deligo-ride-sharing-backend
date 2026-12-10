@@ -72,6 +72,11 @@ model User {
   countryCode       String?            @db.VarChar(2)
 
   referralCode String  @unique
+  /// An optional vanity code an admin assigned (for partners and influencers). It works next to
+  /// `referralCode`, which keeps working, so links already shared are never broken. The two kinds
+  /// can never collide: the format rules (CHECK in the migration) keep a vanity code out of the
+  /// generated "DL..." space.
+  customReferralCode String? @unique
   referrerId   String?
   referrer     User?   @relation("UserReferrals", fields: [referrerId], references: [id], onDelete: SetNull)
   referrals    User[]  @relation("UserReferrals")
@@ -81,6 +86,12 @@ model User {
   createdById  String?
   createdBy    User?   @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdUsers User[]  @relation("UserCreatedBy")
+
+  // The Referral rows: the people this user referred, and (at most one) the row for how this user
+  // signed up. `referrerId` above stays as the quick pointer to the same fact.
+  referralsMade    Referral[] @relation("ReferralReferrer")
+  referralReceived Referral?  @relation("ReferralReferee")
+  referralAdminEvents ReferralAdminEvent[] @relation("ReferralAdminActor")
 
   fcmToken  String?
   isDeleted Boolean   @default(false)
@@ -202,13 +213,20 @@ model AdminProfile {
   @@map("admin_profiles")
 }
 
+enum WalletTransactionType {
+  REFERRAL_REWARD
+  ADJUSTMENT
+}
+
 model Wallet {
   id     String @id @default(uuid())
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  // Never write this column directly: every change goes through WalletService.postEntry, which
+  // writes the ledger row in the same transaction. The database refuses a negative balance.
   balance  Decimal @default(0) @db.Decimal(12, 2)
-  currency String  @default("USD")
+  currency String  @default("EUR")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -218,18 +236,34 @@ model Wallet {
   @@map("wallets")
 }
 
+/// An append-only ledger: rows are inserted and never updated or deleted. `wallets.balance` always
+/// equals the sum of a wallet's `amount` values. Restrict (not Cascade) so that deleting a wallet
+/// cannot silently drop its history.
 model WalletTransaction {
   id       String @id @default(uuid())
   walletId String
-  wallet   Wallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  wallet   Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
 
-  amount      Decimal @db.Decimal(12, 2)
-  type        String
-  description String?
-  reference   String?
+  /// Signed: positive credits the wallet, negative debits it. Never zero (CHECK in the migration).
+  amount         Decimal               @db.Decimal(12, 2)
+  type           WalletTransactionType
+  currency       String                @default("EUR")
+  description    String?
+  reference      String?
+  /// The wallet's balance right after this entry. Null only on rows written before the ledger was
+  /// hardened.
+  balanceAfter   Decimal?              @db.Decimal(12, 2)
+  /// The referral this entry pays for. Required for REFERRAL_REWARD (CHECK in the migration), and
+  /// Restrict: a referral with ledger history cannot be deleted.
+  referralId     String?
+  referral       Referral?             @relation(fields: [referralId], references: [id], onDelete: Restrict)
+  /// Makes an entry safe to retry: a second insert with the same key is a no-op. Set by
+  /// WalletService for every row it writes (for example `referral:<id>:referrer`).
+  idempotencyKey String?               @unique
 
   createdAt DateTime @default(now())
 
   @@index([walletId])
+  @@index([referralId])
   @@map("wallet_transactions")
 }

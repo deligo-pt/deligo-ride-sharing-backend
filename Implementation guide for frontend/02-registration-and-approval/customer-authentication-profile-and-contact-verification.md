@@ -26,7 +26,7 @@ request-otp -> customer receives code -> verify-otp
 
 ### 2.1 `POST /api/v1/auth/customer/request-otp`
 
-Send exactly one of `email` or `contactNumber`. `referralCode` is optional.
+Send exactly one of `email` or `contactNumber`. `referralCode` is optional (a generated or a custom code; see [16 — Referrals and wallet](../16-referrals-and-wallet/README.md#5-referral-codes)).
 
 ```json
 { "email": "ana@example.com" }

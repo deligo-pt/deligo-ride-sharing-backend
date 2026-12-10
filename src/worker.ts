@@ -5,6 +5,7 @@ import { config } from './config';
 import { rideWorker } from './queues/ride.worker';
 import { startExpiryReminderWorkers } from './queues/expiry-reminder.worker';
 import { scheduleVehicleExpirySweep } from './queues/vehicle-expiry.queue';
+import { startReferralSweepWorker } from './queues/referral-sweep.worker';
 
 async function bootstrapWorker(): Promise<void> {
   console.info('🛠️  Starting Deligo Dedicated BullMQ Worker Service...');
@@ -43,6 +44,7 @@ async function bootstrapWorker(): Promise<void> {
   console.info('🚀 BullMQ Worker Service is active and listening for scheduled jobs');
 
   const expiryReminders = await startExpiryReminderWorkers();
+  const referralSweep = await startReferralSweepWorker();
 
   // ── 3. Graceful Shutdown ───────────────────────────────────────────────────
   const shutdown = async (signal: string): Promise<void> => {
@@ -51,6 +53,7 @@ async function bootstrapWorker(): Promise<void> {
     try {
       await rideWorker.close();
       await expiryReminders?.close();
+      await referralSweep.close();
       console.info('   BullMQ worker closed');
       await prisma.$disconnect();
       console.info('   Database disconnected');

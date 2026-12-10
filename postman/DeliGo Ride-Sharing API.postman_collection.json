@@ -2346,6 +2346,321 @@
               "response": []
             }
           ]
+        },
+        {
+          "name": "Referrals and wallet",
+          "item": [
+            {
+              "name": "Get my referral summary (Customer)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('The code to share, the program in force and the stats are present', () => {",
+                      "    pm.expect(json.data.referralCode).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.generatedCode).to.be.a('string');",
+                      "    pm.expect(json.data.program.currency).to.eql('EUR');",
+                      "    pm.expect(json.data.program.isActive).to.be.a('boolean');",
+                      "    pm.expect(json.data.stats.total).to.be.a('number');",
+                      "  });",
+                      "  pm.test('Amounts are strings with two decimals', () => {",
+                      "    pm.expect(json.data.program.referrerRewardAmount).to.match(/^\\d+\\.\\d{2}$/);",
+                      "    pm.expect(json.data.stats.totalEarned).to.match(/^\\d+\\.\\d{2}$/);",
+                      "    pm.expect(json.data.wallet.balance).to.match(/^\\d+\\.\\d{2}$/);",
+                      "  });",
+                      "  pm.environment.set('myReferralCode', json.data.referralCode);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/referrals/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "referrals",
+                    "me"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The code to show and share (custom code if an Admin assigned one), the program in force, stats and the wallet balance."
+              }
+            },
+            {
+              "name": "List my referrals (Customer)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('A paginated list with no contact details', () => {",
+                      "    pm.expect(json.data.referrals).to.be.an('array');",
+                      "    pm.expect(json.meta.page).to.eql(1);",
+                      "    pm.expect(JSON.stringify(json.data.referrals)).to.not.match(/@|email|phone/i);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/referrals/me/list?page=1&limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "referrals",
+                    "me",
+                    "list"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Newest first. Only a first name and a last initial are shown for each person."
+              }
+            },
+            {
+              "name": "Refused: limit above 100 is a validation error (Customer)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 422', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([422]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/referrals/me/list?limit=500",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "referrals",
+                    "me",
+                    "list"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "500"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Get my wallet (Customer)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Balance is an exact EUR string', () => {",
+                      "    pm.expect(json.data.balance).to.match(/^\\d+\\.\\d{2}$/);",
+                      "    pm.expect(json.data.currency).to.eql('EUR');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/wallet/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "wallet",
+                    "me"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The reward balance. It cannot be spent or withdrawn yet."
+              }
+            },
+            {
+              "name": "List my wallet transactions (Customer)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('A paginated ledger with exact amounts and no ride reference', () => {",
+                      "    pm.expect(json.data.transactions).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.a('number');",
+                      "    json.data.transactions.forEach((t) => { pm.expect(t.amount).to.match(/^\\d+\\.\\d{2}$/); pm.expect(t).to.not.have.property('reference'); });",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/wallet/me/transactions?page=1&limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "wallet",
+                    "me",
+                    "transactions"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
         }
       ]
     },
@@ -5773,6 +6088,321 @@
                 "description": "The Driver sees only their own standing-eligibility history."
               },
               "response": []
+            }
+          ]
+        },
+        {
+          "name": "Referrals and wallet",
+          "item": [
+            {
+              "name": "Get my referral summary (Driver)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('The code to share, the program in force and the stats are present', () => {",
+                      "    pm.expect(json.data.referralCode).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.data.generatedCode).to.be.a('string');",
+                      "    pm.expect(json.data.program.currency).to.eql('EUR');",
+                      "    pm.expect(json.data.program.isActive).to.be.a('boolean');",
+                      "    pm.expect(json.data.stats.total).to.be.a('number');",
+                      "  });",
+                      "  pm.test('Amounts are strings with two decimals', () => {",
+                      "    pm.expect(json.data.program.referrerRewardAmount).to.match(/^\\d+\\.\\d{2}$/);",
+                      "    pm.expect(json.data.stats.totalEarned).to.match(/^\\d+\\.\\d{2}$/);",
+                      "    pm.expect(json.data.wallet.balance).to.match(/^\\d+\\.\\d{2}$/);",
+                      "  });",
+                      "  pm.environment.set('myReferralCode', json.data.referralCode);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/referrals/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "referrals",
+                    "me"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The code to show and share (custom code if an Admin assigned one), the program in force, stats and the wallet balance."
+              }
+            },
+            {
+              "name": "List my referrals (Driver)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('A paginated list with no contact details', () => {",
+                      "    pm.expect(json.data.referrals).to.be.an('array');",
+                      "    pm.expect(json.meta.page).to.eql(1);",
+                      "    pm.expect(JSON.stringify(json.data.referrals)).to.not.match(/@|email|phone/i);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/referrals/me/list?page=1&limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "referrals",
+                    "me",
+                    "list"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Newest first. Only a first name and a last initial are shown for each person."
+              }
+            },
+            {
+              "name": "Refused: limit above 100 is a validation error (Driver)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 422', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([422]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/referrals/me/list?limit=500",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "referrals",
+                    "me",
+                    "list"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "500"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Get my wallet (Driver)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Balance is an exact EUR string', () => {",
+                      "    pm.expect(json.data.balance).to.match(/^\\d+\\.\\d{2}$/);",
+                      "    pm.expect(json.data.currency).to.eql('EUR');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/wallet/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "wallet",
+                    "me"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The reward balance. It cannot be spent or withdrawn yet."
+              }
+            },
+            {
+              "name": "List my wallet transactions (Driver)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('A paginated ledger with exact amounts and no ride reference', () => {",
+                      "    pm.expect(json.data.transactions).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.a('number');",
+                      "    json.data.transactions.forEach((t) => { pm.expect(t.amount).to.match(/^\\d+\\.\\d{2}$/); pm.expect(t).to.not.have.property('reference'); });",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/wallet/me/transactions?page=1&limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "wallet",
+                    "me",
+                    "transactions"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
             }
           ]
         }
@@ -18117,6 +18747,966 @@
                 "description": "Revokes the exemption; the underlying document reason returns."
               },
               "response": []
+            }
+          ]
+        },
+        {
+          "name": "Referral program",
+          "item": [
+            {
+              "name": "Get the program settings",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Settings are present, amounts are exact strings', () => {",
+                      "    pm.expect(json.data.config.isEnabled).to.be.a('boolean');",
+                      "    pm.expect(json.data.config.referrerRewardAmount).to.match(/^\\d+\\.\\d{2}$/);",
+                      "    pm.expect(json.data.config.refereeRewardAmount).to.match(/^\\d+\\.\\d{2}$/);",
+                      "    pm.expect(json.data.config.currency).to.eql('EUR');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals/config",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals",
+                    "config"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The program is off by default, with both rewards at 0.00."
+              }
+            },
+            {
+              "name": "Update the program settings (stays switched OFF)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Only the settings sent changed', () => {",
+                      "    pm.expect(json.data.config.referrerRewardAmount).to.eql('5.00');",
+                      "    pm.expect(json.data.config.refereeRewardAmount).to.eql('2.50');",
+                      "    pm.expect(json.data.config.minQualifyingFare).to.eql('8.00');",
+                      "    pm.expect(json.data.config.isEnabled).to.eql(false);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals/config",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals",
+                    "config"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"isEnabled\": false,\n  \"referrerRewardAmount\": \"5.00\",\n  \"refereeRewardAmount\": 2.5,\n  \"minQualifyingFare\": \"8\"\n}"
+                },
+                "description": "Sets the rewards but keeps the program OFF, so running the collection never starts paying rewards. To launch, send isEnabled: true by hand (see docs/referral-program-rollout.md)."
+              }
+            },
+            {
+              "name": "Refused: a reward above the 500.00 maximum",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 422', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([422]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals/config",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals",
+                    "config"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"referrerRewardAmount\": \"500.01\"\n}"
+                }
+              }
+            },
+            {
+              "name": "Refused: an unknown setting",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 422', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([422]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals/config",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals",
+                    "config"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"surprise\": true\n}"
+                }
+              }
+            },
+            {
+              "name": "List referrals",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('A paginated list', () => {",
+                      "    pm.expect(json.data.referrals).to.be.an('array');",
+                      "    pm.expect(json.meta.total).to.be.a('number');",
+                      "  });",
+                      "  const first = json.data.referrals[0];",
+                      "  pm.environment.set('referralId', first ? first.id : '');",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals?page=1&limit=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Saves the first referral's id as referralId."
+              }
+            },
+            {
+              "name": "List referrals filtered by status",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Every row has the requested status', () => {",
+                      "    json.data.referrals.forEach((r) => pm.expect(r.status).to.eql('PENDING'));",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals?status=PENDING&limit=5",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "PENDING"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "5"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Get a referral with its ledger entries and admin actions",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.environment.get('referralId')) pm.execution.skipRequest();"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Detail carries the ledger entries and admin actions', () => {",
+                      "    pm.expect(json.data.referral.walletTransactions).to.be.an('array');",
+                      "    pm.expect(json.data.referral.adminEvents).to.be.an('array');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals/{{referralId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals",
+                    "{{referralId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Skipped when the list above found no referral."
+              }
+            },
+            {
+              "name": "Void a referral (manual: set referralToVoid to a PENDING or QUALIFIED referral id)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.environment.get('referralToVoid')) pm.execution.skipRequest();"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('The referral is voided', () => pm.expect(json.data.status).to.eql('VOIDED'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals/{{referralToVoid}}/void",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals",
+                    "{{referralToVoid}}",
+                    "void"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Postman: manual void\"\n}"
+                },
+                "description": "Destructive and final, so it only runs when you set the referralToVoid environment variable. A paid referral is 409 REFERRAL_NOT_VOIDABLE."
+              }
+            },
+            {
+              "name": "Assign a custom referral code to the Customer",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.environment.get('customerId')) pm.execution.skipRequest();"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('The custom code is stored upper-cased and the generated code is kept', () => {",
+                      "    pm.expect(json.data.customReferralCode).to.eql(('PM-' + pm.environment.get('runId')).toUpperCase());",
+                      "    pm.expect(json.data.shareableCode).to.eql(json.data.customReferralCode);",
+                      "    pm.expect(json.data.referralCode).to.be.a('string');",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/{{customerId}}/referral-code",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users",
+                    "{{customerId}}",
+                    "referral-code"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"code\": \"pm-{{runId}}\"\n}"
+                },
+                "description": "4-20 of A-Z, 0-9 and hyphen; trimmed and upper-cased; unique; not DL / DEV- / TEST- / ADMIN / SUPPORT prefixes."
+              }
+            },
+            {
+              "name": "Refused: the same code for another user (expected 409)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.environment.get('driverId')) pm.execution.skipRequest();"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 409', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([409]);",
+                      "});",
+                      "if ([409].includes(pm.response.code) && json) {",
+                      "  pm.test('REFERRAL_CODE_TAKEN', () => pm.expect(json.code).to.eql('REFERRAL_CODE_TAKEN'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/{{driverId}}/referral-code",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users",
+                    "{{driverId}}",
+                    "referral-code"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"code\": \"PM-{{runId}}\"\n}"
+                }
+              }
+            },
+            {
+              "name": "Refused: a reserved prefix (expected 422)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.environment.get('customerId')) pm.execution.skipRequest();"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 422', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([422]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/{{customerId}}/referral-code",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users",
+                    "{{customerId}}",
+                    "referral-code"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"code\": \"DEV-1234\"\n}"
+                }
+              }
+            },
+            {
+              "name": "Refused: an administrator cannot hold a referral code (expected 400)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.environment.get('adminUserId')) pm.execution.skipRequest();"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 400', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([400]);",
+                      "});",
+                      "if ([400].includes(pm.response.code) && json) {",
+                      "  pm.test('REFERRAL_CODE_NOT_ALLOWED_FOR_ROLE', () => pm.expect(json.code).to.eql('REFERRAL_CODE_NOT_ALLOWED_FOR_ROLE'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/{{adminUserId}}/referral-code",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users",
+                    "{{adminUserId}}",
+                    "referral-code"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"code\": \"ADMINS-CODE-1\"\n}"
+                }
+              }
+            },
+            {
+              "name": "Remove the Customer's custom code",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.environment.get('customerId')) pm.execution.skipRequest();"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "});",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "}",
+                      "if ([200].includes(pm.response.code) && json) {",
+                      "  pm.test('Back to the generated code only', () => {",
+                      "    pm.expect(json.data.customReferralCode).to.eql(null);",
+                      "    pm.expect(json.data.shareableCode).to.eql(json.data.referralCode);",
+                      "  });",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/{{customerId}}/referral-code",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users",
+                    "{{customerId}}",
+                    "referral-code"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"code\": null\n}"
+                }
+              }
+            },
+            {
+              "name": "Refused: a Customer cannot read the program settings (expected 403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 403', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([403]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/referrals/config",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "referrals",
+                    "config"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Refused: an Admin has no referral summary (expected 403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 403', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([403]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/referrals/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "referrals",
+                    "me"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
             }
           ]
         }

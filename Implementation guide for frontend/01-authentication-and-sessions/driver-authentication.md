@@ -26,7 +26,7 @@ POST /auth/driver/signup
 }
 ```
 
-`referralCode` is optional. The password must be 8–72 characters with an uppercase letter, a
+`referralCode` is optional (a generated or a custom code; see [16 — Referrals and wallet](../16-referrals-and-wallet/README.md#5-referral-codes)). The password must be 8–72 characters with an uppercase letter, a
 lowercase letter, a number and a special character.
 
 `200`:

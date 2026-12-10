@@ -20,6 +20,7 @@ import {
   ZoneType,
 } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { WalletService } from '../src/modules/wallet/wallet.service';
 
 const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1']);
 
@@ -455,12 +456,23 @@ const ensureUser = async (tx: Tx, account: SeedAccount, passwordHash: string): P
   return user;
 };
 
+// The balance is only ever changed through the ledger, so an opening balance is an ADJUSTMENT entry
+// (idempotent: re-running the seed does not credit it again). The wallet itself starts at zero.
 const ensureWallet = async (tx: Tx, userId: string, balance: number): Promise<void> => {
   await tx.wallet.upsert({
     where: { userId },
     update: {},
-    create: { userId, balance, currency: CURRENCY },
+    create: { userId, balance: 0, currency: CURRENCY },
   });
+  if (balance > 0) {
+    await WalletService.postEntry(tx, {
+      userId,
+      amount: balance.toFixed(2),
+      type: 'ADJUSTMENT',
+      idempotencyKey: `seed:opening-balance:${userId}`,
+      description: 'Dev seed opening balance',
+    });
+  }
 };
 
 const skippedAccounts: string[] = [];

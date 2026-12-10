@@ -38,7 +38,7 @@ Do not assume they match. Label dashboard as an estimate/summary if the ledger i
 
 ## 5. Currency
 
-The seed/default wallet currency is `USD`. The API returns numbers, not formatted currency strings.
+The wallet currency is `EUR` (new wallets default to it, and so does the seed). The API returns numbers, not formatted currency strings.
 Format on the client with the product locale.
 
 ## 6. Missing periods

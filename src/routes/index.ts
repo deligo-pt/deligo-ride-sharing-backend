@@ -29,6 +29,12 @@ import { uploadRouter } from '../modules/upload/upload.route';
 import { driverDocumentRouter } from '../modules/driver-document/driver-document.route';
 import { driverRegistrationRouter } from '../modules/driver-registration/driver-registration.route';
 import {
+  adminReferralRouter,
+  adminUserReferralRouter,
+  referralRouter,
+} from '../modules/referral/referral.route';
+import { walletRouter } from '../modules/wallet/wallet.route';
+import {
   adminEligibilityRouter,
   operatorEligibilityRouter,
 } from '../modules/eligibility/eligibility.route';
@@ -52,6 +58,8 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/operator', route: operatorAssociationRouter },
   { path: '/operator', route: operatorRouter },
   { path: '/admin/assignments', route: adminAssignmentRouter },
+  { path: '/admin/referrals', route: adminReferralRouter },
+  { path: '/admin/users', route: adminUserReferralRouter },
   { path: '/admin/driver-eligibility', route: adminEligibilityRouter },
   { path: '/associations', route: adminAssociationRouter },
   // Deprecated alias of /operator (old name of the Operator onboarding routes).
@@ -70,6 +78,8 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/upload', route: uploadRouter },
   { path: '/driver-documents', route: driverDocumentRouter },
   { path: '/driver-registrations', route: driverRegistrationRouter },
+  { path: '/referrals', route: referralRouter },
+  { path: '/wallet', route: walletRouter },
 ];
 
 const router: Router = Router();

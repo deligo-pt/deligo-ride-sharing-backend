@@ -1,0 +1,111 @@
+enum ReferralStatus {
+  /// Signed up with a referral code; the reward condition has not been met yet.
+  PENDING
+  /// The reward condition was met (the referee's first completed ride). The reward is not paid yet.
+  QUALIFIED
+  /// The reward was credited to the wallet(s) through the ledger.
+  REWARDED
+  /// The qualification window ran out before the condition was met.
+  EXPIRED
+  /// Cancelled before payment (ineligible referrer, cap reached, or an admin decision).
+  VOIDED
+  /// Attributed before the referral program existed. Kept for history, never rewarded.
+  LEGACY_NO_REWARD
+}
+
+/// One row per person who signed up with someone's code. `refereeId` is unique, so a person is
+/// referred at most once, and the database enforces it. `User.referrerId` is kept as the cheap
+/// pointer to the same fact.
+model Referral {
+  id String @id @default(uuid())
+
+  referrerId String
+  referrer   User   @relation("ReferralReferrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  refereeId  String @unique
+  referee    User   @relation("ReferralReferee", fields: [refereeId], references: [id], onDelete: Cascade)
+
+  /// The code as typed (normalised), kept even if the referrer's code ever changes.
+  codeUsed    String
+  /// The referee's role at signup: it decides which first ride qualifies (as customer or driver).
+  refereeRole UserRole
+
+  status ReferralStatus @default(PENDING)
+
+  /// The ride whose completion qualified the referral. A ride has two sides, so it can qualify one
+  /// referral per side (its customer's and its driver's), never two on the same side: see the
+  /// unique below.
+  qualifyingRideId String?
+  qualifyingRide   Ride?   @relation("ReferralQualifyingRide", fields: [qualifyingRideId], references: [id], onDelete: SetNull)
+
+  /// After this the referral can no longer qualify. Set at signup from the program config.
+  expiresAt   DateTime
+  qualifiedAt DateTime?
+  rewardedAt  DateTime?
+
+  /// The amounts in force when the referral qualified, so a later config change cannot alter what
+  /// this referral earns.
+  referrerRewardAmount Decimal? @db.Decimal(12, 2)
+  refereeRewardAmount  Decimal? @db.Decimal(12, 2)
+  rewardCurrency       String?
+  voidReason           String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  walletTransactions WalletTransaction[]
+
+  @@unique([qualifyingRideId, refereeRole])
+  @@index([referrerId, status])
+  @@index([status, expiresAt])
+  @@map("referrals")
+}
+
+/// The program's settings: always exactly one row, with id "default" (a CHECK in the migration
+/// enforces it). Rewards stay off until `isEnabled` is set, and both amounts start at 0.00, so
+/// the program starts referrer-only: raise `refereeRewardAmount` later to reward both sides, with no
+/// migration.
+model ReferralProgramConfig {
+  id String @id @default("default")
+
+  isEnabled            Boolean @default(false)
+  referrerRewardAmount Decimal @default(0) @db.Decimal(12, 2)
+  refereeRewardAmount  Decimal @default(0) @db.Decimal(12, 2)
+
+  /// A ride qualifies only if its final fare is at least this.
+  minQualifyingFare       Decimal @default(0) @db.Decimal(10, 2)
+  /// How long after signup a referral can still qualify.
+  qualificationWindowDays Int     @default(30)
+  /// At most this many rewards per referrer within the last `rewardCapWindowDays` days.
+  maxRewardsPerReferrer   Int     @default(20)
+  rewardCapWindowDays     Int     @default(30)
+
+  updatedAt DateTime @updatedAt
+
+  @@map("referral_program_config")
+}
+
+enum ReferralAdminAction {
+  CONFIG_UPDATED
+  REFERRAL_VOIDED
+  CUSTOM_CODE_SET
+  CUSTOM_CODE_CLEARED
+}
+
+/// Append-only record of what an admin changed in the referral program: who, what, and the details
+/// (old and new values, the reason given). `referralId` and `targetUserId` are plain ids with no
+/// foreign key on purpose, so this history outlives the rows it describes.
+model ReferralAdminEvent {
+  id           String              @id @default(uuid())
+  action       ReferralAdminAction
+  actorId      String?
+  actor        User?               @relation("ReferralAdminActor", fields: [actorId], references: [id], onDelete: SetNull)
+  referralId   String?
+  targetUserId String?
+  details      Json
+  createdAt    DateTime            @default(now())
+
+  @@index([referralId])
+  @@index([targetUserId])
+  @@index([action, createdAt])
+  @@map("referral_admin_events")
+}

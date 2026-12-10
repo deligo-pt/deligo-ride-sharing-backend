@@ -32,7 +32,7 @@ POST /auth/operator/signup
 }
 ```
 
-`referralCode` is optional. Password rules are the same as every password account: 8–72 characters,
+`referralCode` is optional (a generated or a custom code; see [16 — Referrals and wallet](../16-referrals-and-wallet/README.md#5-referral-codes)). Password rules are the same as every password account: 8–72 characters,
 uppercase, lowercase, number and special character.
 
 `200`:

@@ -1,5 +1,8 @@
 # Admin Panel: Finance and Pricing
 
+> User wallets (reward balances in EUR) and the referral program are covered in
+> [16 — Referrals and wallet](../16-referrals-and-wallet/README.md). The ledger below is about rides.
+
 ## 1. Financial ledger
 
 ### `GET /api/v1/finances/ledger`
@@ -88,7 +91,7 @@ All optional. `200` returns the updated rule. `404` if no rule for that vehicle 
 
 ## 3. UI rules
 
-- Show currency consistently (seed uses USD).
+- Show currency consistently (wallets are in EUR).
 - Warn that `adminFeePercentage` changes future ledger calculations, not historical rides.
 - Do not use the analytics commission as the ledger commission; they are different calculations.
 - Round only for display; the server returns 2-decimal numbers.

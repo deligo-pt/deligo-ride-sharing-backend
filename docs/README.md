@@ -13,6 +13,7 @@ Find your app and read that one guide.
 |---|---|
 | Headers, tokens, response format, common errors, file upload | [shared-auth-and-errors.md](shared-auth-and-errors.md) |
 | Deploying Driver registration and private documents (backend) | [driver-registration-deployment.md](driver-registration-deployment.md) |
+| Applying the referral program to the hosted database (checklist) | [referral-program-rollout.md](referral-program-rollout.md) |
 
 These guides cover sign-up, sign-in, onboarding, document upload and approval only.
 

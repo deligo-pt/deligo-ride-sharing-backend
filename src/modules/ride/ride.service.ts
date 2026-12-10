@@ -25,6 +25,7 @@ import {
 import { DriverNotEligibleError, EligibilityService } from '../driver/eligibility.service';
 import { isAdminRole } from '../../utils/roles';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
+import { ReferralService } from '../referral/referral.service';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
 import type { RequestRideResult, RideChange, RideViewer } from './ride.interface';
@@ -436,7 +437,7 @@ const acceptRide = async (driverUserId: string, rideId: string) => {
 const updateRideStatus = async (driverUserId: string, rideId: string, dto: UpdateRideStatusDto) => {
   const ride = await prisma.ride.findUnique({
     where: { id: rideId },
-    include: { customerProfile: { select: { id: true } }, promoCode: true },
+    include: { customerProfile: { select: { id: true, userId: true } }, promoCode: true },
   });
 
   if (!ride || ride.isDeleted) {
@@ -523,9 +524,23 @@ const updateRideStatus = async (driverUserId: string, rideId: string, dto: Updat
       data: { totalRides: { increment: 1 } },
     });
 
-    return { ride: await tx.ride.findUniqueOrThrow({ where: { id: rideId } }), standing };
+    const completedRide = await tx.ride.findUniqueOrThrow({ where: { id: rideId } });
+    // Records which referrals this ride qualified (nothing is paid here), in this transaction so a
+    // ride qualifies a referral if and only if its completion committed. Never blocks the completion.
+    const qualifiedReferralIds = await ReferralService.qualifyWithoutBlocking(tx, {
+      rideId,
+      customerUserId: ride.customerProfile.userId,
+      driverUserId,
+      finalFare: completedRide.finalFare,
+    });
+
+    return { ride: completedRide, standing, qualifiedReferralIds };
   });
   await EligibilityService.observe([completed.standing], 'RIDE_CLOSED');
+  // Pay after the commit. A failure is logged, and the scheduled sweep pays it later.
+  if (completed.qualifiedReferralIds.length > 0) {
+    await ReferralService.rewardMany(completed.qualifiedReferralIds);
+  }
 
   void ReceiptService.generateAndSendReceipt(rideId);
   notifyRideStatus(rideId, 'COMPLETED');
