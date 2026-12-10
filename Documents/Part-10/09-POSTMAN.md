@@ -46,10 +46,11 @@ otherwise unique: no duplicate Part 10 folder, request name, endpoint, signature
 
 Part 10 adds only:
 
-`part10BlockedDriverProfileId`, `part10BlockedDriverUserId`.
+`part10BlockedDriverProfileId`, `part10BlockedDriverUserId`, `part10BlockedDriverToken`.
 
-Both are filled by the runner and kept empty in the committed environment. No hardcoded email; all
-ids/tokens use environment placeholders.
+All three are filled by the runner and kept empty in the committed environment. The token is a
+dedicated blocked-Driver login, so the Part 10 "go-online refused" request never reuses the seeded
+Driver token. No hardcoded email; all ids/tokens use environment placeholders.
 
 ## 5. Fixtures
 

@@ -44,19 +44,31 @@ Added four `DriverEligibilityAuditAction` values and the forward-only migration
 
 ## Tests
 
-- `scripts/test-dispatch-integration.ts` → 10/10 passed.
-- Regression: `test:driver-eligibility` 55/55, `test:driver-eligibility-management` 30/30.
+- `scripts/test-dispatch-integration.ts` → 22/22 passed (2 unit + 20 integration/E2E).
+- Full `test:integration` matrix passes on the throwaway database (auth, eligibility, association,
+  vehicle, assignment, ride, KYC, driver documents, registration, operator expiry, referral/wallet,
+  admin, social); `test:safe` exits 0.
 - `test:postman:part10` → 5 requests, 17 assertions, 0 failed.
+- `test:postman:full` → 225 requests, 620 assertions, 0 failed.
 - `postman:verify:part10` → 0 duplicates.
 - `prisma validate`, `migrate deploy`, `type-check`, `type-check:scripts` and `eslint` are clean.
+
+During full-regression verification, two pre-existing test-harness gaps were fixed: the association
+and vehicle-management "eligible" fixtures now include the `imtDriverRegistrationNumber` the Part 9
+canonical engine requires, the document-activation fixture sets the licence/IMT fields, and two
+long-running suites that lacked an explicit process exit (driver-assignment,
+driver-eligibility-management) now exit deterministically. Two Postman referral negative assertions
+were aligned with the current API (a reserved-prefix body reached validation instead of the role
+check, and a revoked customer token correctly returns `401`).
 
 ## Postman
 
 - Three Part 10 folders (Driver, Operator, Admin) integrated into the panel structure.
 - `scripts/helpers/part10-fixtures.ts` creates a blocked Driver, Vehicle, assignment and `BLOCK`
   override, and removes them afterwards.
-- `scripts/run-part10-postman.ts` runner and `scripts/verify-part10-postman.ts` hygiene audit.
-- Two environment keys; no duplicates.
+- `scripts/run-part10-postman.ts` runner and `scripts/verify-part10-postman.ts` hygiene audit; the
+  full runner creates the Part 10 fixtures and a dedicated `part10BlockedDriverToken` login.
+- Three environment keys; no duplicates.
 
 ## Documentation
 
