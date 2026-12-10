@@ -120,6 +120,8 @@ const runNewman = (): Promise<number> =>
       '--folder',
       'Part 10 - Driver Dispatch Integration',
       '--folder',
+      'Part 10 - Operator Dispatch Visibility',
+      '--folder',
       'Part 10 - Admin Dispatch Integration',
       '--reporters',
       'cli,json',
@@ -158,6 +160,12 @@ async function main(): Promise<number> {
   const baseUrl = `${serverUrl}/api/v1`;
 
   try {
+    const operatorToken = await login(
+      baseUrl,
+      '/auth/operator/login',
+      envValue('ownerEmail'),
+      envValue('ownerPassword'),
+    );
     const adminToken = await login(
       baseUrl,
       '/auth/admin/login',
@@ -173,6 +181,8 @@ async function main(): Promise<number> {
 
     setEnv('baseUrl', baseUrl);
     setEnv('serverUrl', serverUrl);
+    setEnv('ownerToken', operatorToken);
+    setEnv('operatorToken', operatorToken);
     setEnv('adminToken', adminToken);
     setEnv('driverToken', driverToken);
     setEnv('part10BlockedDriverProfileId', fixtures.blockedDriverProfileId);
