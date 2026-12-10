@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createPart9Fixtures } from './helpers/part9-fixtures';
+import { createPart10Fixtures } from './helpers/part10-fixtures';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -146,6 +147,28 @@ const runNewman = (): Promise<number> =>
     child.on('close', (code) => resolve(code ?? 1));
   });
 
+async function login(
+  baseUrl: string,
+  route: string,
+  email: string,
+  password: string,
+): Promise<string> {
+  const response = await fetch(`${baseUrl}${route}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  const payload = (await response.json()) as {
+    data?: { tokens?: { accessToken?: string } };
+    message?: string;
+  };
+  const token = payload.data?.tokens?.accessToken;
+  if (!response.ok || !token) {
+    throw new Error(`Login failed for ${route}: ${response.status} ${payload.message ?? ''}`);
+  }
+  return token;
+}
+
 async function main(): Promise<number> {
   const server = http.createServer(createApp());
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -169,6 +192,26 @@ async function main(): Promise<number> {
     setEnv('part9ExemptionOverrideId', '');
   } catch (err) {
     console.warn('Part 9 fixtures could not be created; Part 9 folders will not be meaningful:', err);
+  }
+
+  let part10Fixtures: Awaited<ReturnType<typeof createPart10Fixtures>> | undefined;
+  try {
+    part10Fixtures = await createPart10Fixtures(
+      prisma,
+      envValue('ownerEmail'),
+      envValue('driverPassword'),
+    );
+    setEnv('part10BlockedDriverProfileId', part10Fixtures.blockedDriverProfileId);
+    setEnv('part10BlockedDriverUserId', part10Fixtures.blockedDriverUserId);
+    const blockedToken = await login(
+      baseUrl,
+      '/auth/driver/login',
+      part10Fixtures.blockedDriverEmail,
+      envValue('driverPassword'),
+    );
+    setEnv('part10BlockedDriverToken', blockedToken);
+  } catch (err) {
+    console.warn('Part 10 fixtures could not be created; Part 10 folders will not be meaningful:', err);
   }
 
   fs.mkdirSync(TEMP_DIR, { recursive: true });
@@ -224,6 +267,7 @@ async function main(): Promise<number> {
     return code;
   } finally {
     if (part9Fixtures) await part9Fixtures.cleanup();
+    if (part10Fixtures) await part10Fixtures.cleanup();
     if (process.env.KEEP_POSTMAN_REPORT !== 'true') {
       fs.rmSync(TEMP_DIR, { recursive: true, force: true });
     }

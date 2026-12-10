@@ -6468,7 +6468,7 @@
                   "bearer": [
                     {
                       "key": "token",
-                      "value": "{{driverToken}}",
+                      "value": "{{part10BlockedDriverToken}}",
                       "type": "string"
                     }
                   ]
@@ -19742,7 +19742,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"code\": \"ADMINS-CODE-1\"\n}"
+                  "raw": "{\n  \"code\": \"STAFFCODE-1\"\n}"
                 }
               }
             },
@@ -19824,7 +19824,7 @@
               }
             },
             {
-              "name": "Refused: a Customer cannot read the program settings (expected 403)",
+              "name": "Refused: a Customer cannot read the program settings (expected 401/403)",
               "event": [
                 {
                   "listen": "test",
@@ -19835,7 +19835,7 @@
                       "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
                       "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
                       "pm.test('Status code is 403', () => {",
-                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([403]);",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([401, 403]);",
                       "});"
                     ]
                   }

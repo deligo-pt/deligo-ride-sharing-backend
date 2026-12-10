@@ -185,6 +185,7 @@ async function main(): Promise<number> {
     setEnv('operatorToken', operatorToken);
     setEnv('adminToken', adminToken);
     setEnv('driverToken', driverToken);
+    setEnv('part10BlockedDriverToken', driverToken);
     setEnv('part10BlockedDriverProfileId', fixtures.blockedDriverProfileId);
     setEnv('part10BlockedDriverUserId', fixtures.blockedDriverUserId);
 
