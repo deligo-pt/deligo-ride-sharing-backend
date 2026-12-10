@@ -34,8 +34,10 @@ A change/reassign creates a new row and marks the old one `REPLACED`, linked via
 
 A pair can be created when:
 
-1. the Driver belongs to the Operator and has an `ACTIVE` association;
-2. the Driver account is active, KYC approved, documents/licence/IMT valid;
+1. the Driver belongs to the Operator and has a live association (`ACTIVE`; a pending
+   `TERMINATION_REQUESTED` is accepted with a warning, not blocked);
+2. the Driver account is active, KYC approved, documents/licence valid, the **CMTVDE/IMT
+   registration present and not expired**, and any required criminal-record check valid;
 3. the Vehicle belongs to the same Operator and is `APPROVED`;
 4. current mandatory vehicle documents/dates are valid;
 5. neither has a live assignment.
@@ -78,6 +80,9 @@ Typical reasons:
 | `VEHICLE_INSURANCE_EXPIRED` | Insurance lapsed |
 | `VEHICLE_INSPECTION_EXPIRED` | Inspection lapsed |
 | `DRIVER_DOCUMENT_EXPIRED` | Driver document lapsed |
+| `DRIVER_IMT_REGISTRATION_EXPIRED` | CMTVDE/IMT registration lapsed |
+| `CRIMINAL_RECORD_CHECK_REQUIRED` | Criminal-record/compliance check required or lapsed |
+| `OPERATOR_ASSOCIATION_TERMINATION_REQUESTED` | Association has a pending termination request (warning, not a blocker) |
 
 ## 7. Eligibility versus assignment
 

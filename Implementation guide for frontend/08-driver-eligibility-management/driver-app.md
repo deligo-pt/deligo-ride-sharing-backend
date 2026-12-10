@@ -82,6 +82,17 @@ Query: `trigger?` (an `EligibilityTrigger`), `eligible?` (`true`/`false`), `page
         "previousEligible": true,
         "eligible": false,
         "reasonCodes": ["DRIVER_VEHICLE_ASSIGNMENT_MISSING"],
+        "previousStatus": "ELIGIBLE",
+        "status": "NOT_ELIGIBLE",
+        "reasons": [
+          {
+            "code": "DRIVER_VEHICLE_ASSIGNMENT_MISSING",
+            "scope": "ASSIGNMENT",
+            "message": "The Driver has no active Vehicle assignment",
+            "severity": "BLOCKING"
+          }
+        ],
+        "calculatedAt": "2026-12-10T09:00:00.000Z",
         "trigger": "ASSIGNMENT_CHANGE",
         "createdAt": "2026-12-10T09:00:00.000Z"
       }
@@ -97,8 +108,10 @@ Query: `trigger?` (an `EligibilityTrigger`), `eligible?` (`true`/`false`), `page
 }
 ```
 
-History records **changes** in standing, not every check. `trigger` says what caused it. The
-`reasonCodes` are legacy/engine codes; there is no canonical object in this row.
+History records **changes** in standing, not every check. `trigger` says what caused it. Each row
+carries the legacy `reasonCodes` **and** the canonical `status` / `previousStatus` / `reasons` (full
+objects with `code`, `scope`, `message`, `severity`) recorded at `calculatedAt` — use `reasons` here
+exactly as you use `canonicalReasons` on the live verdict.
 
 ## 4. What to show for each reason
 

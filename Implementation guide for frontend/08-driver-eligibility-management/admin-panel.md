@@ -120,6 +120,17 @@ Filters: `trigger?`, `eligible?`, `page?`, `limit?`.
         "previousEligible": true,
         "eligible": false,
         "reasonCodes": ["DRIVER_VEHICLE_ASSIGNMENT_MISSING"],
+        "previousStatus": "ELIGIBLE",
+        "status": "NOT_ELIGIBLE",
+        "reasons": [
+          {
+            "code": "DRIVER_VEHICLE_ASSIGNMENT_MISSING",
+            "scope": "ASSIGNMENT",
+            "message": "The Driver has no active Vehicle assignment",
+            "severity": "BLOCKING"
+          }
+        ],
+        "calculatedAt": "2026-12-10T09:00:00.000Z",
         "trigger": "ASSIGNMENT_CHANGE",
         "createdAt": "2026-12-10T09:00:00.000Z"
       }

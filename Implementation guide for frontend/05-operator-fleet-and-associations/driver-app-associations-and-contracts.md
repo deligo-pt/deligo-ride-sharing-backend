@@ -149,7 +149,9 @@ Behaviour:
 - A signed contract is required when contract-on-activation is enabled (default **true**);
   otherwise `400 ASSOCIATION_CONTRACT_REQUIRED`.
 - The Operator must be approved with a future IMT licence.
-- A `409` means the state changed or the contract/consent is missing.
+- A `409` means the state changed or the contract/consent is missing. A suspended or deactivated
+  Driver account cannot accept/act on an association (`409 DRIVER_NOT_ELIGIBLE`); a deleted or
+  non-Driver account is `404`.
 
 `200` message:
 

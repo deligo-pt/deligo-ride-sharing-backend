@@ -82,4 +82,6 @@ token on `/operator/assignments` is `403`.
 
 Display `invalidityReasons[].code` as machine-readable and `message` as user text. Do not recalculate
 validity from status alone; the server evaluates documents, Operator, association and assignment
-together.
+together. Driver checks include the driving licence and IMT/CMTVDE registration **expiry**
+(`driver.DRIVER_IMT_REGISTRATION_EXPIRED`) and criminal-record compliance
+(`driver.CRIMINAL_RECORD_CHECK_REQUIRED`) in addition to KYC and documents.

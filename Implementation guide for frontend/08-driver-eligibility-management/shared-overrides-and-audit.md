@@ -118,7 +118,7 @@ The management layer synchronises it to `EXPIRED` and audits `OVERRIDE_EXPIRED` 
 
 | Table | Records | Fields |
 |---|---|---|
-| History | Standing verdict changes | `seq`, `previousEligible`, `eligible`, `reasonCodes`, `trigger`, `createdAt` |
+| History | Standing verdict changes | `seq`, `previousEligible`, `eligible`, `reasonCodes`, `previousStatus`, `status`, `reasons`, `calculatedAt`, `trigger`, `createdAt` |
 | Audit | Management actions | `action`, actor, role, reason, metadata, `createdAt` |
 
 History is written only when the outcome/codes change. Audit is written for every recheck and override
