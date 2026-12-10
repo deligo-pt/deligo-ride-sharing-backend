@@ -256,6 +256,7 @@ const INTEGRATION = new Set([
   'test-driver-auth',
   'test-driver-eligibility',
   'test-driver-eligibility-management',
+  'test-dispatch-integration',
   'test-driver-vehicle-assignment',
   'test-error-handler',
   'test-google-auth',
@@ -272,6 +273,11 @@ const INTEGRATION = new Set([
   'test-operator-licence-expiry',
   'test-ride-billing',
   'test-social-auth',
+  'test-referral-hardening',
+  'test-referral-records',
+  'test-referral-reward',
+  'test-referral-api',
+  'test-wallet-ledger',
   'test-vehicle-eligibility',
   'diagnose-legacy-eligibility',
 ]);
@@ -296,6 +302,7 @@ const TOOLING = new Set([
   'verify-postman-collection',
   'verify-part7-postman',
   'verify-part9-postman',
+  'verify-part10-postman',
 ]);
 
 /**
@@ -310,6 +317,7 @@ const LOCAL_DB_SUITES = new Set([
   'run-part7-postman',
   'run-part8-postman',
   'run-part9-postman',
+  'run-part10-postman',
   'run-full-postman',
 ]);
 

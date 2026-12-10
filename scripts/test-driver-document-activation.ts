@@ -96,6 +96,16 @@ const activeDriver = async (): Promise<Driver> => {
 const giveOperatorAndVehicle = async (d: Driver): Promise<void> => {
   const owner = await mkUser('TVDE_OPERATOR', 'ACTIVE');
   const tag = d.profileId.slice(0, 8);
+  // The canonical eligibility engine also requires a licence number, a licence expiry and an
+  // IMT/CMTVDE registration number; the private-document flow supplies the documents themselves.
+  await prisma.driverProfile.update({
+    where: { id: d.profileId },
+    data: {
+      licenseNumber: `DL-${tag}`.toUpperCase(),
+      licenseExpiresAt: new Date('2031-12-31T00:00:00Z'),
+      imtDriverRegistrationNumber: `IMT-DRV-${tag}`.toUpperCase(),
+    },
+  });
   const operator = await prisma.tvdeOperator.create({
     data: {
       userId: owner.id,

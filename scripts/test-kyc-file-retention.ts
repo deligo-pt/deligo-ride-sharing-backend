@@ -110,7 +110,9 @@ async function main(): Promise<void> {
   console.log(`\n✅ ${passed} KYC file retention tests passed`);
 }
 
-main().catch((err) => {
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
   console.error('❌ KYC file retention tests failed:', err);
   process.exit(1);
 });
