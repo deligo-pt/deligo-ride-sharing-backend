@@ -44,6 +44,7 @@
     "test:vehicle-management": "ts-node scripts/test-vehicle-management.ts",
     "test:driver-assignment": "ts-node --transpile-only scripts/test-driver-vehicle-assignment.ts",
     "test:driver-eligibility-management": "ts-node --transpile-only scripts/test-driver-eligibility-management.ts",
+    "test:dispatch-integration": "ts-node --transpile-only scripts/test-dispatch-integration.ts",
     "test:association": "ts-node scripts/test-driver-association.ts",
     "postman:verify": "ts-node scripts/verify-postman-collection.ts",
     "postman:verify:part9": "ts-node --transpile-only scripts/verify-part9-postman.ts",
