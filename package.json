@@ -30,6 +30,7 @@
     "test:auth-hardening": "ts-node scripts/test-auth-hardening.ts",
     "test:auth-shared": "ts-node scripts/test-auth-shared.ts",
     "test:auth-review-fixes": "ts-node scripts/test-auth-review-fixes.ts",
+    "test:referral": "ts-node scripts/test-referral-hardening.ts",
     "test:error-handler": "ts-node scripts/test-error-handler.ts",
     "test:e2e": "ts-node scripts/test-auth-e2e.ts",
     "test:aliases": "ts-node scripts/test-legacy-aliases.ts",

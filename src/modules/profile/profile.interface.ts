@@ -8,6 +8,7 @@ export interface UserWithProfiles {
   isPhoneVerified: boolean;
   countryCode: string | null;
   preferredLanguage: 'EN' | 'PT' | null;
+  referralCode: string;
   profilePicture: string | null;
   firstName: string | null;
   lastName: string | null;
@@ -20,10 +21,8 @@ export type ContactType = 'EMAIL' | 'PHONE';
 
 export interface ContactOtpRedisSession {
   flowType: 'CONTACT_VERIFY';
-  /** Only this account may complete the verification. */
   userId: string;
   type: ContactType;
-  /** The normalized email address or E.164 phone number being proven. */
   value: string;
   otp: { codeHash: string; expiresAt: number };
 }

@@ -31,6 +31,7 @@ Requires a Bearer token.
     "countryCode": null,
     "avatar": null,
     "preferredLanguage": "en",
+    "referralCode": "DLBY2A34",
     "profile": {
       "totalRides": 0,
       "averageRating": 5,

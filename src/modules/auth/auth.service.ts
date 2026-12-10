@@ -72,6 +72,13 @@ import {
   passwordResetSessionKey,
   passwordResetLatestKey,
   RECOVERY_SCOPE_OF_ROLE,
+  REFERRAL_CODE_ALPHABET,
+  REFERRAL_CODE_PREFIX,
+  REFERRAL_CODE_RANDOM_LENGTH,
+  REFERRAL_CODE_PATTERN,
+  DEV_REFERRAL_CODE_PATTERN,
+  NON_REFERRER_ROLES,
+  REFERRAL_CODE_GENERATION_ATTEMPTS,
 } from './auth.constant';
 
 const {
@@ -101,16 +108,9 @@ const otpSessionNotFound = (message: string): NotFoundError =>
 const asScopeList = (scope: RecoveryScope | readonly RecoveryScope[]): readonly RecoveryScope[] =>
   typeof scope === 'string' ? [scope] : scope;
 
-/** The recovery scope of a role; undefined for a role that has no password to recover (CUSTOMER). */
 const recoveryScopeOf = (role: string): RecoveryScope | undefined =>
   (RECOVERY_SCOPE_OF_ROLE as Record<string, RecoveryScope | undefined>)[role];
 
-/**
- * A Fleet Manager works for an Operator only through an ACTIVE membership. Without one (none ever
- * created, PENDING, SUSPENDED or REMOVED) the account may not hold a session in the operator
- * portal. The caller gets the same answer as for any other account that may not use this app, so
- * the response says nothing about memberships.
- */
 const assertFleetManagerMembership = async (
   db: TransactionClient | typeof prisma,
   user: { id: string; role: string },
@@ -228,19 +228,99 @@ const sanitizeUser = (user: {
   };
 };
 
+const INVALID_REFERRAL_CODE_MESSAGE = 'Invalid referral code provided';
+
+const normalizeReferralCode = (code: string | null | undefined): string =>
+  (code ?? '').trim().toUpperCase();
+
+const isReferralCodeFormat = (code: string): boolean =>
+  REFERRAL_CODE_PATTERN.test(code) ||
+  (!config.isProduction && DEV_REFERRAL_CODE_PATTERN.test(code));
+
+const resolveReferrer = async (
+  code: string | null | undefined,
+  { tx }: { tx?: TransactionClient } = {},
+): Promise<string | null> => {
+  const normalized = normalizeReferralCode(code);
+  if (!normalized || !isReferralCodeFormat(normalized)) return null;
+
+  const db: TransactionClient = tx ?? prisma;
+  const referrer = await db.user.findFirst({
+    where: {
+      referralCode: normalized,
+      status: 'ACTIVE',
+      isDeleted: false,
+      role: { notIn: [...NON_REFERRER_ROLES] },
+    },
+    select: { id: true },
+  });
+  return referrer?.id ?? null;
+};
+
+const requireReferrer = async (
+  code: string,
+  options: { tx?: TransactionClient } = {},
+): Promise<string> => {
+  const referrerId = await resolveReferrer(code, options);
+  if (!referrerId) throw new BadRequestError(INVALID_REFERRAL_CODE_MESSAGE);
+  return referrerId;
+};
+
+const referrerForNewAccount = async (
+  code: string | null | undefined,
+  tx: TransactionClient,
+): Promise<string | null> => {
+  if (!code) return null;
+  const referrerId = await resolveReferrer(code, { tx });
+  if (!referrerId) {
+    console.warn('[AUTH] The referrer is no longer eligible; the account was created without one.');
+  }
+  return referrerId;
+};
+
+const randomReferralCode = (): string => {
+  let code = REFERRAL_CODE_PREFIX;
+  for (let i = 0; i < REFERRAL_CODE_RANDOM_LENGTH; i++) {
+    code += REFERRAL_CODE_ALPHABET[crypto.randomInt(0, REFERRAL_CODE_ALPHABET.length)];
+  }
+  return code;
+};
+
+const referralCodeTaken = async (code: string): Promise<boolean> => {
+  const rows = await prisma.$queryRaw<{ taken: number }[]>`
+    SELECT 1 AS taken FROM "users" WHERE "referralCode" = ${code} LIMIT 1`;
+  return rows.length > 0;
+};
+
 const generateUniqueReferralCode = async (): Promise<string> => {
-  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  for (let attempt = 0; attempt < 5; attempt++) {
-    let code = 'DL';
-    for (let i = 0; i < 6; i++) {
-      code += chars[crypto.randomInt(0, chars.length)];
-    }
-    const existing = await prisma.user.findUnique({ where: { referralCode: code } });
-    if (!existing) {
-      return code;
+  for (let attempt = 0; attempt < REFERRAL_CODE_GENERATION_ATTEMPTS; attempt++) {
+    const code = randomReferralCode();
+    if (!(await referralCodeTaken(code))) return code;
+  }
+  throw new Error('Could not generate a unique referral code.');
+};
+
+const isReferralCodeCollision = (err: unknown): boolean => {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') return false;
+  const meta = err.meta as { target?: unknown; modelName?: unknown } | undefined;
+  const target = meta?.target;
+  if (Array.isArray(target)) return target.includes('referralCode');
+  if (typeof target === 'string') return target.includes('referralCode');
+  return JSON.stringify(err.meta ?? {}).includes('referralCode');
+};
+
+const createWithUniqueReferralCode = async <T>(
+  create: (referralCode: string) => Promise<T>,
+): Promise<T> => {
+  for (let attempt = 0; attempt < REFERRAL_CODE_GENERATION_ATTEMPTS; attempt++) {
+    const referralCode = await generateUniqueReferralCode();
+    try {
+      return await create(referralCode);
+    } catch (err) {
+      if (!isReferralCodeCollision(err)) throw err;
     }
   }
-  return `DL${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  throw new Error('Could not create a unique referral code.');
 };
 
 const issueSessionAndTokens = async (
@@ -302,9 +382,6 @@ const issueSessionAndTokens = async (
   const tokenHash = hashSha256(refreshToken);
 
   await prisma.$transaction(async (tx) => {
-    // The same row lock that suspension, password change and "log out everywhere" take. Whatever
-    // was decided about this account before the lock is decided again under it, so a login that
-    // raced with one of those cannot end up with a live session.
     await lockUserSessions(tx, user.id);
     const standing = await tx.user.findUnique({
       where: { id: user.id },
@@ -412,7 +489,6 @@ interface CustomerAuthRedisSession {
     email?: string;
     contactNumber?: string;
     referralCode: string | null;
-    referrerId: string | null;
     role: 'CUSTOMER';
   };
   otp: {
@@ -439,25 +515,15 @@ export const requestCustomerAuthOtp = async (
   const channel: 'EMAIL' | 'PHONE' = email ? 'EMAIL' : 'PHONE';
   const identifier = (email ?? contactNumber)!;
 
+  const referralCode = input.referralCode ? normalizeReferralCode(input.referralCode) : null;
+  if (referralCode) await requireReferrer(referralCode);
+
   const existingUser = await prisma.user.findFirst({
     where: email
       ? { email, isDeleted: false }
       : { phone: contactNumber, isPhoneVerified: true, isDeleted: false },
     select: { id: true, role: true, status: true },
   });
-
-  let referrerId: string | null = null;
-  if (!existingUser && input.referralCode) {
-    const code = input.referralCode.trim().toUpperCase();
-    const referrer = await prisma.user.findUnique({
-      where: { referralCode: code },
-      select: { id: true, isDeleted: true },
-    });
-    if (!referrer || referrer.isDeleted) {
-      throw new BadRequestError('Invalid referral code provided');
-    }
-    referrerId = referrer.id;
-  }
 
   await enforceOtpRateLimit(identifier);
 
@@ -474,8 +540,7 @@ export const requestCustomerAuthOtp = async (
     payload: {
       email,
       contactNumber,
-      referralCode: !existingUser ? input.referralCode?.trim().toUpperCase() || null : null,
-      referrerId,
+      referralCode: existingUser ? null : referralCode,
       role: 'CUSTOMER',
     },
     otp: {
@@ -585,61 +650,64 @@ export const verifyCustomerAuthOtp = async (
     return { ...authResult, isNewUser: false };
   }
 
-  const ownReferralCode = await generateUniqueReferralCode();
-
   let createdUser;
   let releasedPhoneFromUserId: string | undefined;
   try {
-    createdUser = await prisma.$transaction(async (tx) => {
-      if (session.otp.channel === 'PHONE' && session.payload.contactNumber) {
-        const claim = { phone: session.payload.contactNumber, isPhoneVerified: false };
-        const holder = await tx.user.findFirst({ where: claim, select: { id: true } });
-        if (holder) {
-          await tx.user.updateMany({ where: { id: holder.id, ...claim }, data: { phone: null } });
-          releasedPhoneFromUserId = holder.id;
+    createdUser = await createWithUniqueReferralCode((ownReferralCode) =>
+      prisma.$transaction(async (tx) => {
+        releasedPhoneFromUserId = undefined;
+        const referrerId = await referrerForNewAccount(session.payload.referralCode, tx);
+
+        if (session.otp.channel === 'PHONE' && session.payload.contactNumber) {
+          const claim = { phone: session.payload.contactNumber, isPhoneVerified: false };
+          const holder = await tx.user.findFirst({ where: claim, select: { id: true } });
+          if (holder) {
+            await tx.user.updateMany({ where: { id: holder.id, ...claim }, data: { phone: null } });
+            releasedPhoneFromUserId = holder.id;
+          }
         }
-      }
 
-      const user = await tx.user.create({
-        data: {
-          email: session.payload.email ?? null,
-          phone: session.payload.contactNumber ?? null,
-          firstName: null,
-          lastName: null,
-          role: 'CUSTOMER',
-          status: 'ACTIVE',
-          referralCode: ownReferralCode,
-          referrerId: session.payload.referrerId,
-          isEmailVerified: session.otp.channel === 'EMAIL',
-          isPhoneVerified: session.otp.channel === 'PHONE',
-        },
-      });
+        const user = await tx.user.create({
+          data: {
+            email: session.payload.email ?? null,
+            phone: session.payload.contactNumber ?? null,
+            firstName: null,
+            lastName: null,
+            role: 'CUSTOMER',
+            status: 'ACTIVE',
+            referralCode: ownReferralCode,
+            referrerId,
+            isEmailVerified: session.otp.channel === 'EMAIL',
+            isPhoneVerified: session.otp.channel === 'PHONE',
+          },
+        });
 
-      await tx.account.create({
-        data: {
-          userId: user.id,
-          provider: 'CREDENTIALS',
-          providerAccountId: user.id,
-          email: session.payload.email ?? null,
-          phone: session.payload.contactNumber ?? null,
-          passwordHash: null,
-        },
-      });
+        await tx.account.create({
+          data: {
+            userId: user.id,
+            provider: 'CREDENTIALS',
+            providerAccountId: user.id,
+            email: session.payload.email ?? null,
+            phone: session.payload.contactNumber ?? null,
+            passwordHash: null,
+          },
+        });
 
-      await tx.customerProfile.create({
-        data: { userId: user.id },
-      });
+        await tx.customerProfile.create({
+          data: { userId: user.id },
+        });
 
-      await tx.wallet.create({
-        data: {
-          userId: user.id,
-          balance: 0,
-          currency: 'USD',
-        },
-      });
+        await tx.wallet.create({
+          data: {
+            userId: user.id,
+            balance: 0,
+            currency: 'USD',
+          },
+        });
 
-      return user;
-    });
+        return user;
+      }),
+    );
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       const target = (err.meta?.target as string[])?.join(', ') || 'field';
@@ -679,21 +747,10 @@ const initiateSignup = async (
     throw new ConflictError('A user with this email address already exists');
   }
 
-  // The same cooldown and hourly quota every other flow uses for this address, so signup cannot be
-  // used to send an unlimited number of codes to it.
   await enforceOtpRateLimit(email);
 
-  let referrerId: string | null = null;
-  if (input.referralCode) {
-    const code = input.referralCode.trim().toUpperCase();
-    const referrer = await prisma.user.findUnique({
-      where: { referralCode: code },
-    });
-    if (!referrer || referrer.isDeleted) {
-      throw new BadRequestError('Invalid referral code provided');
-    }
-    referrerId = referrer.id;
-  }
+  const referralCode = input.referralCode ? normalizeReferralCode(input.referralCode) : null;
+  if (referralCode) await requireReferrer(referralCode);
 
   const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
   const { rawOtp, isDevOtp } = createCustomerOtp(email);
@@ -708,8 +765,7 @@ const initiateSignup = async (
     payload: {
       email,
       passwordHash,
-      referralCode: input.referralCode?.trim().toUpperCase() || null,
-      referrerId,
+      referralCode,
       role,
     },
     otp: {
@@ -731,7 +787,6 @@ const initiateSignup = async (
       await dispatchOtp(channel, rawOtp, email ?? null);
     }
   } catch (error) {
-    // Nothing was delivered: drop the session (it holds the password hash) and give the quota back.
     await redis.del(redisKey);
     await releaseOtpSend(email).catch(() => undefined);
     throw error;
@@ -784,14 +839,10 @@ const resendSignupOtp = async (
     throw new BadRequestError('Signup session is missing a contact');
   }
 
-  // Spend the shared hourly quota first; give it back if the session refuses the resend, so a
-  // refused attempt does not eat into the allowance.
   await enforceOtpHourlyLimit(identifier);
 
   const { rawOtp, isDevOtp } = createCustomerOtp(identifier);
 
-  // Cooldown, resend count and the replacement of the code are one atomic step in Redis. Two
-  // simultaneous resends cannot both pass, and only the winner's code is ever stored.
   const outcome = await resendOtpAtomically(
     input.authSessionId,
     {
@@ -865,64 +916,65 @@ const verifySignupOtp = async (
   await consumeOtpSession(input.authSessionId, rawData);
 
   const role = flowType === 'OPERATOR' ? 'TVDE_OPERATOR' : 'DRIVER';
-  const ownReferralCode = await generateUniqueReferralCode();
-
   let createdUser;
   try {
-    createdUser = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email: session.payload.email ?? null,
-          phone: session.payload.contactNumber ?? null,
-          firstName: null,
-          lastName: null,
-          role,
-          status: 'PENDING_VERIFICATION',
-          referralCode: ownReferralCode,
-          referrerId: session.payload.referrerId,
-          isEmailVerified: session.otp.channel === 'EMAIL',
-          isPhoneVerified: session.otp.channel === 'PHONE',
-        },
-      });
-
-      await tx.account.create({
-        data: {
-          userId: user.id,
-          provider: 'CREDENTIALS',
-          providerAccountId: user.id,
-          email: session.payload.email ?? null,
-          phone: session.payload.contactNumber ?? null,
-          passwordHash: session.payload.passwordHash ?? null,
-        },
-      });
-
-      if (role === 'DRIVER') {
-        await tx.driverProfile.create({
+    createdUser = await createWithUniqueReferralCode((ownReferralCode) =>
+      prisma.$transaction(async (tx) => {
+        const referrerId = await referrerForNewAccount(session.payload.referralCode, tx);
+        const user = await tx.user.create({
           data: {
-            userId: user.id,
-            kycStatus: 'NOT_SUBMITTED',
-            isAvailable: false,
+            email: session.payload.email ?? null,
+            phone: session.payload.contactNumber ?? null,
+            firstName: null,
+            lastName: null,
+            role,
+            status: 'PENDING_VERIFICATION',
+            referralCode: ownReferralCode,
+            referrerId,
+            isEmailVerified: session.otp.channel === 'EMAIL',
+            isPhoneVerified: session.otp.channel === 'PHONE',
           },
         });
-      } else {
-        await tx.tvdeOperator.create({
+
+        await tx.account.create({
           data: {
             userId: user.id,
-            status: 'DRAFT',
+            provider: 'CREDENTIALS',
+            providerAccountId: user.id,
+            email: session.payload.email ?? null,
+            phone: session.payload.contactNumber ?? null,
+            passwordHash: session.payload.passwordHash ?? null,
           },
         });
-      }
 
-      await tx.wallet.create({
-        data: {
-          userId: user.id,
-          balance: 0,
-          currency: 'USD',
-        },
-      });
+        if (role === 'DRIVER') {
+          await tx.driverProfile.create({
+            data: {
+              userId: user.id,
+              kycStatus: 'NOT_SUBMITTED',
+              isAvailable: false,
+            },
+          });
+        } else {
+          await tx.tvdeOperator.create({
+            data: {
+              userId: user.id,
+              status: 'DRAFT',
+            },
+          });
+        }
 
-      return user;
-    });
+        await tx.wallet.create({
+          data: {
+            userId: user.id,
+            balance: 0,
+            currency: 'USD',
+          },
+        });
+
+        return user;
+      }),
+    );
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       const target = (err.meta?.target as string[])?.join(', ') || 'field';
@@ -938,14 +990,6 @@ const verifySignupOtp = async (
 
 const FLOW_PORTAL = { CUSTOMER: 'customer', DRIVER: 'driver', OPERATOR: 'operator' } as const;
 
-/**
- * The one OTP verification for every sign-in and signup flow. Which flow a code belongs to is
- * read from the server-side session it was issued for, never from the request: a Driver signup
- * code can only ever finish a Driver signup, a Customer code only a Customer sign-in, and a code
- * from any other purpose (password reset, contact verification) is refused by the flow check in
- * the verifier it is routed to. An `X-Auth-Portal` hint, when sent, must agree with the session's
- * flow, and is checked before the code is looked at or consumed.
- */
 const verifyOtp = async (
   input: CustomerAuthVerifyInput,
   clientInfo: ClientInfo,
@@ -956,8 +1000,6 @@ const verifyOtp = async (
   tokens: AuthTokens;
   isNewUser: boolean;
 }> => {
-  // A read-only peek. Everything that matters (attempt budget, flow, contact, expiry, single use)
-  // is enforced again by the verifier below, which is the same code the per-role routes run.
   const raw = await redis.get(otpSessionKey(input.authSessionId));
   let flowType: SignInFlowType = 'CUSTOMER';
   if (raw) {
@@ -1035,8 +1077,6 @@ const login = async (
 
   const verifiedHash = credentialsAccount.passwordHash;
   return issueSessionAndTokens(user, Boolean(input.rememberMe), clientInfo, async (tx) => {
-    // A password reset or change that committed after the check above has revoked every session
-    // and replaced the password; this login must not create a new one from the old password.
     const current = await tx.account.findUnique({
       where: { id: credentialsAccount.id },
       select: { passwordHash: true, isDeleted: true },
@@ -1044,8 +1084,7 @@ const login = async (
     if (!current || current.isDeleted || current.passwordHash !== verifiedHash) {
       throw new UnauthorizedError('Invalid credentials');
     }
-    // Decided under the same lock as the session insert, so a membership that was suspended or
-    // removed an instant ago cannot still produce a session.
+
     await assertFleetManagerMembership(tx, user);
   });
 };
@@ -1062,18 +1101,6 @@ type PasswordResetStarted = {
   message: string;
 };
 
-/**
- * Starts a password reset for the roles of one recovery scope.
- *
- * The response is identical whether or not a reset really started, so it cannot be used to find
- * out which addresses have accounts: same fields, same status, same masking of the caller's own
- * input, and the code is delivered in the background so the response time does not depend on it.
- * A reset starts only for an existing account of a role in `scope`, in good standing, that has a
- * password. Everything else (unknown address, a customer, a suspended account, a social-only
- * account) gets the same answer and no code. Customers sign in with a code and have no password.
- * A failed delivery is logged and the caller can ask again after the cooldown; it is not reported
- * to the caller because that would reveal that the account exists.
- */
 export const requestPasswordResetOtp = async (
   input: ResetPasswordPayload,
   allowedScopes: RecoveryScope | readonly RecoveryScope[],
@@ -1082,7 +1109,6 @@ export const requestPasswordResetOtp = async (
   const normalizedEmail = input.email?.trim().toLowerCase();
   const channel = 'EMAIL';
 
-  // Counted for every address, existing or not, so the limits themselves reveal nothing.
   await enforceOtpRateLimit(normalizedEmail);
 
   const response = (resetSessionId: string): PasswordResetStarted => ({
@@ -1108,8 +1134,6 @@ export const requestPasswordResetOtp = async (
     },
   });
 
-  // The scope comes from the account's own role in the database, never from the request: the
-  // caller's portal only decides which scopes are acceptable here.
   const scope = candidate ? recoveryScopeOf(candidate.role) : undefined;
 
   const eligible =
@@ -1120,7 +1144,6 @@ export const requestPasswordResetOtp = async (
     candidate.account.some((a) => Boolean(a.passwordHash));
 
   if (!eligible || !candidate || !scope) {
-    // A throwaway id: finishing it fails exactly like an expired session.
     console.info(
       `[AUTH] Password reset requested for no eligible account (scope=${scopes.join('|')}).`,
     );
@@ -1141,7 +1164,6 @@ export const requestPasswordResetOtp = async (
 
   await redis.set(sessionKey, JSON.stringify(sessionData), 'EX', OTP_TTL_SECONDS);
 
-  // One live reset per account: a new request retires the previous session and its code.
   const previous = await redis.set(
     passwordResetLatestKey(candidate.id),
     resetSessionId,
@@ -1172,7 +1194,6 @@ const resetPassword = async (
 
   const rawSession = await redis.get(passwordResetSessionKey(resetSessionId));
 
-  // A session started on another route family looks exactly like a missing one.
   const session = rawSession ? (JSON.parse(rawSession) as ResetOtpSession) : null;
   if (!rawSession || !session || !session.scope || !scopes.includes(session.scope)) {
     throw new BadRequestError('Invalid or expired password reset session');
@@ -1188,7 +1209,6 @@ const resetPassword = async (
   const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
 
   await prisma.$transaction(async (tx) => {
-    // The same lock logins, suspensions and "log out everywhere" take.
     await lockUserSessions(tx, session.userId);
 
     const user = await tx.user.findUnique({
@@ -1204,7 +1224,6 @@ const resetPassword = async (
       throw new BadRequestError('Password reset account is no longer available');
     }
 
-    // Only an existing password is replaced: a reset never gives a social-only account a password.
     const updated = await tx.account.updateMany({
       where: {
         userId: user.id,
@@ -1227,10 +1246,6 @@ const resetPassword = async (
   return { message: 'Password reset successfully. You can now log in.' };
 };
 
-/**
- * Changes the password of the signed-in user and signs them out everywhere, this device included.
- * The current password is required, and guessing it is limited per user by the route's limiter.
- */
 const changePassword = async (
   userId: string,
   input: { currentPassword: string; newPassword: string },
@@ -1241,7 +1256,6 @@ const changePassword = async (
   });
 
   if (!account?.passwordHash) {
-    // Customers (and social-only accounts) have no password to change.
     await bcrypt.compare(input.currentPassword, DUMMY_HASH);
     throw new BadRequestError(
       'This account has no password. It signs in with a verification code or a social account.',
@@ -1262,7 +1276,7 @@ const changePassword = async (
 
   await prisma.$transaction(async (tx) => {
     await lockUserSessions(tx, userId);
-    // Two simultaneous changes: only the one that still sees the password it verified wins.
+
     const changed = await tx.account.updateMany({
       where: { id: account.id, passwordHash: verifiedHash },
       data: { passwordHash },
@@ -1428,76 +1442,69 @@ const handleSocialAuth = async (
     }
   }
 
-  let referrerId: string | null = null;
-  if (options.referralCode) {
-    const code = options.referralCode.trim().toUpperCase();
-    const referrer = await prisma.user.findUnique({
-      where: { referralCode: code },
-    });
-    if (!referrer || referrer.isDeleted) {
-      throw new BadRequestError('Invalid referral code provided');
-    }
-    referrerId = referrer.id;
-  }
-
-  const ownReferralCode = await generateUniqueReferralCode();
   const firstName = profile.firstName || 'User';
   const lastName = profile.lastName || '';
 
   let newUser;
   try {
-    newUser = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email: profile.email || null,
-          firstName,
-          lastName,
-          profilePicture: profile.profilePicture || null,
-          preferredLanguage: options.preferredLanguage || 'EN',
-          role: 'CUSTOMER',
-          status: 'ACTIVE',
-          referralCode: ownReferralCode,
-          referrerId,
-          isEmailVerified: profile.isEmailVerified,
-          isPhoneVerified: false,
-        },
-      });
+    newUser = await createWithUniqueReferralCode((ownReferralCode) =>
+      prisma.$transaction(async (tx) => {
+        const referrerId = options.referralCode
+          ? await requireReferrer(options.referralCode, { tx })
+          : null;
 
-      await tx.account.upsert({
-        where: {
-          provider_providerAccountId: {
+        const user = await tx.user.create({
+          data: {
+            email: profile.email || null,
+            firstName,
+            lastName,
+            profilePicture: profile.profilePicture || null,
+            preferredLanguage: options.preferredLanguage || 'EN',
+            role: 'CUSTOMER',
+            status: 'ACTIVE',
+            referralCode: ownReferralCode,
+            referrerId,
+            isEmailVerified: profile.isEmailVerified,
+            isPhoneVerified: false,
+          },
+        });
+
+        await tx.account.upsert({
+          where: {
+            provider_providerAccountId: {
+              provider: profile.provider,
+              providerAccountId: profile.providerAccountId,
+            },
+          },
+          create: {
+            userId: user.id,
             provider: profile.provider,
             providerAccountId: profile.providerAccountId,
+            email: profile.email || null,
           },
-        },
-        create: {
-          userId: user.id,
-          provider: profile.provider,
-          providerAccountId: profile.providerAccountId,
-          email: profile.email || null,
-        },
-        update: {
-          userId: user.id,
-          email: profile.email || null,
-          isDeleted: false,
-          deletedAt: null,
-        },
-      });
+          update: {
+            userId: user.id,
+            email: profile.email || null,
+            isDeleted: false,
+            deletedAt: null,
+          },
+        });
 
-      await tx.customerProfile.create({
-        data: { userId: user.id },
-      });
+        await tx.customerProfile.create({
+          data: { userId: user.id },
+        });
 
-      await tx.wallet.create({
-        data: {
-          userId: user.id,
-          balance: 0,
-          currency: 'USD',
-        },
-      });
+        await tx.wallet.create({
+          data: {
+            userId: user.id,
+            balance: 0,
+            currency: 'USD',
+          },
+        });
 
-      return user;
-    });
+        return user;
+      }),
+    );
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       const target = (err.meta?.target as string[])?.join(', ') || 'field';
@@ -1727,7 +1734,6 @@ const rejectRevokedSession = async (
 
 const refreshAccessToken = async (
   refreshToken: string,
-  /** Set when the token came from a portal cookie: the token must belong to that portal's roles. */
   expectedPortal?: Portal,
 ): Promise<{ tokens: AuthTokens; rememberMe: boolean; role: UserRole }> => {
   if (!refreshToken) {
@@ -1757,8 +1763,6 @@ const refreshAccessToken = async (
     throw new UnauthorizedError('Refresh token has expired. Please sign in again.');
   }
 
-  // The same policy as signing in, so a refresh cannot outlive a suspension or work for an
-  // account that was never allowed a session.
   assertAccountMaySignIn(session.user);
 
   try {
@@ -1772,7 +1776,6 @@ const refreshAccessToken = async (
     throw new UnauthorizedError('Invalid refresh token signature');
   }
 
-  // A token from the customer portal's cookie is never turned into an admin or driver session.
   if (expectedPortal && portalForRole(session.user.role) !== expectedPortal) {
     throw new UnauthorizedError('Invalid refresh token');
   }
@@ -1818,8 +1821,6 @@ const refreshAccessToken = async (
   const rotation = await prisma.$transaction(async (tx) => {
     await lockUserSessions(tx, session.userId);
 
-    // Decided again under the lock: a suspension, role change or deletion that committed since the
-    // check above must stop this rotation, and rolls it back.
     const standing = await tx.user.findUnique({
       where: { id: session.userId },
       select: { role: true, status: true, isDeleted: true },
@@ -1828,7 +1829,6 @@ const refreshAccessToken = async (
     if (standing?.role !== session.user.role) {
       throw new UnauthorizedError('Your access has changed. Please sign in again.');
     }
-    // A Fleet Manager whose membership ended cannot keep a session alive by refreshing it.
     await assertFleetManagerMembership(tx, session.user).catch(() => {
       throw new UnauthorizedError('Your access has changed. Please sign in again.');
     });
@@ -1964,7 +1964,6 @@ const logoutUser = async (options: {
   return { message: 'Successfully logged out' };
 };
 
-/** The signed-in user's live sessions. Tokens and token hashes are never part of the answer. */
 const listSessions = async (
   userId: string,
   currentSessionId: string | undefined,
@@ -1985,10 +1984,6 @@ const listSessions = async (
   return rows.map((row) => ({ ...row, isCurrent: row.id === currentSessionId }));
 };
 
-/**
- * Revokes one of the user's own sessions. Ownership is part of the query itself, so a session id
- * that belongs to someone else matches nothing and is indistinguishable from one that does not exist.
- */
 const revokeOwnSession = async (
   userId: string,
   sessionId: string,
@@ -2005,8 +2000,6 @@ const revokeOwnSession = async (
     throw new NotFoundError('Session');
   }
 
-  // The database row is what the access-token check consults on every request, so a failure to
-  // write this Redis marker only costs speed: the revocation is already enforced.
   try {
     await revokeSessionAccessTokens(sessionId);
   } catch (err) {
@@ -2017,7 +2010,6 @@ const revokeOwnSession = async (
   return { message: 'Session revoked' };
 };
 
-/** Signs the user out of every device: all sessions, all access tokens, all refresh tokens. */
 const logoutAllSessions = async (userId: string): Promise<{ message: string }> => {
   await revokeAllUserSessions(userId);
 
@@ -2052,32 +2044,31 @@ const createAdmin = async (
     throw new ConflictError('A user with this email address already exists');
   }
 
-  const referralCode = await generateUniqueReferralCode();
+  const createdAdmin = await createWithUniqueReferralCode((referralCode) =>
+    prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          email: input.email,
+          role: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
+          status: 'PENDING_VERIFICATION',
+          isEmailVerified: false,
+          referralCode,
+          createdById: creator.id,
+        },
+      });
 
-  const createdAdmin = await prisma.$transaction(async (tx) => {
-    const user = await tx.user.create({
-      data: {
-        firstName: input.firstName,
-        lastName: input.lastName,
-        email: input.email,
-        role: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
-        status: 'PENDING_VERIFICATION',
-        isEmailVerified: false,
-        referralCode,
-        referrerId: creator.id,
-      },
-    });
+      await tx.adminProfile.create({
+        data: {
+          userId: user.id,
+          accessLabel: input.role === 'SUPER_ADMIN' ? null : 'SUPPORT',
+        },
+      });
 
-    await tx.adminProfile.create({
-      data: {
-        userId: user.id,
-        // SUPER_ADMIN is a role, so it carries no access label.
-        accessLabel: input.role === 'SUPER_ADMIN' ? null : 'SUPPORT',
-      },
-    });
-
-    return user;
-  });
+      return user;
+    }),
+  );
 
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSha256(rawToken);
@@ -2145,14 +2136,6 @@ const createAdmin = async (
 const GENERIC_INVITE_MESSAGE =
   'If a pending administrator account exists for this email, an invitation has been sent.';
 
-/**
- * Re-sends an administrator invitation. The route is public, so the answer is identical for an
- * unknown address, a non-admin account, an admin who is already active and an admin who is still
- * waiting for the invitation: same status, same body, no error for any of them. Only the last one
- * gets an e-mail. Every address is counted against the same cooldown and hourly quota (a separate
- * namespace from sign-in codes), so repeated requests cannot flood an inbox and the limits
- * themselves reveal nothing. A failed delivery is logged, not reported, for the same reason.
- */
 const resendAdminInvite = async (input: { email: string }): Promise<{ message: string }> => {
   const normalizedEmail = input.email.trim().toLowerCase();
 
@@ -2191,7 +2174,6 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
 
   const inviteUrl = `${config.frontend.adminUrl.replace(/\/+$/, '')}/set-password?token=${rawToken}`;
 
-  // In the background, so the response time does not depend on delivery.
   void (async (): Promise<void> => {
     try {
       const emailResult = await sendEmail({
@@ -2213,7 +2195,6 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
       console.error(
         `[adminAuth] Failed to resend invitation email | userId=${adminUser.id}: ${redactContacts(errMsg)}`,
       );
-      // Outside production the mail service only logs, so the link stays usable for local work.
       if (config.isProduction) {
         await redis.del(redisKey).catch(() => undefined);
         await releaseOtpSend(`admin-invite:${normalizedEmail}`).catch(() => undefined);
@@ -2227,7 +2208,6 @@ const resendAdminInvite = async (input: { email: string }): Promise<{ message: s
 const setAdminPassword = async (input: SetAdminPasswordInput): Promise<{ message: string }> => {
   const tokenHash = hashSha256(input.token.trim());
   const redisKey = `admin:invite:${tokenHash}`;
-  // Read and removed in one step: an invitation link works once, even if used twice at once.
   const rawData = await redis.getdel(redisKey);
 
   if (!rawData) {
@@ -2244,8 +2224,6 @@ const setAdminPassword = async (input: SetAdminPasswordInput): Promise<{ message
     throw new BadRequestError('Admin user account not found or has been deleted');
   }
 
-  // An invitation can only activate an account that is still waiting for it. It must never lift
-  // a suspension or deactivation that was applied after the invitation was sent.
   if (user.status !== 'PENDING_VERIFICATION' || !isAdminRole(user.role)) {
     throw new BadRequestError('Invalid or expired invitation link');
   }
@@ -2296,6 +2274,7 @@ export const AuthService = {
   hashSha256,
   sanitizeUser,
   generateUniqueReferralCode,
+  resolveReferrer,
   verifyGoogleIdToken,
   requestCustomerAuthOtp,
   verifyCustomerAuthOtp,

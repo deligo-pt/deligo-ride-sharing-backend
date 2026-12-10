@@ -20,6 +20,7 @@ const getMyProfile = async (userId: string, userRole: string) => {
       profilePicture: true,
       countryCode: true,
       preferredLanguage: true,
+      referralCode: true,
       customerProfile:
         userRole === 'CUSTOMER'
           ? {
@@ -68,7 +69,6 @@ const updateMyProfile = async (
   userRole: string,
   payload: UpdateCustomerProfileInput | UpdateDriverProfileInput,
 ) => {
-  // `phone` is intentionally never read here: see profile.validation.ts.
   const { firstName, lastName, ...profileFields } = payload as UpdateCustomerProfileInput &
     UpdateDriverProfileInput;
 
@@ -99,9 +99,6 @@ const updateMyProfile = async (
   if (userRole === 'DRIVER') {
     const { isAvailable, currentLatitude, currentLongitude } = profileFields;
 
-    // Going online is not a plain field update: the driver must be eligible. Going offline is
-    // always allowed and never touches a ride in progress. Checked before anything is written, so
-    // a refused request changes nothing.
     if (isAvailable !== undefined) {
       await EligibilityService.setAvailability(userId, isAvailable);
     }

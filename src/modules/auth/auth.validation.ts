@@ -1,10 +1,10 @@
 import { z } from 'zod';
+import { REFERRAL_CODE_MAX_LENGTH } from './auth.constant';
 import { normalizePortuguesePhone, PORTUGUESE_PHONE_MESSAGE } from '../../utils/phone';
 
 const passwordSchema = z
   .string()
   .min(8, 'Password must be at least 8 characters')
-  // bcrypt only reads the first 72 bytes; refusing more avoids a password that is silently shortened.
   .max(72, 'Password must be at most 72 characters')
   .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
   .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
@@ -24,6 +24,18 @@ export const contactNumberSchema = z
     }
     return phone;
   });
+
+export const referralCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .max(
+    REFERRAL_CODE_MAX_LENGTH,
+    `Referral code must be at most ${REFERRAL_CODE_MAX_LENGTH} characters`,
+  )
+  .regex(/^[0-9A-Z-]*$/, 'Referral code may only contain letters, numbers and hyphens')
+  .transform((code) => code || undefined)
+  .optional();
 
 const contactFields = {
   email: emailSchema.optional(),
@@ -51,7 +63,7 @@ function requireExactlyOneContact(data: ContactFields, ctx: z.RefinementCtx): vo
 export const CustomerAuthRequestSchema = z
   .object({
     ...contactFields,
-    referralCode: z.string().trim().optional(),
+    referralCode: referralCodeSchema,
   })
   .superRefine((data, ctx) => {
     if (data.email && data.contactNumber) {
@@ -102,7 +114,7 @@ export type CustomerAuthVerifyInput = z.infer<typeof CustomerAuthVerifySchema>;
 export const EmailOnlySignupSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
-  referralCode: z.string().trim().optional(),
+  referralCode: referralCodeSchema,
 });
 
 export type EmailOnlySignupInput = z.infer<typeof EmailOnlySignupSchema>;
@@ -178,7 +190,7 @@ export type RefreshTokenInput = z.infer<typeof RefreshTokenSchema>;
 const GoogleLoginSchema = z.object({
   includeRefreshToken: z.boolean().optional(),
   idToken: z.string().min(1, 'Google ID token is required'),
-  referralCode: z.string().trim().optional(),
+  referralCode: referralCodeSchema,
   preferredLanguage: z.enum(['EN', 'PT']).optional().default('EN'),
   rememberMe: z.boolean().optional().default(true),
 });
@@ -188,7 +200,7 @@ export type GoogleLoginInput = z.infer<typeof GoogleLoginSchema>;
 const FacebookLoginSchema = z.object({
   includeRefreshToken: z.boolean().optional(),
   accessToken: z.string().min(1, 'Facebook access token is required'),
-  referralCode: z.string().trim().optional(),
+  referralCode: referralCodeSchema,
   preferredLanguage: z.enum(['EN', 'PT']).optional().default('EN'),
   rememberMe: z.boolean().optional().default(true),
 });
@@ -204,7 +216,7 @@ const AppleLoginSchema = z.object({
       lastName: z.string().trim().optional(),
     })
     .optional(),
-  referralCode: z.string().trim().optional(),
+  referralCode: referralCodeSchema,
   preferredLanguage: z.enum(['EN', 'PT']).optional().default('EN'),
   rememberMe: z.boolean().optional().default(true),
 });

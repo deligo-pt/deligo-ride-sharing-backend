@@ -297,16 +297,20 @@ async function runAdminAuthTests() {
     if (dbAdmin.role !== 'ADMIN') {
       throw new Error(`Expected role ADMIN, got ${dbAdmin.role}`);
     }
-    if (dbAdmin.referrerId !== regularAdminUser.id) {
+    if (dbAdmin.createdById !== regularAdminUser.id) {
       throw new Error(
-        `Expected referrerId to be ${regularAdminUser.id}, got ${dbAdmin.referrerId}`,
+        `Expected createdById to be ${regularAdminUser.id}, got ${dbAdmin.createdById}`,
       );
+    }
+    // An invited admin is not anybody's referral.
+    if (dbAdmin.referrerId !== null) {
+      throw new Error(`Expected referrerId to be null, got ${dbAdmin.referrerId}`);
     }
     if (dbAdmin.adminProfile?.accessLabel !== 'SUPPORT') {
       throw new Error(`Expected accessLabel SUPPORT, got ${dbAdmin.adminProfile?.accessLabel}`);
     }
     console.log(
-      '✅ DB record verified: status=PENDING_VERIFICATION, referrerId=creator.id, accessLabel=SUPPORT',
+      '✅ DB record verified: status=PENDING_VERIFICATION, createdById=creator.id, referrerId=null, accessLabel=SUPPORT',
     );
 
     const newSuperAdminEmail = `newsuper_${testId}@deligo-test.com`;

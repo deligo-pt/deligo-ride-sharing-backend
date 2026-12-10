@@ -206,7 +206,7 @@ Good to know:
 - The response doesn't say whether the account is new. You learn that after verification.
 - For an email that belongs to a driver, fleet manager or admin, or for a blocked account, this step can still succeed. The `403` comes at verify.
 - SMS sign-in finds an existing account only if that phone number is **verified** on it. Otherwise, verifying creates a new account.
-- A `referralCode` is used only for new accounts. An invalid one returns `400` and sends nothing. It starts **no cooldown** and doesn't count toward the hourly limit, so the customer can fix it and retry right away (general [request limits](#request-limits) still apply).
+- A `referralCode` is only attached to a new account, but it is checked on **every** request, so an invalid one returns `400` whether or not the contact already has an account (the response never reveals that). It is trimmed and upper-cased. The code must belong to an active customer, driver or operator; the codes of suspended, deleted and admin accounts are invalid. It starts **no cooldown** and doesn't count toward the hourly limit, so the customer can fix it and retry right away (general [request limits](#request-limits) still apply).
 - Sign-in codes are sent with English wording.
 
 #### Step 2: `POST /api/v1/auth/customer/verify-otp`
@@ -364,7 +364,7 @@ Optional fields for all three:
 | Field                 | Default | Notes                                                                        |
 | --------------------- | ------- | ---------------------------------------------------------------------------- |
 | `rememberMe`          | `true`  | `true` = 30-day session, `false` = 1 day                                     |
-| `referralCode`        | none    | Used only when a new account is created. If invalid then, `400`              |
+| `referralCode`        | none    | Attached only when a new account is created. If invalid for a new account, `400` |
 | `preferredLanguage`   | `"EN"`  | **Uppercase** `"EN"` or `"PT"` only. Used only when a new account is created |
 | `includeRefreshToken` | none    | Mobile fallback; prefer the header                                           |
 
@@ -601,6 +601,7 @@ Response `200`:
     "countryCode": null,
     "avatar": null,
     "preferredLanguage": "en",
+    "referralCode": "DLBY2A34",
     "profile": {
       "totalRides": 0,
       "averageRating": 5,

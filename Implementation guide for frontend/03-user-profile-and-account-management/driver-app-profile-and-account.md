@@ -34,6 +34,7 @@ Use `/profile/me` for profile editing and `/drivers/me` for the dashboard.
     "countryCode": "PT",
     "avatar": "https://files.example.com/avatars/ana.jpg",
     "preferredLanguage": "en",
+    "referralCode": "DLBY2A34",
     "profile": {
       "licenseNumber": null,
       "totalRides": 0,

@@ -45,7 +45,7 @@ Rules:
 - A code is sent for an existing account or a new one. The response does not say which.
 - For an email that belongs to a Driver, Operator, Fleet Manager or Admin, this step still succeeds.
   The `403` arrives at verify.
-- An invalid referral code is `400` and sends nothing; it does not start the cooldown.
+- An invalid referral code is `400` and sends nothing; it does not start the cooldown. The code is checked on every request, for a new and an existing account alike, so the answer never reveals whether the contact has an account. It is trimmed and upper-cased; the codes of suspended, deleted and admin accounts are invalid.
 - The request is rate limited and starts a 60-second cooldown.
 
 `200`:

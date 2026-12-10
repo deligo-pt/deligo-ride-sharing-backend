@@ -17,7 +17,6 @@ export interface CustomerSignupRedisSession {
     email?: string;
     contactNumber?: string;
     referralCode: string | null;
-    referrerId: string | null;
     role: 'CUSTOMER' | 'DRIVER' | 'TVDE_OPERATOR';
   };
   otp: {
@@ -36,7 +35,6 @@ export interface SignupRedisSession {
     contactNumber?: string;
     passwordHash: string;
     referralCode: string | null;
-    referrerId: string | null;
     role: 'CUSTOMER' | 'DRIVER' | 'TVDE_OPERATOR';
   };
   otp: {
