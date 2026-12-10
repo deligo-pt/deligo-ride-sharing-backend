@@ -1,31 +1,84 @@
 # Part 10 — Postman
 
-Part 10 adds **no new HTTP endpoints**, so the unified Postman collection gains no new endpoint
-folders. The dispatch integration is internal enforcement that runs inside the endpoints the
-collection already covers.
+Part 10 requests are integrated into the existing panel-based unified collection:
 
-## 1. Observable behaviour through existing requests
+- `postman/DeliGo Ride-Sharing API.postman_collection.json`
+- `postman/DeliGo-TVDE-Local.postman_environment.json`
 
-| Existing request | Now demonstrates |
-|---|---|
-| `PATCH /profile/me` (`{ "isAvailable": true }`) | Go-online blocked for an ineligible Driver → `403 DRIVER_NOT_ELIGIBLE` with structured `errorSources`. |
-| `GET /drivers/me/eligibility` | The exact `status`, `reasonCodes`, `canonicalReasons` that block go-online and dispatch. |
-| `GET /admin/driver-eligibility/:driverProfileId/audit` | The four new audit actions (`DISPATCH_RESTRICTED`, `REDIS_INVALIDATED`, `PRE_DISPATCH_REJECTED`, `ELIGIBILITY_RESTORED`) with `?action=` filtering. |
-| `POST /rides` | The pre-dispatch gate silently skips and audits a Driver who became ineligible after discovery. |
+The collection name remains **DeliGo Ride-Sharing API**.
 
-## 2. Why no new folders
+## 1. Folders
 
-Parts 6–9 added folders because each introduced new endpoints (associations, vehicles, assignments,
-eligibility management). Part 10 introduces no endpoint, so duplicating the collection would add
-requests that only re-hit existing endpoints. The authoritative verification is the service suite
-(`npm run test:dispatch-integration`), which exercises the dispatch integration directly and checks
-the audit rows.
+| Panel | Part 10 folder | Purpose |
+|---|---|---|
+| `03 - Driver Panel` | `Part 10 - Driver Dispatch Integration` | Go-online refused while ineligible, with structured reasons |
+| `04 - TVDE Operator Panel` | `Part 10 - Operator Dispatch Visibility` | Fleet verdict and dispatch-restriction audit |
+| `06 - Admin Panel` | `Part 10 - Admin Dispatch Integration` | Global verdict detail and dispatch-restriction audit |
 
-## 3. Manual verification
+No existing Part 6/7/8/9 request was replaced. The Part 10 folders are new.
 
-To observe the new behaviour manually with the seeded accounts:
+## 2. Folder coverage
 
-1. Suspend a ready Driver's Vehicle or Operator in the admin panel.
-2. `PATCH /profile/me` as that Driver with `{ "isAvailable": true }` → expect `403 DRIVER_NOT_ELIGIBLE`.
-3. `GET /admin/driver-eligibility/:driverProfileId/audit?action=DISPATCH_RESTRICTED` → expect the
-   restriction row with reason codes and `redis.locationRemoved`.
+### Driver
+
+- `PATCH /profile/me { "isAvailable": true }` on a blocked Driver → `403 DRIVER_NOT_ELIGIBLE`
+  with structured `errorSources`.
+
+### Operator
+
+- `GET /operator/driver-eligibility/:id` → `TEMPORARILY_BLOCKED` +
+  `COMPLIANCE_RESTRICTION_ACTIVE`.
+- `GET /operator/driver-eligibility/:id/audit?action=DISPATCH_RESTRICTED` → the restriction row.
+
+### Admin
+
+- `GET /admin/driver-eligibility/:id` → the restricted status and audit.
+- `GET /admin/driver-eligibility/:id/audit?action=DISPATCH_RESTRICTED` → the restriction row.
+
+## 3. No new endpoints
+
+Part 10 registers no route. The requests intentionally reuse existing routes with a different role,
+body or query. This is the same "intentional variant" convention the collection already uses for
+logins and negative tests; it is reported (not failed) by the verifier. Every Part 10 request is
+otherwise unique: no duplicate Part 10 folder, request name, endpoint, signature or saved response.
+
+## 4. Environment variables
+
+Part 10 adds only:
+
+`part10BlockedDriverProfileId`, `part10BlockedDriverUserId`.
+
+Both are filled by the runner and kept empty in the committed environment. No hardcoded email; all
+ids/tokens use environment placeholders.
+
+## 5. Fixtures
+
+`scripts/helpers/part10-fixtures.ts` creates:
+
+- an otherwise-eligible Driver associated with the seeded Operator, with an approved Vehicle and an
+  active assignment;
+- a manual `BLOCK` override, so the Driver is `TEMPORARILY_BLOCKED`.
+
+It removes every created row (override, audit, history, assignment, association, vehicle, documents,
+profile, account, user) and never edits the seeded ready Driver or its assignment.
+
+## 6. Hygiene rules
+
+- No request or script contains a hardcoded email.
+- Tokens and ids come from `{{...}}` placeholders.
+- The Admin, Operator and Driver tokens are separate.
+- The runner creates its own temporary environment and removes it.
+- No duplicate `part10*` environment keys; no `part10*` key collides with another key.
+
+## 7. Commands
+
+```powershell
+# Static duplicate/hygiene audit for the Part 10 folders
+npm run postman:verify:part10
+
+# Part 10 folders only, with fixtures and cleanup
+npm run test:postman:part10
+```
+
+Both require a local database and local Redis/stand-in, plus `npm run seed:dev` for the seeded
+Operator owner and Admin.

@@ -3,14 +3,13 @@
 ## Scope
 
 Implemented Driver Eligibility & Dispatch Integration on branch `part-10-by-mesbah`, on top of the
-latest `dev` (`c5d1a94`, which includes Parts 6–9 and the referral feature). No other branch was
-rewritten.
+latest `dev` (which includes Parts 6–9 and the referral feature). No other branch was rewritten.
 
 ## Backend
 
 `src/utils/redis.ts`:
 
-- exported `active_drivers` geo key and `driverAvailabilityKey` builder;
+- exported the `active_drivers` geo key and the `driverAvailabilityKey` builder;
 - added `LocationService.removeDriver` / `hasDriver` and `DriverAvailabilityService`;
 - added `DispatchRedis.clear`, the idempotent removal of a Driver's Redis availability + location
   records.
@@ -47,11 +46,25 @@ Added four `DriverEligibilityAuditAction` values and the forward-only migration
 
 - `scripts/test-dispatch-integration.ts` → 10/10 passed.
 - Regression: `test:driver-eligibility` 55/55, `test:driver-eligibility-management` 30/30.
+- `test:postman:part10` → 5 requests, 17 assertions, 0 failed.
+- `postman:verify:part10` → 0 duplicates.
 - `prisma validate`, `migrate deploy`, `type-check`, `type-check:scripts` and `eslint` are clean.
+
+## Postman
+
+- Three Part 10 folders (Driver, Operator, Admin) integrated into the panel structure.
+- `scripts/helpers/part10-fixtures.ts` creates a blocked Driver, Vehicle, assignment and `BLOCK`
+  override, and removes them afterwards.
+- `scripts/run-part10-postman.ts` runner and `scripts/verify-part10-postman.ts` hygiene audit.
+- Two environment keys; no duplicates.
 
 ## Documentation
 
-Added `Documents/Part-10/` with the same numbered structure as Parts 6–9 and updated the docs index.
+- Added `Documents/Part-10/` with the same numbered structure as Parts 6–9 and updated the docs
+  index and README.
+- Updated the frontend implementation guide (`08-driver-eligibility-management/` and
+  `09-rides-and-dispatch/`) for go-online errors, dispatch behaviour, restoration UX, mid-ride
+  continuation and Admin/Operator visibility.
 
 ## Deliberate decisions
 
