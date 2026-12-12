@@ -34,7 +34,6 @@ interface DriverLocation {
 const assignedRide = async (
   driverUserId: string,
   rideId: string,
-  options: { requireActiveAccount?: boolean } = {},
 ): Promise<{
   ride: Ride & {
     customerProfile: { id: string; userId: string };
@@ -55,7 +54,6 @@ const assignedRide = async (
   if (driverProfile.user.isDeleted) {
     throw RideErrors.accessDenied('Your driver account is not active.');
   }
-  void options;
 
   const ride = await prisma.ride.findUnique({
     where: { id: rideId },
@@ -308,9 +306,7 @@ const jsonValue = (value: unknown): Prisma.InputJsonValue =>
 export const completeRide = async (input: CompleteRideInput): Promise<CompleteRideResult> => {
   // An already-running ride must be completable even if the Driver's account was suspended in the
   // meantime: the platform finishes the trip and closes it, it does not strand the customer.
-  const { ride, driverProfileId } = await assignedRide(input.driverUserId, input.rideId, {
-    requireActiveAccount: false,
-  });
+  const { ride, driverProfileId } = await assignedRide(input.driverUserId, input.rideId);
   const status = canonicalRideStatus(ride.status);
 
   if (status === 'COMPLETED') {

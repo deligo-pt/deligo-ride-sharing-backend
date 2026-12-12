@@ -70,9 +70,6 @@ const adminCancellable = (status: Ride['status']): boolean =>
 
 const assertMayCancel = (ride: Ride, input: CancelRideInput): void => {
   if (input.actorType === 'CUSTOMER') {
-    if (ride.customerId !== ride.customerId) {
-      throw RideErrors.accessDenied();
-    }
     if (!customerCancellable(ride.status)) {
       throw RideErrors.cancellationNotAllowed(
         `A customer cannot cancel a ride in status ${ride.status}.`,

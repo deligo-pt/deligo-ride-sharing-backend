@@ -3,6 +3,7 @@ import prisma, { type TransactionClient } from '../../config/db';
 import { EligibilityService } from '../driver/eligibility.service';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { DriverNotEligibleError } from '../driver/eligibility.service';
+import { NotFoundError } from '../../utils/errors';
 import type { RideTransitionActor } from './ride.lifecycle.service';
 import { transitionRide } from './ride.lifecycle.service';
 import { RideErrors } from './ride.errors';
@@ -206,6 +207,18 @@ const driverAssignmentContext = async (
  * and a prior read are only hints.
  */
 export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriverResult> => {
+  // Missing onboarding is a 404 (the caller cannot know whether the account exists), while an
+  // existing but ineligible Driver is a 403 with reasons.
+  const driverProfileExists = await prisma.driverProfile.findUnique({
+    where: { userId: input.driverUserId },
+    select: { id: true },
+  });
+  if (!driverProfileExists) {
+    throw new NotFoundError('Driver profile', {
+      message: 'Driver profile not found for this user. Complete driver onboarding first.',
+    });
+  }
+
   const ride = await prisma.ride.findUnique({
     where: { id: input.rideId },
     include: { customerProfile: { select: { userId: true } } },
@@ -227,6 +240,11 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
         where: { userId: input.driverUserId },
         select: { id: true },
       });
+      if (!existingProfile) {
+        throw new NotFoundError('Driver profile', {
+          message: 'Driver profile not found for this user. Complete driver onboarding first.',
+        });
+      }
       if (
         existingProfile &&
         ride.driverProfileId === existingProfile.id &&
@@ -627,7 +645,7 @@ export const markExpired = async (input: {
 }): Promise<Ride> => {
   const ride = await prisma.ride.findUnique({ where: { id: input.rideId } });
   if (!ride || ride.isDeleted) throw RideErrors.notFound(input.rideId);
-  if (ride.status !== 'SEARCHING' && ride.status !== 'REQUESTED') {
+  if (ride.status !== 'SEARCHING') {
     throw RideErrors.invalidStatus(ride.status, 'expire');
   }
 
@@ -655,6 +673,19 @@ export const markExpired = async (input: {
     status: 'EXPIRED',
     updatedBy: 'SYSTEM',
   });
+  const customer = await prisma.ride.findUnique({
+    where: { id: ride.id },
+    select: { customerProfile: { select: { userId: true } } },
+  });
+  if (customer) {
+    void NotificationService.dispatch({
+      userId: customer.customerProfile.userId,
+      type: 'RIDE_CANCELLED',
+      title: 'Ride request expired',
+      message: 'Your ride request expired before a driver could be assigned.',
+      data: { rideId: ride.id, status: 'EXPIRED' },
+    }).catch(logNotificationFailure('ride-expired'));
+  }
   await flushRideEvents(ride.id);
   return updated;
 };

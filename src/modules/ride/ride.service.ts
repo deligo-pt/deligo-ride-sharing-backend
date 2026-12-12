@@ -746,7 +746,7 @@ const getRide = async (viewer: RideViewer, rideId: string) => {
       });
       if (exists) throw RideErrors.accessDenied('This ride does not belong to your Operator.');
     }
-    throw new NotFoundError('Ride');
+    throw RideErrors.notFound();
   }
 
   return presentRideFor(ride, viewer.role);

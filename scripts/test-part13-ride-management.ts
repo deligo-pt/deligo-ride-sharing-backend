@@ -1519,6 +1519,43 @@ const main = async (): Promise<void> => {
       await cleanupCustomer(customer.user.id);
     });
 
+    await test('13H outbox survives a publishing failure and a retry publishes it exactly once', async () => {
+      const {
+        setRideEventTransport,
+        flushPendingRideEvents,
+      } = require('../src/modules/ride/ride.events') as typeof import('../src/modules/ride/ride.events');
+      const customer = await makeCustomer();
+
+      setRideEventTransport(() => {
+        throw new Error('event transport unavailable');
+      });
+      try {
+        const created = await call('POST', '/rides', customer.token, requestBody());
+        expectStatus(created, 201);
+        const rideId = created.body.data.ride.id;
+        rememberRide(rideId);
+
+        const failed = await prisma.rideEventOutbox.findFirstOrThrow({
+          where: { rideId, eventType: 'RIDE_REQUESTED' },
+        });
+        assert.notEqual(failed.status, 'PUBLISHED');
+        assert.ok(failed.lastError?.includes('event transport unavailable'));
+
+        setRideEventTransport(null);
+        await flushPendingRideEvents();
+        const published = await prisma.rideEventOutbox.findUniqueOrThrow({
+          where: { id: failed.id },
+        });
+        assert.equal(published.status, 'PUBLISHED');
+        assert.ok(published.publishedAt);
+
+        await cleanupRide(rideId);
+      } finally {
+        setRideEventTransport(null);
+      }
+      await cleanupCustomer(customer.user.id);
+    });
+
     /* --------------------------------------------------------------------------------- done */
 
     console.log(`\n${passed} Part 13 checks passed`);

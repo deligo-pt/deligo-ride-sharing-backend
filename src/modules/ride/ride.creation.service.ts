@@ -82,16 +82,16 @@ const resolveActiveCustomer = async (userId: string): Promise<ResolvedCustomer> 
     },
   });
 
-  if (!user || user.isDeleted || user.role !== 'CUSTOMER') {
+  if (!user || !user.customerProfile) {
+    throw new NotFoundError('Customer profile', {
+      message: 'Customer profile not found for this user. Create a customer profile first.',
+    });
+  }
+  if (user.isDeleted || user.role !== 'CUSTOMER') {
     throw new ForbiddenError('Only an active customer account can request a ride.');
   }
   if (user.status !== 'ACTIVE') {
     throw new ForbiddenError('Your customer account is not active.');
-  }
-  if (!user.customerProfile) {
-    throw new NotFoundError('Customer profile', {
-      message: 'Customer profile not found for this user. Create a customer profile first.',
-    });
   }
 
   return { customerProfileId: user.customerProfile.id, customerUserId: user.id };

@@ -1180,15 +1180,14 @@ async function rideCompletionTests(): Promise<void> {
     assert.equal(await balanceOf(customer.id), '2.50');
     assert.deepEqual(await WalletService.findLedgerMismatches(prisma), []);
 
-    // The ride cannot be completed twice, so it cannot pay twice.
+    // Completion is idempotent (Part 13): a second call returns the completed ride, but it cannot
+    // qualify or pay the referral twice.
     await paying({ refereeRewardAmount: '2.50' }, async () => {
-      await rejects(
-        () => RideService.updateRideStatus(driver.id, rideId, TRIP),
-        /./,
-        'second completion',
-      );
+      const again = await RideService.updateRideStatus(driver.id, rideId, TRIP);
+      assert.equal(again.ride.status, 'COMPLETED');
     });
     assert.equal(await balanceOf(referrer.id), '5.00');
+    assert.equal(await balanceOf(customer.id), '2.50');
   });
 
   await test("completing a referred driver's first ride pays the driver's referrer", async () => {
@@ -1235,7 +1234,9 @@ async function rideCompletionTests(): Promise<void> {
         RideService.updateRideStatus(driver.id, rideId, TRIP),
         RideService.updateRideStatus(driver.id, rideId, TRIP),
       ]);
-      assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+      // One call performs the transition; the other either returns the completed ride
+      // (idempotent success) or loses the optimistic race. Either way the effects happen once.
+      assert.ok(results.some((result) => result.status === 'fulfilled'));
     });
     assert.equal(await statusOf(referral.id), 'REWARDED');
     assert.equal(await balanceOf(referrer.id), '5.00');
