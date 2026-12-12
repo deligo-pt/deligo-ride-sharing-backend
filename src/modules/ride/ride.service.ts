@@ -17,6 +17,7 @@ import type {
   AdminCancelRideInput,
 } from './ride.validation';
 import { ReceiptService } from './receipt.service';
+import { generateRideReference } from './ride.reference';
 import {
   activeAssignmentArgs,
   flattenCurrentVehicle,
@@ -308,6 +309,7 @@ const requestRide = async (userId: string, dto: RequestRideDto): Promise<Request
     .$transaction(async (tx) => {
       const created = await tx.ride.create({
         data: {
+          rideReference: generateRideReference(),
           customerId: customerProfile.id,
           pickupAddress: dto.pickupAddress,
           pickupLatitude: dto.pickupLat,

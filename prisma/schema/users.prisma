@@ -71,15 +71,15 @@ model User {
   preferredLanguage PreferredLanguage? @default(EN)
   countryCode       String?            @db.VarChar(2)
 
-  referralCode String  @unique
+  referralCode       String  @unique
   /// An optional vanity code an admin assigned (for partners and influencers). It works next to
   /// `referralCode`, which keeps working, so links already shared are never broken. The two kinds
   /// can never collide: the format rules (CHECK in the migration) keep a vanity code out of the
   /// generated "DL..." space.
   customReferralCode String? @unique
-  referrerId   String?
-  referrer     User?   @relation("UserReferrals", fields: [referrerId], references: [id], onDelete: SetNull)
-  referrals    User[]  @relation("UserReferrals")
+  referrerId         String?
+  referrer           User?   @relation("UserReferrals", fields: [referrerId], references: [id], onDelete: SetNull)
+  referrals          User[]  @relation("UserReferrals")
 
   // Who created (invited) this account. Only admin accounts have one. It is deliberately not
   // `referrerId`: that column means "signed up with this person's referral code" and nothing else.
@@ -89,8 +89,8 @@ model User {
 
   // The Referral rows: the people this user referred, and (at most one) the row for how this user
   // signed up. `referrerId` above stays as the quick pointer to the same fact.
-  referralsMade    Referral[] @relation("ReferralReferrer")
-  referralReceived Referral?  @relation("ReferralReferee")
+  referralsMade       Referral[]           @relation("ReferralReferrer")
+  referralReceived    Referral?            @relation("ReferralReferee")
   referralAdminEvents ReferralAdminEvent[] @relation("ReferralAdminActor")
 
   fcmToken  String?
@@ -195,7 +195,8 @@ model CustomerProfile {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  rides Ride[] @relation("CustomerRides")
+  rides                  Ride[]                  @relation("CustomerRides")
+  rideIdempotencyRecords RideIdempotencyRecord[] @relation("CustomerRideIdempotency")
 
   @@map("customer_profiles")
 }

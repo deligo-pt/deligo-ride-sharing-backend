@@ -5,6 +5,7 @@ import { PricingService } from './pricing.service';
 import type { RecurringProfileDto } from './ride.validation';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { NEXT_OCCURRENCE_SCAN_DAYS } from './recurring.constant';
+import { generateRideReference } from './ride.reference';
 
 const createRecurringProfile = async (userId: string, dto: RecurringProfileDto) => {
   if (dto.endDate <= dto.startDate) {
@@ -183,6 +184,7 @@ const evaluateRecurringProfiles = async (): Promise<{
 
       const ride = await prisma.ride.create({
         data: {
+          rideReference: generateRideReference(),
           customerId: customerProfile.id,
           vehicleType: profile.vehicleType,
           pickupAddress: profile.pickupAddress,
