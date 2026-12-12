@@ -38,5 +38,6 @@ npm run test:postman:full    # entire unified collection
 
 Part 8 documentation is in [`Documents/Part-8/`](../Documents/Part-8/README.md). Part 9
 (Driver Eligibility Management) documentation is in
-[`Documents/Part-9/`](../Documents/Part-9/README.md). The Part 6 Driver-initiated request also needs
-`ALLOW_DRIVER_INITIATED_ASSOCIATION=true` on the local server.
+[`Documents/Part-9/`](../Documents/Part-9/README.md). Part 10 (Driver Eligibility & Dispatch
+Integration) documentation is in [`Documents/Part-10/`](../Documents/Part-10/README.md). The Part 6
+Driver-initiated request also needs `ALLOW_DRIVER_INITIATED_ASSOCIATION=true` on the local server.

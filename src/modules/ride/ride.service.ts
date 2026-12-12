@@ -23,6 +23,7 @@ import {
   withCurrentVehicle,
 } from '../vehicle/vehicle.util';
 import { DriverNotEligibleError, EligibilityService } from '../driver/eligibility.service';
+import { DispatchEligibilityService } from '../dispatch/dispatch.service';
 import { isAdminRole } from '../../utils/roles';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { ReferralService } from '../referral/referral.service';
@@ -118,6 +119,10 @@ const findNearbyDrivers = async (dto: SearchRideDto) => {
   if (eligibleIds.length === 0) {
     return [];
   }
+
+  // Part 10 — Dispatch Integration: idempotently remove stale Redis records for candidates that
+  // were proposed by Redis but excluded by the eligibility filter, so a stale entry never lingers.
+  await DispatchEligibilityService.reconcileRedis(candidateIds, eligibleIds);
 
   const drivers = await prisma.driverProfile.findMany({
     where: { userId: { in: eligibleIds } },
@@ -328,14 +333,22 @@ const requestRide = async (userId: string, dto: RequestRideDto): Promise<Request
   );
 
   // Redis proposes candidates; eligibility for THIS ride (incl. vehicle type) is the database's call.
-  const dispatchedDriverIds = await EligibilityService.filterEligible(
+  const discoveredDriverIds = await EligibilityService.filterEligible(
     candidateUserIds,
     'DISPATCH_DISCOVERY',
     { vehicleType: dto.vehicleType },
   );
 
-  if (dispatchedDriverIds.length > 0) {
-    void NotificationService.sendToUsers(dispatchedDriverIds, {
+  // Part 10 — Dispatch Integration: final live eligibility validation immediately before the ride
+  // request is sent. Any candidate that is no longer ELIGIBLE is removed from Redis, audited and
+  // skipped, and dispatch continues to the next eligible candidate.
+  const { eligibleUserIds } = await DispatchEligibilityService.gateCandidates(discoveredDriverIds, {
+    vehicleType: dto.vehicleType,
+    rideId: ride.id,
+  });
+
+  if (eligibleUserIds.length > 0) {
+    void NotificationService.sendToUsers(eligibleUserIds, {
       type: 'RIDE_REQUEST',
       title: 'New ride request',
       message: `Pickup: ${ride.pickupAddress}`,
@@ -343,7 +356,7 @@ const requestRide = async (userId: string, dto: RequestRideDto): Promise<Request
     }).catch(logNotificationFailure('ride-request'));
   }
 
-  return { ride, dispatchedDriverIds, scheduled: false };
+  return { ride, dispatchedDriverIds: eligibleUserIds, scheduled: false };
 };
 
 const canTransitionRide = (from: RideStatus, to: RideStatus): boolean => {

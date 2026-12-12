@@ -114,11 +114,18 @@ Query:
 | GET | `.../:driverProfileId/history` | `data.driverProfileId`, `data.driverUserId`, `data.history[]`, `data.total` + `meta` |
 | GET | `.../:driverProfileId/audit` | `data.driverProfileId`, `data.driverUserId`, `data.audit[]`, `data.total` + `meta` |
 
-History filters: `trigger?`, `eligible?`, `page?`, `limit?`.
-Audit filters: `action?` (`RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRIDE_EXPIRED`),
-`page?`, `limit?`.
+History filters: `trigger?`, `eligible?`, `page?`, `limit?`. Each history row includes the legacy
+`reasonCodes` plus the canonical `status`, `previousStatus`, `reasons` (full objects) and
+`calculatedAt` (same shape as the Driver app's history).
+Audit filters: `action?` (`RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRIDE_EXPIRED`,
+`STATUS_CHANGED`, `DISPATCH_RESTRICTED`, `REDIS_INVALIDATED`, `PRE_DISPATCH_REJECTED`,
+`ELIGIBILITY_RESTORED`), `page?`, `limit?`.
 
 Operators can read the audit but cannot create/revoke overrides.
+
+The four dispatch actions (`DISPATCH_RESTRICTED`, `REDIS_INVALIDATED`, `PRE_DISPATCH_REJECTED`,
+`ELIGIBILITY_RESTORED`) are system events (`actorRole: "SYSTEM"`). Show them on a "Dispatch activity"
+tab; see [shared-dispatch-integration.md](shared-dispatch-integration.md).
 
 ## 4. Trigger a recheck
 

@@ -115,16 +115,26 @@ const updateUserStatus = async (
     throw new ForbiddenError('You cannot change your own account status.');
   }
 
+  let operatorProfileId: string | null = null;
+
   const updated = await prisma.$transaction(async (tx) => {
     // Ordered locks (the shared super-admin lock, then the target's row) so concurrent changes
     // queue up instead of each seeing the other's old state.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${SUPER_ADMIN_LOCK}))`;
     await AuthService.lockUserSessions(tx, userId);
 
-    const user = await tx.user.findUnique({ where: { id: userId } });
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      include: {
+        tvdeOperatorProfile: {
+          select: { id: true, status: true, previousStatus: true, suspensionReason: true },
+        },
+      },
+    });
     if (!user) {
       throw new NotFoundError('User');
     }
+    operatorProfileId = user.tvdeOperatorProfile?.id ?? null;
 
     // Who is acting is read from the database, not from the token.
     const actorUser = await tx.user.findUnique({
@@ -205,6 +215,35 @@ const updateUserStatus = async (
       });
     }
 
+    // Mirror a TVDE_OPERATOR account status onto its Operator profile, so suspending or
+    // deactivating an operator through this admin route also stops its fleet from being
+    // dispatch-eligible (the KYC block/unblock path already does this). Reactivation restores the
+    // Operator's previous standing.
+    if (user.role === 'TVDE_OPERATOR' && user.tvdeOperatorProfile) {
+      if (leaving) {
+        const operatorStatus = payload.status === 'DEACTIVATED' ? 'DEACTIVATED' : 'SUSPENDED';
+        await tx.tvdeOperator.update({
+          where: { id: user.tvdeOperatorProfile.id },
+          data: {
+            previousStatus: user.tvdeOperatorProfile.status,
+            status: operatorStatus,
+            suspensionReason: payload.reason ?? user.tvdeOperatorProfile.suspensionReason,
+            reviewedAt: new Date(),
+          },
+        });
+      } else {
+        await tx.tvdeOperator.update({
+          where: { id: user.tvdeOperatorProfile.id },
+          data: {
+            status: user.tvdeOperatorProfile.previousStatus ?? 'DRAFT',
+            previousStatus: null,
+            suspensionReason: null,
+            reviewedAt: new Date(),
+          },
+        });
+      }
+    }
+
     return result;
   });
 
@@ -214,6 +253,9 @@ const updateUserStatus = async (
 
   if (updated.role === 'DRIVER') {
     void EligibilityService.observeDriverByUserId(userId, 'USER_STATUS_CHANGE');
+  } else if (updated.role === 'TVDE_OPERATOR' && operatorProfileId) {
+    // An Operator status change affects the eligibility of every Driver it is associated with.
+    void EligibilityService.observeDriversForOperator(operatorProfileId, 'OPERATOR_CHANGE');
   }
 
   const reason = payload.reason ? ` Reason: ${payload.reason}` : '';

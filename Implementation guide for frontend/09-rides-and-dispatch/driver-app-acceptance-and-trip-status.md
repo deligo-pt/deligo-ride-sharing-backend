@@ -125,6 +125,25 @@ Rules:
   increment, and the Driver returns online only if still eligible and was online before the ride.
 - A receipt is generated and sent.
 
+### Eligibility changes during a ride (Part 10)
+
+An eligibility restriction only blocks **new** dispatch. It never cancels an active ride:
+
+- `ACCEPTED` / `DRIVER_ARRIVED` / `IN_PROGRESS` / `EMERGENCY` continue normally;
+- the Driver finishes the ride and then stays offline;
+- the Driver is put back online after completion only if they were online before the ride **and** are
+  still eligible.
+
+Driver-app rules:
+
+- Keep the trip actions available; do not overlay a "blocked" wall on an active ride.
+- Show a non-blocking banner ("New ride requests are paused until eligibility is restored").
+- After completion, refetch `GET /api/v1/drivers/me/eligibility` before showing the online toggle.
+- If not eligible, show the reason screen; if eligible but offline, show Go Online (restoration does
+  not auto-online).
+
+See [shared-dispatch-integration.md](../08-driver-eligibility-management/shared-dispatch-integration.md).
+
 ## 6. Cancel
 
 ### `POST /api/v1/rides/:id/cancel`

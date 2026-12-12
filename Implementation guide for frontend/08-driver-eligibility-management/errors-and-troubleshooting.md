@@ -36,7 +36,9 @@ Admin), `kycStatus`, `search` (max 120), `page` ≥ 1, `limit` 1–100.
 
 ### Audit
 
-`action` (`RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRIDE_EXPIRED`), `page`, `limit`.
+`action` (`RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRIDE_EXPIRED`, `STATUS_CHANGED`,
+`DISPATCH_RESTRICTED`, `REDIS_INVALIDATED`, `PRE_DISPATCH_REJECTED`, `ELIGIBILITY_RESTORED`), `page`,
+`limit`.
 
 ### Recheck
 
@@ -88,6 +90,32 @@ dispatch validation is internal.
 
 `qualified` is false or the ride's vehicle type does not match. The dispatch check is ride-specific;
 call eligibility with the ride context is not exposed as an HTTP parameter.
+
+### Go-online is refused with `403 DRIVER_NOT_ELIGIBLE`
+
+Read `errorSources[]`. Common causes: an Admin `BLOCK` (`COMPLIANCE_RESTRICTION_ACTIVE`), a suspended
+Operator, an unapproved Vehicle, an expired document, an inactive association or no active
+assignment. Do not retry; open the mapped screen.
+
+### A Driver became eligible again but is still offline
+
+Correct. Restoration never auto-onlines. The Driver must press Go Online (`PATCH /profile/me
+{ isAvailable: true }`).
+
+### `dispatchedDriverIds` is empty although Drivers are nearby
+
+Every nearby candidate failed the final pre-dispatch check. Support can read the
+`PRE_DISPATCH_REJECTED` audit rows (with `metadata.rideId`) to see which Driver and why.
+
+### A blocked Driver is still shown as online somewhere
+
+The verdict is authoritative, not a cached/optimistic online state. Refetch
+`GET /drivers/me/eligibility`; the server also clears stale Redis records on the next check.
+
+### An active ride is running when eligibility is lost
+
+Expected. Part 10 never cancels an active ride; new offers stop and the Driver stays offline after
+the ride.
 
 ## 5. UI error mapping
 

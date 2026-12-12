@@ -64,6 +64,18 @@ class FakeRedis {
     return [];
   }
 
+  async zrem(): Promise<number> {
+    return 1;
+  }
+
+  async zscore(): Promise<string | null> {
+    return null;
+  }
+
+  async exists(): Promise<number> {
+    return 0;
+  }
+
   async disconnect(): Promise<void> {
     // no-op
   }

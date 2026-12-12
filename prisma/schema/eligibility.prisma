@@ -151,6 +151,19 @@ enum DriverEligibilityAuditAction {
   OVERRIDE_REVOKED
   OVERRIDE_EXPIRED
   STATUS_CHANGED
+  /// Part 10 — Dispatch Integration: standing eligibility moved from ELIGIBLE to a
+  /// non-dispatchable state (NOT_ELIGIBLE / TEMPORARILY_BLOCKED / ELIGIBILITY_REVIEW), so the
+  /// Driver was excluded from dispatch and their Redis availability/location records were removed.
+  DISPATCH_RESTRICTED
+  /// Part 10 — Dispatch Integration: Redis availability/location records were invalidated for a
+  /// Driver without a standing status change (go-online blocked, stale search entry).
+  REDIS_INVALIDATED
+  /// Part 10 — Dispatch Integration: a candidate Driver failed the final live eligibility check
+  /// immediately before a ride request was sent, so they were skipped and their Redis was cleaned.
+  PRE_DISPATCH_REJECTED
+  /// Part 10 — Dispatch Integration: standing eligibility moved back to ELIGIBLE. The Driver was
+  /// NOT put back online automatically; they must go online through the normal flow.
+  ELIGIBILITY_RESTORED
 }
 
 model DriverEligibilityAudit {

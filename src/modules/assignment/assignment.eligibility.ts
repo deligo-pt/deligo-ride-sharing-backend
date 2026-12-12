@@ -31,6 +31,9 @@ export const driverAssessmentSelect = {
   licenseNumber: true,
   licenseExpiresAt: true,
   imtDriverRegistrationNumber: true,
+  imtRegistrationExpiresAt: true,
+  criminalRecordStatus: true,
+  criminalRecordValidUntil: true,
   user: {
     select: {
       id: true,
@@ -120,6 +123,10 @@ export const ASSIGNMENT_REASONS = {
     'The Driver has no professional driving licence number on file (Group 2 evidence)',
   DRIVER_IMT_REGISTRATION_MISSING:
     'The Driver has no CMTVDE/CMT (IMT) registration number on file',
+  DRIVER_IMT_REGISTRATION_EXPIRED:
+    'The Driver CMTVDE/CMT (IMT) registration has expired',
+  CRIMINAL_RECORD_CHECK_REQUIRED:
+    'The Driver criminal-record / equivalent compliance check is required or invalid',
   DRIVER_DOCUMENTS_MISSING: 'Required Driver documents are missing',
   DRIVER_DOCUMENTS_PENDING: 'Required Driver documents are awaiting review',
   DRIVER_DOCUMENTS_REJECTED: 'Required Driver documents were rejected',
@@ -377,6 +384,21 @@ export const assessDriverForAssignment = (
     const missingImt = reason('DRIVER_IMT_REGISTRATION_MISSING');
     if (REQUIRE_DRIVER_IMT_REGISTRATION) reasons.push(missingImt);
     else warnings.push(missingImt);
+  } else if (isExpired(driver.imtRegistrationExpiresAt, now)) {
+    // The CMTVDE/CMT (IMT) registration must still be valid, not merely present.
+    reasons.push(reason('DRIVER_IMT_REGISTRATION_EXPIRED'));
+  }
+
+  // Criminal-record / equivalent compliance check, where the market records one. Mirrors the
+  // centralized eligibility engine: a lapsed or invalid check blocks assignment.
+  const criminalStatus = driver.criminalRecordStatus;
+  if (
+    criminalStatus === 'PENDING' ||
+    criminalStatus === 'EXPIRED' ||
+    criminalStatus === 'REJECTED' ||
+    (criminalStatus === 'VALID' && isExpired(driver.criminalRecordValidUntil, now))
+  ) {
+    reasons.push(reason('CRIMINAL_RECORD_CHECK_REQUIRED'));
   }
 
   const association = driver.operatorAssociations.find(
@@ -388,7 +410,10 @@ export const assessDriverForAssignment = (
   } else if (association.status === 'SUSPENDED') {
     reasons.push(reason('OPERATOR_ASSOCIATION_SUSPENDED'));
   } else if (association.status === 'TERMINATION_REQUESTED') {
-    reasons.push(reason('OPERATOR_ASSOCIATION_TERMINATION_REQUESTED'));
+    // A requested termination is not final: the association remains operationally valid until the
+    // other party (or an administrator) confirms it. Reported as a warning, consistent with the
+    // association lifecycle and the dispatch eligibility engine.
+    warnings.push(reason('OPERATOR_ASSOCIATION_TERMINATION_REQUESTED'));
   } else if (association.status !== 'ACTIVE') {
     reasons.push(reason('OPERATOR_ASSOCIATION_NOT_ACTIVE'));
   }

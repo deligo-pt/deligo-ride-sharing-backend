@@ -107,3 +107,6 @@ Detail adds `stops[]`: `id`, `address`, `lat`, `lng`, `sequence`, `status`.
 - Subscribe to `ride_status_updated` and refetch `GET /rides/:id`.
 - Show `EMERGENCY` and SOS status distinctly.
 - For completed rides, show the fare breakdown and receipt.
+- `dispatchedDriverIds` may be empty even when Drivers are nearby; show the normal "looking for a
+  driver" state, not an eligibility error (the customer never sees Driver eligibility).
+- An eligibility change on the Driver's side never cancels an active ride.

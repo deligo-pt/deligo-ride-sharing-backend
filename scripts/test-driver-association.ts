@@ -284,6 +284,7 @@ async function main(): Promise<void> {
         kycStatus: options.eligible ? 'APPROVED' : 'PENDING_DOCS',
         licenseNumber: `AI-${RUN}-${tag}`,
         licenseExpiresAt: FUTURE,
+        imtDriverRegistrationNumber: `IMT-${RUN}-${tag}`,
       },
     });
     profileIds.push(profile.id);

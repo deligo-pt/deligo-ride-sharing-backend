@@ -86,3 +86,5 @@ Only `ACCEPTED -> DRIVER_ARRIVED -> IN_PROGRESS -> COMPLETED`. Do not skip or re
 - Show the cancellation reason.
 - Show `EMERGENCY` distinctly.
 - After completion, refresh eligibility before the online toggle.
+- An eligibility restriction never cancels an active ride; the Driver finishes it and then stays
+  offline. Restoration never auto-onlines.

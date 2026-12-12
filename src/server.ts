@@ -10,6 +10,8 @@ import { initSocketServer } from './sockets';
 import { rideWorker } from './queues/ride.worker';
 import { startExpiryReminderWorkers } from './queues/expiry-reminder.worker';
 import type { ExpiryReminderRuntime } from './queues/expiry-reminder.runtime';
+import { scheduleVehicleExpirySweep } from './queues/vehicle-expiry.queue';
+import { vehicleExpiryWorker } from './queues/vehicle-expiry.worker';
 import { startReferralSweepWorker } from './queues/referral-sweep.worker';
 import { ensureRustFSBucketExists } from './utils/rustfs.util';
 import { ensurePrivateBucketExists } from './utils/private-storage.util';
@@ -52,6 +54,10 @@ async function bootstrap(): Promise<void> {
     console.info('⚙️ Embedded BullMQ worker initialized in server process');
     expiryReminders = await startExpiryReminderWorkers();
     referralSweep = await startReferralSweepWorker();
+    await scheduleVehicleExpirySweep();
+    // The vehicle-expiry worker is a module-level Worker that starts on import; this reference
+    // keeps it alive and exposes it to the shutdown path.
+    void vehicleExpiryWorker;
   } else {
     console.info('ℹ️ Embedded BullMQ workers disabled (ENABLE_WORKER=false)');
   }
@@ -73,6 +79,7 @@ async function bootstrap(): Promise<void> {
       try {
         await expiryReminders?.close();
         await referralSweep?.close();
+        await vehicleExpiryWorker.close();
         if (activeWorker) {
           await activeWorker.close();
           console.info('   BullMQ worker closed');

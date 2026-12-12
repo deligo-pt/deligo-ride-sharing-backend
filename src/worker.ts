@@ -5,6 +5,7 @@ import { config } from './config';
 import { rideWorker } from './queues/ride.worker';
 import { startExpiryReminderWorkers } from './queues/expiry-reminder.worker';
 import { scheduleVehicleExpirySweep } from './queues/vehicle-expiry.queue';
+import { vehicleExpiryWorker } from './queues/vehicle-expiry.worker';
 import { startReferralSweepWorker } from './queues/referral-sweep.worker';
 
 async function bootstrapWorker(): Promise<void> {
@@ -54,6 +55,7 @@ async function bootstrapWorker(): Promise<void> {
       await rideWorker.close();
       await expiryReminders?.close();
       await referralSweep.close();
+      await vehicleExpiryWorker.close();
       console.info('   BullMQ worker closed');
       await prisma.$disconnect();
       console.info('   Database disconnected');

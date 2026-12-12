@@ -334,14 +334,27 @@ const notifyDriver = (row: AssociationBaseRow, title: string, message: string): 
 const getDriverProfile = async (userId: string): Promise<{ id: string; userId: string }> => {
   const profile = await prisma.driverProfile.findUnique({
     where: { userId },
-    select: { id: true, userId: true },
+    select: {
+      id: true,
+      userId: true,
+      user: { select: { role: true, status: true, isDeleted: true } },
+    },
   });
-  if (!profile) {
+  if (!profile || profile.user.role !== 'DRIVER' || profile.user.isDeleted) {
     throw new NotFoundError('Driver profile', {
       message: 'Driver profile not found. You must be a registered driver.',
     });
   }
-  return profile;
+  // Defense-in-depth: a Driver whose account is no longer active must not be able to create or act
+  // on an association, even if an access token was issued before the account state changed.
+  if (profile.user.status === 'SUSPENDED' || profile.user.status === 'DEACTIVATED') {
+    throw new AppError(
+      'This Driver account is not active and cannot manage associations.',
+      409,
+      'DRIVER_NOT_ELIGIBLE',
+    );
+  }
+  return { id: profile.id, userId: profile.userId };
 };
 
 const detailById = async (id: string) => {

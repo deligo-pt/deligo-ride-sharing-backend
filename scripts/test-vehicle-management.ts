@@ -212,6 +212,7 @@ async function main(): Promise<void> {
         kycStatus: 'APPROVED',
         licenseNumber: `VH7-DL-${RUN}-${tag}`,
         licenseExpiresAt: new Date(FUTURE),
+        imtDriverRegistrationNumber: `IMT-${RUN}-${tag}`,
         isAvailable: true,
       },
     });

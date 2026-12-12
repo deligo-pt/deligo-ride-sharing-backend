@@ -120,6 +120,17 @@ Filters: `trigger?`, `eligible?`, `page?`, `limit?`.
         "previousEligible": true,
         "eligible": false,
         "reasonCodes": ["DRIVER_VEHICLE_ASSIGNMENT_MISSING"],
+        "previousStatus": "ELIGIBLE",
+        "status": "NOT_ELIGIBLE",
+        "reasons": [
+          {
+            "code": "DRIVER_VEHICLE_ASSIGNMENT_MISSING",
+            "scope": "ASSIGNMENT",
+            "message": "The Driver has no active Vehicle assignment",
+            "severity": "BLOCKING"
+          }
+        ],
+        "calculatedAt": "2026-12-10T09:00:00.000Z",
         "trigger": "ASSIGNMENT_CHANGE",
         "createdAt": "2026-12-10T09:00:00.000Z"
       }
@@ -137,8 +148,9 @@ Filters: `trigger?`, `eligible?`, `page?`, `limit?`.
 
 ### `GET .../:driverProfileId/audit`
 
-Filters: `action?` (`RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRIDE_EXPIRED`),
-`page?`, `limit?`.
+Filters: `action?` (`RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRIDE_EXPIRED`,
+`STATUS_CHANGED`, `DISPATCH_RESTRICTED`, `REDIS_INVALIDATED`, `PRE_DISPATCH_REJECTED`,
+`ELIGIBILITY_RESTORED`), `page?`, `limit?`.
 
 ```json
 {
@@ -281,6 +293,21 @@ What exists:
 - `GET /drivers/me/eligibility` is a manual check for the Driver.
 
 Do not add a "Run batch" button unless a backend endpoint is added.
+
+### Dispatch restriction audit (Part 10)
+
+Part 10 records dispatch-specific events in the same audit trail. Filter with `action=`:
+
+| `action` | What happened |
+|---|---|
+| `DISPATCH_RESTRICTED` | The Driver became non-dispatchable; Redis records removed. |
+| `REDIS_INVALIDATED` | A stale Redis record was removed on a blocked go-online. |
+| `PRE_DISPATCH_REJECTED` | The Driver failed the final check before a ride request; `metadata.rideId` names the ride. |
+| `ELIGIBILITY_RESTORED` | The Driver returned to `ELIGIBLE`; not auto-onlined (`metadata.autoOnline: false`). |
+
+These rows have `actorRole: "SYSTEM"` and no actor. Show them on a "Dispatch activity" tab and do not
+offer a "put online" action. See
+[shared-dispatch-integration.md](shared-dispatch-integration.md).
 
 ## 9. Reason catalog
 

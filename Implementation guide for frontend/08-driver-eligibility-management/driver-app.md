@@ -82,6 +82,17 @@ Query: `trigger?` (an `EligibilityTrigger`), `eligible?` (`true`/`false`), `page
         "previousEligible": true,
         "eligible": false,
         "reasonCodes": ["DRIVER_VEHICLE_ASSIGNMENT_MISSING"],
+        "previousStatus": "ELIGIBLE",
+        "status": "NOT_ELIGIBLE",
+        "reasons": [
+          {
+            "code": "DRIVER_VEHICLE_ASSIGNMENT_MISSING",
+            "scope": "ASSIGNMENT",
+            "message": "The Driver has no active Vehicle assignment",
+            "severity": "BLOCKING"
+          }
+        ],
+        "calculatedAt": "2026-12-10T09:00:00.000Z",
         "trigger": "ASSIGNMENT_CHANGE",
         "createdAt": "2026-12-10T09:00:00.000Z"
       }
@@ -97,8 +108,10 @@ Query: `trigger?` (an `EligibilityTrigger`), `eligible?` (`true`/`false`), `page
 }
 ```
 
-History records **changes** in standing, not every check. `trigger` says what caused it. The
-`reasonCodes` are legacy/engine codes; there is no canonical object in this row.
+History records **changes** in standing, not every check. `trigger` says what caused it. Each row
+carries the legacy `reasonCodes` **and** the canonical `status` / `previousStatus` / `reasons` (full
+objects with `code`, `scope`, `message`, `severity`) recorded at `calculatedAt` — use `reasons` here
+exactly as you use `canonicalReasons` on the live verdict.
 
 ## 4. What to show for each reason
 
@@ -130,9 +143,40 @@ The full code-to-action table is in
 `PATCH /api/v1/profile/me` with `{ "isAvailable": true }` runs eligibility. A refusal is
 `403 DRIVER_NOT_ELIGIBLE` with reason codes in `errorSources[].path`.
 
-- Going offline is always allowed.
+```json
+{
+  "success": false,
+  "statusCode": 403,
+  "message": "You are not eligible to take rides right now.",
+  "code": "DRIVER_NOT_ELIGIBLE",
+  "errorSources": [
+    { "path": "OPERATOR_SUSPENDED", "message": "Operator is suspended" }
+  ]
+}
+```
+
+Handling:
+
+- Branch on `403` + `code === 'DRIVER_NOT_ELIGIBLE'`; do not retry in a loop.
+- Render `errorSources` as the blocking reasons and map each `path` to a screen with
+  [shared-verdict-and-reason-catalog.md](shared-verdict-and-reason-catalog.md).
+- If `errorSources` is empty, call `GET /api/v1/drivers/me/eligibility` for `canonicalReasons`.
+- Going offline (`isAvailable: false`) is always allowed.
 - A Driver already on a ride finishes it.
 - A Driver whose eligibility is revoked mid-ride stays offline afterwards.
+
+### Restoration (no auto-online)
+
+When eligibility returns to `ELIGIBLE`, the server does **not** put the Driver online. `isAvailable`
+keeps its previous value; the Driver must press Go Online again. After any eligibility-affecting
+action (document approved, Operator reinstated, block revoked), refetch the verdict:
+
+- `status === 'ELIGIBLE' && isAvailable === false` → show the Go-Online button.
+- A Driver who went offline manually stays offline until they explicitly go online.
+- Do not poll for restoration; refetch on focus and after the relevant action.
+
+The dispatch behaviour behind this is in
+[shared-dispatch-integration.md](shared-dispatch-integration.md).
 
 ## 6. UI rules
 
