@@ -832,6 +832,7 @@ async function run(): Promise<void> {
       const driver = await makeDriver(operator, { online: true });
       const ride = await prisma.ride.create({
         data: {
+          rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
           customerId: customer.id,
           vehicleType: 'Sedan',
           pickupAddress: 'A',

@@ -4,8 +4,6 @@ import prisma from '../../config/db';
 import { LocationService, redis } from '../../utils/redis';
 import { PricingService } from './pricing.service';
 import { PromotionService } from '../promotion/promotion.service';
-import { getMultiStopRouteData } from '../../utils/map.service';
-import { addScheduledRideJob } from '../../queues/ride.queue';
 import type {
   UpdateLocationDto,
   SearchRideDto,
@@ -17,7 +15,7 @@ import type {
   AdminCancelRideInput,
 } from './ride.validation';
 import { ReceiptService } from './receipt.service';
-import { generateRideReference } from './ride.reference';
+import { createRide } from './ride.creation.service';
 import {
   activeAssignmentArgs,
   flattenCurrentVehicle,
@@ -31,11 +29,7 @@ import { ReferralService } from '../referral/referral.service';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
 import type { RequestRideResult, RideChange, RideViewer } from './ride.interface';
-import type { FareBreakdown } from './pricing.interface';
 import {
-  ACTIVE_CUSTOMER_RIDE_STATUSES,
-  FARE_MATCH_TOLERANCE,
-  FLOAT_COMPARISON_EPSILON,
   NEARBY_DRIVER_RADIUS_KM,
   RIDE_STATUS_NOTICES,
   RIDE_TRANSITIONS,
@@ -192,213 +186,22 @@ const estimateFare = async (userId: string, dto: EstimateFareDto) => {
   return estimates;
 };
 
-const fareMismatch = (message: string) =>
-  new BadRequestError(message, undefined, 'ESTIMATED_FARE_MISMATCH');
-
 /**
- * Validates the requested promo (including the per-user limit) and checks that it is the one the
- * estimate applied, so the quote the customer accepted is the one that gets billed.
+ * Part 13 Ride creation lives in ride.creation.service.ts. This wrapper keeps the pre-Part-13
+ * `POST /rides/request` contract (and its callers) working unchanged.
  */
-const resolveRidePromo = async (
+const requestRide = async (
   userId: string,
-  requestedCode: string | undefined,
-  estimate: FareBreakdown,
-) => {
-  const totalBeforeDiscount =
-    Math.round((estimate.grandTotal + estimate.discountAmount) * 100) / 100;
-
-  const validated = requestedCode
-    ? await PromotionService.validatePromoCode(userId, {
-        code: requestedCode,
-        estimatedFare: totalBeforeDiscount,
-      })
-    : null;
-
-  if ((requestedCode ?? null) !== estimate.promoCode) {
-    throw fareMismatch(
-      'The promo code does not match the latest estimate. Send the same promoCode used for the estimate, or request a new estimate.',
-    );
-  }
-
-  if (!validated) return null;
-
-  const { maxGlobalUses } = await prisma.promoCode.findUniqueOrThrow({
-    where: { id: validated.promoCodeId },
-    select: { maxGlobalUses: true },
-  });
-
+  dto: RequestRideDto,
+  options: { idempotencyKey?: string } = {},
+): Promise<RequestRideResult> => {
+  const result = await createRide(userId, dto, options);
   return {
-    promoCodeId: validated.promoCodeId,
-    discountAmount: validated.discountAmount,
-    maxGlobalUses,
+    ride: result.ride,
+    dispatchedDriverIds: result.dispatchedDriverIds,
+    scheduled: result.scheduled,
+    replayed: result.replayed,
   };
-};
-
-const requestRide = async (userId: string, dto: RequestRideDto): Promise<RequestRideResult> => {
-  const customerProfile = await prisma.customerProfile.findUnique({
-    where: { userId },
-    select: { id: true },
-  });
-
-  if (!customerProfile) {
-    throw new NotFoundError('Customer profile', {
-      message: 'Customer profile not found for this user. Create a customer profile first.',
-    });
-  }
-
-  const activeRide = await prisma.ride.findFirst({
-    where: {
-      customerId: customerProfile.id,
-      status: { in: [...ACTIVE_CUSTOMER_RIDE_STATUSES] },
-    },
-  });
-
-  if (activeRide) {
-    throw new ConflictError('You already have an active ride.');
-  }
-
-  const estimateKey = `fare_estimate:${userId}`;
-
-  const estimateCache = await redis.get(estimateKey);
-
-  const cachedEstimates = JSON.parse(estimateCache ?? 'null') as FareBreakdown[] | null;
-  const matchingEstimate = cachedEstimates?.find(
-    (estimate) => estimate.vehicleType === dto.vehicleType,
-  );
-
-  if (
-    !matchingEstimate ||
-    Math.abs(dto.estimatedFare - matchingEstimate.grandTotal) >
-      FARE_MATCH_TOLERANCE + FLOAT_COMPARISON_EPSILON
-  ) {
-    throw fareMismatch(
-      'Estimated fare does not match the latest estimate. Please request a new fare estimate.',
-    );
-  }
-
-  // The cache does not record the route, so surcharges are confirmed against the requested points.
-  const routeZoneSurcharges = await PricingService.findZoneSurcharges(
-    { lat: dto.pickupLat, lng: dto.pickupLng },
-    { lat: dto.dropoffLat, lng: dto.dropoffLng },
-  );
-
-  if (
-    PricingService.sumZoneSurcharges(routeZoneSurcharges) !== matchingEstimate.zoneSurchargeTotal
-  ) {
-    throw fareMismatch(
-      'Zone surcharges for this route differ from the latest estimate. Please request a new fare estimate.',
-    );
-  }
-
-  const promo = await resolveRidePromo(userId, dto.promoCode, matchingEstimate);
-
-  const intermediateStops = dto.stops ?? [];
-  const coordinates = [
-    { lat: dto.pickupLat, lng: dto.pickupLng },
-    ...intermediateStops.map((s) => ({ lat: s.lat, lng: s.lng })),
-    { lat: dto.dropoffLat, lng: dto.dropoffLng },
-  ];
-
-  const routeData = await getMultiStopRouteData(coordinates);
-  const estimatedDistance = Math.round((routeData.distanceMeters / 1_000) * 100) / 100;
-  const estimatedDuration = Math.ceil(routeData.durationSeconds / 60);
-
-  const isScheduled = dto.scheduledAt !== undefined;
-
-  const ride = await prisma
-    .$transaction(async (tx) => {
-      const created = await tx.ride.create({
-        data: {
-          rideReference: generateRideReference(),
-          customerId: customerProfile.id,
-          pickupAddress: dto.pickupAddress,
-          pickupLatitude: dto.pickupLat,
-          pickupLongitude: dto.pickupLng,
-          dropoffAddress: dto.dropoffAddress,
-          dropoffLatitude: dto.dropoffLat,
-          dropoffLongitude: dto.dropoffLng,
-          vehicleType: dto.vehicleType,
-          estimatedFare: dto.estimatedFare,
-          // Plain objects, so Prisma accepts them as JSON.
-          zoneSurcharges: matchingEstimate.zoneSurcharges.map(({ zoneId, zoneName, amount }) => ({
-            zoneId,
-            zoneName,
-            amount,
-          })),
-          promoCodeId: promo?.promoCodeId ?? null,
-          promoDiscount: promo?.discountAmount ?? 0,
-          estimatedDistance,
-          estimatedDuration,
-          status: isScheduled ? 'SCHEDULED' : 'REQUESTED',
-          scheduledAt: dto.scheduledAt ?? null,
-          ...(intermediateStops.length > 0 && {
-            stops: {
-              create: intermediateStops.map((elm, idx) => ({
-                address: elm.address,
-                lat: elm.lat,
-                lng: elm.lng,
-                sequence: idx + 1,
-                status: 'PENDING' as const,
-              })),
-            },
-          }),
-        },
-        include: {
-          customerProfile: { select: { userId: true } },
-          stops: true,
-        },
-      });
-
-      if (promo) {
-        await PromotionService.redeemPromoForRide(tx, { ...promo, userId, rideId: created.id });
-      }
-
-      return created;
-    })
-    .catch((err: unknown) => {
-      // rides_customerId_active_key: a concurrent request got in between the check above and here.
-      if (isUniqueViolation(err)) throw new ConflictError('You already have an active ride.');
-      throw err;
-    });
-
-  if (dto.scheduledAt) {
-    await addScheduledRideJob(ride.id, dto.scheduledAt);
-    return { ride, dispatchedDriverIds: [], scheduled: true };
-  }
-
-  const candidateUserIds = await LocationService.findNearbyDrivers(
-    dto.pickupLng,
-    dto.pickupLat,
-    NEARBY_DRIVER_RADIUS_KM,
-  );
-
-  // Redis proposes candidates; eligibility for THIS ride (incl. vehicle type) is the database's call.
-  const discoveredDriverIds = await EligibilityService.filterEligible(
-    candidateUserIds,
-    'DISPATCH_DISCOVERY',
-    { vehicleType: dto.vehicleType },
-  );
-
-  // Part 10 — Dispatch Integration: final live eligibility validation immediately before the ride
-  // request is sent. Any candidate that is no longer ELIGIBLE is removed from Redis, audited and
-  // skipped, and dispatch continues to the next eligible candidate.
-  const { eligibleUserIds } = await DispatchEligibilityService.gateCandidates(discoveredDriverIds, {
-    vehicleType: dto.vehicleType,
-    rideId: ride.id,
-  });
-
-  await DispatchEligibilityService.recordOffers(ride.id, eligibleUserIds);
-
-  if (eligibleUserIds.length > 0) {
-    void NotificationService.sendToUsers(eligibleUserIds, {
-      type: 'RIDE_REQUEST',
-      title: 'New ride request',
-      message: `Pickup: ${ride.pickupAddress}`,
-      data: { rideId: ride.id, vehicleType: dto.vehicleType, pickupAddress: ride.pickupAddress },
-    }).catch(logNotificationFailure('ride-request'));
-  }
-
-  return { ride, dispatchedDriverIds: eligibleUserIds, scheduled: false };
 };
 
 const canTransitionRide = (from: RideStatus, to: RideStatus): boolean => {

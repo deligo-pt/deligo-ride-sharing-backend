@@ -72,6 +72,7 @@ const mkRide = async (
 ): Promise<string> => {
   const ride = await prisma.ride.create({
     data: {
+      rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       customerId: customer.profileId,
       driverProfileId: driver.profileId,
       status,

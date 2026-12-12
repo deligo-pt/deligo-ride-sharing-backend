@@ -100,6 +100,13 @@ const envObject = z.object({
   ASSOCIATION_TERMINATION_REQUIRES_CONFIRMATION: boolOptIn,
 
   ASSOCIATION_REQUIRE_CONTRACT_ON_ACTIVATION: boolOptIn,
+  // Part 13 — Ride Management.
+  RIDE_IDEMPOTENCY_RETENTION_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  RIDE_SERVICE_AREA_ENFORCED: boolOptIn,
+  RIDE_SUPPORTED_SERVICE_AREAS: z.string().optional(),
+  RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS: boolOptIn,
+  RIDE_REQUIRE_PAYMENT_METHOD: boolOptIn,
+  RIDE_DISPATCH_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(120).default(5),
   SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
   SCHEDULED_RIDE_BUSY_RETRY_SECONDS: z.coerce.number().int().min(1).max(3600).default(120),
   SCHEDULED_RIDE_MAX_BUSY_RETRIES: z.coerce.number().int().min(0).max(100).default(30),

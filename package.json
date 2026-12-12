@@ -47,6 +47,7 @@
     "test:dispatch-integration": "ts-node --transpile-only scripts/test-dispatch-integration.ts",
     "test:association": "ts-node scripts/test-driver-association.ts",
     "test:parts6-10-hardening": "ts-node --transpile-only scripts/test-parts6-10-hardening.ts",
+    "test:part13": "ts-node --transpile-only scripts/test-part13-ride-management.ts",
     "postman:verify": "ts-node scripts/verify-postman-collection.ts",
     "postman:verify:part9": "ts-node --transpile-only scripts/verify-part9-postman.ts",
     "postman:verify:part10": "ts-node --transpile-only scripts/verify-part10-postman.ts",

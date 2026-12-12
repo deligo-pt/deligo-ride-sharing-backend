@@ -252,6 +252,7 @@ const makeRide = (
 ) =>
   prisma.ride.create({
     data: {
+      rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       customerId: customerProfileId,
       driverProfileId: extra.driverProfileId ?? null,
       vehicleType: extra.vehicleType ?? 'Hatchback',
@@ -661,6 +662,7 @@ async function run(): Promise<void> {
         pickupAddress: 'A',
         dropoffAddress: 'B',
         vehicleType: 'Hatchback',
+        passengerCount: 1,
         estimatedFare: quote.grandTotal,
       });
     const outcomes = await Promise.allSettled([request(), request(), request()]);

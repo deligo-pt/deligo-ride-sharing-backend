@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { RideStatus, VehicleType } from '@prisma/client';
+import { PaymentMethod, RideStatus, VehicleClass, VehicleType } from '@prisma/client';
+import { MAX_PASSENGERS, VEHICLE_PASSENGER_CAPACITY } from './ride.constant';
 
 const latField = (name: string) =>
   z
@@ -47,41 +48,219 @@ const EstimateFareSchema = z.object({
 });
 export type EstimateFareDto = z.infer<typeof EstimateFareSchema>;
 
-const RequestRideSchema = z.object({
-  pickupLat: latField('pickupLat'),
-  pickupLng: lngField('pickupLng'),
-  pickupAddress: z
-    .string({ error: 'pickupAddress is required' })
-    .min(1, 'pickupAddress cannot be empty'),
-  dropoffLat: latField('dropoffLat'),
-  dropoffLng: lngField('dropoffLng'),
-  dropoffAddress: z
-    .string({ error: 'dropoffAddress is required' })
-    .min(1, 'dropoffAddress cannot be empty'),
-  vehicleType: z.nativeEnum(VehicleType, {
-    error: `vehicleType must be one of: ${Object.values(VehicleType).join(', ')}`,
-  }),
-  // Zero is valid: a flat promo can cover the whole fare.
-  estimatedFare: z
-    .number({ error: 'estimatedFare must be a number' })
-    .nonnegative('estimatedFare cannot be negative'),
-  // Must match the promo the estimate applied. A blank value means no promo.
-  promoCode: z
+const RideLocationSchema = z.object({
+  address: z.string({ error: 'address is required' }).min(1, 'address cannot be empty'),
+  lat: latField('lat'),
+  lng: lngField('lng'),
+  placeReference: z.string().max(200).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+const CATEGORY_DEFAULT_VEHICLE: Record<VehicleClass, VehicleType> = {
+  ECONOMY: 'Hatchback',
+  COMFORT: 'Sedan',
+  PREMIUM: 'SUV',
+};
+
+const scheduledField = (name: string) =>
+  z
     .string()
-    .trim()
-    .transform((v) => v.toUpperCase() || undefined)
-    .optional(),
-  stops: z.array(StopSchema).max(5, 'A maximum of 5 intermediate stops is allowed').optional(),
-  scheduledAt: z
-    .string()
-    .datetime({ message: 'scheduledAt must be a valid ISO 8601 datetime string' })
+    .datetime({ message: `${name} must be a valid ISO 8601 datetime string` })
     .refine((v) => new Date(v).getTime() > Date.now() + 31 * 60 * 1000, {
-      message: 'scheduledAt must be at least 30 minutes in the future',
+      message: `${name} must be at least 30 minutes in the future`,
     })
     .transform((v) => new Date(v))
-    .optional(),
-});
-export type RequestRideDto = z.infer<typeof RequestRideSchema>;
+    .optional();
+
+/**
+ * Part 13 Ride request. Accepts the flat pre-Part-13 shape and the nested
+ * `pickup`/`destination` shape; the output is always the canonical flat DTO the services use.
+ */
+/**
+ * Canonical Ride request DTO. The optional fields are omitted by older callers that only send the
+ * core flat body, so the interface (not the inferred transform shape) is the public type.
+ */
+export interface CreateRideDto {
+  pickupAddress: string;
+  pickupLat: number;
+  pickupLng: number;
+  pickupPlaceReference?: string;
+  pickupMetadata?: Record<string, unknown>;
+  dropoffAddress: string;
+  dropoffLat: number;
+  dropoffLng: number;
+  dropoffPlaceReference?: string;
+  dropoffMetadata?: Record<string, unknown>;
+  vehicleType: VehicleType;
+  vehicleCategory?: VehicleClass;
+  rideType?: string;
+  passengerCount: number;
+  customerInstructions?: string;
+  paymentMethod?: PaymentMethod;
+  paymentMethodReference?: string;
+  estimatedFare?: number;
+  promoCode?: string;
+  stops?: StopDto[];
+  scheduledPickupAt?: Date;
+  serviceArea?: string;
+  idempotencyKey?: string;
+}
+
+const CreateRideSchema = z
+  .object({
+    pickup: RideLocationSchema.optional(),
+    destination: RideLocationSchema.optional(),
+
+    pickupAddress: z.string().min(1, 'pickupAddress cannot be empty').optional(),
+    pickupLat: latField('pickupLat').optional(),
+    pickupLng: lngField('pickupLng').optional(),
+    pickupPlaceReference: z.string().max(200).optional(),
+    dropoffAddress: z.string().min(1, 'dropoffAddress cannot be empty').optional(),
+    dropoffLat: latField('dropoffLat').optional(),
+    dropoffLng: lngField('dropoffLng').optional(),
+    dropoffPlaceReference: z.string().max(200).optional(),
+
+    vehicleType: z
+      .nativeEnum(VehicleType, {
+        error: `vehicleType must be one of: ${Object.values(VehicleType).join(', ')}`,
+      })
+      .optional(),
+    vehicleCategory: z
+      .nativeEnum(VehicleClass, {
+        error: `vehicleCategory must be one of: ${Object.values(VehicleClass).join(', ')}`,
+      })
+      .optional(),
+    rideType: z.string().trim().min(1).max(50).optional(),
+
+    passengerCount: z.coerce
+      .number({ error: 'passengerCount must be a number' })
+      .int('passengerCount must be an integer')
+      .min(1, 'passengerCount must be at least 1')
+      .max(MAX_PASSENGERS, `passengerCount cannot exceed ${MAX_PASSENGERS}`)
+      .default(1),
+    customerInstructions: z.string().max(1000).optional(),
+
+    paymentMethod: z.nativeEnum(PaymentMethod).optional(),
+    paymentMethodReference: z.string().trim().min(1).max(200).optional(),
+    // Zero is valid: a flat promo can cover the whole fare.
+    estimatedFare: z
+      .number({ error: 'estimatedFare must be a number' })
+      .nonnegative('estimatedFare cannot be negative')
+      .optional(),
+    promoCode: z
+      .string()
+      .trim()
+      .transform((v) => v.toUpperCase() || undefined)
+      .optional(),
+    stops: z.array(StopSchema).max(5, 'A maximum of 5 intermediate stops is allowed').optional(),
+
+    scheduledPickupAt: scheduledField('scheduledPickupAt'),
+    // Pre-Part-13 name, still accepted.
+    scheduledAt: scheduledField('scheduledAt'),
+
+    serviceArea: z.string().trim().min(1).max(120).optional(),
+    idempotencyKey: z.string().trim().min(8).max(128).optional(),
+  })
+  .superRefine((value, ctx) => {
+    const pickup = value.pickup ?? {
+      address: value.pickupAddress,
+      lat: value.pickupLat,
+      lng: value.pickupLng,
+    };
+    const destination = value.destination ?? {
+      address: value.dropoffAddress,
+      lat: value.dropoffLat,
+      lng: value.dropoffLng,
+    };
+
+    if (!pickup.address || pickup.lat === undefined || pickup.lng === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pickup'],
+        message:
+          'pickup is required: send { address, lat, lng } or pickupAddress, pickupLat and pickupLng',
+      });
+    }
+    if (!destination.address || destination.lat === undefined || destination.lng === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['destination'],
+        message:
+          'destination is required: send { address, lat, lng } or dropoffAddress, dropoffLat and dropoffLng',
+      });
+    }
+    if (!value.vehicleType && !value.vehicleCategory) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['vehicleType'],
+        message: 'vehicleType or vehicleCategory is required',
+      });
+    }
+    if (value.scheduledPickupAt && value.scheduledAt) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['scheduledPickupAt'],
+        message: 'Send scheduledPickupAt or scheduledAt, not both',
+      });
+    }
+  })
+  .transform((value): CreateRideDto => {
+    const pickup = value.pickup ?? {
+      address: value.pickupAddress!,
+      lat: value.pickupLat!,
+      lng: value.pickupLng!,
+      placeReference: value.pickupPlaceReference,
+    };
+    const destination = value.destination ?? {
+      address: value.dropoffAddress!,
+      lat: value.dropoffLat!,
+      lng: value.dropoffLng!,
+      placeReference: value.dropoffPlaceReference,
+    };
+
+    const vehicleType =
+      value.vehicleType ??
+      CATEGORY_DEFAULT_VEHICLE[value.vehicleCategory ?? 'ECONOMY'];
+
+    return {
+      pickupAddress: pickup.address,
+      pickupLat: pickup.lat,
+      pickupLng: pickup.lng,
+      pickupPlaceReference: pickup.placeReference,
+      pickupMetadata: pickup.metadata,
+      dropoffAddress: destination.address,
+      dropoffLat: destination.lat,
+      dropoffLng: destination.lng,
+      dropoffPlaceReference: destination.placeReference,
+      dropoffMetadata: destination.metadata,
+      vehicleType,
+      vehicleCategory: value.vehicleCategory,
+      rideType: value.rideType ?? 'STANDARD',
+      passengerCount: value.passengerCount,
+      customerInstructions: value.customerInstructions,
+      paymentMethod: value.paymentMethod,
+      paymentMethodReference: value.paymentMethodReference,
+      estimatedFare: value.estimatedFare,
+      promoCode: value.promoCode,
+      stops: value.stops,
+      scheduledPickupAt: value.scheduledPickupAt ?? value.scheduledAt,
+      serviceArea: value.serviceArea,
+      idempotencyKey: value.idempotencyKey,
+    };
+  })
+  .superRefine((value, ctx) => {
+    const capacity = VEHICLE_PASSENGER_CAPACITY[value.vehicleType];
+    if (capacity !== undefined && value.passengerCount > capacity) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['passengerCount'],
+        message: `passengerCount for ${value.vehicleType} cannot exceed ${capacity}`,
+      });
+    }
+  });
+
+/** Backward-compatible name used by the pre-Part-13 route and service. */
+const RequestRideSchema = CreateRideSchema;
+export type RequestRideDto = CreateRideDto;
 
 const UpdateRideStatusSchema = z.object({
   status: z.enum(['DRIVER_ARRIVED', 'IN_PROGRESS', 'COMPLETED'], {
@@ -165,6 +344,7 @@ export const RideValidation = {
   updateLocation: { body: UpdateLocationSchema },
   searchRide: { body: SearchRideSchema },
   estimateFare: { body: EstimateFareSchema },
+  createRide: { body: CreateRideSchema },
   requestRide: { body: RequestRideSchema },
   updateRideStatus: { body: UpdateRideStatusSchema },
   cancelRide: { body: CancelRideSchema },

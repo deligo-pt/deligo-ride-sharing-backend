@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { RideService } from './ride.service';
 import { RecurringService } from './recurring.service';
 import {
@@ -76,8 +77,18 @@ const estimateFare = catchAsync(async (req, res) => {
   });
 });
 
+const idempotencyKeyFrom = (req: Request): string | undefined => {
+  const header = req.headers['idempotency-key'];
+  const value = Array.isArray(header) ? header[0] : header;
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+};
+
 const requestRide = catchAsync(async (req, res) => {
-  const result = await RideService.requestRide(req.user!.id, req.body as RequestRideDto);
+  const result = await RideService.requestRide(req.user!.id, req.body as RequestRideDto, {
+    idempotencyKey: idempotencyKeyFrom(req),
+  });
+
+  if (result.replayed) res.setHeader('Idempotent-Replay', 'true');
 
   if (result.scheduled) {
     sendResponse(res, {
@@ -230,6 +241,7 @@ export const RideController = {
   searchRide,
   estimateFare,
   requestRide,
+  createRide: requestRide,
   acceptRide,
   updateRideStatus,
   cancelRide,
