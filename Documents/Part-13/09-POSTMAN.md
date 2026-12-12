@@ -69,4 +69,6 @@ folders cannot invalidate the ride flow.
 - The first creation replays the same ride; the header `Idempotent-Replay: true` proves it.
 - Completion is deliberately idempotent; request 12 expects `alreadyCompleted: true`.
 - The Operator/Fleet tests only require scoping and masking; Fleet Manager may legitimately receive
-  `403` when the seeded membership lacks `DRIVER_VIEW`, so the assertion accepts 200 or 403.
+  `403` when the membership lacks `DRIVER_VIEW`, so the assertion accepts 200 or 403.
+- Run the **full** collection on a freshly migrated and seeded throwaway database: earlier folders
+  intentionally mutate the seeded Driver's assignment, while Part 13 uses its own isolated fixture.

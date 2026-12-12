@@ -41,6 +41,11 @@ npm run test:part13
 The guard refuses a non-local host, a non-`throwaway` database name, a non-development environment
 and a remote Redis.
 
+The **full Postman regression** must start from a freshly migrated and seeded throwaway database.
+Earlier folders intentionally terminate/replace the seeded Driver's vehicle assignment; Part 13
+creates its own isolated eligible fixture, but the pre-existing folder 03 vehicle check still expects
+the seed to be intact.
+
 ## 4. Cleanup
 
 Every Part 13 test creates its own customer, Operator, Driver and Vehicle fixtures and removes them
