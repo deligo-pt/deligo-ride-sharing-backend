@@ -86,7 +86,10 @@ const notifyCustomer = (
       data,
     },
     ['IN_APP', 'WEBSOCKET', 'PUSH'],
-  ).catch(logNotificationFailure(context));
+  ).catch((err: unknown) => {
+    RideMetrics.increment('downstreamFailures');
+    logNotificationFailure(context)(err);
+  });
 };
 
 const emitRideStatus = (ride: Ride, updatedBy: 'DRIVER' | 'CUSTOMER' | 'ADMIN' | 'SYSTEM'): void =>
@@ -442,7 +445,19 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
 
   await EligibilityService.observe([completed.standing], 'RIDE_CLOSED');
   if (completed.qualifiedReferralIds.length > 0) {
-    await ReferralService.rewardMany(completed.qualifiedReferralIds);
+    try {
+      await ReferralService.rewardMany(completed.qualifiedReferralIds);
+    } catch (err) {
+      // The ride is already COMPLETED; the referral sweep retries the payout later.
+      RideMetrics.increment('downstreamFailures');
+      logRide('error', {
+        operation: 'complete:referral',
+        rideId: ride.id,
+        rideReference: ride.rideReference,
+        code: 'REFERRAL_REWARD_FAILED',
+        metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+      });
+    }
   }
 
   // Payment settlement belongs to Part 17. Completion only publishes the RIDE_COMPLETED event

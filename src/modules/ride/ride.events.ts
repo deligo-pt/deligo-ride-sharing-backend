@@ -104,6 +104,7 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
       });
     } catch (err) {
       RideMetrics.increment('outboxPublishingFailures');
+      RideMetrics.increment('downstreamFailures');
       const attempts = event.attempts + 1;
       await prisma.rideEventOutbox
         .update({
