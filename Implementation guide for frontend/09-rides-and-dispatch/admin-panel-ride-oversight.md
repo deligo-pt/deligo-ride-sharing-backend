@@ -3,13 +3,13 @@
 For the Admin panel developer. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
-## 1. List rides
+## 1. List/search rides
 
-### `GET /api/v1/rides`
+### `GET /api/v1/admin/rides`
 
-Query: `page?`, `limit?` (max 100), `status?` (`RideStatus`), `userId?` (Admin only).
-
-Admin sees all rides. `userId` matches either the customer or the assigned Driver.
+Query: `page?`, `limit?` (max 100), `status?`, `rideReference?`, `customerId?`, `driverId?`,
+`operatorId?`, `fromDate?`, `toDate?` (ISO), `search?` (reference or address), `userId?` (customer
+or Driver user id).
 
 `200`:
 
@@ -23,85 +23,150 @@ Admin sees all rides. `userId` matches either the customer or the assigned Drive
 }
 ```
 
-Admin rides include full customer and Driver contact summaries.
+Admin rides include customer/Driver contact summaries, cancellation fields and status history is
+available separately.
 
-## 2. Detail
+## 2. Detail and history
 
-### `GET /api/v1/rides/:id`
+### `GET /api/v1/admin/rides/:rideId`
 
-`200` returns `data.ride` with stops ordered by sequence. Admin can read any ride.
+`200` returns `data.ride` with stops ordered by sequence and full contact details.
 
-## 3. Admin cancel
-
-### `PATCH /api/v1/rides/:id/admin-cancel`
-
-```json
-{ "reason": "Customer requested cancellation via support" }
-```
-
-`reason` required, 5–500 characters.
-
-Rules:
-
-- Not allowed for `COMPLETED` or `CANCELLED` (`409`).
-- Sets `CANCELLED`, `cancellationReason: "ADMIN_CANCELLED: ..."`, `cancelledAt`.
-- Releases a promo redemption.
-- Returns the Driver online only if eligible.
-- Notifies customer and Driver.
-- Emits `ride_status_updated`.
-
-`200` returns `data` from `cancelRideByAdmin` (the updated ride).
-
-## 4. Recurring evaluation
-
-### `POST /api/v1/rides/recurring/evaluate`
-
-Admin only.
-
-`200`:
+### `GET /api/v1/admin/rides/:rideId/history`
 
 ```json
 {
-  "success": true,
-  "statusCode": 200,
-  "message": "Recurring rides evaluated successfully",
   "data": {
-    "evaluated": 10,
-    "scheduled": 3,
-    "skipped": 7,
-    "errors": 0
+    "history": [
+      {
+        "previousStatus": "REQUESTED",
+        "newStatus": "SEARCHING",
+        "actorId": null,
+        "actorRole": null,
+        "actionSource": "SYSTEM",
+        "action": "START_SEARCH",
+        "reason": "Ride created; driver search started",
+        "metadata": {},
+        "createdAt": "2026-12-12T10:00:00.000Z"
+      }
+    ]
   }
 }
 ```
 
-This is a manual trigger for the recurring engine. It scans active profiles, creates the next
-`SCHEDULED` ride and queues dispatch.
+The history is append-only; show it as a timeline.
 
-## 5. Live operations
+## 3. Metrics
+
+### `GET /api/v1/admin/rides/metrics`
+
+```json
+{
+  "data": {
+    "created": 120,
+    "searching": 3,
+    "assigned": 40,
+    "started": 38,
+    "completed": 35,
+    "cancelled": 5,
+    "noDriverFound": 1,
+    "expired": 1,
+    "transitionConflicts": 2,
+    "assignmentFailures": 4,
+    "downstreamFailures": 0,
+    "searchingNow": 2,
+    "activeNow": 6
+  }
+}
+```
+
+Counters are process-local since boot; `searchingNow`/`activeNow` come from the database.
+
+## 4. Cancel
+
+### `POST /api/v1/admin/rides/:rideId/cancel`
+
+Normal cancellation:
+
+```json
+{
+  "reason": "Customer requested cancellation via support",
+  "note": "Optional detail",
+  "cancellationFeeReference": "FEE-123"
+}
+```
+
+Exceptional cancellation of an `IN_PROGRESS` ride:
+
+```json
+{
+  "reason": "Safety incident reported",
+  "exceptional": true,
+  "exceptionalApprovalReference": "CASE-2026-001",
+  "note": "Approved by operations"
+}
+```
+
+Rules:
+
+- `reason` 5-500 chars.
+- Not allowed for `COMPLETED` (`409 RIDE_ALREADY_COMPLETED`) or `CANCELLED` (idempotent return).
+- `IN_PROGRESS` requires `exceptional: true` **and** `exceptionalApprovalReference`.
+- Stores `cancelledById`, `cancelledByRole: "ADMIN"`, reason/note/fee reference.
+- Closes the active assignment, releases promo, resumes the Driver if eligible.
+- Emits `RIDE_CANCELLED` with `refundRequested` and `stoppedDispatch`.
+- Writes an `AuditLog` row (`RIDE_CANCELLED`).
+- Notifies customer and Driver.
+- The legacy `PATCH /api/v1/rides/:id/admin-cancel` is still accepted.
+
+## 5. Reassign
+
+### `POST /api/v1/admin/rides/:rideId/reassign`
+
+```json
+{ "driverId": "<Driver user id>", "reason": "Operational reassignment" }
+```
+
+The new Driver must be eligible, associated, approved, online, in an approved Vehicle of the right
+type/capacity, and free. The previous assignment becomes `REASSIGNED`, a new `ACTIVE` assignment is
+linked via `previousAssignmentId`, the previous Driver is notified and an `AuditLog`
+(`RIDE_REASSIGNED`) is written.
+
+`200` returns `{ ride, reassigned }`. A duplicate assignment for the same Driver is a no-op.
+
+## 6. Recurring evaluation
+
+### `POST /api/v1/rides/recurring/evaluate`
+
+Admin only; manual trigger for the recurring engine.
+
+## 7. Live operations
 
 | Event | Where |
 |---|---|
-| `ride_status_updated` | Socket.IO ride room |
+| `ride_status_updated` | Socket.IO `ride_<id>` room |
 | `sos_alert` | Socket.IO `admin_security_desk` |
 | `notification` | Socket.IO user room |
-| `live_location` | Socket.IO ride room |
+| `live_location` | Socket.IO `ride_<id>` room |
 
-Use Socket.IO for live operations and `GET /rides/:id` for a durable snapshot.
+Use Socket.IO for live operations and the admin detail/history endpoints for a durable snapshot.
 
-## 6. UI rules
+## 8. UI rules
 
-- Show the ride status, timestamps and cancellation reason.
+- Show the canonical status and timestamps; map legacy `ACCEPTED` to "Driver assigned".
 - Show `EMERGENCY` prominently.
-- Admin cancel requires a reason; confirm first.
-- Do not use admin cancel for a completed ride; use the ledger/finance screen.
-- For a ride already cancelled, show the original reason.
+- Admin cancel requires a reason; exceptional IN_PROGRESS requires the approval reference.
+- Do not cancel a completed ride; use the payment/refund screen.
+- For an already cancelled ride, show the original actor/reason.
+- Operator/Fleet screens should show masked customer data; Admin screens may show contact details.
 
-## 7. Errors
+## 9. Errors
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `BAD_REQUEST` | Bad id/body |
-| `403` | `FORBIDDEN` | Non-Admin |
-| `404` | `NOT_FOUND` | Ride missing |
-| `409` | `CONFLICT` | Ride already completed/cancelled or concurrent change |
-| `422` | `VALIDATION_ERROR` | Reason too short/long |
+| `400` | `BAD_REQUEST` / `PAYMENT_*` | Bad id/body or incomplete policy input |
+| `403` | `FORBIDDEN` / `RIDE_CANCELLATION_NOT_ALLOWED` | Non-Admin or stage/exceptional rule |
+| `404` | `RIDE_NOT_FOUND` | Ride missing |
+| `409` | `RIDE_ALREADY_COMPLETED`, `INVALID_RIDE_STATUS`, `RIDE_OPERATION_CONFLICT` | State/race |
+| `422` | `VALIDATION_ERROR` | Reason/body validation |
+| `503` | `RIDE_SERVICE_UNAVAILABLE` | Pricing/routing dependency down |

@@ -221,13 +221,14 @@ sign in -> invite other administrators
 
 | Guide | Use |
 |---|---|
-| [Folder index](09-rides-and-dispatch/README.md) | Ride endpoints and statuses |
-| [Customer app: booking and fares](09-rides-and-dispatch/customer-app-booking-and-fares.md) | Estimate, request, cancel, share |
+| [Folder index](09-rides-and-dispatch/README.md) | Canonical ride endpoints and statuses |
+| [Customer app: booking and fares](09-rides-and-dispatch/customer-app-booking-and-fares.md) | Estimate, create (idempotent), track, cancel, share |
 | [Customer app: recurring rides](09-rides-and-dispatch/customer-app-recurring-rides.md) | Recurring profiles |
-| [Driver app: acceptance and trip status](09-rides-and-dispatch/driver-app-acceptance-and-trip-status.md) | Accept, status, location |
-| [Admin panel: ride oversight](09-rides-and-dispatch/admin-panel-ride-oversight.md) | Global list, admin cancel |
-| [Shared: lifecycle and fares](09-rides-and-dispatch/shared-ride-lifecycle-and-fares.md) | Status and fare model |
-| [Errors and troubleshooting](09-rides-and-dispatch/errors-and-troubleshooting.md) | Ride errors |
+| [Driver app: acceptance and trip status](09-rides-and-dispatch/driver-app-acceptance-and-trip-status.md) | Accept, arriving, arrived, start, complete, cancel |
+| [Operator/Fleet: ride monitoring](09-rides-and-dispatch/operator-and-fleet-manager-ride-monitoring.md) | Scoped, PII-masked ride reads |
+| [Admin panel: ride oversight](09-rides-and-dispatch/admin-panel-ride-oversight.md) | Search, history, cancel, reassign, metrics |
+| [Shared: lifecycle and fares](09-rides-and-dispatch/shared-ride-lifecycle-and-fares.md) | Statuses, idempotency, fare model |
+| [Errors and troubleshooting](09-rides-and-dispatch/errors-and-troubleshooting.md) | Part 13 error codes |
 
 ### 10 — Promotions, reviews and ratings
 
@@ -485,6 +486,7 @@ Implementation guide for frontend/
 |   |-- customer-app-booking-and-fares.md
 |   |-- customer-app-recurring-rides.md
 |   |-- driver-app-acceptance-and-trip-status.md
+|   |-- operator-and-fleet-manager-ride-monitoring.md
 |   |-- errors-and-troubleshooting.md
 |   `-- shared-ride-lifecycle-and-fares.md
 |-- 10-promotions-reviews-and-ratings/

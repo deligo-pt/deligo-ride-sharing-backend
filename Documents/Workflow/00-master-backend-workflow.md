@@ -1,12 +1,13 @@
 # Master End-to-End Architecture & System Workflow
 
-> **Source of truth:** this document is derived from the verified backend code on `part-10-by-mesbah`
-> (`src/`, `prisma/schema/`, `src/queues/`, `src/utils/redis.ts`). It describes the platform as it is
-> actually implemented, not as it is planned.
+> **Source of truth:** this document is derived from the verified backend code on
+> `part-13-by-mesbah` (`src/`, `prisma/schema/`, `src/queues/`, `src/utils/redis.ts`). It describes
+> the platform as it is actually implemented, not as it is planned.
 
-This is the index and end-to-end narrative for the DeliGo Ride-Sharing backend. Each of the 11 parts
+This is the index and end-to-end narrative for the DeliGo Ride-Sharing backend. Each implemented part
 has a dedicated workflow file; this document connects them into one lifecycle and is the entry point
-for every cross-module concern.
+for every cross-module concern. Part 12 (IMT external integration) is deferred and has no workflow
+file.
 
 ---
 
@@ -60,7 +61,7 @@ session-aware (`src/middlewares/auth.ts`).
 
 ---
 
-## 2. The 11 Parts at a Glance
+## 2. The Implemented Parts at a Glance
 
 | Part | Module(s) | Schema | Purpose |
 |---|---|---|---|
@@ -75,6 +76,7 @@ session-aware (`src/middlewares/auth.ts`).
 | 9 | `src/modules/eligibility/`, `src/modules/driver/eligibility.service.ts` | `eligibility.prisma` | Centralized driver eligibility engine. |
 | 10 | `src/modules/dispatch/` | `eligibility.prisma` (audit) | Eligibility → dispatch + Redis enforcement. |
 | 11 | `src/modules/expiry-reminder/`, `notification/`, `src/queues/` | `expiry-reminders.prisma`, `notifications.prisma` | Notifications + expiry monitoring. |
+| 13 | `src/modules/ride/` | `rides.prisma`, `audit.prisma` | Ride lifecycle, assignment, arrival/start, completion, cancellation, role APIs. |
 
 ---
 
@@ -99,7 +101,11 @@ flowchart TD
     subgraph Part 9/10 [Eligibility & Dispatch]
       G
       H
+    end
+
+    subgraph Part 13 [Ride Management]
       I
+      L
     end
 
     subgraph Part 11 [Notifications & Expiry]
@@ -126,6 +132,9 @@ flowchart TD
     verdict; Redis is synced and stale records removed.
 11. **Expiry & notifications (Part 11)** — BullMQ reconciler scans document/licence/contract expiry and
     sends push/e-mail reminders; in-app notifications are produced by every module.
+12. **Ride Management (Part 13)** — the customer books, Dispatch assigns, the Driver arrives/starts/
+    completes, and every actor cancels within stage rules. Every transition is guarded, audited and
+    published through the ride outbox; completion and payment settlement stay separate.
 
 ---
 
@@ -248,7 +257,8 @@ The eligibility engine is the hub. Every relevant upstream mutation calls back i
 | [08 — Driver-Vehicle Assignment](./08-part-8-driver-vehicle-assignment-workflow.md) | Assignment + history. |
 | [09 — Driver Eligibility](./09-part-9-driver-eligibility-workflow.md) | Central eligibility engine. |
 | [10 — Dispatch Integration](./10-part-10-dispatch-integration-workflow.md) | Eligibility → dispatch + Redis. |
-| [11 — Notifications & Expiry Monitoring](./11-part-11-notifications-and-expiry-monitoring-workflow.md) | Notifications + expiry reminders. |
+| [11 - Notifications & Expiry Monitoring](./11-part-11-notifications-and-expiry-monitoring-workflow.md) | Notifications + expiry reminders. |
+| [13 - Ride Management](./13-part-13-ride-management-workflow.md) | Creation, lifecycle, assignment, arrival/start, completion, cancellation, role APIs. |
 
 ---
 

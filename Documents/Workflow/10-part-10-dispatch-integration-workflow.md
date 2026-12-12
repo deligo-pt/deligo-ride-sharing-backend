@@ -1,5 +1,9 @@
 # Part 10 — Dispatch Integration Workflow
 
+> **Continued by Part 13:** driver assignment, reassignment, no-driver-found/expired and the ride
+> lifecycle that starts with a dispatch offer are documented in
+> [13 - Ride Management](./13-part-13-ride-management-workflow.md).
+>
 > Derived from `src/modules/dispatch/*`, `src/modules/driver/eligibility.service.ts`,
 > `src/modules/ride/ride.service.ts`, `src/queues/ride.processor.ts`, and `src/utils/redis.ts`.
 

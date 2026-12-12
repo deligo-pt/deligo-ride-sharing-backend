@@ -1,0 +1,61 @@
+# Part 13 - Configuration & Seed
+
+## 1. Environment
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RIDE_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a creation idempotency record is honoured. |
+| `RIDE_SERVICE_AREA_ENFORCED` | `false` | Require the pickup to fall inside an active `Zone` polygon. |
+| `RIDE_SUPPORTED_SERVICE_AREAS` | empty | Comma-separated allow-list for the optional `serviceArea` request field. |
+| `RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS` | `false` | Business/legal switch for customer cancellation during a trip. |
+| `RIDE_REQUIRE_PAYMENT_METHOD` | `false` | Require a payment method or method reference before creation. |
+| `RIDE_DISPATCH_EXPIRY_MINUTES` | `5` | Policy value for a dispatch/expiry worker. |
+
+`src/config/index.ts` exposes these under `config.ride`; business code reads the mutable
+`rideRuntimeConfig` (`src/modules/ride/ride.config.ts`) so tests and future admin policy changes do
+not require a restart.
+
+## 2. Fixed policy values
+
+| Constant | Value | Where |
+|---|---|---|
+| Minimum trip distance | 50 m | `MIN_TRIP_DISTANCE_METERS` |
+| Passenger capacity | Motorcycle 1, Micro 3, Hatchback 4, Sedan 4, SUV 6, PickupTruck 5 | `VEHICLE_PASSENGER_CAPACITY` |
+| Hard passenger maximum | 8 | `MAX_PASSENGERS` |
+| Nearby driver radius | 5 km | `NEARBY_DRIVER_RADIUS_KM` |
+| Fare match tolerance | 0.01 + epsilon | `FARE_MATCH_TOLERANCE` |
+
+## 3. Seed
+
+`npm run seed:dev` provides:
+
+- Pricing rules per `VehicleType`.
+- Lisbon surcharge zones.
+- `WELCOME20`.
+- `driver.ready@deligo.test` with an approved Operator, association, approved vehicle and documents.
+- `operator.approved@deligo.test`, `fleet.manager@deligo.test`, `admin@deligo.test`,
+  `superadmin@deligo.test` and `customer@deligo.test`.
+
+A ride request needs an authenticated customer with a `CustomerProfile`; the customer OTP flow
+creates it. A Driver must be online and eligible before they can accept a dispatch offer.
+
+## 4. Migration / rollback
+
+The Part 13 migration is forward-only and additive. It adds enum values instead of rebuilding the
+type (PostgreSQL cannot drop enum values safely), backfills `rideReference` for existing rows,
+copies the live Driver-Vehicle snapshot onto existing rides, creates the new tables/indexes and
+recreates the two active-ride partial indexes with the canonical statuses.
+
+Rollback is intentionally not automated: dropping the new tables would destroy ride history. A
+controlled rollback must restore the previous application version and leave the additive schema in
+place, or take a verified database backup before any destructive change.
+
+## 5. Test environment
+
+All Part 13 database tests require:
+
+- `NODE_ENV=development`
+- `DATABASE_URL` pointing to a local database whose name starts with `throwaway`
+- local `REDIS_URL`
+
+The guard in `scripts/helpers/local-only-env.ts` refuses anything else.

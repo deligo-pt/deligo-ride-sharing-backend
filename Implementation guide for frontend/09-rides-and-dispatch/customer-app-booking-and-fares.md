@@ -94,37 +94,48 @@ The latest estimate is cached for 5 minutes per customer. Requesting a ride must
 `distanceKm` is a straight line from the pickup and is `null` if the Driver has no stored
 coordinates.
 
-## 2. Request a ride
+## 2. Create a ride
 
-### `POST /api/v1/rides/request`
+### `POST /api/v1/rides`
+
+Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
+`POST /api/v1/rides/request` calls the same service and is still accepted.
 
 ```json
 {
-  "pickupLat": 38.7223,
-  "pickupLng": -9.1393,
-  "pickupAddress": "Rua Augusta 1, Lisboa",
-  "dropoffLat": 38.7369,
-  "dropoffLng": -9.1421,
-  "dropoffAddress": "Av. da Liberdade 10, Lisboa",
+  "pickup": { "address": "Rua Augusta 1, Lisboa", "lat": 38.7223, "lng": -9.1393 },
+  "destination": { "address": "Av. da Liberdade 10, Lisboa", "lat": 38.7369, "lng": -9.1421 },
   "vehicleType": "Sedan",
+  "vehicleCategory": "COMFORT",
+  "passengerCount": 2,
+  "customerInstructions": "Please wait at the door.",
+  "paymentMethod": "CARD",
+  "paymentMethodReference": "pm_123",
   "estimatedFare": 9.58,
   "promoCode": "WELCOME20",
   "stops": [],
-  "scheduledAt": "2026-12-10T18:00:00Z"
+  "scheduledPickupAt": "2026-12-10T18:00:00Z",
+  "serviceArea": "Lisbon"
 }
 ```
 
 | Field | Required | Rule |
 |---|---|---|
-| `pickupLat`, `pickupLng`, `dropoffLat`, `dropoffLng` | Yes | Numeric ranges |
-| `pickupAddress`, `dropoffAddress` | Yes | Non-empty |
-| `vehicleType` | Yes | Vehicle type enum |
-| `estimatedFare` | Yes | Non-negative; must match latest estimate |
+| `pickup` / `destination` | Yes | `{ address, lat, lng }`; the flat pre-Part-13 fields also work |
+| `vehicleType` or `vehicleCategory` | Yes | Enum; category defaults to a representative type |
+| `passengerCount` | No | `1..8` and within the category capacity (default 1) |
+| `customerInstructions` | No | Max 1000 chars |
+| `paymentMethod`, `paymentMethodReference` | No | Required by the wallet/payment policy when configured |
+| `estimatedFare` | No | If sent, must match the latest cached estimate |
 | `promoCode` | No | Must match the estimate's promo |
 | `stops` | No | Max 5 |
-| `scheduledAt` | No | ISO; more than 30 minutes in future (the validator requires 31+ minutes) |
+| `scheduledPickupAt` | No | ISO; at least 31 minutes ahead |
+| `serviceArea` | No | Must be in the platform allow-list when configured |
 
-`scheduledAt` creates `SCHEDULED`; otherwise `REQUESTED` and nearby eligible Drivers are notified.
+Coordinates must be in range and pickup/destination must differ by at least 50 m.
+
+Immediate rides move `REQUESTED -> SEARCHING`. The response includes
+`dispatchedDriverIds`, `scheduled` and `replayed`.
 
 `201`, immediate ride:
 
@@ -136,7 +147,8 @@ coordinates.
   "data": {
     "ride": {
       "id": "r1...",
-      "status": "REQUESTED",
+      "rideReference": "RIDE-20261210-AB12CD34",
+      "status": "SEARCHING",
       "pickupAddress": "Rua Augusta 1, Lisboa",
       "dropoffAddress": "Av. da Liberdade 10, Lisboa",
       "vehicleType": "Sedan",
@@ -147,13 +159,17 @@ coordinates.
       "requestedAt": "2026-12-10T09:00:00.000Z"
     },
     "scheduled": false,
-    "dispatchedDriverIds": ["u9..."]
+    "dispatchedDriverIds": ["u9..."],
+    "replayed": false
   }
 }
 ```
 
+A replay of the same key + payload returns the same ride with `Idempotent-Replay: true` and
+`replayed: true`. Reusing the key for a different payload is `409 DUPLICATE_RIDE_REQUEST`.
+
 Scheduled ride: `scheduled: true`, `ride.status: "SCHEDULED"`, `dispatchedDriverIds: []`, and the
-message names `scheduledAt`. Driver search begins 30 minutes before pickup.
+message names the pickup time. Driver search begins 30 minutes before pickup.
 
 `dispatchedDriverIds` only contains Drivers who passed the final live eligibility check at send time.
 It can be empty even when Drivers appear nearby: no eligible Driver was found. That is a normal
@@ -162,9 +178,12 @@ discovery is skipped and dispatch continues.
 
 Errors:
 
-- `409 CONFLICT` if the customer already has an active ride.
+- `409 DUPLICATE_RIDE_REQUEST` if the customer already has an active ride or reuses a key with a
+  different payload.
 - `400 ESTIMATED_FARE_MISMATCH` if the fare/promo/surcharges do not match the latest estimate.
-- `404 NOT_FOUND` if the customer profile is missing.
+- `400 INVALID_DESTINATION` for identical/too-close points; `422` for invalid coordinates or capacity.
+- `400 RIDE_SERVICE_AREA_UNAVAILABLE` / `PAYMENT_METHOD_REQUIRED`, `409 PAYMENT_NOT_READY`.
+- `404 RIDE_NOT_FOUND` (or a customer-profile 404) when the profile is missing.
 - `429` if the ride rate limit is exceeded.
 
 ## 3. List and read rides
@@ -185,20 +204,43 @@ Query: `page?`, `limit?` (max 100), `status?`. The customer sees only their ride
 
 ### `GET /api/v1/rides/:id`
 
-Returns `data.ride` with `stops[]` ordered by sequence. Another customer's ride is `404`.
+Returns `data.ride` with `stops[]` ordered by sequence. Another customer's ride is `404
+RIDE_NOT_FOUND`.
+
+### `GET /api/v1/rides/:id/tracking`
+
+Customer-only, own active ride. Returns the last-known authorized Driver location. GPS history and
+the live stream belong to Part 15.
+
+```json
+{
+  "rideId": "r1...",
+  "rideReference": "RIDE-20261210-AB12CD34",
+  "status": "DRIVER_ARRIVING",
+  "available": true,
+  "driver": { "id": "d1...", "firstName": "Ana", "lastName": "Silva", "averageRating": 4.8 },
+  "location": { "lat": 38.7231, "lng": -9.1401 }
+}
+```
+
+When no Driver/location is available, `available` is `false`, `driver`/`location` are `null`.
 
 ## 4. Cancel
 
 ### `POST /api/v1/rides/:id/cancel`
 
 ```json
-{ "reason": "Changed my plans" }
+{ "reason": "Changed my plans", "note": "Optional detail" }
 ```
 
-`reason` required, non-empty. Customer or assigned Driver. Completed/cancelled -> `400`. A valid
-transition is required. The promo redemption is released. The other party is notified.
+`reason` required (max 500). Customer or assigned Driver. Completed -> `409 RIDE_ALREADY_COMPLETED`;
+a stage that is not cancellable -> `403 RIDE_CANCELLATION_NOT_ALLOWED`. `IN_PROGRESS` is only
+cancellable by an Admin exceptional workflow. A duplicate cancellation returns the existing
+cancelled ride without overwriting the reason. The promo is released, the assignment is closed and
+the other party is notified.
 
-`200` returns `data.ride`.
+`200` returns `data.ride` with `status: "CANCELLED"`, `cancelledByRole`, `cancellationReason`,
+`cancelledAt` and the optional `cancellationFeeReference`.
 
 ## 5. Share a ride
 
@@ -235,5 +277,5 @@ the stored location.
 - Do not recompute the fare; use `grandTotal` and send it back.
 - Disable Request while a request is in flight.
 - Poll or subscribe: use `ride_status_updated` Socket.IO event plus `GET /rides/:id`.
-- Do not show "Driver found" until `status: ACCEPTED`.
+- Do not show "Driver found" until `status: DRIVER_ASSIGNED` (legacy rows may say `ACCEPTED`).
 - On `409`, reload the active ride list.

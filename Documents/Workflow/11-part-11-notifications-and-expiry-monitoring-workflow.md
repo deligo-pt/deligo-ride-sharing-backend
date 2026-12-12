@@ -1,4 +1,10 @@
-# Part 11 — Notifications & Expiry Monitoring Workflow
+# Part 11 - Notifications & Expiry Monitoring Workflow
+
+> **Part 13 integration:** ride status changes (searching, driver assigned/arriving/arrived, started,
+> completed, cancelled, no driver found, expired) are published as ride outbox events and delivered
+> through this notification infrastructure. See
+> [13 - Ride Management](./13-part-13-ride-management-workflow.md) and Part 13 section 12.
+
 
 > Derived from `src/modules/notification/*`, `src/modules/expiry-reminder/*`, `src/queues/*`,
 > `src/worker.ts`, and `prisma/schema/{notifications,expiry-reminders}.prisma`.
