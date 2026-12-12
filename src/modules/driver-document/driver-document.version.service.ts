@@ -26,6 +26,7 @@ import {
   planSubmission,
   type DocumentPlan,
 } from './driver-document.policy';
+import { isQualificationType } from './driver-document.qualification';
 import {
   projectLegacyDocument,
   type LegacyProjectionResult,
@@ -192,7 +193,7 @@ const submitDocument = async (
     input.files.map((file) => readUploadedFile(userId, profile.id, type, file)),
   );
 
-  return prisma.$transaction(async (tx) => {
+  const submitted = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'submit documents');
     const now = new Date();
 
@@ -219,7 +220,8 @@ const submitDocument = async (
     const projection = await writeLegacyProjection(tx, profile.id, driver.row, now);
 
     // A driver still onboarding moves into the review queue; an approved one is left alone.
-    if (ONBOARDING_KYC_STATUSES.has(driver.profile.kycStatus)) {
+    // Qualification certificates are not part of onboarding, so they move nobody.
+    if (!isQualificationType(type) && ONBOARDING_KYC_STATUSES.has(driver.profile.kycStatus)) {
       await tx.driverProfile.update({
         where: { id: profile.id },
         data: {
@@ -230,6 +232,9 @@ const submitDocument = async (
 
     return describe(tx, record.id, projection);
   });
+
+  void EligibilityService.observeDriverByUserId(userId, 'DOCUMENT_REVIEW');
+  return submitted;
 };
 
 const getPendingVersions = async ({ page, limit }: PendingVersionsQuery) => {
@@ -301,7 +306,9 @@ const reviewVersion = async (
     const projection = await writeLegacyProjection(tx, driver.profile.id, driver.row, now);
 
     const { kycStatus } = driver.profile;
-    if (input.decision === 'REJECTED') {
+    if (isQualificationType(target.type)) {
+      // Affects ride eligibility only, never the KYC standing.
+    } else if (input.decision === 'REJECTED') {
       // A refused document sends an onboarding driver back to act, unless a verified version of it
       // still stands. An approved driver is untouched.
       if (

@@ -28,6 +28,7 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 import type { FleetManagerPermission } from '@prisma/client';
 import { installFakeRedis } from './helpers/fake-redis';
+import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -213,10 +214,12 @@ async function main(): Promise<void> {
         licenseNumber: `VH7-DL-${RUN}-${tag}`,
         licenseExpiresAt: new Date(FUTURE),
         imtDriverRegistrationNumber: `IMT-${RUN}-${tag}`,
+        ...verifiedCompliance(),
         isAvailable: true,
       },
     });
     profileIds.push(profile.id);
+    await addQualifications(prisma, profile.id, user.id);
     await prisma.driverDocument.create({
       data: {
         driverProfileId: profile.id,
@@ -359,6 +362,15 @@ async function main(): Promise<void> {
     let insurance = await addDoc('INSURANCE_CERTIFICATE', 'insurance');
     const inspection = await addDoc('PERIODIC_INSPECTION_CERTIFICATE', 'inspection');
 
+    await test('Submission without TVDE registration evidence is refused', async () => {
+      const response = await call('POST', `/operator/vehicles/${vehicleId}/submit`, ownerToken);
+      assert.equal(response.status, 400, JSON.stringify(response.body));
+      assert.equal(response.body.code, 'VEHICLE_DOCUMENTS_NOT_READY');
+      assert.ok(JSON.stringify(response.body).includes('TVDE'), JSON.stringify(response.body));
+    });
+
+    const tvdeEvidence = await addDoc('TVDE_REGISTRATION_EVIDENCE', 'tvde');
+
     await test('Vehicle submits for review after mandatory documents exist', async () => {
       const submitted = ok(
         await call('POST', `/operator/vehicles/${vehicleId}/submit`, ownerToken),
@@ -438,7 +450,7 @@ async function main(): Promise<void> {
     });
 
     await test('Admin verifies all current documents and approves the vehicle', async () => {
-      for (const document of [registration, insurance, inspection]) {
+      for (const document of [registration, insurance, inspection, tvdeEvidence]) {
         const response = ok(
           await call(
             'PATCH',
@@ -692,6 +704,9 @@ async function main(): Promise<void> {
     }
     if (profileIds.length > 0) {
       await prisma.driverOperatorAssociation.deleteMany({
+        where: { driverProfileId: { in: profileIds } },
+      });
+      await prisma.driverDocumentRecord.deleteMany({
         where: { driverProfileId: { in: profileIds } },
       });
       await prisma.driverDocument.deleteMany({ where: { driverProfileId: { in: profileIds } } });

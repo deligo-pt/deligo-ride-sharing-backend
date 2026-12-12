@@ -49,9 +49,13 @@ export const config = {
 
   dispatch: {
     requireApprovedOperator: env.LOCAL_TEST_BYPASS_OPERATOR_RULES !== true,
-    requireVehicleDocuments: env.REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH ?? false,
-    requireVehicleDocumentExpiry: env.REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH ?? false,
-    requireOperatorLicenceExpiry: env.REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH ?? false,
+    // Always on in production (env.ts refuses an explicit "false" there); opt-in elsewhere.
+    requireVehicleDocuments:
+      env.NODE_ENV === 'production' || env.REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH === true,
+    requireVehicleDocumentExpiry:
+      env.NODE_ENV === 'production' || env.REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH === true,
+    requireOperatorLicenceExpiry:
+      env.NODE_ENV === 'production' || env.REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH === true,
   },
 
   association: {

@@ -190,11 +190,16 @@ const saveMine = async (userId: string, input: SaveRegistrationInput) => {
       where: { id: userId },
       data: { firstName, lastName, profilePicture },
     });
+    // An Admin verified the previous IMT registration number, not a new one.
+    const imtNumberChanged =
+      details.imtDriverRegistrationNumber !== undefined &&
+      details.imtDriverRegistrationNumber !== driver.profile.imtDriverRegistrationNumber;
     try {
       await tx.driverProfile.update({
         where: { id: driverProfileId },
         data: {
           ...details,
+          ...(imtNumberChanged ? { imtRegistrationExpiresAt: null } : {}),
           dateOfBirth: dateOfBirth ? new Date(`${dateOfBirth}T00:00:00Z`) : undefined,
         },
       });

@@ -19,6 +19,7 @@ import {
   type DocumentVersion,
 } from '../driver-document/driver-document.policy';
 import { LEGACY_COLUMNS } from '../driver-document/driver-document.projection';
+import type { KycDocumentRecordType } from '../driver-document/driver-document.qualification';
 
 export const MINIMUM_DRIVER_AGE = 18;
 export const PORTUGUESE_POSTAL_CODE = /^\d{4}-\d{3}$/;
@@ -75,7 +76,7 @@ interface DocumentSources {
 
 /** The standing of an approval recorded only on the legacy row, or null when there is none. */
 const legacyApproval = (
-  type: DriverDocumentType,
+  type: KycDocumentRecordType,
   { row, licenseExpiresAt }: DocumentSources,
   now: Date,
 ): 'VERIFIED' | 'EXPIRED' | 'EXPIRY_MISSING' | null => {
@@ -91,7 +92,7 @@ const legacyApproval = (
 };
 
 const stateOf = (
-  type: DriverDocumentType,
+  type: KycDocumentRecordType,
   sources: DocumentSources,
   now: Date,
 ): [RegistrationDocumentState, boolean?] => {

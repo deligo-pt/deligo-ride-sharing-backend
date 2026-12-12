@@ -2,6 +2,7 @@ import { EligibilityManagementService } from './eligibility.service';
 import { EligibilityAccess } from './eligibility.access';
 import type {
   EligibilityAuditQuery,
+  EligibilityComplianceInput,
   EligibilityHistoryQuery,
   EligibilityListQuery,
   EligibilityOverrideInput,
@@ -96,6 +97,21 @@ const adminRecheck = catchAsync(async (req, res) => {
     statusCode: 200,
     success: true,
     message: 'Driver eligibility rechecked successfully',
+    data: result,
+  });
+});
+
+const adminVerifyCompliance = catchAsync(async (req, res) => {
+  const result = await EligibilityManagementService.verifyCompliance(
+    actorFromRequest(req.user!),
+    req.params.driverProfileId as string,
+    req.body as EligibilityComplianceInput,
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Driver compliance verification recorded successfully',
     data: result,
   });
 });
@@ -256,6 +272,7 @@ export const EligibilityController = {
   adminHistory,
   adminAudit,
   adminRecheck,
+  adminVerifyCompliance,
   adminCreateOverride,
   adminRevokeOverride,
   operatorList,

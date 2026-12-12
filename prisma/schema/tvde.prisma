@@ -110,6 +110,8 @@ model TvdeOperator {
   driverContracts          DriverOperatorContract[]
   driverVehicleAssignments DriverVehicleAssignment[]
   documents                TvdeOperatorDocument[]
+  licenceRenewals          OperatorLicenceRenewal[]
+  auditLogs                OperatorAuditLog[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -344,4 +346,68 @@ model VehicleHistory {
   @@index([vehicleId, createdAt])
   @@index([documentId, createdAt])
   @@map("vehicle_history")
+}
+
+enum OperatorLicenceRenewalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  /// Replaced by a newer submission, or by an Admin setting the expiry directly.
+  SUPERSEDED
+}
+
+/// Licence dates an Operator asked to have recorded. They have no effect on eligibility until an
+/// Admin approves the request. A partial unique index in the migration allows one PENDING row per
+/// Operator, which Prisma cannot express.
+model OperatorLicenceRenewal {
+  id String @id @default(uuid())
+
+  tvdeOperatorId String
+  tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
+
+  licenceIssuedAt  DateTime?
+  licenceExpiresAt DateTime
+  documentUrl      String?
+
+  status OperatorLicenceRenewalStatus @default(PENDING)
+
+  submittedById   String
+  submittedAt     DateTime  @default(now())
+  reviewedById    String?
+  reviewedAt      DateTime?
+  rejectionReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tvdeOperatorId, submittedAt])
+  @@index([status])
+  @@map("operator_licence_renewals")
+}
+
+enum OperatorAuditAction {
+  LICENCE_RENEWAL_SUBMITTED
+  LICENCE_RENEWAL_APPROVED
+  LICENCE_RENEWAL_REJECTED
+  LICENCE_EXPIRY_SET_BY_ADMIN
+  MEMBER_PERMISSIONS_CHANGED
+}
+
+/// Append-only audit of Operator-level management actions. Rows are never updated or deleted by
+/// the application. Actor and member ids are kept as plain values so the trail outlives them.
+model OperatorAuditLog {
+  id String @id @default(uuid())
+
+  tvdeOperatorId String
+  tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
+
+  action    OperatorAuditAction
+  actorId   String
+  actorRole String
+  metadata  Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([tvdeOperatorId, createdAt])
+  @@map("operator_audit_logs")
 }

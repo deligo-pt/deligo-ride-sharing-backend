@@ -124,7 +124,7 @@ The management layer synchronises it to `EXPIRED` and audits `OVERRIDE_EXPIRED` 
 History is written only when the outcome/codes change. Audit is written for every recheck and override
 action.
 
-Audit actions: `RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRIDE_EXPIRED`,
+Audit actions: `COMPLIANCE_VERIFIED`, `RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRIDE_EXPIRED`,
 `STATUS_CHANGED`.
 
 ## 8. UI rules

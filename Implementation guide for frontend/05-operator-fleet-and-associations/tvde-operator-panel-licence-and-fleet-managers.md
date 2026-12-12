@@ -3,16 +3,26 @@
 For the Operator panel developer. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
-## 1. IMT licence dates
+## 1. IMT licence renewal
+
+An approved Operator **requests** new licence dates; an Admin decides. Nothing changes until the
+Admin approves: eligibility and dispatch keep using the dates already on the Operator.
+
+```text
+Operator: PATCH /operator/licence                         -> 202, request is PENDING
+Admin:    PATCH /kyc/operators/licence-renewals/:id/review -> APPROVED or REJECTED
+```
 
 ### `PATCH /api/v1/operator/licence`
 
-Requires a `TVDE_OPERATOR` token. Available before and after approval.
+Requires a `TVDE_OPERATOR` token. The Operator must be `APPROVED`; any other status is
+`403 FORBIDDEN`.
 
 ```json
 {
   "licenceIssuedAt": "2025-01-01T00:00:00Z",
-  "licenceExpiresAt": "2027-12-31T00:00:00Z"
+  "licenceExpiresAt": "2027-12-31T00:00:00Z",
+  "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf"
 }
 ```
 
@@ -20,32 +30,64 @@ Requires a `TVDE_OPERATOR` token. Available before and after approval.
 |---|---|
 | `licenceExpiresAt` | Required; future; after `licenceIssuedAt` |
 | `licenceIssuedAt` | Optional; omitted keeps the stored value; cannot be in the future |
+| `documentUrl` | Optional evidence for the Admin; a file URL returned by `POST /api/v1/upload` |
 
 Requires an existing `imtLicenceNumber`; otherwise `400 BAD_REQUEST`.
 
-`200` returns the flat `TvdeOperator` row:
+`202` returns the **request**, not the Operator row:
 
 ```json
 {
   "success": true,
-  "statusCode": 200,
-  "message": "IMT licence dates updated successfully",
+  "statusCode": 202,
+  "message": "IMT licence renewal submitted for Admin review",
   "data": {
-    "id": "o9b8...",
-    "userId": "u4...",
-    "tradingName": "Deligo Urban",
-    "legalCompanyName": "Deligo Urban Lda",
-    "imtLicenceNumber": "IMT-12345",
+    "id": "r1...",
+    "tvdeOperatorId": "o9b8...",
     "licenceIssuedAt": "2025-01-01T00:00:00.000Z",
     "licenceExpiresAt": "2027-12-31T00:00:00.000Z",
-    "status": "APPROVED",
+    "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf",
+    "status": "PENDING",
+    "submittedById": "u4...",
+    "submittedAt": "2026-12-10T10:00:00.000Z",
+    "reviewedById": null,
+    "reviewedAt": null,
+    "rejectionReason": null,
+    "createdAt": "2026-12-10T10:00:00.000Z",
     "updatedAt": "2026-12-10T10:00:00.000Z"
   }
 }
 ```
 
+### Following the request
+
+`GET /api/v1/operator/onboarding/status` returns the newest request as `data.licenceRenewal`
+(`null` if there is none):
+
+```json
+{
+  "id": "r1...",
+  "status": "REJECTED",
+  "licenceIssuedAt": "2025-01-01T00:00:00.000Z",
+  "licenceExpiresAt": "2027-12-31T00:00:00.000Z",
+  "submittedAt": "2026-12-10T10:00:00.000Z",
+  "reviewedAt": "2026-12-11T09:00:00.000Z",
+  "rejectionReason": "The certificate does not show the new expiry date"
+}
+```
+
+| `status` | Meaning | UI |
+|---|---|---|
+| `PENDING` | Waiting for an Admin | Show "under review"; keep showing the current expiry |
+| `APPROVED` | New dates are on the Operator | Show the new expiry |
+| `REJECTED` | Refused | Show `rejectionReason`; allow a new request |
+| `SUPERSEDED` | Replaced by a newer request, or by an Admin entering the dates directly | Nothing to do |
+
+Only one request can be `PENDING`; a new one supersedes it. The Operator is notified of the decision.
+
 An expired licence blocks dispatch for every Driver associated with the Operator, even when the
-association is `ACTIVE`. A missing expiry also blocks new association activation.
+association is `ACTIVE`. A missing expiry also blocks new association activation. A pending request
+does not lift either block, so ask Operators to renew well before the expiry date.
 
 ## 2. Fleet Managers: creation is not an API
 
@@ -131,7 +173,8 @@ Operator owner only.
 }
 ```
 
-The array **replaces** the current set. It cannot contain duplicates. It has at most 19 entries.
+The array **replaces** the current set. It cannot contain duplicates. It has at most 22 entries.
+Each change is recorded in the server's Operator audit log.
 
 `200`:
 
@@ -179,6 +222,9 @@ The array **replaces** the current set. It cannot contain duplicates. It has at 
 | `ASSOCIATION_REINSTATE` | Reinstate a suspended association |
 | `ASSOCIATION_TERMINATE` | Request termination |
 | `ASSOCIATION_TERMINATION_CONFIRM` | Confirm/decline a termination request |
+| `ASSOCIATION_MANAGE` | Accepted and stored; no route checks it yet |
+| `CONTRACT_UPLOAD` | Accepted and stored; no route checks it yet |
+| `CONTRACT_ACCEPT` | Accepted and stored; no route checks it yet |
 | `VEHICLE_VIEW` | List/read vehicles |
 | `VEHICLE_CREATE` | Create a vehicle |
 | `VEHICLE_UPDATE` | Update vehicle details/photos/submit |
@@ -191,10 +237,6 @@ The array **replaces** the current set. It cannot contain duplicates. It has at 
 | `ASSIGNMENT_SUSPEND` | Suspend an assignment |
 | `ASSIGNMENT_REACTIVATE` | Reactivate an assignment |
 | `ASSIGNMENT_TERMINATE` | Terminate an assignment |
-
-The database enum also defines `ASSOCIATION_MANAGE`, `CONTRACT_UPLOAD` and `CONTRACT_ACCEPT`. They
-are not part of the standard 19-value grant set shown above; the permission route's validator accepts
-the `FleetManagerPermission` enum, but the documented UI set is the 19 rows.
 
 ## 5. Permission boundaries
 
@@ -226,8 +268,7 @@ The account must have an `ACTIVE` membership. A `PENDING`, `SUSPENDED` or `REMOV
 
 | Status | `code` / message | Cause |
 |---|---|---|
-| `400` | `BAD_REQUEST` | No licence number; bad licence ordering; removed member; invalid permission set |
-| `403` | `FORBIDDEN` | Not owner; member not active; Fleet Manager calling owner route |
+| `400` | `BAD_REQUEST` | No licence number; bad licence ordering; removed member |
+| `403` | `FORBIDDEN` | Not owner; member not active; Fleet Manager calling owner route; licence renewal by an Operator that is not `APPROVED` |
 | `404` | `NOT_FOUND` | Operator/member not found |
-| `409` | `CONFLICT` | Licence state conflict |
 | `422` | `VALIDATION_ERROR` | Bad dates, duplicate permissions, unknown permission |

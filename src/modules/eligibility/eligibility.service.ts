@@ -1,6 +1,6 @@
 import { Prisma, type DriverEligibilityOverrideKind } from '@prisma/client';
 import prisma from '../../config/db';
-import { AppError, NotFoundError } from '../../utils/errors';
+import { AppError, ConflictError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
 import { EligibilityService } from '../driver/eligibility.service';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
@@ -20,6 +20,7 @@ import {
 } from './eligibility.presenter';
 import type {
   EligibilityAuditQuery,
+  EligibilityComplianceInput,
   EligibilityHistoryQuery,
   EligibilityListQuery,
   EligibilityOverrideInput,
@@ -168,6 +169,23 @@ const list = async (query: EligibilityListQuery, operatorId?: string) => {
   };
 };
 
+const complianceSelect = {
+  criminalRecordStatus: true,
+  criminalRecordCheckedAt: true,
+  criminalRecordValidUntil: true,
+  imtRegistrationExpiresAt: true,
+} as const satisfies Prisma.DriverProfileSelect;
+
+const complianceSnapshot = (
+  row: Prisma.DriverProfileGetPayload<{ select: typeof complianceSelect }>,
+) => ({
+  criminalRecordStatus: row.criminalRecordStatus,
+  criminalRecordCheckedAt: row.criminalRecordCheckedAt?.toISOString() ?? null,
+  criminalRecordValidUntil: row.criminalRecordValidUntil?.toISOString() ?? null,
+  imtRegistrationExpiresAt: row.imtRegistrationExpiresAt?.toISOString() ?? null,
+});
+
+/** `operatorId` is set for Operator callers, who never receive the `compliance` block. */
 const get = async (driverProfileId: string, operatorId?: string) => {
   await scopeProfile(driverProfileId, operatorId);
   await syncExpiredOverrides(driverProfileId);
@@ -176,7 +194,13 @@ const get = async (driverProfileId: string, operatorId?: string) => {
   const result = await EligibilityService.evaluateOne(prisma, profile.userId);
   await EligibilityService.observe([result], 'MANUAL_CHECK');
 
-  const [overrides, history, audit] = await Promise.all([
+  const [compliance, overrides, history, audit] = await Promise.all([
+    operatorId
+      ? null
+      : prisma.driverProfile.findUniqueOrThrow({
+          where: { id: driverProfileId },
+          select: complianceSelect,
+        }),
     prisma.driverEligibilityOverride.findMany({
       where: { driverProfileId },
       orderBy: { createdAt: 'desc' },
@@ -199,6 +223,7 @@ const get = async (driverProfileId: string, operatorId?: string) => {
 
   return {
     driver: presentEligibilityProfile(profile),
+    ...(compliance ? { compliance: complianceSnapshot(compliance) } : {}),
     eligibility: presentEligibility(result),
     overrides: overrides.map((override) => presentEligibilityOverride(override)),
     history: history.map((entry) => presentEligibilityHistory(entry)),
@@ -320,6 +345,69 @@ const recheck = async (
 
   return {
     driver: presentEligibilityProfile(profile),
+    eligibility: presentEligibility(result),
+  };
+};
+
+/**
+ * Records an Admin's verification of the criminal record and the IMT driver registration. These
+ * are the only writers of those fields: a Driver or Operator can never declare them.
+ */
+const verifyCompliance = async (
+  actor: EligibilityActor,
+  driverProfileId: string,
+  input: EligibilityComplianceInput,
+) => {
+  const compliance = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "driver_profiles" WHERE "id" = ${driverProfileId} FOR UPDATE`;
+    const current = await tx.driverProfile.findFirst({
+      where: { id: driverProfileId, isDeleted: false },
+      select: { ...complianceSelect, imtDriverRegistrationNumber: true },
+    });
+    if (!current) throw new NotFoundError('Driver profile');
+    if (input.imtRegistrationExpiresAt && !current.imtDriverRegistrationNumber?.trim()) {
+      throw new ConflictError('The Driver has no IMT registration number to verify.');
+    }
+
+    const updated = await tx.driverProfile.update({
+      where: { id: driverProfileId },
+      data: {
+        ...(input.criminalRecordStatus
+          ? {
+              criminalRecordStatus: input.criminalRecordStatus,
+              criminalRecordCheckedAt: new Date(),
+              criminalRecordValidUntil: input.criminalRecordValidUntil ?? null,
+            }
+          : {}),
+        ...(input.imtRegistrationExpiresAt !== undefined
+          ? { imtRegistrationExpiresAt: input.imtRegistrationExpiresAt }
+          : {}),
+      },
+      select: complianceSelect,
+    });
+
+    await tx.driverEligibilityAudit.create({
+      data: {
+        driverProfileId,
+        action: 'COMPLIANCE_VERIFIED',
+        actorId: actor.id,
+        actorRole: actor.role,
+        reason: input.note ?? null,
+        metadata: { before: complianceSnapshot(current), after: complianceSnapshot(updated) },
+      },
+    });
+
+    return updated;
+  });
+
+  await EligibilityService.observeDriverByProfileId(driverProfileId, 'DOCUMENT_REVIEW');
+
+  const profile = await findProfile(driverProfileId);
+  const result = await EligibilityService.evaluateOne(prisma, profile.userId);
+
+  return {
+    driver: presentEligibilityProfile(profile),
+    compliance: complianceSnapshot(compliance),
     eligibility: presentEligibility(result),
   };
 };
@@ -505,6 +593,8 @@ export const EligibilityManagementService = {
   getDriverHistory,
   getAudit,
   recheck,
+  verifyCompliance,
   createOverride,
   revokeOverride,
+  syncExpiredOverrides,
 };

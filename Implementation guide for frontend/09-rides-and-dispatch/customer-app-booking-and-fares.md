@@ -55,6 +55,45 @@ Coordinates must be numeric and in range. `promoCode` optional.
 The latest estimate is cached for 5 minutes per customer. Requesting a ride must use the matching
 `vehicleType` and `estimatedFare` from this cache.
 
+### Nearby drivers
+
+`POST /api/v1/rides/search`
+
+```json
+{ "pickupLat": 38.7223, "pickupLng": -9.1393 }
+```
+
+`200` returns only the fields below. Nothing else about a Driver or Vehicle is sent.
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Nearby drivers retrieved successfully",
+  "data": [
+    {
+      "userId": "u1...",
+      "averageRating": 4.8,
+      "currentLatitude": 38.7231,
+      "currentLongitude": -9.1401,
+      "user": { "firstName": "Ana", "lastName": "Silva" },
+      "vehicle": {
+        "brand": "Toyota",
+        "model": "Corolla",
+        "color": "White",
+        "licensePlate": "AA-00-BB",
+        "vehicleType": "Sedan",
+        "vehicleClass": null
+      },
+      "distanceKm": 0.11
+    }
+  ]
+}
+```
+
+`distanceKm` is a straight line from the pickup and is `null` if the Driver has no stored
+coordinates.
+
 ## 2. Request a ride
 
 ### `POST /api/v1/rides/request`

@@ -103,6 +103,34 @@ const updateDriverLocation = async (driverId: string, dto: UpdateLocationDto): P
   });
 };
 
+/**
+ * Everything a CUSTOMER may learn about a nearby Driver. This is an allow-list: a column added to
+ * the Driver, User or Vehicle models is not returned until it is named here. Never widen it with
+ * `include`, which would send identity, compliance and insurance data to the customer.
+ */
+const publicNearbyDriverSelect = {
+  userId: true,
+  averageRating: true,
+  currentLatitude: true,
+  currentLongitude: true,
+  user: { select: { firstName: true, lastName: true } },
+  vehicleAssignments: {
+    ...activeAssignmentArgs,
+    select: {
+      vehicle: {
+        select: {
+          brand: true,
+          model: true,
+          color: true,
+          licensePlate: true,
+          vehicleType: true,
+          vehicleClass: true,
+        },
+      },
+    },
+  },
+} as const satisfies Prisma.DriverProfileSelect;
+
 const findNearbyDrivers = async (dto: SearchRideDto) => {
   const candidateIds = await LocationService.findNearbyDrivers(
     dto.pickupLng,
@@ -126,13 +154,23 @@ const findNearbyDrivers = async (dto: SearchRideDto) => {
 
   const drivers = await prisma.driverProfile.findMany({
     where: { userId: { in: eligibleIds } },
-    include: {
-      vehicleAssignments: { ...activeAssignmentArgs, select: { vehicle: true } },
-      user: { select: { firstName: true, lastName: true } },
-    },
+    select: publicNearbyDriverSelect,
   });
 
-  return drivers.map(withCurrentVehicle);
+  return drivers.map((driver) => ({
+    ...withCurrentVehicle(driver),
+    distanceKm:
+      driver.currentLatitude === null || driver.currentLongitude === null
+        ? null
+        : Math.round(
+            PricingService.haversineKm(
+              dto.pickupLat,
+              dto.pickupLng,
+              driver.currentLatitude,
+              driver.currentLongitude,
+            ) * 100,
+          ) / 100,
+  }));
 };
 
 const estimateFare = async (userId: string, dto: EstimateFareDto) => {
@@ -347,6 +385,8 @@ const requestRide = async (userId: string, dto: RequestRideDto): Promise<Request
     rideId: ride.id,
   });
 
+  await DispatchEligibilityService.recordOffers(ride.id, eligibleUserIds);
+
   if (eligibleUserIds.length > 0) {
     void NotificationService.sendToUsers(eligibleUserIds, {
       type: 'RIDE_REQUEST',
@@ -395,6 +435,13 @@ const acceptRide = async (driverUserId: string, rideId: string) => {
       // THE authoritative check, against the database and for this ride's vehicle type. Whatever
       // Redis or the "online" switch said earlier does not matter here.
       await EligibilityService.assertEligible(tx, driverUserId, { vehicleType: ride.vehicleType });
+
+      // Being eligible is not enough: dispatch must have offered this ride to this Driver.
+      const offer = await tx.rideOffer.findUnique({
+        where: { rideId_driverProfileId: { rideId, driverProfileId: driverProfile.id } },
+        select: { id: true },
+      });
+      if (!offer) throw new ForbiddenError('This ride was not offered to you.');
 
       // Taking the driver offline in one guarded write also serialises concurrent accepts by the
       // same driver: the second waits on this row, then finds it is no longer available.

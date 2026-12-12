@@ -31,6 +31,11 @@ import type {
   FleetManagerPermission,
 } from '@prisma/client';
 import { installFakeRedis } from './helpers/fake-redis';
+import {
+  addQualifications,
+  addVehicleDocuments,
+  verifiedCompliance,
+} from './helpers/compliance-fixtures';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -285,6 +290,7 @@ async function main(): Promise<void> {
         licenseNumber: `AI-${RUN}-${tag}`,
         licenseExpiresAt: FUTURE,
         imtDriverRegistrationNumber: `IMT-${RUN}-${tag}`,
+        ...(options.eligible ? verifiedCompliance() : {}),
       },
     });
     profileIds.push(profile.id);
@@ -329,6 +335,8 @@ async function main(): Promise<void> {
       });
       vehicleIds.push(vehicle.id);
       vehicleId = vehicle.id;
+      await addVehicleDocuments(prisma, vehicle.id, user.id);
+      await addQualifications(prisma, profile.id, user.id);
       await prisma.driverVehicleAssignment.create({
         data: {
           driverProfileId: profile.id,
@@ -1233,12 +1241,20 @@ async function main(): Promise<void> {
           OR: [{ driverProfileId: { in: profileIds } }, { vehicleId: { in: vehicleIds } }],
         },
       });
+      await prisma.vehicleDocument.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
       await prisma.vehicle.deleteMany({ where: { id: { in: vehicleIds } } });
+      await prisma.driverDocumentRecord.deleteMany({
+        where: { driverProfileId: { in: profileIds } },
+      });
       await prisma.tvdeOperatorDocument.deleteMany({
         where: { operatorId: { in: operatorIds } },
       });
       await prisma.operatorMember.deleteMany({
         where: { OR: [{ tvdeOperatorId: { in: operatorIds } }, { userId: { in: userIds } }] },
+      });
+      await prisma.operatorAuditLog.deleteMany({ where: { tvdeOperatorId: { in: operatorIds } } });
+      await prisma.operatorLicenceRenewal.deleteMany({
+        where: { tvdeOperatorId: { in: operatorIds } },
       });
       await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });

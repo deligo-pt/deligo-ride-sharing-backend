@@ -44,9 +44,9 @@ const updateLicenceDates = catchAsync(async (req, res) => {
     req.body as LicenceDatesInput,
   );
   sendResponse(res, {
-    statusCode: 200,
+    statusCode: 202,
     success: true,
-    message: 'IMT licence dates updated successfully',
+    message: 'IMT licence renewal submitted for Admin review',
     data: result,
   });
 });

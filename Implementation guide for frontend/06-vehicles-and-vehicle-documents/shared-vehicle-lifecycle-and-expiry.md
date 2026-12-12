@@ -31,6 +31,7 @@ Admin reactivate -> PENDING_REVIEW
 Owner actions:
 
 - Operator update/photos/documents on `APPROVED` or `EXPIRED` automatically move to `PENDING_REVIEW`.
+  The assigned Driver becomes ineligible and is taken offline until the Vehicle is approved again.
 - `SUSPENDED` and `DEACTIVATED` cannot be edited; the Operator must ask Admin to reinstate/reactivate.
 - Admin document review is allowed only while `PENDING_REVIEW`.
 
@@ -47,7 +48,7 @@ A vehicle can expire because of:
 | Vehicle `registrationExpiryDate` | date |
 | Vehicle `insuranceExpiryDate` | date |
 | Vehicle `inspectionExpiryDate` | date |
-| Vehicle `tvdeRegistrationExpiryDate` | date when TVDE data exists |
+| Vehicle `tvdeRegistrationExpiryDate` | date |
 
 Current documents that pass expiry become `EXPIRED`. An `APPROVED` vehicle with any lapsed mandatory
 document or date becomes `EXPIRED`.

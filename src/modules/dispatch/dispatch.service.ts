@@ -1,4 +1,5 @@
 import type { VehicleType } from '@prisma/client';
+import prisma from '../../config/db';
 import { EligibilityService } from '../driver/eligibility.service';
 import type { CanonicalEligibilityReason } from '../eligibility/eligibility.reason';
 import { clearDriverDispatchState } from './dispatch.redis';
@@ -123,7 +124,23 @@ const reconcileRedis = async (
   );
 };
 
+/**
+ * Records who a ride was sent to. Call it before notifying: ride acceptance is refused without it.
+ */
+const recordOffers = async (rideId: string, driverUserIds: readonly string[]): Promise<void> => {
+  if (driverUserIds.length === 0) return;
+  const profiles = await prisma.driverProfile.findMany({
+    where: { userId: { in: [...driverUserIds] } },
+    select: { id: true },
+  });
+  await prisma.rideOffer.createMany({
+    data: profiles.map((profile) => ({ rideId, driverProfileId: profile.id })),
+    skipDuplicates: true,
+  });
+};
+
 export const DispatchEligibilityService = {
   gateCandidates,
+  recordOffers,
   reconcileRedis,
 };

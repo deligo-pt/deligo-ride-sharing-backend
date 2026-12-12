@@ -4,6 +4,9 @@ enum DriverDocumentType {
   DRIVER_SELFIE
   PROOF_OF_ADDRESS
   TAX_ID
+  /// Professional qualifications. Not part of KYC onboarding; required for ride eligibility.
+  GROUP_2
+  CMTVDE
 }
 
 enum DriverDocumentFileRole {

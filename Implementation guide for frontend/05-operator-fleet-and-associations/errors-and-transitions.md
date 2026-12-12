@@ -64,7 +64,7 @@
 | `403` | `FORBIDDEN` | Fleet Manager calls owner-only member route |
 | `404` | `NOT_FOUND` | Member not under this Operator |
 | `400` | `BAD_REQUEST` | Permissions for a `REMOVED` member |
-| `422` | `VALIDATION_ERROR` | Duplicate/unknown permission, more than 19 entries |
+| `422` | `VALIDATION_ERROR` | Duplicate/unknown permission, more than 22 entries |
 | `401` | `UNAUTHORIZED` | Expired token |
 
 ## 6. Licence errors
@@ -74,6 +74,9 @@
 | `400` | `Add the IMT licence number before recording its validity dates.` | No licence number |
 | `400` | `The IMT licence expiry date must be after its issue date.` | Bad ordering |
 | `422` | `VALIDATION_ERROR` | Missing `licenceExpiresAt`, future `licenceIssuedAt`, bad ISO date |
+| `403` | `Only an approved Operator can request a licence renewal.` | Operator not `APPROVED` |
+| `404` | `NOT_FOUND` | Admin reviewing an unknown renewal request |
+| `409` | `CONFLICT` | Admin review: request already closed, Operator no longer `APPROVED`, or requested date passed |
 | `404` | `NOT_FOUND` | No Operator profile |
 
 ## 7. UI handling

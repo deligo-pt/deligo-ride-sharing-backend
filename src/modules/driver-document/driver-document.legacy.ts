@@ -32,6 +32,10 @@ import {
   type DocumentVersion,
   type SubmissionPlan,
 } from './driver-document.policy';
+import {
+  isQualificationType,
+  type KycDocumentRecordType,
+} from './driver-document.qualification';
 import { LEGACY_COLUMNS } from './driver-document.projection';
 
 export const LEGACY_UNIDENTIFIED_SIDES =
@@ -205,7 +209,7 @@ export interface ReconciliationInput {
   note?: string;
 }
 
-type ExpiryColumn = NonNullable<(typeof LEGACY_COLUMNS)[DriverDocumentType]['expiry']>;
+type ExpiryColumn = NonNullable<(typeof LEGACY_COLUMNS)[KycDocumentRecordType]['expiry']>;
 
 export type ReconciliationRow = LegacyUrls &
   Pick<DriverDocument, ExpiryColumn | 'verificationStatus'>;
@@ -270,8 +274,11 @@ export const planReconciliation = (
     throw new ConflictError('This document has not been reviewed. Decide it first.');
   }
 
-  const { url: urlColumn, expiry: expiryColumn } = LEGACY_COLUMNS[record.type];
-  if (input.expiresAt && expiryColumn === null) {
+  // A qualification certificate has no column on the legacy row.
+  const columns = isQualificationType(record.type) ? null : LEGACY_COLUMNS[record.type];
+  const urlColumn = columns?.url ?? null;
+  const expiryColumn = columns?.expiry ?? null;
+  if (input.expiresAt && columns !== null && expiryColumn === null) {
     throw new BadRequestError(`${record.type} has no expiry date.`);
   }
   const expiresAt = input.expiresAt ?? oldExpiry;
@@ -280,7 +287,7 @@ export const planReconciliation = (
     throw new BadRequestError('expiresAt must be after issuedAt.');
   }
 
-  const shownUrl = row?.[urlColumn] ?? null;
+  const shownUrl = urlColumn === null ? null : (row?.[urlColumn] ?? null);
   const shown =
     shownUrl !== null &&
     versionsOfType(history, record.type)

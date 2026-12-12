@@ -3,11 +3,12 @@
  * here: a private file is named by its id and the path that issues a link when it is opened. A
  * legacy file has no private copy, so its stored URL is returned.
  */
-import type { Prisma } from '@prisma/client';
+import type { DriverDocumentType, Prisma } from '@prisma/client';
 import prisma from '../../config/db';
 import { NotFoundError } from '../../utils/errors';
 import { MANDATORY_DOCUMENT_TYPES, isAwaitingReview, isExpired } from './driver-document.policy';
 import type { DriverRecordsQuery, HistoryQuery } from './driver-document.validation';
+import { QUALIFICATION_DOCUMENT_TYPES } from './driver-document.qualification';
 
 export const recordSelect = {
   id: true,
@@ -106,7 +107,7 @@ const findPage = async (
   return { rows, meta: { page, limit, total, totalPages, totalPage: totalPages } };
 };
 
-/** Each of the five documents: the version in force, and a newer one if there is one. */
+/** Each document type: the version in force, and a newer one if there is one. */
 const getMyDocuments = async (userId: string) => {
   const driverProfileId = await ownProfileId(userId);
   const records = await prisma.driverDocumentRecord.findMany({
@@ -116,18 +117,23 @@ const getMyDocuments = async (userId: string) => {
   });
   const now = new Date();
 
+  const summarise = (type: DriverDocumentType) => {
+    const versions = records.filter((record) => record.type === type);
+    const current = versions.find((record) => record.isCurrent);
+    const latest = versions.at(-1);
+    const newer = latest && (!current || latest.version > current.version) ? latest : null;
+    return {
+      type,
+      currentRecord: current ? presentForDriver(current, now) : null,
+      latestRecord: newer ? presentForDriver(newer, now) : null,
+    };
+  };
+
   return {
-    documents: MANDATORY_DOCUMENT_TYPES.map((type) => {
-      const versions = records.filter((record) => record.type === type);
-      const current = versions.find((record) => record.isCurrent);
-      const latest = versions.at(-1);
-      const newer = latest && (!current || latest.version > current.version) ? latest : null;
-      return {
-        type,
-        currentRecord: current ? presentForDriver(current, now) : null,
-        latestRecord: newer ? presentForDriver(newer, now) : null,
-      };
-    }),
+    /** The KYC documents. */
+    documents: MANDATORY_DOCUMENT_TYPES.map(summarise),
+    /** Certificates needed for ride eligibility, outside KYC onboarding. */
+    qualifications: QUALIFICATION_DOCUMENT_TYPES.map(summarise),
   };
 };
 

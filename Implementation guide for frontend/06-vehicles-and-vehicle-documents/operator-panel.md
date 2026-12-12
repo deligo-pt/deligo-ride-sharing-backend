@@ -202,7 +202,9 @@ Rules:
 
 - A new version supersedes the old current one (`SUPERSEDED`) and increments `version`.
 - The old file/history is kept.
-- On `APPROVED` or `EXPIRED`, adding a document moves the vehicle to `PENDING_REVIEW`.
+- On `APPROVED` or `EXPIRED`, adding a document moves the vehicle to `PENDING_REVIEW`. Editing details
+  or adding photos does the same. The assigned Driver is taken offline until it is approved again, so
+  warn before saving.
 - Mandatory category with no expiry -> `400 VEHICLE_DOCUMENT_EXPIRY_REQUIRED`.
 - Expired mandatory expiry -> `400 VEHICLE_DOCUMENT_EXPIRED`.
 
@@ -249,7 +251,7 @@ Submission requires:
 - registration, insurance and inspection expiry dates in the future;
 - current registration, insurance and inspection documents;
 - those documents not `REJECTED`, `RESUBMISSION_REQUIRED` or `EXPIRED`;
-- TVDE evidence when TVDE/IMT data is supplied;
+- current TVDE registration evidence (always required);
 - TVDE expiry future when set.
 
 `200` returns the detail with `status: "PENDING_REVIEW"`. History action is `SUBMITTED` or

@@ -10183,6 +10183,64 @@
               "response": []
             },
             {
+              "name": "Add TVDE registration evidence",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 201\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(201);",
+                      "});",
+                      "if (json && json.data && json.data.currentDocuments) {",
+                      "  const doc = json.data.currentDocuments.find((row) => row.category === \"TVDE_REGISTRATION_EVIDENCE\");",
+                      "  pm.test(\"Current document returned\", () => pm.expect(doc).to.be.an(\"object\"));",
+                      "  if (doc) pm.environment.set(\"tvdeEvidenceDocId\", doc.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{ownerToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/vehicles/{{vehicleId}}/documents",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"category\": \"TVDE_REGISTRATION_EVIDENCE\",\n  \"documentNumber\": \"TVDE-DOC\",\n  \"fileUrl\": \"{{vehicleRegistrationUrl}}\",\n  \"issuedAt\": \"{{vehicleIssuedAt}}\",\n  \"expiresAt\": \"{{vehicleExpiryDate}}\"\n}"
+                },
+                "description": "Adds version 1 of the TVDE registration evidence. A vehicle cannot be submitted or approved without it.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "response": []
+            },
+            {
               "name": "OTHER document needs a label",
               "event": [
                 {
@@ -10558,21 +10616,20 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "// Licence dates (renewal)",
                       "let json = null;",
                       "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
                       "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
-                      "pm.test('Status code is 200', () => {",
-                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.be.oneOf([200]);",
+                      "pm.test('Status code is 202', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(202);",
                       "});",
-                      "if ([200].includes(pm.response.code)) {",
-                      "  pm.test('Standard envelope: success=true, statusCode matches, message is a string', () => {",
-                      "    pm.expect(json, 'response is not JSON').to.be.an('object');",
+                      "if (pm.response.code === 202) {",
+                      "  pm.test('Standard envelope', () => {",
                       "    pm.expect(json.success).to.eql(true);",
-                      "    pm.expect(json.statusCode).to.eql(pm.response.code);",
+                      "    pm.expect(json.statusCode).to.eql(202);",
                       "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
                       "  });",
-                      "  pm.test('data.licenceExpiresAt is an ISO date', () => {",
+                      "  pm.test('Renewal waits for Admin review', () => {",
+                      "    pm.expect(json.data.status).to.eql('PENDING');",
                       "    pm.expect(json.data.licenceExpiresAt).to.be.a('string').and.not.be.empty;",
                       "  });",
                       "}"
@@ -10602,7 +10659,7 @@
                   "mode": "raw",
                   "raw": "{\n  \"licenceIssuedAt\": \"2025-01-01T00:00:00.000Z\",\n  \"licenceExpiresAt\": \"{{associationLicenceExpiresAt}}\"\n}"
                 },
-                "description": "Records or renews the IMT licence issue/expiry dates. Unlike onboarding, it remains available after approval. A future `licenceExpiresAt` is required for new Driver associations to activate.\n\n**Who:** TVDE_OPERATOR.",
+                "description": "Requests an IMT licence renewal (APPROVED Operators only). The dates apply after an Admin approves the request at `PATCH /kyc/operators/licence-renewals/:requestId/review`.\n\n**Who:** TVDE_OPERATOR.",
                 "auth": {
                   "type": "bearer",
                   "bearer": [
@@ -10627,16 +10684,17 @@
                       "let json = null;",
                       "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
                       "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
-                      "pm.test('Status code is 200', () => {",
-                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200);",
+                      "pm.test('Status code is 202', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(202);",
                       "});",
-                      "if (json) {",
+                      "if (pm.response.code === 202) {",
                       "  pm.test('Standard envelope', () => {",
                       "    pm.expect(json.success).to.eql(true);",
-                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.statusCode).to.eql(202);",
                       "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
                       "  });",
-                      "  pm.test('licence expiry saved', () => {",
+                      "  pm.test('Renewal waits for Admin review', () => {",
+                      "    pm.expect(json.data.status).to.eql('PENDING');",
                       "    pm.expect(json.data.licenceExpiresAt).to.be.a('string').and.not.be.empty;",
                       "  });",
                       "}"
@@ -10676,7 +10734,7 @@
                   "mode": "raw",
                   "raw": "{\n  \"licenceIssuedAt\": \"2025-01-01T00:00:00.000Z\",\n  \"licenceExpiresAt\": \"{{associationLicenceExpiresAt}}\"\n}"
                 },
-                "description": "Records or renews the IMT licence dates."
+                "description": "Requests an IMT licence renewal (APPROVED Operators only). The dates apply after an Admin approves the request at `PATCH /kyc/operators/licence-renewals/:requestId/review`."
               },
               "response": []
             },
@@ -16356,6 +16414,220 @@
           ]
         },
         {
+          "name": "Operator licence renewal review",
+          "description": "An APPROVED Operator requests a renewal and an Admin decides it. Run the three requests in order. Needs `ownerToken` and `adminToken` from 01 - Shared Authentication.",
+          "item": [
+            {
+              "name": "Owner submits a licence renewal to review",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 202', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(202);",
+                      "});",
+                      "if (pm.response.code === 202 && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(202);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('Request is pending', () => pm.expect(json.data.status).to.eql('PENDING'));",
+                      "  pm.environment.set('licenceRenewalRequestId', json.data.id);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/operator/licence",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "operator",
+                    "licence"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{ownerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"licenceExpiresAt\": \"{{associationLicenceExpiresAt}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Creates the PENDING request reviewed below. A newer request supersedes an older pending one.\n\n**Who:** TVDE_OPERATOR (APPROVED)."
+              },
+              "response": []
+            },
+            {
+              "name": "List pending licence renewals",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200);",
+                      "});",
+                      "if (pm.response.code === 200 && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('Only pending requests are listed', () => json.data.forEach((row) => pm.expect(row.status).to.eql('PENDING')));",
+                      "  pm.test('Paged', () => pm.expect(json.meta.total).to.be.at.least(1));",
+                      "  const mine = json.data.find((row) => row.id === pm.environment.get('licenceRenewalRequestId'));",
+                      "  if (json.meta.totalPage === 1) pm.test('The new request is listed', () => pm.expect(mine).to.be.an('object'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/kyc/operators/licence-renewals?status=PENDING&limit=100",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "kyc",
+                    "operators",
+                    "licence-renewals"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "PENDING"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "100"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Renewal requests, oldest first. `status` is PENDING (default), APPROVED, REJECTED or SUPERSEDED.\n\n**Who:** ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Approve the licence renewal",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200);",
+                      "});",
+                      "if (pm.response.code === 200 && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('Request is approved', () => pm.expect(json.data.status).to.eql('APPROVED'));",
+                      "  pm.test('Reviewer is recorded', () => pm.expect(json.data.reviewedById).to.be.a('string'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/kyc/operators/licence-renewals/{{licenceRenewalRequestId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "kyc",
+                    "operators",
+                    "licence-renewals",
+                    "{{licenceRenewalRequestId}}",
+                    "review"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"decision\": \"APPROVED\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Approving writes the requested dates to the Operator. To reject, send `{ \"decision\": \"REJECTED\", \"rejectionReason\": \"...\" }`.\n\n**Who:** ADMIN."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
           "name": "Driver-Operator Association",
           "item": [
             {
@@ -17156,6 +17428,61 @@
                   "raw": "{\n  \"status\": \"VERIFIED\"\n}"
                 },
                 "description": "Verifies the inspection document.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Verify TVDE registration evidence",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "pm.test(\"Document is VERIFIED\", () => pm.expect(json.data.document.status).to.eql(\"VERIFIED\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{adminToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/vehicles/{{vehicleId}}/documents/{{tvdeEvidenceDocId}}/review",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "vehicles",
+                    "{{vehicleId}}",
+                    "documents",
+                    "{{tvdeEvidenceDocId}}",
+                    "review"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"VERIFIED\"\n}"
+                },
+                "description": "Verifies the TVDE registration evidence.",
                 "auth": {
                   "type": "noauth"
                 }
@@ -18947,6 +19274,211 @@
                   "raw": "{\n  \"reason\": \"{{part9RevokeReason}}\"\n}"
                 },
                 "description": "Revokes the exemption; the underlying document reason returns."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Driver compliance verification",
+          "description": "Records the criminal-record outcome and IMT registration expiry that eligibility requires. Run in order. Needs `adminToken`.",
+          "item": [
+            {
+              "name": "Find the Driver to verify",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200);",
+                      "});",
+                      "if (pm.response.code === 200 && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  const driver = json.data.drivers.find((row) => row.email === pm.environment.get('driverEmail'));",
+                      "  pm.test('The Driver is found', () => pm.expect(driver).to.be.an('object'));",
+                      "  if (driver) pm.environment.set('complianceDriverProfileId', driver.driverProfileId);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility?search={{driverEmail}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility"
+                  ],
+                  "query": [
+                    {
+                      "key": "search",
+                      "value": "{{driverEmail}}"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Looks up the seeded ready Driver by email and saves `complianceDriverProfileId`. To verify another Driver, set that variable yourself and skip this request.\n\n**Who:** ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Record criminal record and IMT verification",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const inYears = (years) => new Date(Date.now() + years * 365 * 24 * 60 * 60 * 1000).toISOString();",
+                      "pm.environment.set('complianceValidUntil', inYears(1));",
+                      "pm.environment.set('complianceImtExpiresAt', inYears(2));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200);",
+                      "});",
+                      "if (pm.response.code === 200 && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('Criminal record is recorded', () => pm.expect(json.data.compliance.criminalRecordStatus).to.eql('VALID'));",
+                      "  pm.test('IMT expiry is recorded', () => pm.expect(json.data.compliance.imtRegistrationExpiresAt).to.be.a('string'));",
+                      "  pm.test('The verdict is returned', () => pm.expect(json.data.eligibility.status).to.be.a('string'));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{complianceDriverProfileId}}/compliance",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{complianceDriverProfileId}}",
+                    "compliance"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"criminalRecordStatus\": \"VALID\",\n  \"criminalRecordValidUntil\": \"{{complianceValidUntil}}\",\n  \"imtRegistrationExpiresAt\": \"{{complianceImtExpiresAt}}\",\n  \"note\": \"Certificate checked\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Send `criminalRecordStatus`, `imtRegistrationExpiresAt`, or both. `criminalRecordValidUntil` is required (and future) when the status is VALID and not allowed otherwise. `null` for `imtRegistrationExpiresAt` withdraws the verification.\n\n**Who:** ADMIN."
+              },
+              "response": []
+            },
+            {
+              "name": "Show the recorded compliance values",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                      "pm.test('Status code is 200', () => {",
+                      "  pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200);",
+                      "});",
+                      "if (pm.response.code === 200 && json) {",
+                      "  pm.test('Standard envelope', () => {",
+                      "    pm.expect(json.success).to.eql(true);",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.message).to.be.a('string').and.not.be.empty;",
+                      "  });",
+                      "  pm.test('Criminal record status is shown', () => pm.expect(json.data.compliance.criminalRecordStatus).to.eql('VALID'));",
+                      "  pm.test('IMT expiry is shown', () => pm.expect(json.data.compliance.imtRegistrationExpiresAt).to.eql(pm.environment.get('complianceImtExpiresAt')));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/driver-eligibility/{{complianceDriverProfileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "driver-eligibility",
+                    "{{complianceDriverProfileId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "The detail response carries the current `compliance` values for the Admin screen.\n\n**Who:** ADMIN."
               },
               "response": []
             }

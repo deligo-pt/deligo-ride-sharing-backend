@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { ExtendedPrismaClient } from '../../src/config/db';
+import { addQualifications, verifiedCompliance } from './compliance-fixtures';
 
 const FUTURE = new Date(Date.now() + 365 * 86_400_000);
 const PAST = new Date(Date.now() - 86_400_000);
@@ -78,11 +79,13 @@ export const createPart9Fixtures = async (
         licenseNumber: next('DL'),
         licenseExpiresAt: options.licenceExpiresAt ?? FUTURE,
         imtDriverRegistrationNumber: next('IMT-DRV'),
+        ...verifiedCompliance(),
         isAvailable: false,
       },
       select: { id: true },
     });
     created.profileIds.push(profile.id);
+    await addQualifications(db, profile.id, user.id);
 
     await db.driverDocument.create({
       data: {

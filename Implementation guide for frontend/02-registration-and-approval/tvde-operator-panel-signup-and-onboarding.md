@@ -17,7 +17,7 @@ A Fleet Manager is different: no self-service sign-up and no onboarding. See
 3. Sign and submit.
 4. An Admin approves or rejects.
 5. If rejected, fix and submit again.
-6. Record or renew the IMT licence dates at any time.
+6. Once approved, request IMT licence renewals; an Admin approves them.
 ```
 
 ## 2. Sign up and sign in
@@ -173,7 +173,8 @@ Each save replaces this step. Optional fields you leave out are cleared.
 
 `409 CONFLICT` if the licence number or NIF belongs to another Operator.
 
-`licenceIssuedAt` and `licenceExpiresAt` are deliberately **not** writable here. Use
+`licenceIssuedAt` and `licenceExpiresAt` are deliberately **not** writable here. An Admin records
+them during review; an `APPROVED` Operator requests renewals through
 `PATCH /api/v1/operator/licence`.
 
 ## 6. Location
@@ -298,16 +299,18 @@ after `licenceIssuedAt`.
 `200` returns the Operator with `status: "SUBMITTED"`. Missing items return `400 BAD_REQUEST` with
 the field names in `message`.
 
-## 10. Record or renew the IMT licence dates
+## 10. Renew the IMT licence
 
 ### `PATCH /api/v1/operator/licence`
 
-Requires a `TVDE_OPERATOR` token. This route stays available after approval.
+Requires a `TVDE_OPERATOR` token and an `APPROVED` Operator (`403` otherwise). This route stays
+available after onboarding is locked.
 
 ```json
 {
   "licenceIssuedAt": "2025-01-01T00:00:00Z",
-  "licenceExpiresAt": "2027-12-31T00:00:00Z"
+  "licenceExpiresAt": "2027-12-31T00:00:00Z",
+  "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf"
 }
 ```
 
@@ -315,9 +318,16 @@ Requires a `TVDE_OPERATOR` token. This route stays available after approval.
 |---|---|
 | `licenceExpiresAt` | Required; future; after `licenceIssuedAt` |
 | `licenceIssuedAt` | Optional; omitted keeps the stored value; cannot be in the future |
+| `documentUrl` | Optional evidence; a file URL returned by `POST /api/v1/upload` |
 
-Requires an existing `imtLicenceNumber`; otherwise `400`. `200` returns the flat `TvdeOperator` row.
-This is how an approved Operator renews its licence after onboarding is locked.
+Requires an existing `imtLicenceNumber`; otherwise `400`.
+
+`202` returns a **renewal request** with `status: "PENDING"`, not the Operator row. The dates do not
+change until an Admin approves it. Read the outcome from `data.licenceRenewal` on
+`GET /api/v1/operator/onboarding/status`. Full shapes and UI states:
+[IMT licence renewal](../05-operator-fleet-and-associations/tvde-operator-panel-licence-and-fleet-managers.md#1-imt-licence-renewal).
+
+Before approval the Operator cannot set licence dates at all: the Admin records them during review.
 
 ## 11. The Admin decision
 
@@ -335,6 +345,8 @@ Admin endpoints:
 | PATCH | `/api/v1/kyc/:userId/accept-user` | Approve the Operator as a whole |
 | PATCH | `/api/v1/kyc/:userId/reject-user` | Reject with `{ "rejectionReason": "..." }` |
 | PATCH | `/api/v1/kyc/operators/:userId/licence-expiry` | Record the IMT licence expiry |
+| GET | `/api/v1/kyc/operators/licence-renewals` | List licence renewal requests |
+| PATCH | `/api/v1/kyc/operators/licence-renewals/:requestId/review` | Approve or reject a renewal |
 
 Accepting an Operator sets its current documents to `VERIFIED` (except expired ones), clears
 rejection/suspension reasons, and activates the account. Rejecting sets the current submitted

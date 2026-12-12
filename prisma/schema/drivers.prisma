@@ -74,6 +74,7 @@ model DriverProfile {
   address         DriverAddress?
   registration    DriverRegistration?
   rides           Ride[]                 @relation("DriverRides")
+  rideOffers      RideOffer[]
 
   operatorAssociations DriverOperatorAssociation[]
   vehicleAssignments   DriverVehicleAssignment[]

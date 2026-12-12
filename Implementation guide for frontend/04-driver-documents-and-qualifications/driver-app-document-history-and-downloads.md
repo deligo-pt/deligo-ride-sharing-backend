@@ -7,7 +7,9 @@ For the Driver app developer. All paths start with `/api/v1`. Shared rules are i
 
 ### `GET /api/v1/driver-documents/me`
 
-Returns exactly five cards, one per mandatory type.
+`documents` holds exactly five cards, one per mandatory KYC type. `qualifications` holds two more
+cards, `GROUP_2` and `CMTVDE`, with the same shape. Render both lists; `currentRecord` and
+`latestRecord` are `null` until the Driver uploads one.
 
 ```json
 {

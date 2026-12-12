@@ -406,6 +406,13 @@ Ask the Driver to check these values before the first save. No endpoint corrects
 
 ## 11. Going online
 
+KYC approval is not enough to take rides. The Driver also needs:
+
+- verified `GROUP_2` and `CMTVDE` certificates, uploaded through `/driver-documents`;
+- an Admin-recorded criminal-record check;
+- an Admin-verified IMT registration expiry. Changing `imtDriverRegistrationNumber` clears that
+  verification, so the Admin has to record it again.
+
 `GET /api/v1/drivers/me/eligibility` returns `eligible`, `qualified`, `isAvailable`, `status`,
 `reasonCodes`, `canonicalReasons`, `reasons`, `warnings`, `appliedOverrides` and `calculatedAt`.
 Use `eligible` for the button; never derive it from the other statuses.

@@ -146,16 +146,6 @@ const documentCategoryLabel: Record<string, string> = {
 const currentDocumentsOf = (vehicle: VehicleDetailRow) =>
   vehicle.documents.filter((document) => document.isCurrent);
 
-const hasTvdeRegistrationData = (vehicle: VehicleDetailRow): boolean =>
-  Boolean(
-    vehicle.imtRegistrationNumber ||
-    vehicle.imtRegistrationDate ||
-    vehicle.tvdeRegistrationNumber ||
-    vehicle.tvdeRegistrationDate ||
-    vehicle.tvdeRegistrationExpiryDate ||
-    vehicle.tvdeRegistrationEvidenceUrl,
-  );
-
 const isPast = (date: Date | null, now: Date): boolean =>
   date !== null && date.getTime() <= now.getTime();
 
@@ -202,10 +192,7 @@ const assertVehicleReadyForSubmission = (vehicle: VehicleDetailRow, now: Date): 
   }
 
   const current = currentDocumentsOf(vehicle);
-  const documentsToCheck = [...MANDATORY_VEHICLE_DOCUMENT_CATEGORIES];
-  if (hasTvdeRegistrationData(vehicle)) {
-    documentsToCheck.push('TVDE_REGISTRATION_EVIDENCE');
-  }
+  const documentsToCheck = MANDATORY_VEHICLE_DOCUMENT_CATEGORIES;
 
   const missingDocuments: string[] = [];
   const invalidDocuments: string[] = [];
@@ -252,10 +239,7 @@ const assertVehicleReadyForApproval = (vehicle: VehicleDetailRow, now: Date): vo
   assertVehicleReadyForSubmission(vehicle, now);
 
   const current = currentDocumentsOf(vehicle);
-  const documentsToCheck = [...MANDATORY_VEHICLE_DOCUMENT_CATEGORIES];
-  if (hasTvdeRegistrationData(vehicle)) {
-    documentsToCheck.push('TVDE_REGISTRATION_EVIDENCE');
-  }
+  const documentsToCheck = MANDATORY_VEHICLE_DOCUMENT_CATEGORIES;
 
   const unverifiedDocuments = documentsToCheck.filter((category) => {
     const document = current.find((row) => row.category === category);
@@ -456,9 +440,16 @@ const listOperatorVehicles = async (actor: VehicleActor, query: OperatorListVehi
 
 const getOperatorVehicle = async (actor: VehicleActor, vehicleId: string) => {
   const context = await getOperatorContext(actor, 'VEHICLE_VIEW');
+  // Ownership first: syncVehicle writes, so it must never run for another Operator's vehicle.
+  await findOperatorVehicleDetail(context.operatorId, vehicleId);
   await VehicleExpiryService.syncVehicle(vehicleId);
   const vehicle = await findOperatorVehicleDetail(context.operatorId, vehicleId);
   return presentVehicleDetail(vehicle);
+};
+
+/** After commit: an APPROVED vehicle that went back to review can no longer be driven. */
+const observeAssignedDrivers = (vehicleId: string): void => {
+  void EligibilityService.observeDriversForVehicle(vehicleId, 'VEHICLE_CHANGE');
 };
 
 const updateOperatorVehicle = async (
@@ -491,7 +482,7 @@ const updateOperatorVehicle = async (
   const nextStatus = requiresReview ? 'PENDING_REVIEW' : existing.approvalStatus;
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       await tx.vehicle.update({
         where: { id: existing.id },
         data: {
@@ -525,6 +516,9 @@ const updateOperatorVehicle = async (
 
       return presentVehicleDetail(updated);
     });
+
+    if (requiresReview) observeAssignedDrivers(existing.id);
+    return result;
   } catch (err) {
     return toVehicleConflict(err);
   }
@@ -559,7 +553,7 @@ const addVehiclePhotos = async (
     existing.approvalStatus === 'APPROVED' || existing.approvalStatus === 'EXPIRED';
   const nextStatus = requiresReview ? 'PENDING_REVIEW' : existing.approvalStatus;
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await tx.vehicle.update({
       where: { id: existing.id },
       data: {
@@ -590,6 +584,9 @@ const addVehiclePhotos = async (
 
     return presentVehicleDetail(updated);
   });
+
+  if (requiresReview) observeAssignedDrivers(existing.id);
+  return result;
 };
 
 const submitVehicle = async (actor: VehicleActor, vehicleId: string) => {
@@ -681,7 +678,7 @@ const addVehicleDocument = async (
     : vehicle.approvalStatus;
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const latest = await tx.vehicleDocument.findFirst({
         where: { vehicleId: vehicle.id, category: input.category },
         orderBy: { version: 'desc' },
@@ -768,6 +765,9 @@ const addVehicleDocument = async (
 
       return presentVehicleDetail(updated);
     });
+
+    if (requiresReview) observeAssignedDrivers(vehicle.id);
+    return result;
   } catch (err) {
     return toVehicleConflict(err);
   }

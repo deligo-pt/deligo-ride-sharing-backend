@@ -37,6 +37,7 @@ import type { EligibilityOptions } from '../src/modules/driver/eligibility.servi
 import { RideService } from '../src/modules/ride/ride.service';
 import { processScheduledRide, type ScheduledRideDeps } from '../src/queues/ride.processor';
 import { rideQueue } from '../src/queues/ride.queue';
+import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
 
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
@@ -50,6 +51,7 @@ const URL_FILE = 'https://files.example.test/doc.pdf';
 let passed = 0;
 let counter = 0;
 const userIds: string[] = [];
+const driverProfileIds: string[] = [];
 const plates: string[] = [];
 
 const test = async (name: string, fn: () => Promise<void>): Promise<void> => {
@@ -138,9 +140,12 @@ const makeDriver = async (spec: DriverSpec = {}, sharedOperatorId?: string) => {
       licenseNumber: `DL-${RUN}-${tag}`,
       licenseExpiresAt: licenceExpiry,
       imtDriverRegistrationNumber: `IMT-DRV-${RUN}-${tag}`,
+      ...verifiedCompliance(),
       isAvailable: spec.available ?? true,
     },
   });
+  driverProfileIds.push(profile.id);
+  await addQualifications(prisma, profile.id, user.id);
   if (spec.withDocument !== false) {
     await prisma.driverDocument.create({
       data: {
@@ -204,6 +209,10 @@ const makeDriver = async (spec: DriverSpec = {}, sharedOperatorId?: string) => {
         insuranceDocumentUrl: URL_FILE,
         insuranceExpiryDate:
           spec.vehicleInsuranceExpiry === undefined ? FUTURE : spec.vehicleInsuranceExpiry,
+        inspectionDocumentUrl: URL_FILE,
+        inspectionExpiryDate: FUTURE,
+        tvdeRegistrationEvidenceUrl: URL_FILE,
+        tvdeRegistrationExpiryDate: FUTURE,
       },
     });
     vehicleId = vehicle.id;
@@ -254,6 +263,10 @@ const makeRide = (
       dropoffLongitude: DROPOFF.lng,
       estimatedFare: 10,
       status,
+      // An open ride counts as offered to every test Driver, as dispatch would have done.
+      ...(status === 'REQUESTED' && {
+        offers: { create: driverProfileIds.map((driverProfileId) => ({ driverProfileId })) },
+      }),
       ...(status === 'SCHEDULED' && {
         scheduledAt: extra.scheduledAt ?? new Date(Date.now() + 3600_000),
       }),
@@ -559,8 +572,8 @@ async function run(): Promise<void> {
   // these drivers are fully eligible in both modes.
   await test('17a. two drivers accepting the same ride concurrently: exactly one wins', async () => {
     const c = await makeCustomer();
-    const ride = await makeRide(c.profileId, 'REQUESTED');
     const drivers = await Promise.all([makeDriver(), makeDriver(), makeDriver(), makeDriver()]);
+    const ride = await makeRide(c.profileId, 'REQUESTED');
     const outcomes = await Promise.allSettled(
       drivers.map((d) => RideService.acceptRide(d.userId, ride.id)),
     );
@@ -1551,6 +1564,9 @@ async function run(): Promise<void> {
     },
   });
   await prisma.driverOperatorAssociation.deleteMany({
+    where: { driverProfileId: { in: profileIds } },
+  });
+  await prisma.driverDocumentRecord.deleteMany({
     where: { driverProfileId: { in: profileIds } },
   });
   await prisma.driverVehicleAssignment.deleteMany({

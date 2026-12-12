@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { OperatorDocumentType } from '@prisma/client';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { AuthService } from '../auth/auth.service';
-import { EligibilityService } from '../driver/eligibility.service';
+import { writeOperatorAudit } from './operator.audit';
 import {
   BankDetailsInput,
   BusinessDetailsInput,
@@ -103,9 +103,24 @@ const getOnboardingStatus = async (userId: string) => {
     ),
   };
 
+  const licenceRenewal = await prisma.operatorLicenceRenewal.findFirst({
+    where: { tvdeOperatorId: operator.id },
+    orderBy: { submittedAt: 'desc' },
+    select: {
+      id: true,
+      status: true,
+      licenceIssuedAt: true,
+      licenceExpiresAt: true,
+      submittedAt: true,
+      reviewedAt: true,
+      rejectionReason: true,
+    },
+  });
+
   return {
     operator,
     completedSteps,
+    licenceRenewal,
   };
 };
 
@@ -123,8 +138,8 @@ const updateBusinessDetails = async (userId: string, input: BusinessDetailsInput
         contactEmail: input.contactEmail || null,
         contactPhone: input.contactPhone || null,
         // IMT licence dates are deliberately NOT writable here: an Admin records/renews them
-        // (PATCH /kyc/operators/:id/licence-expiry) and the Operator owner can renew them through
-        // PATCH /operator/licence. Onboarding ignores them even when a client sends them.
+        // (PATCH /kyc/operators/:id/licence-expiry) or approves an approved Operator's request made
+        // through PATCH /operator/licence. Onboarding ignores them even when a client sends them.
       },
     });
   } catch (err: unknown) {
@@ -137,47 +152,73 @@ const updateBusinessDetails = async (userId: string, input: BusinessDetailsInput
 };
 
 /**
- * Records or renews the IMT licence dates. Unlike onboarding, this stays available after approval:
- * an Operator whose licence is about to expire (or an older Operator with no date on file) must be
- * able to supply one before its Driver associations can be activated.
+ * Asks for new IMT licence dates to be recorded. Only an APPROVED Operator may ask, and nothing
+ * changes until an Admin approves the request: eligibility keeps reading the dates on the Operator
+ * row. A newer request replaces one that is still pending.
  */
 const updateLicenceDates = async (userId: string, input: LicenceDatesInput) => {
-  const operator = await prisma.tvdeOperator.findUnique({
-    where: { userId },
-    select: {
-      id: true,
-      imtLicenceNumber: true,
-      licenceIssuedAt: true,
-    },
+  return await prisma.$transaction(async (tx) => {
+    // The same lock suspension takes, so the status read below cannot change before the commit.
+    await AuthService.lockUserSessions(tx, userId);
+    const operator = await tx.tvdeOperator.findUnique({
+      where: { userId },
+      select: {
+        id: true,
+        status: true,
+        imtLicenceNumber: true,
+        licenceIssuedAt: true,
+        licenceExpiresAt: true,
+      },
+    });
+
+    if (!operator) {
+      throw operatorNotFound();
+    }
+    if (operator.status !== 'APPROVED') {
+      throw new ForbiddenError('Only an approved Operator can request a licence renewal.');
+    }
+    if (!operator.imtLicenceNumber) {
+      throw new BadRequestError('Add the IMT licence number before recording its validity dates.');
+    }
+
+    const issuedAt = input.licenceIssuedAt
+      ? new Date(input.licenceIssuedAt)
+      : operator.licenceIssuedAt;
+    const expiresAt = new Date(input.licenceExpiresAt);
+
+    if (issuedAt && expiresAt.getTime() <= issuedAt.getTime()) {
+      throw new BadRequestError('The IMT licence expiry date must be after its issue date.');
+    }
+
+    await tx.operatorLicenceRenewal.updateMany({
+      where: { tvdeOperatorId: operator.id, status: 'PENDING' },
+      data: { status: 'SUPERSEDED' },
+    });
+    const request = await tx.operatorLicenceRenewal.create({
+      data: {
+        tvdeOperatorId: operator.id,
+        licenceIssuedAt: issuedAt,
+        licenceExpiresAt: expiresAt,
+        documentUrl: input.documentUrl ?? null,
+        submittedById: userId,
+      },
+    });
+    await writeOperatorAudit(tx, {
+      tvdeOperatorId: operator.id,
+      action: 'LICENCE_RENEWAL_SUBMITTED',
+      actorId: userId,
+      actorRole: 'TVDE_OPERATOR',
+      metadata: {
+        renewalId: request.id,
+        requestedIssuedAt: issuedAt?.toISOString() ?? null,
+        requestedExpiresAt: expiresAt.toISOString(),
+        currentExpiresAt: operator.licenceExpiresAt?.toISOString() ?? null,
+        hasDocument: Boolean(input.documentUrl),
+      },
+    });
+
+    return request;
   });
-
-  if (!operator) {
-    throw operatorNotFound();
-  }
-  if (!operator.imtLicenceNumber) {
-    throw new BadRequestError(
-      'Add the IMT licence number before recording its validity dates.',
-    );
-  }
-
-  const issuedAt = input.licenceIssuedAt
-    ? new Date(input.licenceIssuedAt)
-    : operator.licenceIssuedAt;
-  const expiresAt = new Date(input.licenceExpiresAt);
-
-  if (issuedAt && expiresAt.getTime() <= issuedAt.getTime()) {
-    throw new BadRequestError('The IMT licence expiry date must be after its issue date.');
-  }
-
-  const updated = await prisma.tvdeOperator.update({
-    where: { id: operator.id },
-    data: {
-      licenceIssuedAt: issuedAt,
-      licenceExpiresAt: expiresAt,
-    },
-  });
-  void EligibilityService.observeDriversForOperator(operator.id, 'OPERATOR_CHANGE');
-  return updated;
 };
 
 const updateLocationDetails = async (userId: string, input: LocationDetailsInput) => {

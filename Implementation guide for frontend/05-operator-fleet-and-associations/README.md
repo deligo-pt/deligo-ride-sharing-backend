@@ -31,7 +31,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | PATCH | `/api/v1/operator/onboarding/bank` | `TVDE_OPERATOR`, `DRAFT`/`REJECTED` |
 | PATCH | `/api/v1/operator/onboarding/documents` | `TVDE_OPERATOR`, `DRAFT`/`REJECTED` |
 | POST | `/api/v1/operator/onboarding/submit` | `TVDE_OPERATOR`, `DRAFT`/`REJECTED` |
-| PATCH | `/api/v1/operator/licence` | `TVDE_OPERATOR` |
+| PATCH | `/api/v1/operator/licence` | `TVDE_OPERATOR` (`APPROVED`; creates a pending renewal) |
 | GET | `/api/v1/operator/members` | Operator owner only |
 | PATCH | `/api/v1/operator/members/:memberId/permissions` | Operator owner only |
 

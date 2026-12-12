@@ -25,6 +25,7 @@ import { EligibilityValidation } from '../src/modules/eligibility/eligibility.va
 import { AssignmentService } from '../src/modules/assignment/assignment.service';
 import { VehicleService } from '../src/modules/vehicle/vehicle.service';
 import { AppError } from '../src/utils/errors';
+import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
 
 const RUN = crypto.randomBytes(4).toString('hex');
 const FUTURE = new Date(Date.now() + 365 * 86_400_000);
@@ -108,10 +109,13 @@ const makeDriver = async (label: string, options: DriverOptions = {}): Promise<D
       licenseNumber: next('DL'),
       licenseExpiresAt: options.licenceExpiresAt ?? FUTURE,
       imtDriverRegistrationNumber: next('IMT-DRV'),
+      ...verifiedCompliance(),
       isAvailable: false,
     },
     select: { id: true },
   });
+
+  await addQualifications(prisma, profile.id, user.id);
 
   if (options.withDocuments !== false) {
     await prisma.driverDocument.create({
@@ -254,9 +258,7 @@ const restoreEligible = async (
       licenseNumber: next('DL-RESTORE'),
       licenseExpiresAt: FUTURE,
       imtDriverRegistrationNumber: next('IMT-RESTORE'),
-      imtRegistrationExpiresAt: null,
-      criminalRecordStatus: null,
-      criminalRecordValidUntil: null,
+      ...verifiedCompliance(),
     },
   });
   await prisma.driverDocument.updateMany({
@@ -295,6 +297,10 @@ const restoreEligible = async (
   });
   await prisma.vehicleDocument.updateMany({
     where: { vehicleId },
+    data: { status: 'VERIFIED', expiresAt: FUTURE },
+  });
+  await prisma.driverDocumentRecord.updateMany({
+    where: { driverProfileId: profileId, type: { in: ['GROUP_2', 'CMTVDE'] } },
     data: { status: 'VERIFIED', expiresAt: FUTURE },
   });
 };
@@ -761,8 +767,14 @@ async function main(): Promise<void> {
         data: { imtDriverRegistrationNumber: null },
       });
       const missing = await evaluate(eligible.userId);
-      assert.ok(hasCanonical(missing, 'CMTVDE_CERTIFICATE_INVALID'));
       assert.ok(hasCanonical(missing, 'IMT_REGISTRATION_INVALID'));
+
+      await prisma.driverDocumentRecord.updateMany({
+        where: { driverProfileId: eligible.profileId, type: 'CMTVDE' },
+        data: { expiresAt: PAST },
+      });
+      const lapsed = await evaluate(eligible.userId);
+      assert.ok(hasCanonical(lapsed, 'CMTVDE_CERTIFICATE_INVALID'));
 
       await prisma.driverProfile.update({
         where: { id: eligible.profileId },

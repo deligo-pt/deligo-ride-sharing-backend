@@ -88,6 +88,12 @@ changed.
   "message": "Driver eligibility retrieved successfully",
   "data": {
     "driver": {},
+    "compliance": {
+      "criminalRecordStatus": "VALID",
+      "criminalRecordCheckedAt": "2026-12-10T09:00:00.000Z",
+      "criminalRecordValidUntil": "2027-12-31T00:00:00.000Z",
+      "imtRegistrationExpiresAt": "2028-06-30T00:00:00.000Z"
+    },
     "eligibility": {},
     "overrides": [],
     "history": [],
@@ -95,6 +101,10 @@ changed.
   }
 }
 ```
+
+`compliance` holds the current values from [Compliance verification](#compliance-verification).
+`criminalRecordStatus` is `PENDING` until an Admin records an outcome, and the three dates are `null`
+until set. Only this Admin endpoint returns it; the Operator detail endpoint does not.
 
 `overrides`, `history` and `audit` are the 20 most recent rows.
 
@@ -205,6 +215,61 @@ Filters: `action?` (`RECHECKED`, `OVERRIDE_CREATED`, `OVERRIDE_REVOKED`, `OVERRI
 `200` returns `data.driver` and `data.eligibility`. Always writes a `RECHECKED` audit row; writes
 history only if the standing changed.
 
+## Compliance verification
+
+### `PATCH /api/v1/admin/driver-eligibility/:driverProfileId/compliance`
+
+Admin only. The only way to record a Driver's criminal-record outcome and IMT registration expiry.
+Until both are recorded the Driver is not eligible.
+
+```json
+{
+  "criminalRecordStatus": "VALID",
+  "criminalRecordValidUntil": "2027-12-31T00:00:00Z",
+  "imtRegistrationExpiresAt": "2028-06-30T00:00:00Z",
+  "note": "Certificate checked"
+}
+```
+
+| Field | Rule |
+|---|---|
+| `criminalRecordStatus` | `PENDING`, `VALID`, `EXPIRED`, `REJECTED`, `NOT_REQUIRED` |
+| `criminalRecordValidUntil` | Required and future when `VALID`; not allowed otherwise |
+| `imtRegistrationExpiresAt` | Future date; `null` withdraws the verification |
+| `note` | Optional, 3 characters or more; kept in the audit |
+
+Send `criminalRecordStatus`, `imtRegistrationExpiresAt`, or both.
+
+`200`:
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Driver compliance verification recorded successfully",
+  "data": {
+    "driver": {},
+    "compliance": {
+      "criminalRecordStatus": "VALID",
+      "criminalRecordCheckedAt": "2026-12-10T09:00:00.000Z",
+      "criminalRecordValidUntil": "2027-12-31T00:00:00.000Z",
+      "imtRegistrationExpiresAt": "2028-06-30T00:00:00.000Z"
+    },
+    "eligibility": {}
+  }
+}
+```
+
+`driver`, `compliance` and `eligibility` have the same shape as on the [detail screen](#2-detail),
+which returns the current values on later visits. The change is audited as `COMPLIANCE_VERIFIED`
+with the values before and after.
+
+| Status | Cause |
+|---|---|
+| `404` | Driver profile not found |
+| `409` | IMT expiry sent for a Driver with no IMT registration number |
+| `422` | Missing both fields, past date, wrong date/status combination |
+
 ## 5. Temporary compliance block
 
 ### `POST /api/v1/admin/driver-eligibility/:driverProfileId/overrides`
@@ -287,7 +352,9 @@ What exists:
 
 - Vehicle expiry is synchronised on vehicle list/detail and by the background vehicle sweep.
 - Eligibility is re-evaluated after KYC, Driver document, registration, association, contract,
-  Operator, vehicle, assignment and account-status changes.
+  Operator, vehicle, assignment, account-status and compliance-verification changes.
+- An hourly background sweep re-evaluates Drivers whose licence, document, certificate, contract,
+  override or criminal-record validity has expired (history `trigger`: `EXPIRY_SWEEP`).
 - `validateDriverForDispatch` is the internal fail-closed check used by booking/dispatch/acceptance.
 - The closest Admin action is a per-Driver `recheck`.
 - `GET /drivers/me/eligibility` is a manual check for the Driver.

@@ -156,7 +156,8 @@ async function main(): Promise<void> {
           [name],
         )
       ).rows.map((r) => r.v);
-    assert.deepEqual(await values('DriverDocumentType'), [...TYPES]);
+    // The KYC types above, then the professional qualification certificates.
+    assert.deepEqual(await values('DriverDocumentType'), [...TYPES, 'GROUP_2', 'CMTVDE']);
     assert.deepEqual(await values('DriverDocumentFileRole'), [...ROLES]);
   });
 

@@ -19,6 +19,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import type { VehicleDocumentCategory } from '@prisma/client';
 import { installFakeRedis } from './helpers/fake-redis';
+import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -173,11 +174,13 @@ const makeDriver = async (tag: string, options: DriverOptions = {}) => {
       licenseExpiresAt: options.licenceExpiresAt ?? FUTURE,
       imtDriverRegistrationNumber:
         options.imt === undefined ? unique('IMT-DRV') : options.imt,
+      ...verifiedCompliance(),
       isAvailable: false,
     },
     select: { id: true },
   });
   createdProfileIds.push(profile.id);
+  await addQualifications(prisma, profile.id, user.id);
 
   if (options.documents !== false) {
     await prisma.driverDocument.create({

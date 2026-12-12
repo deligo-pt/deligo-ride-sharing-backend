@@ -10,7 +10,11 @@ import {
   ReviewDocumentInput,
   ReviewKycInput,
   SetOperatorLicenceExpiryInput,
+  type LicenceRenewalListQuery,
+  type ReviewLicenceRenewalInput,
 } from './kyc.validation';
+import { writeOperatorAudit } from '../operator/operator.audit';
+import { buildPaginationMeta } from '../../types/api.types';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import type {
   ApplyKycDecisionParams,
@@ -191,7 +195,7 @@ const submitAllDocuments = async (
   // Files that this submission replaces stay in storage: KYC documents are retained, and the
   // submission path never deletes one. The legacy row is overwritten in place; the document
   // versions written beside it keep the history.
-  return prisma.$transaction(async (tx) => {
+  const saved = await prisma.$transaction(async (tx) => {
     const { status } = await lockAccountStatus(tx, userId);
     // A suspended or deactivated account cannot put itself back into review.
     assertKycMayChangeStatus(status, 'submit documents');
@@ -239,6 +243,10 @@ const submitAllDocuments = async (
 
     return document;
   });
+
+  // The account just left ACTIVE: the Driver must stop being offered rides now.
+  void EligibilityService.observeDriverByUserId(userId, 'DOCUMENT_REVIEW');
+  return saved;
 };
 
 const getKycStatus = async (userId: string): Promise<KycStatusResponse> => {
@@ -1050,6 +1058,22 @@ const setOperatorLicenceExpiry = async (
       },
     });
 
+    // An Admin's own entry is the newer word: a request still waiting must not overwrite it later.
+    await tx.operatorLicenceRenewal.updateMany({
+      where: { tvdeOperatorId: operatorId, status: 'PENDING' },
+      data: { status: 'SUPERSEDED' },
+    });
+    await writeOperatorAudit(tx, {
+      tvdeOperatorId: operatorId,
+      action: 'LICENCE_EXPIRY_SET_BY_ADMIN',
+      actorId: adminId,
+      actorRole: 'ADMIN',
+      metadata: {
+        previousExpiresAt: current.licenceExpiresAt?.toISOString() ?? null,
+        expiresAt: licenceExpiresAt.toISOString(),
+      },
+    });
+
     return { previous: current.licenceExpiresAt, updated: row };
   });
 
@@ -1074,7 +1098,119 @@ const setOperatorLicenceExpiry = async (
   };
 };
 
+const listLicenceRenewals = async ({ status, page, limit }: LicenceRenewalListQuery) => {
+  const where: Prisma.OperatorLicenceRenewalWhereInput = { status };
+  const [total, items] = await prisma.$transaction([
+    prisma.operatorLicenceRenewal.count({ where }),
+    prisma.operatorLicenceRenewal.findMany({
+      where,
+      orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
+      skip: (page - 1) * limit,
+      take: limit,
+      include: {
+        tvdeOperator: {
+          select: {
+            userId: true,
+            tradingName: true,
+            imtLicenceNumber: true,
+            status: true,
+            licenceExpiresAt: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  return { items, meta: buildPaginationMeta(total, page, limit) };
+};
+
+/** The only way an Operator's own licence request reaches the dates eligibility reads. */
+const reviewLicenceRenewal = async (
+  adminId: string,
+  requestId: string,
+  input: ReviewLicenceRenewalInput,
+) => {
+  const owner = await prisma.operatorLicenceRenewal.findUnique({
+    where: { id: requestId },
+    select: { tvdeOperator: { select: { userId: true } } },
+  });
+  if (!owner) throw new NotFoundError('Licence renewal request');
+  const { userId } = owner.tvdeOperator;
+
+  const request = await prisma.$transaction(async (tx) => {
+    await lockAccountStatus(tx, userId);
+    const current = await tx.operatorLicenceRenewal.findUniqueOrThrow({
+      where: { id: requestId },
+      include: { tvdeOperator: { select: { status: true, licenceExpiresAt: true } } },
+    });
+    if (current.status !== 'PENDING') {
+      throw new ConflictError(`This request has already been closed (${current.status}).`);
+    }
+
+    const approved = input.decision === 'APPROVED';
+    if (approved) {
+      if (current.tvdeOperator.status !== 'APPROVED') {
+        throw new ConflictError(
+          `The licence cannot be renewed while the Operator is ${current.tvdeOperator.status}.`,
+        );
+      }
+      if (current.licenceExpiresAt.getTime() <= Date.now()) {
+        throw new ConflictError('The requested expiry date has already passed.');
+      }
+      await tx.tvdeOperator.update({
+        where: { id: current.tvdeOperatorId },
+        data: {
+          licenceExpiresAt: current.licenceExpiresAt,
+          ...(current.licenceIssuedAt && { licenceIssuedAt: current.licenceIssuedAt }),
+        },
+      });
+    }
+
+    const reviewed = await tx.operatorLicenceRenewal.update({
+      where: { id: current.id },
+      data: {
+        status: input.decision,
+        reviewedById: adminId,
+        reviewedAt: new Date(),
+        rejectionReason: approved ? null : (input.rejectionReason ?? null),
+      },
+    });
+    await writeOperatorAudit(tx, {
+      tvdeOperatorId: current.tvdeOperatorId,
+      action: approved ? 'LICENCE_RENEWAL_APPROVED' : 'LICENCE_RENEWAL_REJECTED',
+      actorId: adminId,
+      actorRole: 'ADMIN',
+      metadata: {
+        renewalId: current.id,
+        previousExpiresAt: current.tvdeOperator.licenceExpiresAt?.toISOString() ?? null,
+        requestedExpiresAt: current.licenceExpiresAt.toISOString(),
+        rejectionReason: approved ? null : (input.rejectionReason ?? null),
+      },
+    });
+
+    return reviewed;
+  });
+
+  if (request.status === 'APPROVED') {
+    void EligibilityService.observeDriversForOperator(request.tvdeOperatorId, 'OPERATOR_CHANGE');
+  }
+  void NotificationService.dispatch({
+    userId,
+    type: 'SYSTEM',
+    title: request.status === 'APPROVED' ? 'Licence renewal approved' : 'Licence renewal rejected',
+    message:
+      request.status === 'APPROVED'
+        ? 'Your new IMT licence dates are now on record.'
+        : `Your IMT licence renewal was rejected. Reason: ${input.rejectionReason}`,
+    data: { renewalId: request.id },
+  }).catch(logNotificationFailure('licence-renewal-review'));
+
+  return request;
+};
+
 export const KycService = {
+  listLicenceRenewals,
+  reviewLicenceRenewal,
   submitAllDocuments,
   getKycStatus,
   getPendingDocuments,

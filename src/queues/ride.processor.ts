@@ -137,6 +137,8 @@ const dispatchToEligibleDrivers = async (ride: {
     { vehicleType: ride.vehicleType, rideId: ride.id },
   );
 
+  await DispatchEligibilityService.recordOffers(ride.id, dispatchedDriverIds);
+
   console.info(
     `[RideWorker] Ride ${ride.id} dispatched to ${dispatchedDriverIds.length} driver(s)`,
   );

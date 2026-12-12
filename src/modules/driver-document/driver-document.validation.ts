@@ -2,6 +2,7 @@ import { DriverDocumentFileRole, DriverDocumentType } from '@prisma/client';
 import { z } from 'zod';
 import { isoUtcDatetimeSchema, reviewReasonSchema } from '../kyc/kyc.validation';
 import { REQUIRED_FILE_ROLES, requiresExpiry } from './driver-document.policy';
+import { isQualificationType } from './driver-document.qualification';
 
 const uploadBodySchema = z
   .strictObject({
@@ -69,6 +70,13 @@ const submitBodySchema = z
     }
     if (new Set(files.map((file) => file.storageKey)).size !== files.length) {
       ctx.addIssue({ code: 'custom', path: ['files'], message: 'Each file must be different' });
+    }
+    if (isQualificationType(documentType) && issuedAt === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['issuedAt'],
+        message: `issuedAt is required for ${documentType}`,
+      });
     }
     if (requiresExpiry(documentType) && expiresAt === undefined) {
       ctx.addIssue({

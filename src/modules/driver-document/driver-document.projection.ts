@@ -32,6 +32,7 @@ import {
   versionsOfType,
   type DocumentVersion,
 } from './driver-document.policy';
+import type { KycDocumentRecordType } from './driver-document.qualification';
 
 type UrlColumn =
   'drivingLicenseUrl' | 'nationalIdUrl' | 'driverSelfieUrl' | 'proofOfAddressUrl' | 'taxIdUrl';
@@ -40,7 +41,7 @@ type ExpiryColumn =
   'drivingLicenseExpiresAt' | 'nationalIdExpiresAt' | 'proofOfAddressExpiresAt' | 'taxIdExpiresAt';
 
 export const LEGACY_COLUMNS: Readonly<
-  Record<DriverDocumentType, { url: UrlColumn; expiry: ExpiryColumn | null }>
+  Record<KycDocumentRecordType, { url: UrlColumn; expiry: ExpiryColumn | null }>
 > = {
   DRIVING_LICENCE: { url: 'drivingLicenseUrl', expiry: 'drivingLicenseExpiresAt' },
   IDENTITY_DOCUMENT: { url: 'nationalIdUrl', expiry: 'nationalIdExpiresAt' },
@@ -88,7 +89,7 @@ export type LegacyProjectionResult =
   | { outcome: 'RECONCILIATION_REQUIRED'; problems: ProjectionProblem[] };
 
 interface Selected {
-  type: DriverDocumentType;
+  type: KycDocumentRecordType;
   url: string;
   expiresAt: Date | null;
   status: 'APPROVED' | 'PENDING' | 'REJECTED';
@@ -105,7 +106,7 @@ const baseStatus = (row: LegacyDocumentProjection): DocumentStatus =>
 /** A slot the stored row keeps, with the standing of the URL it holds. */
 const keptSlot = (
   history: readonly DocumentVersion[],
-  type: DriverDocumentType,
+  type: KycDocumentRecordType,
   existing: LegacyDocumentProjection,
   url: string,
 ): Selected => {
@@ -137,7 +138,7 @@ const keptSlot = (
 /** The private version that takes over a slot the row already fills, or null to keep the slot. */
 const privateReplacement = (
   history: readonly DocumentVersion[],
-  type: DriverDocumentType,
+  type: KycDocumentRecordType,
   existing: LegacyDocumentProjection,
 ): DocumentVersion | null => {
   const versions = versionsOfType(history, type);
@@ -155,7 +156,7 @@ const privateReplacement = (
 
 const selectForType = (
   history: readonly DocumentVersion[],
-  type: DriverDocumentType,
+  type: KycDocumentRecordType,
   existing: LegacyDocumentProjection | null,
   now: Date,
 ): Selected | ProjectionProblemCode => {
@@ -317,8 +318,8 @@ export const projectLegacyDocument = (input: {
   }
 
   const byType = new Map(selected.map((entry) => [entry.type, entry]));
-  const url = (type: DriverDocumentType): string => byType.get(type)!.url;
-  const expiry = (type: DriverDocumentType): Date | null => byType.get(type)!.expiresAt;
+  const url = (type: KycDocumentRecordType): string => byType.get(type)!.url;
+  const expiry = (type: KycDocumentRecordType): Date | null => byType.get(type)!.expiresAt;
 
   return {
     outcome: 'PROJECTED',

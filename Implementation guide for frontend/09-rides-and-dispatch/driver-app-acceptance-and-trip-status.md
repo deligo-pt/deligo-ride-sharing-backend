@@ -8,7 +8,8 @@ For the Driver app developer. All paths start with `/api/v1`. Shared rules are i
 ### `POST /api/v1/rides/search`
 
 Customer-only; included here for context. Drivers do not call it. The Driver receives a `RIDE_REQUEST`
-notification and Socket.IO event when dispatched.
+notification and Socket.IO event when dispatched. The response is documented in
+[the customer booking guide](customer-app-booking-and-fares.md#nearby-drivers).
 
 ## 2. Update location
 
@@ -33,6 +34,9 @@ Driver only.
 
 Also emits live location to the ride room over Socket.IO after joining it.
 
+Keep sending the location while online, well within every 5 minutes. Without it the Driver drops out
+of search.
+
 ## 3. List/read assigned rides
 
 ### `GET /api/v1/rides`
@@ -48,7 +52,8 @@ Another Driver's ride is `404`.
 
 ### `PATCH /api/v1/rides/:id/accept`
 
-No body. Driver must be online and eligible for the ride's vehicle type.
+No body. Driver must be online, eligible for the ride's vehicle type, and among the Drivers this ride
+was offered to.
 
 `200` returns `data.ride` with `status: "ACCEPTED"`.
 
@@ -64,7 +69,7 @@ Errors:
 | Status | Cause |
 |---|---|
 | `400` | Driver not available / ride no longer available |
-| `403` | Not eligible (`DRIVER_NOT_ELIGIBLE`) |
+| `403` | Not eligible (`DRIVER_NOT_ELIGIBLE`), or `FORBIDDEN` `This ride was not offered to you.` |
 | `404` | Ride/Driver profile missing |
 | `409` | Driver already has an active ride |
 
@@ -186,7 +191,7 @@ The REST location route is for storing location; the socket is for live streamin
 | Status | Code | Cause |
 |---|---|---|
 | `403` | `DRIVER_NOT_ELIGIBLE` | Eligibility check failed |
-| `403` | `FORBIDDEN` | Not the assigned Driver |
+| `403` | `FORBIDDEN` | Not the assigned Driver; ride not offered to you |
 | `400` | `BAD_REQUEST` | Invalid transition, not available, already finished |
 | `404` | `NOT_FOUND` | Ride/Driver profile missing |
 | `409` | `CONFLICT` | Concurrent change / active ride |

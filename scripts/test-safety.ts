@@ -257,6 +257,7 @@ const INTEGRATION = new Set([
   'test-driver-eligibility',
   'test-driver-eligibility-management',
   'test-dispatch-integration',
+  'test-parts6-10-hardening',
   'test-driver-vehicle-assignment',
   'test-error-handler',
   'test-google-auth',

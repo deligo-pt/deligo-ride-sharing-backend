@@ -116,7 +116,7 @@ First upload each file with `POST /upload` (folder `fleet-documents`), then send
 - `signerType`: `MYSELF` or `AUTHORIZED_REPRESENTATIVE`. `representativeName` is required for the second.
 - Both acceptances must be `true`.
 - Required beforehand: `tradingName`, `imtLicenceNumber`, `nif`, `latitude`, `longitude`, `street`, `postalCode`, `country`, `accountHolderName`, `iban`, `photoUrl` and all six documents.
-- `licenceExpiresAt` is **not** required to submit. The Admin can record it with `PATCH /kyc/operators/:userId/licence-expiry`; an Operator can also record or renew it with `PATCH /operator/licence`. If a value is present, it must be in the future and after `licenceIssuedAt`.
+- `licenceExpiresAt` is **not** required to submit. The Admin can record it with `PATCH /kyc/operators/:userId/licence-expiry`; an `APPROVED` Operator can request a renewal with `PATCH /operator/licence` (202; the date applies only after an Admin approves it at `PATCH /kyc/operators/licence-renewals/:requestId/review`). If a value is present, it must be in the future and after `licenceIssuedAt`.
 
 `200`: the Operator with `status: "SUBMITTED"`. Missing items give `400 BAD_REQUEST` with the field names in `message`.
 

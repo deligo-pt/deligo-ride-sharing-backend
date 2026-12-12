@@ -345,6 +345,44 @@ const report = (label: string, created: boolean): void => {
   console.log(`   ${created ? '➕ created ' : '✔️  kept    '} ${label}`);
 };
 
+/** The verifications an eligible Driver needs on top of KYC: Group 2, CMTVDE, IMT and criminal record. */
+const seedDriverCompliance = async (
+  tx: Tx,
+  driverProfileId: string,
+  userId: string,
+): Promise<void> => {
+  await tx.driverProfile.update({
+    where: { id: driverProfileId },
+    data: {
+      imtRegistrationExpiresAt: DOCUMENT_EXPIRY,
+      criminalRecordStatus: 'VALID',
+      criminalRecordCheckedAt: new Date(),
+      criminalRecordValidUntil: DOCUMENT_EXPIRY,
+    },
+  });
+  for (const type of ['GROUP_2', 'CMTVDE'] as const) {
+    const existing = await tx.driverDocumentRecord.findFirst({
+      where: { driverProfileId, type },
+      select: { id: true },
+    });
+    if (existing) continue;
+    await tx.driverDocumentRecord.create({
+      data: {
+        driverProfileId,
+        type,
+        version: 1,
+        isCurrent: true,
+        status: 'VERIFIED',
+        issuedAt: new Date('2022-01-15'),
+        expiresAt: DOCUMENT_EXPIRY,
+        submittedAt: new Date(),
+        uploadedById: userId,
+        reviewedAt: new Date(),
+      },
+    });
+  }
+};
+
 const seedPricingRules = async (): Promise<void> => {
   console.log('💰 Pricing rules');
   for (const [vehicleType, baseFare, perKmRate, perMinRate] of PRICING_RULES) {
@@ -731,6 +769,7 @@ const seedAccounts = async (): Promise<void> => {
         ...KYC_DOCUMENT_FIELDS,
       },
     });
+    await seedDriverCompliance(tx, profile.id, user.id);
     const seededOn = new Date('2022-01-15');
     const vehicle = await tx.vehicle.upsert({
       where: { licensePlate: 'AA-12-BB' },
@@ -906,6 +945,7 @@ const seedAccounts = async (): Promise<void> => {
         ...KYC_DOCUMENT_FIELDS,
       },
     });
+    await seedDriverCompliance(tx, profile.id, user.id);
     // Deliberately no association and no vehicle assignment: the Part 6 manual workflow starts
     // with an Operator invitation to this Driver.
     await ensureWallet(tx, user.id, 0);

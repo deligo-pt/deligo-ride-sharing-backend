@@ -6,6 +6,11 @@ import { storage } from './helpers/driver-document-upload-test-env';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import type { DriverDocumentType, User } from '@prisma/client';
+import {
+  addQualifications,
+  addVehicleDocuments,
+  verifiedCompliance,
+} from './helpers/compliance-fixtures';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
@@ -104,8 +109,10 @@ const giveOperatorAndVehicle = async (d: Driver): Promise<void> => {
       licenseNumber: `DL-${tag}`.toUpperCase(),
       licenseExpiresAt: new Date('2031-12-31T00:00:00Z'),
       imtDriverRegistrationNumber: `IMT-DRV-${tag}`.toUpperCase(),
+      ...verifiedCompliance(),
     },
   });
+  await addQualifications(prisma, d.profileId, d.user.id);
   const operator = await prisma.tvdeOperator.create({
     data: {
       userId: owner.id,
@@ -144,6 +151,7 @@ const giveOperatorAndVehicle = async (d: Driver): Promise<void> => {
     },
   });
   vehicleIds.push(vehicle.id);
+  await addVehicleDocuments(prisma, vehicle.id, owner.id);
   await prisma.driverVehicleAssignment.create({
     data: {
       driverProfileId: d.profileId,
@@ -412,6 +420,7 @@ main()
       where: { vehicleId: { in: vehicleIds } },
     });
     await prisma.driverOperatorAssociation.deleteMany({ where: mine });
+    await prisma.vehicleDocument.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
     await prisma.vehicle.deleteMany({ where: { id: { in: vehicleIds } } });
     await cleanup();
     await prisma.$disconnect();

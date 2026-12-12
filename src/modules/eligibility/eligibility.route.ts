@@ -50,6 +50,14 @@ adminEligibilityRouter.post(
   EligibilityController.adminRecheck,
 );
 
+adminEligibilityRouter.patch(
+  '/:driverProfileId/compliance',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(EligibilityValidation.verifyCompliance),
+  EligibilityController.adminVerifyCompliance,
+);
+
 adminEligibilityRouter.post(
   '/:driverProfileId/overrides',
   authenticate,

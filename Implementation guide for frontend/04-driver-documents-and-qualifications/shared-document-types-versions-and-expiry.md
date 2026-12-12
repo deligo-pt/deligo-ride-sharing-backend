@@ -29,6 +29,17 @@ the declared MIME type.
 It returns five entries, using `DRIVING_LICENSE` and `NATIONAL_ID` labels. Those are not the
 `/driver-documents` enum names. Use `DRIVING_LICENCE` and `IDENTITY_DOCUMENT` there.
 
+### Qualification certificates
+
+| `documentType` | Roles | File rule | `issuedAt` | `expiresAt` |
+|---|---|---|---|---|
+| `GROUP_2` | `SINGLE` | One file | Required | Required |
+| `CMTVDE` | `SINGLE` | One file | Required | Required |
+
+These two are **not** part of KYC onboarding or Driver registration: they never change `kycStatus`
+and do not appear in `/kyc/requirements`. They are required before a Driver can be assigned a Vehicle
+or receive rides. Each must be `VERIFIED` by an Admin, issued in the past and not expired.
+
 ## 2. Version lifecycle
 
 ```text
@@ -72,6 +83,7 @@ Rules:
 | `PROOF_OF_ADDRESS` | Optional |
 | `TAX_ID` | Optional |
 | `DRIVER_SELFIE` | No expiry |
+| `GROUP_2`, `CMTVDE` | Required, with `issuedAt` |
 
 `expiresAt` is an ISO 8601 UTC datetime, not a date-only value:
 
@@ -79,7 +91,7 @@ Rules:
 "expiresAt": "2031-12-31T00:00:00Z"
 ```
 
-`issuedAt` is optional, but if present it cannot be in the future and `expiresAt` must be after it.
+`issuedAt` is required for `GROUP_2` and `CMTVDE` and optional otherwise. If present it cannot be in the future and `expiresAt` must be after it.
 The `documentNumber` is optional, maximum 64 characters.
 
 ## 5. KYC status coupling

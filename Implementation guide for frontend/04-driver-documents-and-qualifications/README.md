@@ -61,6 +61,10 @@ Shared headers, cookies and errors are in [shared-auth-and-errors.md](../shared-
 | `PROOF_OF_ADDRESS` | `SINGLE` | Optional |
 | `TAX_ID` | `SINGLE` | Optional |
 
+Two further types, `GROUP_2` and `CMTVDE` (one file each, issue and expiry dates required), are
+needed for ride eligibility but not for KYC. See
+[qualification certificates](shared-document-types-versions-and-expiry.md#qualification-certificates).
+
 `GET /api/v1/kyc/requirements` uses the labels `DRIVING_LICENSE` and `NATIONAL_ID`; those are display
 names. Use `DRIVING_LICENCE` and `IDENTITY_DOCUMENT` on `/driver-documents`.
 

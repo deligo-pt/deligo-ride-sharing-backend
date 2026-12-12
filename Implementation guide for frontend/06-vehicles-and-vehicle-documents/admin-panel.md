@@ -125,7 +125,7 @@ Only `PENDING_REVIEW` can be reviewed.
 2. Operator is `APPROVED` (`VEHICLE_OPERATOR_NOT_APPROVED`).
 3. Required fields/dates are complete and future.
 4. Every current mandatory document is `VERIFIED` and not expired.
-5. TVDE evidence is verified when TVDE/IMT data is supplied.
+5. TVDE registration evidence is present and verified (mandatory for every Vehicle).
 
 Result `APPROVED`. Notifies the Operator owner and the currently assigned Driver (if any). History
 `APPROVED`.

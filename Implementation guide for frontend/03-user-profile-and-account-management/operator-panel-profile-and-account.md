@@ -104,7 +104,8 @@ Requires a `TVDE_OPERATOR` token. Fleet Managers cannot use this route.
       "bank": true,
       "documents": true,
       "submitted": true
-    }
+    },
+    "licenceRenewal": null
   }
 }
 ```
@@ -121,11 +122,11 @@ ordered by type. `completedSteps` is derived from the record, not from the revie
 | Bank | `PATCH /api/v1/operator/onboarding/bank` | Only `DRAFT` or `REJECTED` |
 | Company documents | `PATCH /api/v1/operator/onboarding/documents` | Only `DRAFT` or `REJECTED` |
 | Submit | `POST /api/v1/operator/onboarding/submit` | Only `DRAFT` or `REJECTED` |
-| IMT licence dates | `PATCH /api/v1/operator/licence` | Any Operator status with a licence number |
+| IMT licence renewal request | `PATCH /api/v1/operator/licence` | Only `APPROVED`, with a licence number; an Admin must approve |
 
 There is **no** endpoint to update the company profile after approval. `PATCH /profile/me` returns
-`400 PROFILE_UPDATE_FAILED` for a `TVDE_OPERATOR`. An approved Operator can only renew the IMT
-licence dates.
+`400 PROFILE_UPDATE_FAILED` for a `TVDE_OPERATOR`. An approved Operator can only request an IMT
+licence renewal.
 
 The detailed field rules are in
 [tvde-operator-panel-signup-and-onboarding.md](../02-registration-and-approval/tvde-operator-panel-signup-and-onboarding.md)
@@ -160,20 +161,25 @@ Its effective access comes from:
 The owner manages members and permissions in the
 [operator/fleet/association guide](../05-operator-fleet-and-associations/README.md).
 
-## 5. IMT licence dates
+## 5. IMT licence renewal
 
 `PATCH /api/v1/operator/licence`
 
 ```json
 {
   "licenceIssuedAt": "2025-01-01T00:00:00Z",
-  "licenceExpiresAt": "2027-12-31T00:00:00Z"
+  "licenceExpiresAt": "2027-12-31T00:00:00Z",
+  "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf"
 }
 ```
 
 `licenceExpiresAt` is required, must be in the future and after `licenceIssuedAt`. `licenceIssuedAt`
-is optional and cannot be in the future. The Operator must already have an `imtLicenceNumber`.
-`200` returns the flat `TvdeOperator` row.
+and `documentUrl` are optional. The Operator must be `APPROVED` and already have an
+`imtLicenceNumber`.
+
+`202` returns a pending renewal request. The licence dates change only when an Admin approves it.
+The newest request is returned as `data.licenceRenewal` by the onboarding status endpoint. See
+[IMT licence renewal](../05-operator-fleet-and-associations/tvde-operator-panel-licence-and-fleet-managers.md#1-imt-licence-renewal).
 
 An expired licence blocks dispatch for every Driver associated with the Operator, even if the stored
 association status is `ACTIVE`.
@@ -183,7 +189,7 @@ association status is `ACTIVE`.
 | Status | `code` / message | Cause | What to do |
 |---|---|---|---|
 | `400` | `PROFILE_UPDATE_FAILED` | Operator called `PATCH /profile/me` | Use the onboarding routes |
-| `403` | `FORBIDDEN` | Not `TVDE_OPERATOR`; status not editable | Hide edit controls |
+| `403` | `FORBIDDEN` | Not `TVDE_OPERATOR`; status not editable; licence renewal while not `APPROVED` | Hide edit controls |
 | `403` | `Onboarding profile cannot be modified in its current status` | Approved/submitted Operator tried to edit | Show read-only view |
 | `404` | `NOT_FOUND` | No Operator profile | Restart/support |
 | `409` | `CONFLICT` | Licence number/NIF duplicate | Correct value |

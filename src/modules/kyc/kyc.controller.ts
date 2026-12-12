@@ -5,6 +5,8 @@ import {
   ReviewDocumentInput,
   ReviewKycInput,
   SetOperatorLicenceExpiryInput,
+  LicenceRenewalListQuery,
+  ReviewLicenceRenewalInput,
   SubmitKycDocumentsInput,
 } from './kyc.validation';
 import { sendResponse } from '../../utils/sendResponse';
@@ -185,7 +187,36 @@ const setOperatorLicenceExpiry = catchAsync(async (req, res) => {
   });
 });
 
+const listLicenceRenewals = catchAsync(async (req, res) => {
+  const result = await KycService.listLicenceRenewals(
+    req.query as unknown as LicenceRenewalListQuery,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Licence renewal requests retrieved successfully',
+    data: result.items,
+    meta: result.meta,
+  });
+});
+
+const reviewLicenceRenewal = catchAsync(async (req, res) => {
+  const result = await KycService.reviewLicenceRenewal(
+    req.user!.id,
+    req.params.requestId as string,
+    req.body as ReviewLicenceRenewalInput,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: `Licence renewal ${result.status.toLowerCase()}`,
+    data: result,
+  });
+});
+
 export const KycController = {
+  listLicenceRenewals,
+  reviewLicenceRenewal,
   getPendingProfiles,
   reviewProfile,
   getKycRequirements,

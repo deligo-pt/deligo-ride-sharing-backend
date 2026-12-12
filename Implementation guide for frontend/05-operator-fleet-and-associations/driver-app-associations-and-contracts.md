@@ -228,7 +228,8 @@ otherwise `TERMINATED` immediately.
 ```
 
 Only the counterparty can confirm. The requesting party gets `403`. Result `TERMINATED`; the Driver
-is switched offline.
+is switched offline and the Vehicle assignment with that Operator ends. Suspension has the same
+effect, so refresh the assigned vehicle after either event.
 
 ### Decline the Operator's request
 

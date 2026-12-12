@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ComplianceCheckStatus,
   DriverEligibilityAuditAction,
   DriverEligibilityOverrideKind,
   DriverEligibilityStatus,
@@ -146,6 +147,50 @@ const revokeOverrideSchema = z.object({
 
 export type RevokeEligibilityOverrideInput = z.infer<typeof revokeOverrideSchema>;
 
+const futureDate = (field: string) =>
+  z.coerce
+    .date({ error: `${field} must be a valid date` })
+    .refine((value) => value.getTime() > Date.now(), `${field} must be in the future`);
+
+const complianceSchema = z
+  .object({
+    criminalRecordStatus: z.nativeEnum(ComplianceCheckStatus).optional(),
+    criminalRecordValidUntil: futureDate('criminalRecordValidUntil').optional(),
+    // null withdraws a previous IMT registration verification.
+    imtRegistrationExpiresAt: futureDate('imtRegistrationExpiresAt').nullable().optional(),
+    note: z
+      .string()
+      .trim()
+      .min(ELIGIBILITY_OVERRIDE_REASON_MIN_LENGTH)
+      .max(ELIGIBILITY_OVERRIDE_NOTE_MAX_LENGTH)
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.criminalRecordStatus === undefined && data.imtRegistrationExpiresAt === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['criminalRecordStatus'],
+        message: 'Provide criminalRecordStatus and/or imtRegistrationExpiresAt',
+      });
+    }
+    if (data.criminalRecordStatus === 'VALID' && !data.criminalRecordValidUntil) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['criminalRecordValidUntil'],
+        message: 'criminalRecordValidUntil is required when the criminal record is VALID',
+      });
+    }
+    if (data.criminalRecordStatus !== 'VALID' && data.criminalRecordValidUntil) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['criminalRecordValidUntil'],
+        message: 'criminalRecordValidUntil only applies to a VALID criminal record',
+      });
+    }
+  });
+
+export type EligibilityComplianceInput = z.infer<typeof complianceSchema>;
+
 const driverParamsSchema = z.object({ driverProfileId: uuid('driverProfileId') });
 const overrideParamsSchema = driverParamsSchema.extend({ overrideId: uuid('overrideId') });
 
@@ -157,5 +202,6 @@ export const EligibilityValidation = {
   recheck: { params: driverParamsSchema, body: recheckSchema },
   createOverride: { params: driverParamsSchema, body: overrideSchema },
   revokeOverride: { params: overrideParamsSchema, body: revokeOverrideSchema },
+  verifyCompliance: { params: driverParamsSchema, body: complianceSchema },
   driverHistory: { query: historyQuerySchema },
 };

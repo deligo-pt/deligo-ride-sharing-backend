@@ -86,12 +86,30 @@ model Ride {
   stops       RideStop[]
 
   qualifiedReferrals Referral[] @relation("ReferralQualifyingRide")
+  offers             RideOffer[]
 
   @@index([customerId, status])
   @@index([driverProfileId, status])
   @@index([status, scheduledAt])
   @@index([status, createdAt])
   @@map("rides")
+}
+
+/// A Driver dispatch actually sent this ride to. Only a Driver with an offer may accept the ride.
+model RideOffer {
+  id String @id @default(uuid())
+
+  rideId String
+  ride   Ride   @relation(fields: [rideId], references: [id], onDelete: Cascade)
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  offeredAt DateTime @default(now())
+
+  @@unique([rideId, driverProfileId])
+  @@index([driverProfileId])
+  @@map("ride_offers")
 }
 
 model Payment {

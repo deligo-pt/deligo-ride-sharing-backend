@@ -723,6 +723,10 @@ const cleanup = async (): Promise<void> => {
   // Memberships and Operators reference users with Restrict, so they go before the users.
   await prisma.operatorMember.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.tvdeOperatorDocument.deleteMany({ where: { operatorId: { in: operatorIds } } });
+  await prisma.operatorAuditLog.deleteMany({ where: { tvdeOperatorId: { in: operatorIds } } });
+  await prisma.operatorLicenceRenewal.deleteMany({
+    where: { tvdeOperatorId: { in: operatorIds } },
+  });
   await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 };

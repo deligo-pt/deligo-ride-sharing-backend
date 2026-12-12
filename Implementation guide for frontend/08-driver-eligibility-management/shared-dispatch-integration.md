@@ -142,3 +142,10 @@ The detail endpoints (`GET .../driver-eligibility/:id`) also return the current
 - Auto-set `isAvailable: true` after restoration.
 - Retry a `403 DRIVER_NOT_ELIGIBLE` in a loop.
 - Cancel or hide an active ride because eligibility changed.
+
+## Stale locations and ride offers
+
+- Each Driver's location entry has its own 5-minute heartbeat, refreshed by
+  `PATCH /rides/location`. A Driver whose app stops reporting drops out of search even while others
+  keep reporting.
+- Only a Driver the ride was offered to can accept it. Being eligible is not enough.

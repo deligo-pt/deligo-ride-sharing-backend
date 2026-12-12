@@ -84,6 +84,22 @@ router.patch(
   KycController.unblockUser,
 );
 
+router.get(
+  '/operators/licence-renewals',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(KycValidation.listLicenceRenewals),
+  KycController.listLicenceRenewals,
+);
+
+router.patch(
+  '/operators/licence-renewals/:requestId/review',
+  authenticate,
+  authorize('ADMIN'),
+  validateRequest(KycValidation.reviewLicenceRenewal),
+  KycController.reviewLicenceRenewal,
+);
+
 router.patch(
   '/operators/:id/licence-expiry',
   authenticate,

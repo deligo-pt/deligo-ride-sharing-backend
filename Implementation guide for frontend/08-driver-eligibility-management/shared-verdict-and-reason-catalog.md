@@ -39,10 +39,10 @@ should offer.
 | `PERSONAL_INFORMATION_MISSING` | `REGISTRATION` | `REVIEW` | Required personal information is missing | Complete personal details |
 | `IDENTITY_DOCUMENT_NOT_VERIFIED` | `DOCUMENTS` | `REVIEW` | The identity document is not verified | Open Driver documents/KYC |
 | `DRIVING_LICENCE_EXPIRED` | `QUALIFICATION` | `BLOCKING` | The driving licence is missing or expired | Upload a valid licence |
-| `GROUP_2_QUALIFICATION_INVALID` | `QUALIFICATION` | `BLOCKING` | The Group 2 professional qualification is not valid | Upload valid licence/qualification or contact support |
-| `CMTVDE_CERTIFICATE_INVALID` | `QUALIFICATION` | `BLOCKING` | The CMTVDE/CMT certificate is missing or invalid | Fix the IMT/CMTVDE registration number |
-| `IMT_REGISTRATION_INVALID` | `QUALIFICATION` | `BLOCKING` | The IMT TVDE registration is missing or expired | Renew the IMT TVDE registration |
-| `CRIMINAL_RECORD_CHECK_REQUIRED` | `COMPLIANCE` | `REVIEW` | A criminal-record or equivalent check is required | Complete compliance check/support |
+| `GROUP_2_QUALIFICATION_INVALID` | `QUALIFICATION` | `BLOCKING` | The Group 2 professional qualification is not valid | Upload a `GROUP_2` certificate; add the licence number |
+| `CMTVDE_CERTIFICATE_INVALID` | `QUALIFICATION` | `BLOCKING` | The CMTVDE/CMT certificate is missing or invalid | Upload a `CMTVDE` certificate |
+| `IMT_REGISTRATION_INVALID` | `QUALIFICATION` | `BLOCKING` | The IMT TVDE registration is missing or expired | Add the IMT number; Admin verifies its expiry |
+| `CRIMINAL_RECORD_CHECK_REQUIRED` | `COMPLIANCE` | `REVIEW` | A criminal-record or equivalent check is required | Contact support; an Admin records the check |
 | `OPERATOR_NOT_APPROVED` | `OPERATOR` | `BLOCKING` | The Operator is not approved | Contact Operator |
 | `OPERATOR_LICENCE_EXPIRED` | `OPERATOR` | `BLOCKING` | The Operator IMT TVDE licence has expired | Ask Operator to renew licence |
 | `OPERATOR_SUSPENDED` | `OPERATOR` | `BLOCKING` | The Operator is suspended | Contact Operator/support |
@@ -57,6 +57,14 @@ should offer.
 | `DRIVER_VEHICLE_ASSIGNMENT_INVALID` | `ASSIGNMENT` | `BLOCKING` | The Driver-Vehicle assignment is not operationally valid | Fix association/vehicle/document issue |
 | `COMPLIANCE_RESTRICTION_ACTIVE` | `COMPLIANCE` | `BLOCKING` | An active compliance or operational restriction applies | Contact support; do not retry |
 | `ELIGIBILITY_DATA_UNAVAILABLE` | `COMPLIANCE` | `BLOCKING` | Eligibility could not be calculated because required data is unavailable | Retry later/support |
+
+`CRIMINAL_RECORD_CHECK_REQUIRED` is `REVIEW` while the check is unrecorded or pending, and
+`BLOCKING` once it is rejected or expired.
+
+Some rules exist only in `canonicalReasons[]`: Group 2, CMTVDE, IMT registration and the criminal
+record. `reasons[]` can be empty while the Driver is ineligible, so always render
+`canonicalReasons[]`. A Vehicle with a mandatory document never uploaded reports
+`VEHICLE_DOCUMENT_EXPIRED`, with the missing categories in the reason; an exemption does not clear it.
 
 ## 4. Legacy reason codes
 

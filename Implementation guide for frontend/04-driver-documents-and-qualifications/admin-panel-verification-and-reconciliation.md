@@ -299,3 +299,12 @@ Do not approve KYC before all five documents are `VERIFIED` and the registration
 | `422` | `VALIDATION_ERROR` | Short rejection reason, bad id/body | Map fields |
 | `503` | `PRIVATE_STORAGE_UNAVAILABLE` | Private storage unavailable | Try later |
 | `429` | `RATE_LIMIT_EXCEEDED` | More than 60 download links/minute | Wait |
+
+## Qualification certificates
+
+`GROUP_2` and `CMTVDE` uploads arrive in the same pending queue and use the same review route. Check
+the issue and expiry dates against the file. Approving or rejecting one changes ride eligibility only,
+never `kycStatus`.
+
+The criminal record and IMT registration are not uploads. Record them with
+[`PATCH /admin/driver-eligibility/:driverProfileId/compliance`](../08-driver-eligibility-management/admin-panel.md#compliance-verification).

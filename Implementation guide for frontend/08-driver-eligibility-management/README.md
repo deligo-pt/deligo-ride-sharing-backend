@@ -50,6 +50,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | GET | `/api/v1/admin/driver-eligibility/:driverProfileId/history` | Admin |
 | GET | `/api/v1/admin/driver-eligibility/:driverProfileId/audit` | Admin |
 | POST | `/api/v1/admin/driver-eligibility/:driverProfileId/recheck` | Admin |
+| PATCH | `/api/v1/admin/driver-eligibility/:driverProfileId/compliance` | Admin |
 | POST | `/api/v1/admin/driver-eligibility/:driverProfileId/overrides` | Admin |
 | PATCH | `/api/v1/admin/driver-eligibility/:driverProfileId/overrides/:overrideId/revoke` | Admin |
 

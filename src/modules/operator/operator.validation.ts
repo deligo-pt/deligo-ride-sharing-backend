@@ -60,6 +60,8 @@ const licenceDatesSchema = z
   .object({
     licenceIssuedAt: isoDate('licenceIssuedAt').optional(),
     licenceExpiresAt: isoDate('licenceExpiresAt'),
+    /** Evidence for the Admin who reviews the request. */
+    documentUrl: storedFileUrlSchema().optional(),
   })
   .superRefine(addLicenceDateIssues);
 

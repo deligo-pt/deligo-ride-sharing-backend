@@ -111,7 +111,8 @@ Saving or submitting while locked returns `403 FORBIDDEN`:
 `Onboarding profile cannot be modified in its current status`.
 
 After approval there is **no** route to change the company profile or replace company documents. Only
-the IMT licence dates remain editable through `PATCH /operator/licence`.
+an `APPROVED` Operator can still request a licence renewal through `PATCH /operator/licence`
+(an Admin approves it).
 
 ## 3. Business details
 

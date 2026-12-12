@@ -162,6 +162,16 @@ const envSchema = envObject.superRefine((data, ctx) => {
     }
   }
 
+  for (const key of [
+    'REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH',
+    'REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH',
+    'REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH',
+  ] as const) {
+    if (data[key] === false) {
+      fail(key, `${key} cannot be disabled in production; remove it or set it to true`);
+    }
+  }
+
   if (data.ENABLE_EXPIRY_REMINDERS && !data.RESEND_API_KEY?.trim()) {
     fail('RESEND_API_KEY', 'RESEND_API_KEY must be set in production when expiry reminders are on');
   }

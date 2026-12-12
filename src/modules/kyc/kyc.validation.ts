@@ -143,7 +143,34 @@ const SetOperatorLicenceExpiryBodySchema = z
 
 export type SetOperatorLicenceExpiryInput = z.infer<typeof SetOperatorLicenceExpiryBodySchema>;
 
+const LicenceRenewalParamsSchema = z.object({ requestId: z.uuid('requestId must be a UUID') });
+
+const LicenceRenewalListQuerySchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SUPERSEDED']).default('PENDING'),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type LicenceRenewalListQuery = z.infer<typeof LicenceRenewalListQuerySchema>;
+
+const ReviewLicenceRenewalBodySchema = z
+  .strictObject({
+    decision: z.enum(['APPROVED', 'REJECTED'], { error: 'decision must be APPROVED or REJECTED' }),
+    rejectionReason: reviewReasonSchema.optional(),
+  })
+  .refine((body) => body.decision === 'APPROVED' || !!body.rejectionReason, {
+    path: ['rejectionReason'],
+    message: 'rejectionReason is required when rejecting',
+  });
+
+export type ReviewLicenceRenewalInput = z.infer<typeof ReviewLicenceRenewalBodySchema>;
+
 export const KycValidation = {
+  listLicenceRenewals: { query: LicenceRenewalListQuerySchema },
+  reviewLicenceRenewal: {
+    params: LicenceRenewalParamsSchema,
+    body: ReviewLicenceRenewalBodySchema,
+  },
   reviewProfile: { params: DriverProfileIdParamSchema, body: ReviewKycSchema },
   submitDocuments: { body: submitKycDocumentsSchema },
   reviewDocument: { body: reviewDocumentBodySchema },

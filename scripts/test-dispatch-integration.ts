@@ -39,6 +39,11 @@ import {
 import { VehicleService } from '../src/modules/vehicle/vehicle.service';
 import { AssignmentService } from '../src/modules/assignment/assignment.service';
 import { RideService } from '../src/modules/ride/ride.service';
+import {
+  addQualifications,
+  addVehicleDocuments,
+  verifiedCompliance,
+} from './helpers/compliance-fixtures';
 import { PricingService } from '../src/modules/ride/pricing.service';
 import type { FareBreakdown } from '../src/modules/ride/pricing.interface';
 import {
@@ -132,10 +137,13 @@ const makeDriver = async (label: string): Promise<DriverFixture> => {
       licenseNumber: next('DL'),
       licenseExpiresAt: FUTURE,
       imtDriverRegistrationNumber: next('IMT-DRV'),
+      ...verifiedCompliance(),
       isAvailable: false,
     },
     select: { id: true },
   });
+
+  await addQualifications(prisma, profile.id, user.id);
 
   await prisma.driverDocument.create({
     data: {
@@ -197,6 +205,7 @@ const makeDriver = async (label: string): Promise<DriverFixture> => {
     },
     select: { id: true },
   });
+  await addVehicleDocuments(prisma, vehicle.id, operator.user.id);
 
   const assignment = await prisma.driverVehicleAssignment.create({
     data: {
@@ -371,6 +380,7 @@ const cleanup = async (): Promise<void> => {
   await prisma.vehicleHistory.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
   await prisma.vehicleDocument.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
   await prisma.vehicle.deleteMany({ where: { id: { in: vehicleIds } } });
+  await prisma.driverDocumentRecord.deleteMany({ where: { driverProfileId: { in: profileIds } } });
   await prisma.driverDocument.deleteMany({ where: { driverProfileId: { in: profileIds } } });
   await prisma.driverEligibility.deleteMany({ where: { driverProfileId: { in: profileIds } } });
   await prisma.driverProfile.deleteMany({ where: { id: { in: profileIds } } });
@@ -425,6 +435,11 @@ async function main(): Promise<void> {
       assert.ok(
         result.dispatchedDriverIds.includes(driver.userId),
         'the eligible Driver receives the ride request',
+      );
+      assert.equal(
+        await prisma.rideOffer.count({ where: { driverProfileId: driver.profileId } }),
+        1,
+        'the offer is recorded, so the Driver can accept',
       );
 
       const notified = await waitFor(async () => {

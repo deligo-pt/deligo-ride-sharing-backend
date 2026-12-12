@@ -28,6 +28,10 @@ import {
 import { EXPIRY_REQUIRED_TYPES, REQUIRED_DOCUMENT_TYPES } from '../kyc/kyc.constant';
 import type { DocumentType } from '../kyc/kyc.interface';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
+import {
+  QUALIFICATION_DOCUMENT_TYPES,
+  type KycDocumentRecordType,
+} from './driver-document.qualification';
 
 /**
  * Either the stored instant (UTC), or a calendar date `YYYY-MM-DD` with no time of day, which means
@@ -58,7 +62,7 @@ export interface DocumentVersion {
 }
 
 /** The record type for each document type the existing KYC API names. */
-export const RECORD_TYPE_BY_KYC_TYPE: Readonly<Record<DocumentType, DriverDocumentType>> = {
+export const RECORD_TYPE_BY_KYC_TYPE: Readonly<Record<DocumentType, KycDocumentRecordType>> = {
   DRIVING_LICENSE: 'DRIVING_LICENCE',
   NATIONAL_ID: 'IDENTITY_DOCUMENT',
   DRIVER_SELFIE: 'DRIVER_SELFIE',
@@ -67,13 +71,23 @@ export const RECORD_TYPE_BY_KYC_TYPE: Readonly<Record<DocumentType, DriverDocume
 };
 
 /** Derived from the KYC constants, so the two cannot list different documents. */
-export const MANDATORY_DOCUMENT_TYPES: readonly DriverDocumentType[] = REQUIRED_DOCUMENT_TYPES.map(
+export const MANDATORY_DOCUMENT_TYPES: readonly KycDocumentRecordType[] = REQUIRED_DOCUMENT_TYPES.map(
   (type) => RECORD_TYPE_BY_KYC_TYPE[type],
 );
 
-const TYPES_REQUIRING_EXPIRY: ReadonlySet<DriverDocumentType> = new Set(
-  EXPIRY_REQUIRED_TYPES.map((type) => RECORD_TYPE_BY_KYC_TYPE[type]),
-);
+/**
+ * Every type a Driver may upload: the KYC documents plus the qualification certificates.
+ * Completeness for onboarding still looks at MANDATORY_DOCUMENT_TYPES only.
+ */
+export const SUBMITTABLE_DOCUMENT_TYPES: readonly DriverDocumentType[] = [
+  ...MANDATORY_DOCUMENT_TYPES,
+  ...QUALIFICATION_DOCUMENT_TYPES,
+];
+
+const TYPES_REQUIRING_EXPIRY: ReadonlySet<DriverDocumentType> = new Set([
+  ...EXPIRY_REQUIRED_TYPES.map((type) => RECORD_TYPE_BY_KYC_TYPE[type]),
+  ...QUALIFICATION_DOCUMENT_TYPES,
+]);
 
 export const requiresExpiry = (type: DriverDocumentType): boolean =>
   TYPES_REQUIRING_EXPIRY.has(type);
@@ -87,6 +101,8 @@ export const REQUIRED_FILE_ROLES: Readonly<
   DRIVER_SELFIE: ['SINGLE'],
   PROOF_OF_ADDRESS: ['SINGLE'],
   TAX_ID: ['SINGLE'],
+  GROUP_2: ['SINGLE'],
+  CMTVDE: ['SINGLE'],
 };
 
 export const hasRequiredFiles = (record: DocumentVersion): boolean =>
@@ -181,7 +197,7 @@ export const assertValidHistory = (history: readonly DocumentVersion[]): void =>
     if (ids.has(record.id)) throw new ConflictError('Document history repeats a record.');
     ids.add(record.id);
 
-    if (!MANDATORY_DOCUMENT_TYPES.includes(record.type)) {
+    if (!SUBMITTABLE_DOCUMENT_TYPES.includes(record.type)) {
       throw new ConflictError(`Unknown document type: ${record.type}.`);
     }
     if (!Number.isInteger(record.version) || record.version < 1) {
@@ -323,7 +339,7 @@ export const planSubmission = (
   if (history.some((record) => record.driverProfileId !== driverProfileId)) {
     throw new ConflictError('The document history belongs to another driver.');
   }
-  if (!MANDATORY_DOCUMENT_TYPES.includes(type)) {
+  if (!SUBMITTABLE_DOCUMENT_TYPES.includes(type)) {
     throw new BadRequestError(`Unknown document type: ${type}.`);
   }
   if (expiresAt === null) {

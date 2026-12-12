@@ -134,6 +134,12 @@ A signed contract without a reference is `400 ASSOCIATION_CONTRACT_INVALID`.
 | Operator reinstate | `SUSPENDED` -> `ACTIVE` (or previous `TERMINATION_REQUESTED`) | Rechecks licence; Driver not auto-online |
 | Admin terminate | live -> `TERMINATED` | Driver offline, both notified |
 
+Suspending or terminating also **terminates the Driver's live Vehicle assignment** with that
+Operator, in the same transaction. The Driver and the Vehicle are free straight away, and the
+assignment history records why. Reinstating does not bring the assignment back: the Operator creates
+a new one. A `TERMINATION_REQUESTED` association keeps its assignment until the termination is
+confirmed.
+
 ## 8. Termination
 
 - Request: `ACTIVE` or `SUSPENDED` -> `TERMINATION_REQUESTED` (default) or `TERMINATED` if

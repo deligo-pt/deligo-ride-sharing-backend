@@ -62,6 +62,8 @@ Operator: POST /operator/onboarding/submit
 Admin:    GET /kyc/pending?role=TVDE_OPERATOR
 Admin:    PATCH /kyc/:userId/accept-user or /reject-user
 Admin:    PATCH /kyc/operators/:userId/licence-expiry
+Operator: PATCH /operator/licence                                   (later renewals, APPROVED only)
+Admin:    PATCH /kyc/operators/licence-renewals/:requestId/review
 ```
 
 ## 4. Endpoint map
@@ -104,6 +106,8 @@ Admin:    PATCH /kyc/operators/:userId/licence-expiry
 | PATCH | `/api/v1/kyc/:id/block-user` | Admin |
 | PATCH | `/api/v1/kyc/:id/unblock-user` | Admin |
 | PATCH | `/api/v1/kyc/operators/:id/licence-expiry` | Admin |
+| GET | `/api/v1/kyc/operators/licence-renewals` | Admin |
+| PATCH | `/api/v1/kyc/operators/licence-renewals/:requestId/review` | Admin |
 
 ### Operator onboarding
 

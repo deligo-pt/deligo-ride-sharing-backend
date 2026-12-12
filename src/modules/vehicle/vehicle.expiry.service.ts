@@ -7,16 +7,6 @@ import { EligibilityService } from '../driver/eligibility.service';
 const isPast = (date: Date | null, now: Date): boolean =>
   date !== null && date.getTime() <= now.getTime();
 
-const hasTvdeRegistrationData = (vehicle: VehicleDetailRow): boolean =>
-  Boolean(
-    vehicle.imtRegistrationNumber ||
-    vehicle.imtRegistrationDate ||
-    vehicle.tvdeRegistrationNumber ||
-    vehicle.tvdeRegistrationDate ||
-    vehicle.tvdeRegistrationExpiryDate ||
-    vehicle.tvdeRegistrationEvidenceUrl,
-  );
-
 export interface ExpiredCompliance {
   expiredDocuments: VehicleDetailRow['documents'];
   expiredFields: string[];
@@ -32,9 +22,7 @@ export const findExpiredCompliance = (vehicle: VehicleDetailRow, now: Date): Exp
     [vehicle.registrationExpiryDate, 'registrationExpiryDate'],
     [vehicle.insuranceExpiryDate, 'insuranceExpiryDate'],
     [vehicle.inspectionExpiryDate, 'inspectionExpiryDate'],
-    ...(hasTvdeRegistrationData(vehicle)
-      ? [[vehicle.tvdeRegistrationExpiryDate, 'tvdeRegistrationExpiryDate'] as const]
-      : []),
+    [vehicle.tvdeRegistrationExpiryDate, 'tvdeRegistrationExpiryDate'],
   ]
     .filter(([date]) => isPast(date as Date | null, now))
     .map(([, label]) => label as string);

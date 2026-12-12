@@ -253,7 +253,8 @@ Permission: `ASSOCIATION_SUSPEND`.
 ```
 
 Only `ACTIVE` -> `SUSPENDED`. Sets `suspendedAt`, `suspendedById`, `suspensionReason`, switches the
-Driver offline and notifies the Driver. `200`.
+Driver offline and notifies the Driver. It also terminates the Driver's Vehicle assignment with you,
+so warn before confirming. `200`.
 
 ### `PATCH /api/v1/operator/associations/:id/reinstate`
 
@@ -265,7 +266,7 @@ Permission: `ASSOCIATION_REINSTATE`.
 
 Only `SUSPENDED` -> `ACTIVE` (or back to `TERMINATION_REQUESTED` if that was the previous state).
 Re-checks the Operator is approved with a future licence. `200`. The Driver is not automatically put
-online.
+online, and the assignment closed by the suspension is not restored: create a new one.
 
 ## 7. Termination
 
@@ -341,4 +342,5 @@ The Driver-initiated flow requires `ALLOW_DRIVER_INITIATED_ASSOCIATION=true`.
 - Show the contract version and `contractStatus` on the detail screen.
 - Do not treat a pending association as operational. Only `ACTIVE` plus `operatorOperational` is
   operational.
-- After suspend/terminate, the Driver is switched offline by the server.
+- After suspend/terminate, the Driver is switched offline by the server and the Vehicle assignment is
+  terminated. Refresh the assignment list.

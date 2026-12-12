@@ -90,6 +90,7 @@ Each item is the association summary (same object as the folder README, without 
 - Only `ACTIVE` -> `SUSPENDED`.
 - Sets suspension fields, switches the Driver offline, writes history with `forcedBy: "ADMIN"`, and
   notifies the Driver.
+- Terminates the Driver's live Vehicle assignment with that Operator.
 - `409 CONFLICT` if the status is not `ACTIVE`.
 
 `200` message: `Association suspended by administrator`.
@@ -105,7 +106,8 @@ Each item is the association summary (same object as the folder README, without 
 `reason` required, 3–1000 characters.
 
 Allowed from `ACTIVE`, `SUSPENDED` and `TERMINATION_REQUESTED`. Result `TERMINATED`; Driver offline;
-both Driver and Operator notified; history records `forcedBy: "ADMIN"`.
+both Driver and Operator notified; history records `forcedBy: "ADMIN"`. The Driver's live Vehicle
+assignment with that Operator is terminated too.
 
 `200` message: `Association terminated by administrator`.
 
@@ -133,6 +135,8 @@ Operators themselves are reviewed as a whole through:
 | PATCH | `/api/v1/kyc/:userId/accept-user` | Approve Operator |
 | PATCH | `/api/v1/kyc/:userId/reject-user` | Reject Operator |
 | PATCH | `/api/v1/kyc/operators/:userId/licence-expiry` | Record IMT expiry |
+| GET | `/api/v1/kyc/operators/licence-renewals` | Renewal requests |
+| PATCH | `/api/v1/kyc/operators/licence-renewals/:requestId/review` | Approve/reject a renewal |
 
 See
 [admin-and-super-admin-reviewing-registrations.md](../02-registration-and-approval/admin-and-super-admin-reviewing-registrations.md#7-reviewing-a-tvde-operator).

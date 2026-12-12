@@ -10,6 +10,11 @@ import {
   isRefused,
   requiresExpiry,
 } from '../driver-document/driver-document.policy';
+import {
+  QUALIFICATION_DOCUMENT_TYPES,
+  isQualificationType,
+  qualificationProblem,
+} from '../driver-document/driver-document.qualification';
 import { MANDATORY_VEHICLE_DOCUMENT_CATEGORIES } from '../vehicle/vehicle.constant';
 import {
   vehicleBaseSelect,
@@ -69,6 +74,7 @@ export const driverAssessmentSelect = {
       version: true,
       isCurrent: true,
       status: true,
+      issuedAt: true,
       expiresAt: true,
       reviewedAt: true,
       rejectionReason: true,
@@ -124,7 +130,9 @@ export const ASSIGNMENT_REASONS = {
   DRIVER_IMT_REGISTRATION_MISSING:
     'The Driver has no CMTVDE/CMT (IMT) registration number on file',
   DRIVER_IMT_REGISTRATION_EXPIRED:
-    'The Driver CMTVDE/CMT (IMT) registration has expired',
+    'The Driver CMTVDE/CMT (IMT) registration has expired or its expiry is not verified',
+  DRIVER_GROUP_2_INVALID: 'The Driver Group 2 qualification is not valid',
+  DRIVER_CMTVDE_INVALID: 'The Driver CMTVDE/CMT certificate is not valid',
   CRIMINAL_RECORD_CHECK_REQUIRED:
     'The Driver criminal-record / equivalent compliance check is required or invalid',
   DRIVER_DOCUMENTS_MISSING: 'Required Driver documents are missing',
@@ -197,6 +205,8 @@ const DRIVER_DOCUMENT_LABEL: Record<DriverDocumentType, string> = {
   DRIVER_SELFIE: 'driver selfie',
   PROOF_OF_ADDRESS: 'proof of address',
   TAX_ID: 'tax ID',
+  GROUP_2: 'Group 2 certificate',
+  CMTVDE: 'CMTVDE certificate',
 };
 
 const VEHICLE_DOCUMENT_LABEL: Record<VehicleDocumentCategory, string> = {
@@ -206,16 +216,6 @@ const VEHICLE_DOCUMENT_LABEL: Record<VehicleDocumentCategory, string> = {
   TVDE_REGISTRATION_EVIDENCE: 'TVDE registration evidence',
   OTHER: 'other vehicle document',
 };
-
-const hasTvdeRegistrationData = (vehicle: VehicleAssignmentAssessmentRow): boolean =>
-  Boolean(
-    vehicle.imtRegistrationNumber ||
-    vehicle.imtRegistrationDate ||
-    vehicle.tvdeRegistrationNumber ||
-    vehicle.tvdeRegistrationDate ||
-    vehicle.tvdeRegistrationExpiryDate ||
-    vehicle.tvdeRegistrationEvidenceUrl,
-  );
 
 const addDocumentStatusReason = (
   reasons: AssignmentReason[],
@@ -250,7 +250,8 @@ const assessDriverDocuments = (
   now: Date,
 ): void => {
   const records = driver.documentRecords;
-  const usesVersionedRecords = records.length > 0;
+  // Qualification certificates alone do not move a Driver off the legacy identity row.
+  const usesVersionedRecords = records.some((record) => !isQualificationType(record.type));
 
   if (usesVersionedRecords) {
     for (const type of MANDATORY_DOCUMENT_TYPES) {
@@ -384,16 +385,30 @@ export const assessDriverForAssignment = (
     const missingImt = reason('DRIVER_IMT_REGISTRATION_MISSING');
     if (REQUIRE_DRIVER_IMT_REGISTRATION) reasons.push(missingImt);
     else warnings.push(missingImt);
+  } else if (driver.imtRegistrationExpiresAt === null) {
+    reasons.push(reason('DRIVER_IMT_REGISTRATION_EXPIRED', 'expiry not verified'));
   } else if (isExpired(driver.imtRegistrationExpiresAt, now)) {
     // The CMTVDE/CMT (IMT) registration must still be valid, not merely present.
     reasons.push(reason('DRIVER_IMT_REGISTRATION_EXPIRED'));
+  }
+
+  const currentRecords = driver.documentRecords.filter((record) => record.isCurrent);
+  for (const type of QUALIFICATION_DOCUMENT_TYPES) {
+    const problem = qualificationProblem(currentRecords, type, now);
+    if (problem) {
+      reasons.push(
+        reason(type === 'GROUP_2' ? 'DRIVER_GROUP_2_INVALID' : 'DRIVER_CMTVDE_INVALID', problem),
+      );
+    }
   }
 
   // Criminal-record / equivalent compliance check, where the market records one. Mirrors the
   // centralized eligibility engine: a lapsed or invalid check blocks assignment.
   const criminalStatus = driver.criminalRecordStatus;
   if (
+    criminalStatus === null ||
     criminalStatus === 'PENDING' ||
+    (criminalStatus === 'VALID' && driver.criminalRecordValidUntil === null) ||
     criminalStatus === 'EXPIRED' ||
     criminalStatus === 'REJECTED' ||
     (criminalStatus === 'VALID' && isExpired(driver.criminalRecordValidUntil, now))
@@ -443,10 +458,7 @@ const assessVehicleDocuments = (
   now: Date,
 ): void => {
   const current = vehicle.documents.filter((document) => document.isCurrent);
-  const categories = [...MANDATORY_VEHICLE_DOCUMENT_CATEGORIES];
-  if (hasTvdeRegistrationData(vehicle)) categories.push('TVDE_REGISTRATION_EVIDENCE');
-
-  for (const category of categories) {
+  for (const category of MANDATORY_VEHICLE_DOCUMENT_CATEGORIES) {
     const label = VEHICLE_DOCUMENT_LABEL[category];
     const document = current.find((row) => row.category === category);
 
@@ -515,15 +527,11 @@ export const assessVehicleForAssignment = (
       registration[0],
       insurance[0],
       inspection[0],
-      ...(hasTvdeRegistrationData(vehicle)
-        ? ([
-            [
-              vehicle.tvdeRegistrationExpiryDate,
-              'VEHICLE_TVDE_REGISTRATION_MISSING',
-              'VEHICLE_TVDE_REGISTRATION_EXPIRED',
-            ],
-          ] as const)
-        : []),
+      [
+        vehicle.tvdeRegistrationExpiryDate,
+        'VEHICLE_TVDE_REGISTRATION_MISSING',
+        'VEHICLE_TVDE_REGISTRATION_EXPIRED',
+      ],
     ];
 
   for (const [date, missingCode, expiredCode] of dateChecks) {

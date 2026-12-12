@@ -26,7 +26,7 @@ the version.
 
 | Field | Value |
 |---|---|
-| `documentType` | `DRIVING_LICENCE`, `IDENTITY_DOCUMENT`, `DRIVER_SELFIE`, `PROOF_OF_ADDRESS`, `TAX_ID` |
+| `documentType` | `DRIVING_LICENCE`, `IDENTITY_DOCUMENT`, `DRIVER_SELFIE`, `PROOF_OF_ADDRESS`, `TAX_ID`, `GROUP_2`, `CMTVDE` |
 | `role` | `FRONT`, `BACK`, `SINGLE` |
 | `file` | JPEG, PNG, WEBP or PDF, max 10 MB |
 
@@ -39,6 +39,8 @@ The role must belong to the type:
 | `DRIVER_SELFIE` | `SINGLE` |
 | `PROOF_OF_ADDRESS` | `SINGLE` |
 | `TAX_ID` | `SINGLE` |
+| `GROUP_2` | `SINGLE` |
+| `CMTVDE` | `SINGLE` |
 
 `201`:
 
@@ -82,10 +84,10 @@ For a two-sided document, call uploads twice, once for `FRONT` and once for `BAC
 
 | Field | Required | Rule |
 |---|---|---|
-| `documentType` | Yes | One of the five |
+| `documentType` | Yes | One of the seven types above |
 | `files` | Yes | 1–2 entries; exactly the roles for the type; distinct storage keys |
-| `expiresAt` | For licence | ISO UTC; required for `DRIVING_LICENCE` |
-| `issuedAt` | No | ISO UTC; not in the future |
+| `expiresAt` | For licence and certificates | ISO UTC; required for `DRIVING_LICENCE`, `GROUP_2`, `CMTVDE` |
+| `issuedAt` | For certificates | ISO UTC; not in the future; required for `GROUP_2`, `CMTVDE` |
 | `documentNumber` | No | Max 64 characters |
 
 `201`:
@@ -145,6 +147,16 @@ Rules:
 | `TAX_ID` | One file |
 
 The order does not matter. Upload all five before submitting the Driver registration.
+
+### Certificates needed to take rides
+
+| Type | What to upload |
+|---|---|
+| `GROUP_2` | Group 2 certificate, with issue and expiry dates |
+| `CMTVDE` | CMTVDE/CMT certificate, with issue and expiry dates |
+
+Registration and KYC can complete without them, but the Driver stays ineligible until both are
+verified. Ask for them after approval (or alongside the five).
 
 ## 5. Resubmission after rejection
 

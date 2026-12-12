@@ -17,8 +17,8 @@ Only Drivers who:
 
 - are active, role `DRIVER`, not deleted;
 - have `kycStatus: APPROVED`;
-- have valid mandatory documents and licence, a CMTVDE/IMT registration number that is present and
-  not expired, and a valid criminal-record check where the market requires it;
+- have valid mandatory documents and licence, verified `GROUP_2` and `CMTVDE` certificates, an IMT
+  registration number with an Admin-verified future expiry, and a recorded criminal-record check;
 - have a live association with this Operator (`ACTIVE`, or a pending `TERMINATION_REQUESTED` shown as
   a warning);
 - have no live assignment (`ACTIVE`/`SUSPENDED`).

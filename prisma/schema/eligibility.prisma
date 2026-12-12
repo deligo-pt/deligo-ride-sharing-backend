@@ -17,6 +17,8 @@ enum EligibilityTrigger {
   REGISTRATION_CHANGE
   CONTRACT_CHANGE
   DISPATCH_CHECK
+  /// The hourly sweep found something that expired since the Driver was last evaluated.
+  EXPIRY_SWEEP
 }
 
 /// The stored result of the centralized eligibility calculation. This is a cache of the latest
@@ -164,6 +166,8 @@ enum DriverEligibilityAuditAction {
   /// Part 10 — Dispatch Integration: standing eligibility moved back to ELIGIBLE. The Driver was
   /// NOT put back online automatically; they must go online through the normal flow.
   ELIGIBILITY_RESTORED
+  /// An Admin recorded or verified the Driver's criminal-record / IMT registration evidence.
+  COMPLIANCE_VERIFIED
 }
 
 model DriverEligibilityAudit {

@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 import type { ExtendedPrismaClient } from '../../src/config/db';
+import {
+  addQualifications,
+  addVehicleDocuments,
+  verifiedCompliance,
+} from './compliance-fixtures';
 
 const FUTURE = new Date(Date.now() + 365 * 86_400_000);
 const ISSUED = new Date('2020-01-01T00:00:00.000Z');
@@ -76,11 +81,13 @@ export const createPart10Fixtures = async (
       licenseNumber: next('DL'),
       licenseExpiresAt: FUTURE,
       imtDriverRegistrationNumber: next('IMT-DRV'),
+      ...verifiedCompliance(),
       isAvailable: false,
     },
     select: { id: true },
   });
   created.profileIds.push(profile.id);
+  await addQualifications(db, profile.id, driverUser.id);
 
   await db.driverDocument.create({
     data: {
@@ -142,6 +149,7 @@ export const createPart10Fixtures = async (
     select: { id: true },
   });
   created.vehicleIds.push(vehicle.id);
+  await addVehicleDocuments(db, vehicle.id, driverUser.id);
 
   await db.driverVehicleAssignment.create({
     data: {
@@ -199,6 +207,9 @@ export const createPart10Fixtures = async (
     await db.vehicleHistory.deleteMany({ where: { vehicleId: { in: created.vehicleIds } } });
     await db.vehicleDocument.deleteMany({ where: { vehicleId: { in: created.vehicleIds } } });
     await db.vehicle.deleteMany({ where: { id: { in: created.vehicleIds } } });
+    await db.driverDocumentRecord.deleteMany({
+      where: { driverProfileId: { in: created.profileIds } },
+    });
     await db.driverDocument.deleteMany({ where: { driverProfileId: { in: created.profileIds } } });
     await db.driverProfile.deleteMany({ where: { id: { in: created.profileIds } } });
     await db.account.deleteMany({ where: { userId: { in: created.userIds } } });

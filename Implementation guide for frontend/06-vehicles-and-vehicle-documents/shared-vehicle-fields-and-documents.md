@@ -43,8 +43,13 @@ Every date pair must be ordered: expiry after start/issue.
 | `VEHICLE_REGISTRATION_CERTIFICATE` | Yes | Required, future |
 | `INSURANCE_CERTIFICATE` | Yes | Required, future |
 | `PERIODIC_INSPECTION_CERTIFICATE` | Yes | Required, future |
-| `TVDE_REGISTRATION_EVIDENCE` | When TVDE/IMT data is supplied | Required, future |
+| `TVDE_REGISTRATION_EVIDENCE` | Yes | Required, future |
 | `OTHER` | No | Optional; `label` required |
+
+TVDE registration evidence is mandatory for every Vehicle: without it a Vehicle cannot be submitted,
+approved or assigned, and its Driver is not eligible. Its `expiresAt` is copied to
+`tvdeRegistrationExpiryDate`, which must be set for the Vehicle to be assigned. This also applies to
+Vehicles approved earlier without it.
 
 ## 3. Document versioning
 

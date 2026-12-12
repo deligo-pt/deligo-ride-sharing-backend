@@ -704,6 +704,71 @@ Show `warning` when set. A past date blocks dispatch for every Driver of this Op
 Errors: `400` for a `DRAFT` Operator; `409` if the current status does not allow the change;
 unknown fields are `422`.
 
+Entering a date here also closes any pending renewal request of that Operator as `SUPERSEDED`.
+
+### IMT licence renewal requests (Admin only)
+
+Approved Operators submit renewals that wait for you. Nothing changes until you approve one.
+
+`GET /api/v1/kyc/operators/licence-renewals`
+
+Query: `status?` (`PENDING` by default, `APPROVED`, `REJECTED`, `SUPERSEDED`), `page?`, `limit?`
+(max 100). Oldest first.
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Licence renewal requests retrieved successfully",
+  "data": [
+    {
+      "id": "r1...",
+      "tvdeOperatorId": "o9b8...",
+      "licenceIssuedAt": "2025-01-01T00:00:00.000Z",
+      "licenceExpiresAt": "2031-12-31T00:00:00.000Z",
+      "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf",
+      "status": "PENDING",
+      "submittedById": "u4...",
+      "submittedAt": "2026-12-10T10:00:00.000Z",
+      "reviewedById": null,
+      "reviewedAt": null,
+      "rejectionReason": null,
+      "tvdeOperator": {
+        "userId": "u4...",
+        "tradingName": "Deligo Urban",
+        "imtLicenceNumber": "IMT-12345",
+        "status": "APPROVED",
+        "licenceExpiresAt": "2027-12-31T00:00:00.000Z"
+      }
+    }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 1, "totalPage": 1 }
+}
+```
+
+`licenceExpiresAt` on the request is the **requested** date; the one under `tvdeOperator` is the date
+in force. `documentUrl` can be `null`.
+
+`PATCH /api/v1/kyc/operators/licence-renewals/:requestId/review`
+
+```json
+{ "decision": "APPROVED" }
+```
+
+```json
+{ "decision": "REJECTED", "rejectionReason": "The certificate does not show the new expiry date" }
+```
+
+`rejectionReason` is required when rejecting. `200` returns the reviewed request, with `message`
+`Licence renewal approved` or `Licence renewal rejected`. Approval writes the dates to the Operator
+and re-checks the eligibility of its Drivers. The Operator is notified either way.
+
+| Status | Cause |
+|---|---|
+| `404` | No such request |
+| `409` | Already closed; Operator no longer `APPROVED`; the requested date has already passed |
+| `422` | Bad `requestId`, unknown field, missing `rejectionReason` |
+
 ## 8. Blocking and account status
 
 | Method | Path | Notes |

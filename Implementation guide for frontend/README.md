@@ -55,8 +55,9 @@ The platform has four separate decisions that are often mistaken for one:
 4. **Eligibility** — `eligible`, `qualified`, `status`, and `reasons[]`.
 
 Completing a registration does not approve KYC. Approving KYC does not complete a registration.
-Neither makes a Driver eligible for rides. A Driver also needs an active Operator association and an
-approved, assigned vehicle.
+Neither makes a Driver eligible for rides. A Driver also needs verified `GROUP_2` and `CMTVDE`
+certificates, an Admin-recorded criminal-record check, an Admin-verified IMT registration expiry, an
+active Operator association and an approved, assigned vehicle.
 
 ### Customer
 
@@ -71,6 +72,7 @@ sign up -> verify email OTP -> save personal details and Portuguese address
         -> upload and submit five private documents
         -> submit registration
         -> Admin verifies documents, completes registration, decides KYC
+        -> upload GROUP_2 and CMTVDE certificates; Admin verifies them and records compliance
         -> Driver associates with an Operator
         -> Operator assigns an approved vehicle
         -> GET /drivers/me/eligibility
@@ -83,7 +85,7 @@ sign up -> verify email OTP -> save personal details and Portuguese address
 sign up -> verify email OTP -> save business, location and bank details
         -> upload documents -> accept terms and sign -> submit
         -> Admin reviews the Operator as a whole
-        -> record/renew IMT licence dates
+        -> request IMT licence renewals (Admin approves)
         -> invite Drivers and manage associations
         -> create vehicles, submit them, Admin approves
         -> assign Drivers to vehicles
@@ -102,7 +104,8 @@ share the referral code -> a friend signs up with it -> their first qualifying r
 sign in -> invite other administrators
         -> review Driver registrations and private documents
         -> complete registrations and decide Driver KYC
-        -> review Operators and record IMT licence expiry
+        -> review Operators, record IMT licence expiry, decide renewals
+        -> verify Driver criminal record and IMT registration
         -> oversee associations, vehicles, assignments and eligibility
         -> manage users, support, safety and reports
 ```

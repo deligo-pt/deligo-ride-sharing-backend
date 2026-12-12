@@ -50,9 +50,5 @@ export const ASSIGNMENT_HISTORY_ACTIONS: DriverVehicleAssignmentAction[] = [
  */
 export const REQUIRE_DRIVER_IMT_REGISTRATION = true;
 
-/**
- * Group 2 is a driving-licence category. This schema does not store licence categories separately,
- * so the verified driving licence document plus the Driver's licence number is the platform's
- * evidence of the qualification. Both are enforced by the eligibility engine.
- */
-export const GROUP2_EVIDENCE = 'verified driving licence + licenseNumber';
+/** What the eligibility engines require as proof of the Group 2 qualification. */
+export const GROUP2_EVIDENCE = 'licenseNumber + verified GROUP_2 certificate';

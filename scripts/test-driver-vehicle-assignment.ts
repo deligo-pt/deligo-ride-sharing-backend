@@ -21,6 +21,7 @@ import prisma from '../src/config/db';
 import { AssignmentService } from '../src/modules/assignment/assignment.service';
 import { AssignmentValidation } from '../src/modules/assignment/assignment.validation';
 import { AppError } from '../src/utils/errors';
+import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
 
 const RUN = crypto.randomBytes(4).toString('hex');
 const FUTURE = new Date(Date.now() + 365 * 86_400_000);
@@ -135,6 +136,7 @@ const makeDriver = async (label: string, options: DriverOptions = {}): Promise<D
       licenseExpiresAt: options.licenceExpiresAt ?? FUTURE,
       imtDriverRegistrationNumber:
         options.imtRegistration === undefined ? next('IMT-DRV') : options.imtRegistration,
+      ...verifiedCompliance(),
       isAvailable: false,
     },
     select: { id: true },
@@ -179,6 +181,8 @@ const makeDriver = async (label: string, options: DriverOptions = {}): Promise<D
       });
     }
   }
+
+  await addQualifications(prisma, profile.id, user.id);
 
   let associationId: string | null = null;
   if (options.operatorId) {

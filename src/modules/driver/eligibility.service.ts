@@ -15,6 +15,12 @@ import {
   type CanonicalEligibilityReasonCode,
 } from '../eligibility/eligibility.reason';
 import {
+  QUALIFICATION_DOCUMENT_TYPES,
+  isQualificationType,
+  qualificationProblem,
+  type QualificationDocumentType,
+} from '../driver-document/driver-document.qualification';
+import {
   clearDriverDispatchState,
   hasDriverDispatchState,
   markDriverAvailable,
@@ -258,7 +264,8 @@ export type EligibilityTriggerName =
   | 'USER_STATUS_CHANGE'
   | 'REGISTRATION_CHANGE'
   | 'CONTRACT_CHANGE'
-  | 'DISPATCH_CHECK';
+  | 'DISPATCH_CHECK'
+  | 'EXPIRY_SWEEP';
 
 /** 403 carrying the structured reasons. `errorSources` of the response lists code + message. */
 export class DriverNotEligibleError extends AppError {
@@ -269,7 +276,11 @@ export class DriverNotEligibleError extends AppError {
       'You are not eligible to take rides right now.',
       403,
       'DRIVER_NOT_ELIGIBLE',
-      result.reasons.map((r) => ({ path: r.code, message: r.message })),
+      // Some rules exist only in the canonical vocabulary; never answer with an empty list.
+      (result.reasons.length > 0 ? result.reasons : result.canonicalReasons).map((r) => ({
+        path: r.code,
+        message: r.message,
+      })),
     );
     this.result = result;
   }
@@ -305,7 +316,13 @@ const snapshotSelect = {
       },
       documentRecords: {
         where: { isCurrent: true },
-        select: { type: true, status: true, expiresAt: true, reconciliationRequired: true },
+        select: {
+          type: true,
+          status: true,
+          issuedAt: true,
+          expiresAt: true,
+          reconciliationRequired: true,
+        },
       },
       document: {
         select: {
@@ -645,17 +662,8 @@ const evaluateVehicle = (
 
   const currentDocuments = vehicle.documents;
   const usesDocumentModel = currentDocuments.length > 0;
-  const hasTvdeData = Boolean(
-    vehicle.tvdeRegistrationNumber ||
-    vehicle.tvdeRegistrationExpiryDate ||
-    vehicle.tvdeRegistrationEvidenceUrl,
-  );
-
   if (usesDocumentModel) {
-    const categories = [
-      ...MANDATORY_VEHICLE_DOCUMENT_CATEGORIES,
-      ...(hasTvdeData ? (['TVDE_REGISTRATION_EVIDENCE'] as const) : []),
-    ];
+    const categories = MANDATORY_VEHICLE_DOCUMENT_CATEGORIES;
 
     const byCategory = new Map(
       currentDocuments.map((document) => [document.category, document] as const),
@@ -686,7 +694,7 @@ const evaluateVehicle = (
       [vehicle.registrationExpiryDate, 'registration'],
       [vehicle.insuranceExpiryDate, 'insurance'],
       [vehicle.inspectionExpiryDate, 'inspection'],
-      ...(hasTvdeData ? [[vehicle.tvdeRegistrationExpiryDate, 'TVDE registration'] as const] : []),
+      [vehicle.tvdeRegistrationExpiryDate, 'TVDE registration'],
     ]
       .filter(([expiry]) => isExpired(expiry as Date | null, now))
       .map(([, label]) => label as string);
@@ -718,9 +726,6 @@ const evaluateVehicle = (
       );
     }
 
-    if (hasTvdeData && isExpired(vehicle.tvdeRegistrationExpiryDate, now)) {
-      reasons.push(reason('VEHICLE_DOCUMENT_EXPIRED', 'TVDE registration'));
-    }
   } else {
     // Legacy vehicles without VehicleDocument rows keep the pre-Part-7 fallback.
     const documents = [
@@ -758,6 +763,7 @@ const evaluateVehicle = (
         [
           ['registration', vehicle.registrationDocumentUrl],
           ['insurance', vehicle.insuranceDocumentUrl],
+          ['TVDE registration', vehicle.tvdeRegistrationEvidenceUrl],
         ] as const
       )
         .filter(([, url]) => !url)
@@ -765,7 +771,7 @@ const evaluateVehicle = (
       if (missing.length > 0) reasons.push(reason('VEHICLE_DOCUMENT_MISSING', missing.join(', ')));
     }
 
-    if (hasTvdeData && isExpired(vehicle.tvdeRegistrationExpiryDate, now)) {
+    if (isExpired(vehicle.tvdeRegistrationExpiryDate, now)) {
       reasons.push(reason('VEHICLE_DOCUMENT_EXPIRED', 'TVDE registration'));
     }
   }
@@ -786,7 +792,35 @@ const CANONICAL_DOCUMENT_TYPES = [
   'DRIVER_SELFIE',
   'PROOF_OF_ADDRESS',
   'TAX_ID',
+  'GROUP_2',
+  'CMTVDE',
 ] as const;
+
+const QUALIFICATION_REASON = {
+  GROUP_2: 'GROUP_2_QUALIFICATION_INVALID',
+  CMTVDE: 'CMTVDE_CERTIFICATE_INVALID',
+} as const satisfies Record<QualificationDocumentType, CanonicalEligibilityReasonCode>;
+
+/** Documents a vehicle must hold before anyone may be dispatched in it. */
+const missingVehicleEvidence = (
+  vehicle: NonNullable<Snapshot['driverProfile']>['vehicleAssignments'][number]['vehicle'],
+): string[] => {
+  if (vehicle.documents.length > 0) {
+    const onFile = new Set(vehicle.documents.map((document) => document.category));
+    return MANDATORY_VEHICLE_DOCUMENT_CATEGORIES.filter((category) => !onFile.has(category));
+  }
+  // Vehicles from before the document model keep their evidence in URL columns.
+  return (
+    [
+      ['VEHICLE_REGISTRATION_CERTIFICATE', vehicle.registrationDocumentUrl],
+      ['INSURANCE_CERTIFICATE', vehicle.insuranceDocumentUrl],
+      ['PERIODIC_INSPECTION_CERTIFICATE', vehicle.inspectionDocumentUrl],
+      ['TVDE_REGISTRATION_EVIDENCE', vehicle.tvdeRegistrationEvidenceUrl],
+    ] as const
+  )
+    .filter(([, url]) => !url)
+    .map(([category]) => category);
+};
 
 /**
  * Part 9 canonical layer. It keeps the existing detailed engine output and adds the central status
@@ -899,8 +933,11 @@ const buildCanonicalReasons = (
     }
   }
 
-  if (profile.documentRecords.length > 0) {
+  // A Driver who only has qualification certificates as versioned records still has their identity
+  // documents on the legacy row.
+  if (profile.documentRecords.some((row) => !isQualificationType(row.type))) {
     for (const type of CANONICAL_DOCUMENT_TYPES) {
+      if (isQualificationType(type)) continue;
       const record = profile.documentRecords.find((row) => row.type === type);
       if (!record) {
         add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'REVIEW', type);
@@ -929,10 +966,14 @@ const buildCanonicalReasons = (
     }
   }
 
-  // Professional qualifications. Group 2 is represented by the verified driving licence and
-  // licenseNumber; CMTVDE/CMT and IMT TVDE registration use the IMT registration fields.
+  // Professional qualifications. Group 2 and CMTVDE/CMT are each a verified certificate with an
+  // issue and an expiry date; the IMT TVDE registration is a number plus an Admin-verified expiry.
   if (!hasText(profile.licenseNumber)) {
     add('GROUP_2_QUALIFICATION_INVALID', 'BLOCKING', 'licenseNumber is missing');
+  }
+  for (const type of QUALIFICATION_DOCUMENT_TYPES) {
+    const problem = qualificationProblem(profile.documentRecords, type, now);
+    if (problem) add(QUALIFICATION_REASON[type], 'BLOCKING', problem);
   }
   const licenceExpiry = profile.document?.drivingLicenseExpiresAt ?? profile.licenseExpiresAt;
   if (licenceExpiry === null) {
@@ -941,22 +982,26 @@ const buildCanonicalReasons = (
     add('DRIVING_LICENCE_EXPIRED', 'BLOCKING');
   }
   if (!hasText(profile.imtDriverRegistrationNumber)) {
-    add('CMTVDE_CERTIFICATE_INVALID', 'BLOCKING', 'IMT/CMTVDE registration number is missing');
     add('IMT_REGISTRATION_INVALID', 'BLOCKING', 'IMT registration number is missing');
-  }
-  if (profile.imtRegistrationExpiresAt !== null && isExpired(profile.imtRegistrationExpiresAt, now)) {
+  } else if (profile.imtRegistrationExpiresAt === null) {
+    add('IMT_REGISTRATION_INVALID', 'BLOCKING', 'IMT registration expiry has not been verified');
+  } else if (isExpired(profile.imtRegistrationExpiresAt, now)) {
     add('IMT_REGISTRATION_INVALID', 'BLOCKING');
   }
 
-  // Criminal-record / equivalent check, where the market records one.
-  if (profile.criminalRecordStatus === 'PENDING') {
+  // Criminal-record / equivalent check. An Admin records the outcome; until then it is unverified.
+  // NOT_REQUIRED is the explicit way to say a market does not ask for it.
+  const criminalStatus = profile.criminalRecordStatus;
+  if (
+    criminalStatus === null ||
+    criminalStatus === 'PENDING' ||
+    (criminalStatus === 'VALID' && profile.criminalRecordValidUntil === null)
+  ) {
     add('CRIMINAL_RECORD_CHECK_REQUIRED', 'REVIEW');
   } else if (
-    profile.criminalRecordStatus === 'EXPIRED' ||
-    profile.criminalRecordStatus === 'REJECTED' ||
-    (profile.criminalRecordStatus === 'VALID' &&
-      profile.criminalRecordValidUntil !== null &&
-      isExpired(profile.criminalRecordValidUntil, now))
+    criminalStatus === 'EXPIRED' ||
+    criminalStatus === 'REJECTED' ||
+    (criminalStatus === 'VALID' && isExpired(profile.criminalRecordValidUntil, now))
   ) {
     add('CRIMINAL_RECORD_CHECK_REQUIRED', 'BLOCKING');
   }
@@ -1013,6 +1058,7 @@ const buildCanonicalReasons = (
   }
 
   // Vehicle and assignment.
+  let missingEvidence: string[] = [];
   const activeAssignments = profile.vehicleAssignments.filter(
     (assignment) => assignment.status === 'ACTIVE',
   );
@@ -1021,6 +1067,7 @@ const buildCanonicalReasons = (
   } else {
     const assignment = activeAssignments[0];
     const vehicle = assignment.vehicle;
+    missingEvidence = missingVehicleEvidence(vehicle);
     if (vehicle.approvalStatus !== 'APPROVED') add('VEHICLE_NOT_APPROVED', 'BLOCKING');
     if (vehicle.insuranceExpiryDate !== null && isExpired(vehicle.insuranceExpiryDate, now)) {
       add('VEHICLE_INSURANCE_EXPIRED', 'BLOCKING');
@@ -1077,6 +1124,12 @@ const buildCanonicalReasons = (
         reasons.delete(canonical);
       }
     }
+  }
+
+  // Added after the overrides: an exemption covers a lapsed date, never a document that was
+  // never provided.
+  if (missingEvidence.length > 0) {
+    add('VEHICLE_DOCUMENT_EXPIRED', 'BLOCKING', `missing ${missingEvidence.join(', ')}`);
   }
 
   return [...reasons.values()];

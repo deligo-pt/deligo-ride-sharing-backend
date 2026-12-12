@@ -47,7 +47,7 @@ unblocking, and Admin user management. Shared headers, cookies and errors are in
 |---|---|---|
 | GET | `/api/v1/operator/onboarding/status` | `TVDE_OPERATOR` |
 | PATCH | `/api/v1/operator/onboarding/*` | `TVDE_OPERATOR`, only while `DRAFT`/`REJECTED` |
-| PATCH | `/api/v1/operator/licence` | `TVDE_OPERATOR` |
+| PATCH | `/api/v1/operator/licence` | `TVDE_OPERATOR` (`APPROVED`; creates a pending renewal) |
 
 ### Admin
 

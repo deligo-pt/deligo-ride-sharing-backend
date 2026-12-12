@@ -12,6 +12,8 @@ import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../../
 import { buildPaginationMeta } from '../../types/api.types';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { EligibilityService } from '../driver/eligibility.service';
+import { closeAssignmentsForAssociation } from '../assignment/assignment.closure';
+import { writeOperatorAudit } from '../operator/operator.audit';
 import { AssociationAccess, type AssociationActor, type OperatorContext } from './association.access';
 import {
   CONTRACT_EDITABLE_STATUSES,
@@ -872,6 +874,21 @@ const setDriverOffline = async (tx: Db, driverProfileId: string): Promise<void> 
   });
 };
 
+/** An association that is no longer ACTIVE keeps no Vehicle reserved for its Driver. */
+const closeLiveAssignments = async (
+  tx: TransactionClient,
+  association: { driverProfileId: string; tvdeOperatorId: string },
+  actor: AssociationActor,
+  reason: string,
+): Promise<void> => {
+  await closeAssignmentsForAssociation(tx, {
+    driverProfileId: association.driverProfileId,
+    tvdeOperatorId: association.tvdeOperatorId,
+    actor: { id: actor.id, role: actor.role },
+    reason,
+  });
+};
+
 const suspendAssociation = async (
   actor: AssociationActor,
   id: string,
@@ -897,6 +914,7 @@ const suspendAssociation = async (
     if (updated.count === 0) throw invalidState(current.status, 'suspend');
 
     await setDriverOffline(tx, current.driverProfileId);
+    await closeLiveAssignments(tx, current, actor, `Association suspended: ${input.reason}`);
 
     await addHistory(tx, current.id, actorFrom(actor), {
       action: 'SUSPENDED',
@@ -1092,6 +1110,7 @@ const requestTermination = async (params: {
       if (updated.count === 0) throw invalidState(current.status, 'terminate');
 
       await setDriverOffline(tx, current.driverProfileId);
+      await closeLiveAssignments(tx, current, actor, `Association terminated: ${reason}`);
 
       await addHistory(tx, current.id, actorFrom(actor), {
         action: 'TERMINATED',
@@ -1204,6 +1223,12 @@ const confirmTermination = async (params: {
     if (updated.count === 0) throw invalidState(current.status, 'confirm termination of');
 
     await setDriverOffline(tx, current.driverProfileId);
+    await closeLiveAssignments(
+      tx,
+      current,
+      actor,
+      `Association terminated: ${reason ?? current.terminationRequestReason ?? 'confirmed'}`,
+    );
 
     await addHistory(tx, current.id, actorFrom(actor), {
       action: 'TERMINATION_CONFIRMED',
@@ -1463,6 +1488,7 @@ const adminSuspendAssociation = async (
     if (updated.count === 0) throw invalidState(current.status, 'force-suspend');
 
     await setDriverOffline(tx, current.driverProfileId);
+    await closeLiveAssignments(tx, current, actor, `Association suspended: ${input.reason}`);
 
     await addHistory(tx, current.id, actorFrom(actor), {
       action: 'SUSPENDED',
@@ -1511,6 +1537,7 @@ const adminTerminateAssociation = async (
     if (updated.count === 0) throw invalidState(current.status, 'force-terminate');
 
     await setDriverOffline(tx, current.driverProfileId);
+    await closeLiveAssignments(tx, current, actor, `Association terminated: ${input.reason}`);
 
     await addHistory(tx, current.id, actorFrom(actor), {
       action: 'TERMINATED',
@@ -1849,37 +1876,51 @@ const updateMemberPermissions = async (
 ) => {
   const operatorId = await getOwnOperatorId(actor);
 
-  const member = await prisma.operatorMember.findFirst({
-    where: { id: memberId, tvdeOperatorId: operatorId },
-    select: { id: true, status: true },
-  });
-  if (!member) throw new NotFoundError('Operator member');
-  if (member.status === 'REMOVED') {
-    throw new BadRequestError('Permissions cannot be granted to a removed Fleet Manager.');
-  }
+  return prisma.$transaction(async (tx) => {
+    const member = await tx.operatorMember.findFirst({
+      where: { id: memberId, tvdeOperatorId: operatorId },
+      select: { id: true, status: true, permissions: true },
+    });
+    if (!member) throw new NotFoundError('Operator member');
+    if (member.status === 'REMOVED') {
+      throw new BadRequestError('Permissions cannot be granted to a removed Fleet Manager.');
+    }
 
-  const updated = await prisma.operatorMember.update({
-    where: { id: member.id },
-    data: { permissions: input.permissions },
-    select: {
-      id: true,
-      status: true,
-      permissions: true,
-      user: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          phone: true,
-          role: true,
-          status: true,
+    const updated = await tx.operatorMember.update({
+      where: { id: member.id },
+      data: { permissions: input.permissions },
+      select: {
+        id: true,
+        status: true,
+        permissions: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+            role: true,
+            status: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  return updated;
+    await writeOperatorAudit(tx, {
+      tvdeOperatorId: operatorId,
+      action: 'MEMBER_PERMISSIONS_CHANGED',
+      actorId: actor.id,
+      actorRole: actor.role,
+      metadata: {
+        memberId: member.id,
+        previous: member.permissions,
+        next: updated.permissions,
+      },
+    });
+
+    return updated;
+  });
 };
 
 export const AssociationService = {
