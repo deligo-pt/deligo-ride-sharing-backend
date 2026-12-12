@@ -1,9 +1,8 @@
-import { Prisma, RideStatus } from '@prisma/client';
+import { Prisma, RideStatus, type UserRole } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import prisma from '../../config/db';
 import { LocationService, redis } from '../../utils/redis';
 import { PricingService } from './pricing.service';
-import { PromotionService } from '../promotion/promotion.service';
 import type {
   UpdateLocationDto,
   SearchRideDto,
@@ -14,77 +13,36 @@ import type {
   ListRidesQuery,
   AdminCancelRideInput,
 } from './ride.validation';
-import { ReceiptService } from './receipt.service';
 import { createRide } from './ride.creation.service';
+import {
+  completeRide,
+  markDriverArrived,
+  markDriverArriving,
+  startRide,
+} from './ride.operation.service';
+import { assignDriver } from './ride.assignment.service';
+import { getRideHistory } from './ride.lifecycle.service';
+import { cancelRide as cancelRideCoordinated } from './ride.cancellation.service';
+import { operatorRideScope, resolveRideOperator } from './ride.access';
+import { RideErrors } from './ride.errors';
+import { RideMetrics } from './ride.observability';
 import {
   activeAssignmentArgs,
   flattenCurrentVehicle,
   withCurrentVehicle,
 } from '../vehicle/vehicle.util';
-import { DriverNotEligibleError, EligibilityService } from '../driver/eligibility.service';
+import { EligibilityService } from '../driver/eligibility.service';
 import { DispatchEligibilityService } from '../dispatch/dispatch.service';
 import { isAdminRole } from '../../utils/roles';
-import { NotificationService, logNotificationFailure } from '../notification/notification.service';
-import { ReferralService } from '../referral/referral.service';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
-import type { RequestRideResult, RideChange, RideViewer } from './ride.interface';
+import type { RequestRideResult, RideViewer } from './ride.interface';
 import {
   NEARBY_DRIVER_RADIUS_KM,
-  RIDE_STATUS_NOTICES,
   RIDE_TRANSITIONS,
-  STATUS_TIMESTAMP_MAP,
   TRACKING_BASE_URL,
   TRACKING_TOKEN_TTL_SECONDS,
 } from './ride.constant';
-
-/** A partial unique index (one active ride per driver / customer) rejected the write. */
-const isUniqueViolation = (err: unknown): boolean =>
-  err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-
-const announceRideChange = async (change: RideChange): Promise<void> => {
-  NotificationService.emitRideStatus({
-    rideId: change.rideId,
-    status: change.status,
-    updatedBy: change.updatedBy,
-    reason: change.reason ?? null,
-  });
-
-  const ride = await prisma.ride.findUnique({
-    where: { id: change.rideId },
-    select: {
-      customerProfile: { select: { userId: true } },
-      driverProfile: { select: { userId: true } },
-    },
-  });
-  const recipientId =
-    change.notify === 'CUSTOMER' ? ride?.customerProfile.userId : ride?.driverProfile?.userId;
-  if (!recipientId) return;
-
-  await NotificationService.dispatch(
-    {
-      userId: recipientId,
-      type: change.type,
-      title: change.title,
-      message: change.message,
-      data: { rideId: change.rideId, status: change.status, ...change.data },
-    },
-    ['IN_APP', 'WEBSOCKET', 'PUSH'],
-  );
-};
-
-const notifyRideStatus = (rideId: string, status: RideStatus): void => {
-  const notice = RIDE_STATUS_NOTICES[status];
-  if (!notice) return;
-  void announceRideChange({
-    rideId,
-    status,
-    updatedBy: 'DRIVER',
-    notify: 'CUSTOMER',
-    type: 'RIDE_UPDATE',
-    ...notice,
-  }).catch(logNotificationFailure(`ride-${status.toLowerCase()}`));
-};
 
 const updateDriverLocation = async (driverId: string, dto: UpdateLocationDto): Promise<void> => {
   await LocationService.updateDriverLocation(driverId, dto.lng, dto.lat);
@@ -214,203 +172,49 @@ const assertRideTransition = (from: RideStatus, to: RideStatus): void => {
   }
 };
 
-const rideStateConflict = () =>
-  new ConflictError('The ride was modified by another request. Please refresh and try again.');
-
+/**
+ * Dispatch offer acceptance. Part 14 owns the offer; accepting it is a Driver assignment, so the
+ * central assignment service validates eligibility, offer ownership, availability and concurrency.
+ */
 const acceptRide = async (driverUserId: string, rideId: string) => {
-  const acceptedRide = await prisma
-    .$transaction(async (tx) => {
-      const driverProfile = await tx.driverProfile.findUnique({
-        where: { userId: driverUserId },
-        select: { id: true },
-      });
-
-      if (!driverProfile) {
-        throw new NotFoundError('Driver profile', {
-          message: 'Driver profile not found for this user. Complete driver onboarding first.',
-        });
-      }
-
-      const ride = await tx.ride.findUnique({
-        where: { id: rideId },
-        select: { id: true, vehicleType: true },
-      });
-      if (!ride) throw new NotFoundError('Ride');
-
-      // THE authoritative check, against the database and for this ride's vehicle type. Whatever
-      // Redis or the "online" switch said earlier does not matter here.
-      await EligibilityService.assertEligible(tx, driverUserId, { vehicleType: ride.vehicleType });
-
-      // Being eligible is not enough: dispatch must have offered this ride to this Driver.
-      const offer = await tx.rideOffer.findUnique({
-        where: { rideId_driverProfileId: { rideId, driverProfileId: driverProfile.id } },
-        select: { id: true },
-      });
-      if (!offer) throw new ForbiddenError('This ride was not offered to you.');
-
-      // Taking the driver offline in one guarded write also serialises concurrent accepts by the
-      // same driver: the second waits on this row, then finds it is no longer available.
-      const driverLock = await tx.driverProfile.updateMany({
-        where: { id: driverProfile.id, isAvailable: true },
-        // Remember that the driver was online, so the end of the ride can put them back.
-        data: { isAvailable: false, resumeOnlineAfterRide: true },
-      });
-
-      if (driverLock.count === 0) {
-        throw new BadRequestError('You are not available to accept rides.');
-      }
-
-      const claim = await tx.ride.updateMany({
-        where: { id: rideId, status: 'REQUESTED', driverProfileId: null, isDeleted: false },
-        data: {
-          status: 'ACCEPTED',
-          driverProfileId: driverProfile.id,
-          acceptedAt: new Date(),
-        },
-      });
-
-      if (claim.count === 0) {
-        throw new BadRequestError('Ride is no longer available for acceptance.');
-      }
-
-      return tx.ride.findUniqueOrThrow({ where: { id: rideId } });
-    })
-    .catch(async (err: unknown) => {
-      // The transaction rolled back, so the denial is recorded (and a driver who is no longer
-      // qualified is switched offline) here, outside it.
-      if (err instanceof DriverNotEligibleError) {
-        await EligibilityService.observe([err.result], 'RIDE_ACCEPTANCE');
-      }
-      // rides_driverProfileId_active_key: the database refused a second active ride for this driver.
-      if (isUniqueViolation(err)) throw new ConflictError('You already have an active ride.');
-      throw err;
-    });
-
-  void announceRideChange({
+  const result = await assignDriver({
     rideId,
-    status: 'ACCEPTED',
-    updatedBy: 'DRIVER',
-    notify: 'CUSTOMER',
-    type: 'RIDE_ACCEPTED',
-    title: 'Driver found',
-    message: 'A driver accepted your ride and is on the way to the pickup location.',
-  }).catch(logNotificationFailure('ride-accepted'));
-
-  return acceptedRide;
+    driverUserId,
+    actor: { id: driverUserId, role: 'DRIVER' },
+    source: 'DISPATCH',
+    requireOffer: true,
+    requireAvailable: true,
+    reason: 'Driver accepted the dispatch offer',
+  });
+  return result.ride;
 };
 
+/**
+ * Pre-Part-13 generic status endpoint. It maps the client action onto the centralized lifecycle
+ * operations, so an old client cannot bypass the transition matrix, history or idempotency rules.
+ */
 const updateRideStatus = async (driverUserId: string, rideId: string, dto: UpdateRideStatusDto) => {
-  const ride = await prisma.ride.findUnique({
-    where: { id: rideId },
-    include: { customerProfile: { select: { id: true, userId: true } }, promoCode: true },
+  if (dto.status === 'DRIVER_ARRIVED') {
+    const ride = await markDriverArrived({ driverUserId, rideId });
+    return { ride, fareBreakdown: null };
+  }
+
+  if (dto.status === 'IN_PROGRESS') {
+    const result = await startRide({ driverUserId, rideId });
+    return { ride: result.ride, fareBreakdown: null };
+  }
+
+  const result = await completeRide({
+    driverUserId,
+    rideId,
+    finalDistanceKm: dto.finalDistanceKm,
+    finalDurationMinutes: dto.finalDurationMinutes,
+    actualDistanceKm: dto.actualDistanceKm,
+    actualDurationMinutes: dto.actualDurationMinutes,
+    tolls: dto.tolls,
+    waitingTimeMinutes: dto.waitingTimeMinutes,
   });
-
-  if (!ride || ride.isDeleted) {
-    throw new NotFoundError('Ride');
-  }
-
-  const driverProfile = await prisma.driverProfile.findUnique({
-    where: { userId: driverUserId },
-    select: { id: true },
-  });
-
-  if (!driverProfile || ride.driverProfileId !== driverProfile.id) {
-    throw new ForbiddenError('You are not the assigned driver for this ride.');
-  }
-
-  assertRideTransition(ride.status, dto.status);
-
-  const timestampField = STATUS_TIMESTAMP_MAP[dto.status];
-
-  const rideUpdateData: Prisma.RideUpdateManyMutationInput = {
-    status: dto.status,
-    [timestampField]: new Date(),
-    ...(dto.finalDistanceKm !== undefined && { distanceKm: dto.finalDistanceKm }),
-    ...(dto.finalDurationMinutes !== undefined && { durationMinutes: dto.finalDurationMinutes }),
-  };
-
-  const guard = { id: rideId, status: ride.status, driverProfileId: driverProfile.id };
-
-  if (dto.status !== 'COMPLETED') {
-    const updatedRide = await prisma.$transaction(async (tx) => {
-      const result = await tx.ride.updateMany({ where: guard, data: rideUpdateData });
-      if (result.count === 0) throw rideStateConflict();
-      return tx.ride.findUniqueOrThrow({ where: { id: rideId } });
-    });
-    notifyRideStatus(rideId, dto.status);
-    return { ride: updatedRide, fareBreakdown: null };
-  }
-
-  const actualDistKm = dto.actualDistanceKm ?? dto.finalDistanceKm ?? 1;
-  const actualDurMin = dto.actualDurationMinutes ?? dto.finalDurationMinutes ?? 10;
-
-  const fareBreakdown = await PricingService.calculateFinalFare(
-    ride.vehicleType,
-    actualDistKm,
-    actualDurMin,
-    {
-      tolls: dto.tolls,
-      waitingTimeMinutes: dto.waitingTimeMinutes,
-      zoneSurcharges: PricingService.parseZoneSurcharges(ride.zoneSurcharges),
-      // `promoCodeId` is only set together with a redemption, in requestRide.
-      redeemedPromo: ride.promoCode,
-    },
-  );
-
-  rideUpdateData.finalFare = fareBreakdown.grandTotal;
-  rideUpdateData.promoDiscount = fareBreakdown.discountAmount;
-  rideUpdateData.distanceKm = fareBreakdown.distanceKm;
-  rideUpdateData.durationMinutes = fareBreakdown.estimatedDurationMinutes;
-
-  const completed = await prisma.$transaction(async (tx) => {
-    const result = await tx.ride.updateMany({ where: guard, data: rideUpdateData });
-    if (result.count === 0) throw rideStateConflict();
-
-    if (ride.promoCodeId) {
-      await tx.promoUsage.updateMany({
-        where: { rideId },
-        data: { discountApplied: fareBreakdown.discountAmount },
-      });
-    }
-
-    await tx.driverProfile.update({
-      where: { id: driverProfile.id },
-      data: { totalRides: { increment: 1 } },
-    });
-    // Back online only if still eligible: a revocation during the ride lets the ride finish, then
-    // the driver stays offline.
-    const standing = await EligibilityService.resumeAvailabilityAfterRide(
-      tx,
-      driverUserId,
-      driverProfile.id,
-    );
-    await tx.customerProfile.update({
-      where: { id: ride.customerProfile.id },
-      data: { totalRides: { increment: 1 } },
-    });
-
-    const completedRide = await tx.ride.findUniqueOrThrow({ where: { id: rideId } });
-    // Records which referrals this ride qualified (nothing is paid here), in this transaction so a
-    // ride qualifies a referral if and only if its completion committed. Never blocks the completion.
-    const qualifiedReferralIds = await ReferralService.qualifyWithoutBlocking(tx, {
-      rideId,
-      customerUserId: ride.customerProfile.userId,
-      driverUserId,
-      finalFare: completedRide.finalFare,
-    });
-
-    return { ride: completedRide, standing, qualifiedReferralIds };
-  });
-  await EligibilityService.observe([completed.standing], 'RIDE_CLOSED');
-  // Pay after the commit. A failure is logged, and the scheduled sweep pays it later.
-  if (completed.qualifiedReferralIds.length > 0) {
-    await ReferralService.rewardMany(completed.qualifiedReferralIds);
-  }
-
-  void ReceiptService.generateAndSendReceipt(rideId);
-  notifyRideStatus(rideId, 'COMPLETED');
-
-  return { ride: completed.ride, fareBreakdown };
+  return { ride: result.ride, fareBreakdown: result.fareBreakdown };
 };
 
 const assertRideParticipant = (
@@ -425,74 +229,33 @@ const assertRideParticipant = (
   }
 };
 
-const cancelRide = async (userId: string, rideId: string, dto: CancelRideDto) => {
-  const ride = await prisma.ride.findUnique({
-    where: { id: rideId },
-    select: {
-      id: true,
-      status: true,
-      driverProfileId: true,
-      isDeleted: true,
-      customerProfile: { select: { userId: true } },
-      driverProfile: { select: { userId: true } },
-    },
+const cancelRide = async (
+  userId: string,
+  rideId: string,
+  dto: CancelRideDto,
+  request?: { ipAddress?: string; userAgent?: string },
+) => {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: true },
   });
+  const actorType = isAdminRole(user?.role ?? '')
+    ? 'ADMIN'
+    : user?.role === 'DRIVER'
+      ? 'DRIVER'
+      : 'CUSTOMER';
 
-  if (!ride || ride.isDeleted) {
-    throw new NotFoundError('Ride');
-  }
-
-  assertRideParticipant(ride, userId);
-
-  if (ride.status === 'COMPLETED' || ride.status === 'CANCELLED') {
-    throw new BadRequestError('Ride is already completed or cancelled.');
-  }
-
-  assertRideTransition(ride.status, 'CANCELLED');
-
-  const cancelled = await prisma.$transaction(async (tx) => {
-    const result = await tx.ride.updateMany({
-      where: { id: rideId, status: ride.status, driverProfileId: ride.driverProfileId },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: new Date(),
-        cancellationReason: dto.reason,
-        promoDiscount: 0,
-      },
-    });
-
-    if (result.count === 0) throw rideStateConflict();
-
-    await PromotionService.releaseRidePromo(tx, rideId);
-
-    // The driver goes back online only if still eligible (see resumeAvailabilityAfterRide).
-    const standing =
-      ride.driverProfileId && ride.driverProfile
-        ? await EligibilityService.resumeAvailabilityAfterRide(
-            tx,
-            ride.driverProfile.userId,
-            ride.driverProfileId,
-          )
-        : null;
-
-    return { ride: await tx.ride.findUniqueOrThrow({ where: { id: rideId } }), standing };
-  });
-  if (cancelled.standing) await EligibilityService.observe([cancelled.standing], 'RIDE_CLOSED');
-  const cancelledRide = cancelled.ride;
-
-  const cancelledByCustomer = ride.customerProfile.userId === userId;
-  void announceRideChange({
+  const result = await cancelRideCoordinated({
     rideId,
-    status: 'CANCELLED',
-    updatedBy: cancelledByCustomer ? 'CUSTOMER' : 'DRIVER',
-    notify: cancelledByCustomer ? 'DRIVER' : 'CUSTOMER',
-    type: 'RIDE_CANCELLED',
-    title: 'Ride cancelled',
-    message: `The ${cancelledByCustomer ? 'customer' : 'driver'} cancelled this ride. Reason: ${dto.reason}`,
+    actor: { id: userId, role: user?.role ?? 'CUSTOMER' },
+    actorType,
     reason: dto.reason,
-  }).catch(logNotificationFailure('ride-cancelled'));
-
-  return cancelledRide;
+    note: dto.note,
+    cancellationFeeReference: dto.cancellationFeeReference,
+    ipAddress: request?.ipAddress,
+    userAgent: request?.userAgent,
+  });
+  return result.ride;
 };
 
 const assertCanRaiseEmergency = async (
@@ -600,6 +363,22 @@ const rideBaseSelect = {
   completedAt: true,
   cancelledAt: true,
   cancellationReason: true,
+  rideReference: true,
+  rideType: true,
+  passengerCount: true,
+  customerInstructions: true,
+  currency: true,
+  paymentMethod: true,
+  assignedAt: true,
+  driverArrivingAt: true,
+  noDriverFoundAt: true,
+  expiredAt: true,
+  cancelledById: true,
+  cancelledByRole: true,
+  cancellationNote: true,
+  cancellationFeeReference: true,
+  ratingEligible: true,
+  version: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.RideSelect;
@@ -609,13 +388,42 @@ const adminUserSelect = {
   select: { id: true, firstName: true, lastName: true, email: true, phone: true },
 } as const;
 
+const operatorRideSelect = {
+  ...rideBaseSelect,
+  customerProfile: { select: { user: participantUserSelect } },
+  driverProfile: {
+    select: {
+      averageRating: true,
+      user: participantUserSelect,
+      vehicleAssignments: {
+        ...activeAssignmentArgs,
+        select: {
+          vehicle: {
+            select: {
+              vehicleType: true,
+              brand: true,
+              model: true,
+              color: true,
+              licensePlate: true,
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.RideSelect;
+
 const rideSelectFor = (role: string) => {
   if (isAdminRole(role)) {
     return {
       ...rideBaseSelect,
+      paymentMethodReference: true,
       customerProfile: { select: { id: true, user: adminUserSelect } },
       driverProfile: { select: { id: true, user: adminUserSelect } },
     } satisfies Prisma.RideSelect;
+  }
+  if (role === 'TVDE_OPERATOR' || role === 'FLEET_MANAGER') {
+    return operatorRideSelect;
   }
   if (role === 'DRIVER') {
     return {
@@ -648,12 +456,17 @@ const rideSelectFor = (role: string) => {
   } satisfies Prisma.RideSelect;
 };
 
-const rideScopeFor = (viewer: RideViewer): Prisma.RideWhereInput => {
+const rideScopeFor = async (viewer: RideViewer): Promise<Prisma.RideWhereInput> => {
   switch (viewer.role) {
     case 'CUSTOMER':
       return { customerProfile: { userId: viewer.id } };
     case 'DRIVER':
       return { driverProfile: { userId: viewer.id } };
+    case 'TVDE_OPERATOR':
+    case 'FLEET_MANAGER': {
+      const { operatorId } = await resolveRideOperator(viewer);
+      return operatorRideScope(operatorId);
+    }
     case 'ADMIN':
     case 'SUPER_ADMIN':
       return {};
@@ -668,18 +481,101 @@ const presentRide = <R extends object>(ride: R): R | (R & { driverProfile: objec
     ? { ...ride, driverProfile: flattenCurrentVehicle(ride.driverProfile) }
     : ride;
 
+interface OperatorRideUser {
+  firstName?: string | null;
+  lastName?: string | null;
+}
+
+interface OperatorRideShape {
+  pickupLatitude?: number | null;
+  pickupLongitude?: number | null;
+  dropoffLatitude?: number | null;
+  dropoffLongitude?: number | null;
+  customerProfile?: { user?: OperatorRideUser | null } | null;
+  driverProfile?: object | null;
+  [key: string]: unknown;
+}
+
+/** Operator/Fleet Manager views: no contact details and only coarse coordinates (privacy). */
+const presentRideForOperator = (ride: OperatorRideShape): Record<string, unknown> => {
+  const maskName = (user?: OperatorRideUser | null): OperatorRideUser | null | undefined =>
+    user
+      ? {
+          firstName: user.firstName ?? null,
+          lastName: user.lastName ? `${user.lastName.charAt(0)}.` : null,
+        }
+      : user;
+  const coord = (value?: number | null): number | null | undefined =>
+    typeof value === 'number' ? Math.round(value * 1_000) / 1_000 : value;
+
+  return {
+    ...ride,
+    pickupLatitude: coord(ride.pickupLatitude),
+    pickupLongitude: coord(ride.pickupLongitude),
+    dropoffLatitude: coord(ride.dropoffLatitude),
+    dropoffLongitude: coord(ride.dropoffLongitude),
+    ...(ride.customerProfile && {
+      customerProfile: {
+        ...ride.customerProfile,
+        user: maskName(ride.customerProfile.user),
+      },
+    }),
+    driverProfile: ride.driverProfile
+      ? flattenCurrentVehicle(ride.driverProfile)
+      : ride.driverProfile,
+    piiMasked: true,
+  };
+};
+
+const presentRideFor = (ride: object, role: string) =>
+  role === 'TVDE_OPERATOR' || role === 'FLEET_MANAGER'
+    ? presentRideForOperator(ride as unknown as OperatorRideShape)
+    : presentRide(ride);
+
 const listRides = async (viewer: RideViewer, query: ListRidesQuery) => {
-  const { page, limit, status, userId } = query;
+  const {
+    page,
+    limit,
+    status,
+    userId,
+    rideReference,
+    customerId,
+    driverId,
+    operatorId,
+    fromDate,
+    toDate,
+    search,
+  } = query;
+
+  const and: Prisma.RideWhereInput[] = [];
+  if (isAdminRole(viewer.role) && userId) {
+    and.push({ OR: [{ customerProfile: { userId } }, { driverProfile: { userId } }] });
+  }
+  if (search) {
+    and.push({
+      OR: [
+        { rideReference: { contains: search, mode: 'insensitive' } },
+        { pickupAddress: { contains: search, mode: 'insensitive' } },
+        { dropoffAddress: { contains: search, mode: 'insensitive' } },
+      ],
+    });
+  }
 
   const where: Prisma.RideWhereInput = {
     isDeleted: false,
-    ...rideScopeFor(viewer),
+    ...(await rideScopeFor(viewer)),
     ...(status && { status }),
-
-    ...(isAdminRole(viewer.role) &&
-      userId && {
-        OR: [{ customerProfile: { userId } }, { driverProfile: { userId } }],
-      }),
+    ...(rideReference && { rideReference: { contains: rideReference, mode: 'insensitive' } }),
+    ...(customerId && { customerId }),
+    ...(driverId && { driverProfileId: driverId }),
+    ...(isAdminRole(viewer.role) && operatorId && { operatorId }),
+    ...((fromDate || toDate) && {
+      createdAt: {
+        ...(fromDate && { gte: new Date(fromDate) }),
+        ...(toDate && { lte: new Date(toDate) }),
+      },
+    }),
+    ...(and.length > 0 && { AND: and }),
   };
 
   const [rides, total] = await prisma.$transaction([
@@ -693,12 +589,144 @@ const listRides = async (viewer: RideViewer, query: ListRidesQuery) => {
     prisma.ride.count({ where }),
   ]);
 
-  return { rides: rides.map(presentRide), meta: buildPaginationMeta(total, page, limit) };
+  return {
+    rides: rides.map((ride) => presentRideFor(ride, viewer.role)),
+    meta: buildPaginationMeta(total, page, limit),
+  };
 };
+
+const getCurrentDriverRide = async (driverUserId: string) => {
+  const driverProfile = await prisma.driverProfile.findUnique({
+    where: { userId: driverUserId },
+    select: { id: true },
+  });
+  if (!driverProfile) return null;
+
+  const ride = await prisma.ride.findFirst({
+    where: {
+      driverProfileId: driverProfile.id,
+      isDeleted: false,
+      status: {
+        in: [
+          'DRIVER_ASSIGNED',
+          'DRIVER_ARRIVING',
+          'DRIVER_ARRIVED',
+          'IN_PROGRESS',
+          'ACCEPTED',
+          'EMERGENCY',
+        ],
+      },
+    },
+    select: {
+      ...rideSelectFor('DRIVER'),
+      stops: {
+        orderBy: { sequence: 'asc' },
+        select: { id: true, address: true, lat: true, lng: true, sequence: true, status: true },
+      },
+    },
+    orderBy: { updatedAt: 'desc' },
+  });
+
+  return ride ? presentRideFor(ride, 'DRIVER') : null;
+};
+
+const getRideTracking = async (customerUserId: string, rideId: string) => {
+  const ride = await prisma.ride.findFirst({
+    where: {
+      id: rideId,
+      isDeleted: false,
+      customerProfile: { userId: customerUserId },
+    },
+    select: {
+      id: true,
+      rideReference: true,
+      status: true,
+      pickupLatitude: true,
+      pickupLongitude: true,
+      dropoffLatitude: true,
+      dropoffLongitude: true,
+      driverProfile: {
+        select: {
+          id: true,
+          currentLatitude: true,
+          currentLongitude: true,
+          averageRating: true,
+          user: { select: { firstName: true, lastName: true } },
+        },
+      },
+    },
+  });
+  if (!ride) throw RideErrors.notFound();
+
+  if (
+    !ride.driverProfile ||
+    ride.driverProfile.currentLatitude === null ||
+    ride.driverProfile.currentLongitude === null ||
+    ['COMPLETED', 'CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED'].includes(ride.status)
+  ) {
+    return {
+      rideId: ride.id,
+      rideReference: ride.rideReference,
+      status: ride.status,
+      available: false,
+      driver: null,
+      location: null,
+    };
+  }
+
+  return {
+    rideId: ride.id,
+    rideReference: ride.rideReference,
+    status: ride.status,
+    available: true,
+    driver: {
+      id: ride.driverProfile.id,
+      firstName: ride.driverProfile.user.firstName,
+      lastName: ride.driverProfile.user.lastName,
+      averageRating: ride.driverProfile.averageRating,
+    },
+    location: {
+      lat: ride.driverProfile.currentLatitude,
+      lng: ride.driverProfile.currentLongitude,
+    },
+  };
+};
+
+const driverArriving = async (
+  driverUserId: string,
+  rideId: string,
+  location: { lat?: number; lng?: number },
+) => markDriverArriving({ driverUserId, rideId, location });
+
+const driverArrived = async (
+  driverUserId: string,
+  rideId: string,
+  location: { lat?: number; lng?: number },
+) => markDriverArrived({ driverUserId, rideId, location });
+
+const driverStartRide = async (
+  driverUserId: string,
+  rideId: string,
+  location: { lat?: number; lng?: number },
+) => startRide({ driverUserId, rideId, location });
+
+const driverCompleteRide = async (
+  driverUserId: string,
+  rideId: string,
+  input: {
+    finalDistanceKm?: number;
+    finalDurationMinutes?: number;
+    actualDistanceKm?: number;
+    actualDurationMinutes?: number;
+    tolls?: number;
+    waitingTimeMinutes?: number;
+    endLocation?: { lat?: number; lng?: number };
+  },
+) => completeRide({ driverUserId, rideId, ...input });
 
 const getRide = async (viewer: RideViewer, rideId: string) => {
   const ride = await prisma.ride.findFirst({
-    where: { id: rideId, isDeleted: false, ...rideScopeFor(viewer) },
+    where: { id: rideId, isDeleted: false, ...(await rideScopeFor(viewer)) },
     select: {
       ...rideSelectFor(viewer.role),
       stops: {
@@ -709,92 +737,95 @@ const getRide = async (viewer: RideViewer, rideId: string) => {
   });
 
   if (!ride) {
+    // Operators/Fleet Managers get an explicit denial when the ride exists but belongs to another
+    // Operator; Customers/Drivers keep the non-enumerable 404.
+    if (viewer.role === 'TVDE_OPERATOR' || viewer.role === 'FLEET_MANAGER') {
+      const exists = await prisma.ride.findFirst({
+        where: { id: rideId, isDeleted: false },
+        select: { id: true },
+      });
+      if (exists) throw RideErrors.accessDenied('This ride does not belong to your Operator.');
+    }
     throw new NotFoundError('Ride');
   }
 
-  return presentRide(ride);
+  return presentRideFor(ride, viewer.role);
 };
 
-const cancelRideByAdmin = async (rideId: string, payload: AdminCancelRideInput) => {
-  const ride = await prisma.ride.findUnique({
-    where: { id: rideId },
-    include: { customerProfile: true, driverProfile: true },
-  });
-
-  if (!ride) {
-    throw new NotFoundError('Ride');
-  }
-
-  if (ride.status === 'COMPLETED' || ride.status === 'CANCELLED') {
-    throw new ConflictError(`Ride is already ${ride.status} and cannot be cancelled.`);
-  }
-
-  const cancelledByAdmin = await prisma.$transaction(async (tx) => {
-    const result = await tx.ride.updateMany({
-      where: { id: rideId, status: ride.status },
-      data: {
-        status: 'CANCELLED',
-        cancellationReason: `ADMIN_CANCELLED: ${payload.reason}`,
-        cancelledAt: new Date(),
-        promoDiscount: 0,
-      },
-    });
-
-    if (result.count === 0) {
-      throw new ConflictError(
-        'The ride was modified by another request. Please refresh and try again.',
-      );
-    }
-
-    await PromotionService.releaseRidePromo(tx, rideId);
-
-    const standing = ride.driverProfile
-      ? await EligibilityService.resumeAvailabilityAfterRide(
-          tx,
-          ride.driverProfile.userId,
-          ride.driverProfile.id,
-        )
-      : null;
-
-    return { ride: await tx.ride.findUniqueOrThrow({ where: { id: rideId } }), standing };
-  });
-  if (cancelledByAdmin.standing) {
-    await EligibilityService.observe([cancelledByAdmin.standing], 'RIDE_CLOSED');
-  }
-  const updatedRide = cancelledByAdmin.ride;
-
-  NotificationService.emitRideStatus({
+const cancelRideByAdmin = async (
+  rideId: string,
+  payload: AdminCancelRideInput,
+  actor: { id: string; role: string },
+  request?: { ipAddress?: string; userAgent?: string },
+) => {
+  const result = await cancelRideCoordinated({
     rideId,
-    status: 'CANCELLED',
-    updatedBy: 'ADMIN',
+    actor: { id: actor.id, role: actor.role as UserRole },
+    actorType: 'ADMIN',
+    reason: payload.reason,
+    note: payload.note,
+    cancellationFeeReference: payload.cancellationFeeReference,
+    exceptional: payload.exceptional,
+    exceptionalApprovalReference: payload.exceptionalApprovalReference,
+    ipAddress: request?.ipAddress,
+    userAgent: request?.userAgent,
+  });
+  return result.ride;
+};
+
+const reassignRideByAdmin = async (
+  rideId: string,
+  payload: { driverId: string; reason: string },
+  actor: { id: string; role: string },
+) => {
+  const driver = await prisma.user.findUnique({
+    where: { id: payload.driverId },
+    select: { id: true, role: true },
+  });
+  if (!driver || driver.role !== 'DRIVER') {
+    throw RideErrors.driverNotEligible([
+      { code: 'USER_NOT_DRIVER', message: 'The supplied driverId is not a Driver account.' },
+    ]);
+  }
+
+  const result = await assignDriver({
+    rideId,
+    driverUserId: payload.driverId,
+    actor: { id: actor.id, role: actor.role as UserRole },
+    source: 'ADMIN_API',
+    requireAvailable: true,
     reason: payload.reason,
   });
 
-  void NotificationService.dispatch({
-    userId: ride.customerProfile.userId,
-    type: 'RIDE_CANCELLED',
-    title: 'Ride Cancelled by Support',
-    message: `Your ride was cancelled by an admin. Reason: ${payload.reason}`,
-    data: { rideId },
-  }).catch(logNotificationFailure('admin-cancel-customer'));
+  return { ride: result.ride, reassigned: result.reassigned };
+};
 
-  if (ride.driverProfile) {
-    void NotificationService.dispatch({
-      userId: ride.driverProfile.userId,
-      type: 'RIDE_CANCELLED',
-      title: 'Ride Cancelled by Support',
-      message: `The current ride was cancelled by an admin. Reason: ${payload.reason}`,
-      data: { rideId },
-    }).catch(logNotificationFailure('admin-cancel-driver'));
-  }
-
-  return updatedRide;
+const getRideMetrics = async () => {
+  const [searchingNow, activeNow] = await Promise.all([
+    prisma.ride.count({ where: { status: 'SEARCHING', isDeleted: false } }),
+    prisma.ride.count({
+      where: {
+        isDeleted: false,
+        status: { in: ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'IN_PROGRESS'] },
+      },
+    }),
+  ]);
+  return { ...RideMetrics.snapshot(), searchingNow, activeNow };
 };
 
 export const RideService = {
   cancelRideByAdmin,
   listRides,
   getRide,
+  getCurrentDriverRide,
+  driverArriving,
+  driverArrived,
+  driverStartRide,
+  driverCompleteRide,
+  getRideHistory,
+  getRideTracking,
+  reassignRideByAdmin,
+  getRideMetrics,
   updateDriverLocation,
   findNearbyDrivers,
   estimateFare,

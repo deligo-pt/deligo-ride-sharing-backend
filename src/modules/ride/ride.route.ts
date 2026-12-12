@@ -118,6 +118,14 @@ router.patch(
 router.post('/:id/share', authenticate, authorize('CUSTOMER', 'DRIVER'), RideController.shareRide);
 
 router.get(
+  '/:id/tracking',
+  authenticate,
+  authorize('CUSTOMER'),
+  validateRequest(RideValidation.getRide),
+  RideController.rideTracking,
+);
+
+router.get(
   '/:id',
   authenticate,
   authorize('CUSTOMER', 'DRIVER', 'ADMIN'),

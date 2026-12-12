@@ -851,7 +851,7 @@ async function run(): Promise<void> {
       );
       await DispatchEligibilityService.recordOffers(ride.id, [driver.userId]);
       const accepted = await RideService.acceptRide(driver.userId, ride.id);
-      assert.equal(accepted.status, 'ACCEPTED');
+      assert.equal(accepted.status, 'DRIVER_ASSIGNED');
       await LocationService.removeDriver(driver.userId);
     });
 

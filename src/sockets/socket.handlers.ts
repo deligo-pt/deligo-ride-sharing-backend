@@ -1,5 +1,5 @@
 import type { Server } from 'socket.io';
-import prisma from '../config/db';
+import { canAccessRideRoom } from '../modules/ride/ride.access';
 import { sessionRoom, userRoom } from './socket.control';
 import { isAdminRole } from '../utils/roles';
 import type {
@@ -49,19 +49,9 @@ export function registerSocketHandlers(io: IoServer): void {
       }
 
       try {
-        const ride = await prisma.ride.findFirst({
-          where: { id: rideId, isDeleted: false },
-          select: {
-            customerProfile: { select: { userId: true } },
-            driverProfile: { select: { userId: true } },
-          },
-        });
-
-        const isParticipant =
-          ride?.customerProfile.userId === userId || ride?.driverProfile?.userId === userId;
-
-        if (!ride || (!isParticipant && !isAdminRole(role))) {
-          socket.emit('error', { message: 'Ride not found or you are not a participant.' });
+        const allowed = await canAccessRideRoom({ id: userId, role }, rideId);
+        if (!allowed) {
+          socket.emit('error', { message: 'Ride not found or you are not allowed to join it.' });
           return;
         }
       } catch (err) {

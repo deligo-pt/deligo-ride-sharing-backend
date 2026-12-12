@@ -283,7 +283,9 @@ const UpdateRideStatusSchema = z.object({
 export type UpdateRideStatusDto = z.infer<typeof UpdateRideStatusSchema>;
 
 const CancelRideSchema = z.object({
-  reason: z.string({ error: 'reason is required' }).min(1, 'reason cannot be empty'),
+  reason: z.string({ error: 'reason is required' }).min(1, 'reason cannot be empty').max(500),
+  note: z.string().max(1000).optional(),
+  cancellationFeeReference: z.string().max(200).optional(),
 });
 export type CancelRideDto = z.infer<typeof CancelRideSchema>;
 
@@ -325,6 +327,13 @@ const ListRidesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   status: z.nativeEnum(RideStatus).optional(),
   userId: z.string().min(1).optional(),
+  rideReference: z.string().trim().min(1).max(50).optional(),
+  customerId: z.string().uuid().optional(),
+  driverId: z.string().uuid().optional(),
+  operatorId: z.string().uuid().optional(),
+  fromDate: z.string().datetime().optional(),
+  toDate: z.string().datetime().optional(),
+  search: z.string().trim().min(1).max(100).optional(),
 });
 export type ListRidesQuery = z.infer<typeof ListRidesQuerySchema>;
 
@@ -332,10 +341,60 @@ const RideIdParamSchema = z.object({
   id: z.string().uuid('id must be a valid UUID'),
 });
 
+const DriverRideIdParamSchema = z.object({
+  rideId: z.string().uuid('rideId must be a valid UUID'),
+});
+
+const DriverLocationBodySchema = z
+  .object({
+    lat: latField('lat').optional(),
+    lng: lngField('lng').optional(),
+  })
+  .refine((value) => (value.lat === undefined) === (value.lng === undefined), {
+    message: 'lat and lng must be sent together',
+  })
+  .optional()
+  .default({});
+
+const CompleteRideBodySchema = z.object({
+  finalDistanceKm: z.number({ error: 'finalDistanceKm must be a number' }).positive().optional(),
+  finalDurationMinutes: z
+    .number({ error: 'finalDurationMinutes must be a number' })
+    .int()
+    .positive()
+    .optional(),
+  actualDistanceKm: z.number({ error: 'actualDistanceKm must be a number' }).positive().optional(),
+  actualDurationMinutes: z
+    .number({ error: 'actualDurationMinutes must be a number' })
+    .int()
+    .positive()
+    .optional(),
+  tolls: z.number({ error: 'tolls must be a number' }).min(0).optional(),
+  waitingTimeMinutes: z.number({ error: 'waitingTimeMinutes must be a number' }).min(0).optional(),
+  endLocation: DriverLocationBodySchema,
+});
+export type CompleteRideDto = z.infer<typeof CompleteRideBodySchema>;
+export type DriverLocationDto = z.infer<typeof DriverLocationBodySchema>;
+
 const AdminCancelRideSchema = z.object({
   reason: z.string().min(5).max(500),
+  note: z.string().max(1000).optional(),
+  cancellationFeeReference: z.string().max(200).optional(),
+  /** Required to cancel an IN_PROGRESS ride; the service also requires an approval reference. */
+  exceptional: z.boolean().optional(),
+  exceptionalApprovalReference: z.string().max(200).optional(),
 });
 export type AdminCancelRideInput = z.infer<typeof AdminCancelRideSchema>;
+
+const AdminReassignRideSchema = z.object({
+  driverId: z.string().uuid('driverId must be a valid Driver user id'),
+  reason: z.string().trim().min(5, 'reason must be at least 5 characters').max(500),
+});
+export type AdminReassignRideInput = z.infer<typeof AdminReassignRideSchema>;
+
+const AdminRideIdParamSchema = z.object({
+  rideId: z.string().uuid('rideId must be a valid UUID'),
+});
 
 export const RideValidation = {
   adminCancelRide: { params: RideIdParamSchema, body: AdminCancelRideSchema },
@@ -347,6 +406,14 @@ export const RideValidation = {
   createRide: { body: CreateRideSchema },
   requestRide: { body: RequestRideSchema },
   updateRideStatus: { body: UpdateRideStatusSchema },
+  driverRideAction: { params: DriverRideIdParamSchema, body: DriverLocationBodySchema },
+  completeRide: { params: DriverRideIdParamSchema, body: CompleteRideBodySchema },
+  adminRide: { params: AdminRideIdParamSchema },
+  adminCancelRideByRideId: {
+    params: AdminRideIdParamSchema,
+    body: AdminCancelRideSchema,
+  },
+  adminReassignRide: { params: AdminRideIdParamSchema, body: AdminReassignRideSchema },
   cancelRide: { body: CancelRideSchema },
   createRecurringProfile: { body: RecurringProfileSchema },
 };

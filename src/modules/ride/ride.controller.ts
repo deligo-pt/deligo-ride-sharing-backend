@@ -4,6 +4,8 @@ import { RecurringService } from './recurring.service';
 import {
   AdminCancelRideInput,
   CancelRideDto,
+  CompleteRideDto,
+  DriverLocationDto,
   EstimateFareDto,
   ListRidesQuery,
   RecurringProfileDto,
@@ -41,6 +43,52 @@ const getRide = catchAsync(async (req, res) => {
     success: true,
     message: 'Ride retrieved successfully',
     data: { ride },
+  });
+});
+
+const getRideByRideId = catchAsync(async (req, res) => {
+  const ride = await RideService.getRide(
+    { id: req.user!.id, role: req.user!.role },
+    String(req.params.rideId),
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride retrieved successfully',
+    data: { ride },
+  });
+});
+
+const getRideHistoryByRideId = catchAsync(async (req, res) => {
+  const history = await RideService.getRideHistory(String(req.params.rideId));
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride history retrieved successfully',
+    data: { history },
+  });
+});
+
+const adminReassignRide = catchAsync(async (req, res) => {
+  const result = await RideService.reassignRideByAdmin(
+    String(req.params.rideId),
+    req.body as { driverId: string; reason: string },
+    { id: req.user!.id, role: req.user!.role },
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride reassigned successfully',
+    data: { ride: result.ride, reassigned: result.reassigned },
+  });
+});
+
+const adminRideMetrics = catchAsync(async (_req, res) => {
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride metrics retrieved successfully',
+    data: await RideService.getRideMetrics(),
   });
 });
 
@@ -117,6 +165,142 @@ const requestRide = catchAsync(async (req, res) => {
   });
 });
 
+const driverCurrentRide = catchAsync(async (req, res) => {
+  const ride = await RideService.getCurrentDriverRide(req.user!.id);
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: ride ? 'Current ride retrieved successfully' : 'No current ride',
+    data: { ride },
+  });
+});
+
+const driverRideHistory = catchAsync(async (req, res) => {
+  const { rides, meta } = await RideService.listRides(
+    { id: req.user!.id, role: req.user!.role },
+    req.query as unknown as ListRidesQuery,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Driver ride history retrieved successfully',
+    meta,
+    data: { rides },
+  });
+});
+
+const driverArriving = catchAsync(async (req, res) => {
+  const ride = await RideService.driverArriving(
+    req.user!.id,
+    String(req.params.rideId),
+    req.body as DriverLocationDto,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Driver is on the way to the pickup location',
+    data: { ride },
+  });
+});
+
+const driverArrived = catchAsync(async (req, res) => {
+  const ride = await RideService.driverArrived(
+    req.user!.id,
+    String(req.params.rideId),
+    req.body as DriverLocationDto,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Driver arrival confirmed',
+    data: { ride },
+  });
+});
+
+const driverStart = catchAsync(async (req, res) => {
+  const { ride } = await RideService.driverStartRide(
+    req.user!.id,
+    String(req.params.rideId),
+    req.body as DriverLocationDto,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride started successfully',
+    data: { ride },
+  });
+});
+
+const driverComplete = catchAsync(async (req, res) => {
+  const result = await RideService.driverCompleteRide(
+    req.user!.id,
+    String(req.params.rideId),
+    req.body as CompleteRideDto,
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: result.alreadyCompleted
+      ? 'Ride was already completed'
+      : 'Ride completed successfully',
+    data: {
+      ride: result.ride,
+      fareBreakdown: result.fareBreakdown,
+      alreadyCompleted: result.alreadyCompleted,
+    },
+  });
+});
+
+const adminCancelRideByRideId = catchAsync(async (req, res) => {
+  const ride = await RideService.cancelRideByAdmin(
+    String(req.params.rideId),
+    req.body as AdminCancelRideInput,
+    { id: req.user!.id, role: req.user!.role },
+    { ipAddress: req.ip, userAgent: req.headers['user-agent'] },
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride cancelled successfully',
+    data: { ride },
+  });
+});
+
+const driverCancelRide = catchAsync(async (req, res) => {
+  const ride = await RideService.cancelRide(
+    req.user!.id,
+    String(req.params.rideId),
+    req.body as CancelRideDto,
+    { ipAddress: req.ip, userAgent: req.headers['user-agent'] },
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride cancelled successfully',
+    data: { ride },
+  });
+});
+
+const rideTracking = catchAsync(async (req, res) => {
+  const tracking = await RideService.getRideTracking(req.user!.id, String(req.params.id));
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride tracking retrieved successfully',
+    data: tracking,
+  });
+});
+
+const rideStatusHistory = catchAsync(async (req, res) => {
+  const history = await RideService.getRideHistory(String(req.params.id));
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Ride history retrieved successfully',
+    data: { history },
+  });
+});
+
 const acceptRide = catchAsync(async (req, res) => {
   const ride = await RideService.acceptRide(req.user!.id, String(req.params.id));
 
@@ -148,6 +332,7 @@ const cancelRide = catchAsync(async (req, res) => {
     req.user!.id,
     String(req.params.id),
     req.body as CancelRideDto,
+    { ipAddress: req.ip, userAgent: req.headers['user-agent'] },
   );
 
   sendResponse(res, {
@@ -223,6 +408,8 @@ const adminCancelRide = catchAsync(async (req, res) => {
   const result = await RideService.cancelRideByAdmin(
     String(req.params.id),
     req.body as AdminCancelRideInput,
+    { id: req.user!.id, role: req.user!.role },
+    { ipAddress: req.ip, userAgent: req.headers['user-agent'] },
   );
 
   sendResponse(res, {
@@ -237,11 +424,25 @@ export const RideController = {
   adminCancelRide,
   listRides,
   getRide,
+  getRideByRideId,
+  getRideHistoryByRideId,
+  adminReassignRide,
+  adminRideMetrics,
+  adminCancelRideByRideId,
+  driverCancelRide,
+  rideTracking,
   updateLocation,
   searchRide,
   estimateFare,
   requestRide,
   createRide: requestRide,
+  driverCurrentRide,
+  driverRideHistory,
+  driverArriving,
+  driverArrived,
+  driverStart,
+  driverComplete,
+  rideStatusHistory,
   acceptRide,
   updateRideStatus,
   cancelRide,

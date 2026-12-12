@@ -38,9 +38,13 @@ export const RIDE_TRANSITIONS: Record<RideStatus, readonly RideStatus[]> = {
   SCHEDULED: ['REQUESTED', 'CANCELLED'],
   REQUESTED: ['SEARCHING', 'CANCELLED'],
   SEARCHING: ['DRIVER_ASSIGNED', 'NO_DRIVER_FOUND', 'EXPIRED', 'CANCELLED'],
-  DRIVER_ASSIGNED: ['DRIVER_ARRIVING', 'CANCELLED'],
-  DRIVER_ARRIVING: ['DRIVER_ARRIVED', 'CANCELLED'],
-  DRIVER_ARRIVED: ['IN_PROGRESS', 'CANCELLED'],
+  // Direct arrival is accepted for clients that do not emit DRIVER_ARRIVING; the canonical path
+  // remains DRIVER_ASSIGNED -> DRIVER_ARRIVING -> DRIVER_ARRIVED.
+  DRIVER_ASSIGNED: ['DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'CANCELLED'],
+  // A reassignment may replace the Driver while they are travelling to or waiting at pickup. It
+  // is an explicit, recorded operational event; an IN_PROGRESS ride is never reassigned.
+  DRIVER_ARRIVING: ['DRIVER_ARRIVED', 'DRIVER_ASSIGNED', 'CANCELLED'],
+  DRIVER_ARRIVED: ['IN_PROGRESS', 'DRIVER_ASSIGNED', 'CANCELLED'],
   IN_PROGRESS: ['COMPLETED'],
   COMPLETED: [],
   CANCELLED: [],

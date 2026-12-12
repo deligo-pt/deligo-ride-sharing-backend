@@ -17,6 +17,10 @@ import {
   operatorAssignmentRouter,
 } from '../modules/assignment/assignment.route';
 import { rideRouter } from '../modules/ride/ride.route';
+import { driverRideRouter } from '../modules/ride/driver-ride.route';
+import { adminRideRouter } from '../modules/ride/admin-ride.route';
+import { operatorRideRouter } from '../modules/ride/operator-ride.route';
+import { fleetManagerRideRouter } from '../modules/ride/fleet-manager-ride.route';
 import { promotionRouter } from '../modules/promotion/promotion.route';
 import { reviewRouter } from '../modules/review/review.route';
 import { supportRouter } from '../modules/support/support.route';
@@ -66,6 +70,10 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/fleet', route: legacyFleetRouter },
   { path: '/kyc', route: kycRouter },
   { path: '/vehicles', route: vehicleRouter },
+  { path: '/driver/rides', route: driverRideRouter },
+  { path: '/admin/rides', route: adminRideRouter },
+  { path: '/operator/rides', route: operatorRideRouter },
+  { path: '/fleet-manager/rides', route: fleetManagerRideRouter },
   { path: '/rides', route: rideRouter },
   { path: '/promotions', route: promotionRouter },
   { path: '/reviews', route: reviewRouter },

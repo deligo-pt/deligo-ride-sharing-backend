@@ -64,7 +64,9 @@ const ACTION_TARGET: Record<Exclude<RideTransitionAction, 'CORRECT'>, RideStatus
 const ACTION_ROLES: Record<RideTransitionAction, readonly (UserRole | RideSystemRole)[]> = {
   CREATE: ['CUSTOMER', 'SYSTEM', 'ADMIN', 'SUPER_ADMIN'],
   START_SEARCH: ['SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],
-  ASSIGN_DRIVER: ['SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],
+  // A Driver may assign only themself, and only by accepting an offer (enforced by the
+  // assignment service); ADMIN/SYSTEM/DISPATCH assign or reassign operationally.
+  ASSIGN_DRIVER: ['DRIVER', 'SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],
   NO_DRIVER_FOUND: ['SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],
   EXPIRE: ['SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],
   DRIVER_ARRIVING: ['DRIVER', 'SYSTEM'],
@@ -91,8 +93,8 @@ export interface TransitionRideInput {
   reason?: string | null;
   note?: string | null;
   metadata?: Prisma.InputJsonValue;
-  /** Extra columns updated atomically with the status. */
-  data?: Prisma.RideUpdateManyMutationInput;
+  /** Extra columns updated atomically with the status (scalars, including foreign keys). */
+  data?: Prisma.RideUncheckedUpdateManyInput;
   correlationId?: string | null;
   /** A repeated call that finds the ride already at the target succeeds without a new history row. */
   idempotent?: boolean;
@@ -223,7 +225,7 @@ export const transitionRide = async (input: TransitionRideInput): Promise<Transi
   assertTransitionAllowed(previousStatus, to, action, input.exceptional === true);
 
   const timestampField = STATUS_TIMESTAMP_MAP[to as keyof typeof STATUS_TIMESTAMP_MAP];
-  const data: Prisma.RideUpdateManyMutationInput = {
+  const data: Prisma.RideUncheckedUpdateManyInput = {
     status: to,
     version: { increment: 1 },
     ...(timestampField ? { [timestampField]: new Date() } : {}),
