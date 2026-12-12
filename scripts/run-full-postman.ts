@@ -140,11 +140,15 @@ const runNewman = (): Promise<number> =>
       '--timeout-request',
       '30000',
     ];
-    const child = spawn('npx', args.map((arg) => `"${arg}"`), {
-      cwd: ROOT,
-      shell: true,
-      stdio: 'inherit',
-    });
+    const child = spawn(
+      'npx',
+      args.map((arg) => `"${arg}"`),
+      {
+        cwd: ROOT,
+        shell: true,
+        stdio: 'inherit',
+      },
+    );
     child.on('close', (code) => resolve(code ?? 1));
   });
 
@@ -233,8 +237,10 @@ async function main(): Promise<number> {
   // Part 13 uses its own fresh identity so session-revocation tests earlier in the collection
   // cannot invalidate the tokens the ride flow depends on.
   const part13CustomerEmail = `part13.${RUN}@deligo.test`;
+  const part13OtherCustomerEmail = `part13.other.${RUN}@deligo.test`;
   setEnv('part13CustomerEmail', part13CustomerEmail);
   setEnv('part13CustomerToken', await customerSignIn(baseUrl, part13CustomerEmail));
+  setEnv('part13OtherCustomerToken', await customerSignIn(baseUrl, part13OtherCustomerEmail));
 
   let part13Fixtures: Awaited<ReturnType<typeof createPart13Fixtures>> | undefined;
   try {
@@ -248,6 +254,16 @@ async function main(): Promise<number> {
         part13Fixtures.password,
       ),
     );
+    setEnv(
+      'part13SecondDriverToken',
+      await login(
+        baseUrl,
+        '/auth/driver/login',
+        part13Fixtures.secondDriverEmail,
+        part13Fixtures.password,
+      ),
+    );
+    setEnv('part13SecondDriverUserId', part13Fixtures.secondDriverUserId);
     setEnv(
       'part13OperatorToken',
       await login(
@@ -286,7 +302,10 @@ async function main(): Promise<number> {
     setEnv('part9BlockOverrideId', '');
     setEnv('part9ExemptionOverrideId', '');
   } catch (err) {
-    console.warn('Part 9 fixtures could not be created; Part 9 folders will not be meaningful:', err);
+    console.warn(
+      'Part 9 fixtures could not be created; Part 9 folders will not be meaningful:',
+      err,
+    );
   }
 
   let part10Fixtures: Awaited<ReturnType<typeof createPart10Fixtures>> | undefined;
@@ -306,7 +325,10 @@ async function main(): Promise<number> {
     );
     setEnv('part10BlockedDriverToken', blockedToken);
   } catch (err) {
-    console.warn('Part 10 fixtures could not be created; Part 10 folders will not be meaningful:', err);
+    console.warn(
+      'Part 10 fixtures could not be created; Part 10 folders will not be meaningful:',
+      err,
+    );
   }
 
   fs.mkdirSync(TEMP_DIR, { recursive: true });
@@ -362,6 +384,7 @@ async function main(): Promise<number> {
     return code;
   } finally {
     await cleanupPart13Customer(part13CustomerEmail).catch(() => undefined);
+    await cleanupPart13Customer(part13OtherCustomerEmail).catch(() => undefined);
     if (part13Fixtures) await part13Fixtures.cleanup().catch(() => undefined);
     if (part9Fixtures) await part9Fixtures.cleanup();
     if (part10Fixtures) await part10Fixtures.cleanup();

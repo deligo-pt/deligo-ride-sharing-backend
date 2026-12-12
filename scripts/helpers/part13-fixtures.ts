@@ -20,6 +20,9 @@ export interface Part13Fixtures {
   driverUserId: string;
   driverProfileId: string;
   driverEmail: string;
+  secondDriverUserId: string;
+  secondDriverProfileId: string;
+  secondDriverEmail: string;
   fleetEmail: string;
   adminEmail: string;
   password: string;
@@ -34,10 +37,13 @@ export const createPart13Fixtures = async (db: ExtendedPrismaClient): Promise<Pa
   const driverEmail = email('driver');
   const fleetEmail = email('fleet');
   const adminEmail = email('admin');
+  const secondDriverEmail = email('driver2');
   const userIds: string[] = [];
   let operatorId = '';
   let driverProfileId = '';
   let vehicleId = '';
+  let secondDriverProfileId = '';
+  let secondVehicleId = '';
 
   const createUser = async (
     userEmail: string,
@@ -81,96 +87,106 @@ export const createPart13Fixtures = async (db: ExtendedPrismaClient): Promise<Pa
     });
     operatorId = operator.id;
 
-    const driverUserId = await createUser(driverEmail, 'DRIVER');
-    const profile = await db.driverProfile.create({
-      data: {
-        userId: driverUserId,
-        kycStatus: 'APPROVED',
-        licenseNumber: `P13-DL-${run}`,
-        licenseExpiresAt: FUTURE,
-        imtDriverRegistrationNumber: `P13-IMT-DRV-${run}`,
-        ...verifiedCompliance(),
-        isAvailable: true,
-      },
-      select: { id: true },
-    });
-    driverProfileId = profile.id;
-    await addQualifications(db, profile.id, driverUserId);
-    await db.driverDocument.create({
-      data: {
-        driverProfileId: profile.id,
-        verificationStatus: 'APPROVED',
-        drivingLicenseUrl: DOC_URL,
-        drivingLicenseExpiresAt: FUTURE,
-        nationalIdUrl: DOC_URL,
-        driverSelfieUrl: DOC_URL,
-        proofOfAddressUrl: DOC_URL,
-        taxIdUrl: DOC_URL,
-      },
-    });
-    await db.driverOperatorAssociation.create({
-      data: {
-        driverProfileId: profile.id,
-        tvdeOperatorId: operator.id,
-        status: 'ACTIVE',
-        initiatedBy: 'OPERATOR',
-        requestedById: driverUserId,
-        driverConsentAt: new Date(),
-        operatorApprovedAt: new Date(),
-        activatedAt: new Date(),
-      },
-    });
+    const createEligibleDriver = async (label: string) => {
+      const userEmail = email(label);
+      const userId = await createUser(userEmail, 'DRIVER');
+      const profile = await db.driverProfile.create({
+        data: {
+          userId,
+          kycStatus: 'APPROVED',
+          licenseNumber: `P13-DL-${run}-${label}`,
+          licenseExpiresAt: FUTURE,
+          imtDriverRegistrationNumber: `P13-IMT-DRV-${run}-${label}`,
+          ...verifiedCompliance(),
+          isAvailable: true,
+        },
+        select: { id: true },
+      });
+      await addQualifications(db, profile.id, userId);
+      await db.driverDocument.create({
+        data: {
+          driverProfileId: profile.id,
+          verificationStatus: 'APPROVED',
+          drivingLicenseUrl: DOC_URL,
+          drivingLicenseExpiresAt: FUTURE,
+          nationalIdUrl: DOC_URL,
+          driverSelfieUrl: DOC_URL,
+          proofOfAddressUrl: DOC_URL,
+          taxIdUrl: DOC_URL,
+        },
+      });
+      await db.driverOperatorAssociation.create({
+        data: {
+          driverProfileId: profile.id,
+          tvdeOperatorId: operator.id,
+          status: 'ACTIVE',
+          initiatedBy: 'OPERATOR',
+          requestedById: userId,
+          driverConsentAt: new Date(),
+          operatorApprovedAt: new Date(),
+          activatedAt: new Date(),
+        },
+      });
 
-    const vehicle = await db.vehicle.create({
-      data: {
-        tvdeOperatorId: operator.id,
-        vehicleClass: 'ECONOMY',
-        vehicleType: 'Sedan',
-        brand: 'Toyota',
-        model: 'Corolla',
-        year: 2023,
-        color: 'White',
-        licensePlate: `P13-${run}`.toUpperCase(),
-        capacity: 4,
-        vin: `P13VIN${run}`.toUpperCase(),
-        registrationNumber: `P13-REG-${run}`,
-        registrationAuthority: 'IMT',
-        registrationDate: ISSUED,
-        registrationExpiryDate: FUTURE,
-        registrationDocumentUrl: DOC_URL,
-        insuranceProvider: 'Part13 Insurer',
-        insurancePolicyNumber: `P13-POL-${run}`,
-        insuranceStartDate: ISSUED,
-        insuranceExpiryDate: FUTURE,
-        insuranceDocumentUrl: DOC_URL,
-        inspectionType: 'PERIODIC',
-        inspectionDate: ISSUED,
-        inspectionExpiryDate: FUTURE,
-        inspectionDocumentUrl: DOC_URL,
-        tvdeRegistrationNumber: `P13-TVDE-${run}`,
-        tvdeRegistrationDate: ISSUED,
-        tvdeRegistrationExpiryDate: FUTURE,
-        tvdeRegistrationEvidenceUrl: DOC_URL,
-        approvalStatus: 'APPROVED',
-        submittedAt: new Date(),
-        approvedAt: new Date(),
-        createdById: operatorUserId,
-      },
-      select: { id: true },
-    });
-    vehicleId = vehicle.id;
-    await addVehicleDocuments(db, vehicle.id, operatorUserId);
-    await db.driverVehicleAssignment.create({
-      data: {
-        driverProfileId: profile.id,
-        vehicleId: vehicle.id,
-        tvdeOperatorId: operator.id,
-        status: 'ACTIVE',
-        assignedById: operatorUserId,
-        assignedAt: new Date(),
-        activatedAt: new Date(),
-      },
-    });
+      const vehicle = await db.vehicle.create({
+        data: {
+          tvdeOperatorId: operator.id,
+          vehicleClass: 'ECONOMY',
+          vehicleType: 'Sedan',
+          brand: 'Toyota',
+          model: 'Corolla',
+          year: 2023,
+          color: 'White',
+          licensePlate: `P13-${run}-${label}`.toUpperCase(),
+          capacity: 4,
+          vin: `P13VIN${run}${label}`.toUpperCase(),
+          registrationNumber: `P13-REG-${run}-${label}`,
+          registrationAuthority: 'IMT',
+          registrationDate: ISSUED,
+          registrationExpiryDate: FUTURE,
+          registrationDocumentUrl: DOC_URL,
+          insuranceProvider: 'Part13 Insurer',
+          insurancePolicyNumber: `P13-POL-${run}-${label}`,
+          insuranceStartDate: ISSUED,
+          insuranceExpiryDate: FUTURE,
+          insuranceDocumentUrl: DOC_URL,
+          inspectionType: 'PERIODIC',
+          inspectionDate: ISSUED,
+          inspectionExpiryDate: FUTURE,
+          inspectionDocumentUrl: DOC_URL,
+          tvdeRegistrationNumber: `P13-TVDE-${run}-${label}`,
+          tvdeRegistrationDate: ISSUED,
+          tvdeRegistrationExpiryDate: FUTURE,
+          tvdeRegistrationEvidenceUrl: DOC_URL,
+          approvalStatus: 'APPROVED',
+          submittedAt: new Date(),
+          approvedAt: new Date(),
+          createdById: operatorUserId,
+        },
+        select: { id: true },
+      });
+      await addVehicleDocuments(db, vehicle.id, operatorUserId);
+      await db.driverVehicleAssignment.create({
+        data: {
+          driverProfileId: profile.id,
+          vehicleId: vehicle.id,
+          tvdeOperatorId: operator.id,
+          status: 'ACTIVE',
+          assignedById: operatorUserId,
+          assignedAt: new Date(),
+          activatedAt: new Date(),
+        },
+      });
+      return { userId, profileId: profile.id, vehicleId: vehicle.id, email: userEmail };
+    };
+
+    const first = await createEligibleDriver('driver');
+    driverProfileId = first.profileId;
+    vehicleId = first.vehicleId;
+
+    const second = await createEligibleDriver('driver2');
+    secondDriverProfileId = second.profileId;
+    secondVehicleId = second.vehicleId;
 
     const fleetUserId = await createUser(fleetEmail, 'FLEET_MANAGER');
     await db.operatorMember.create({
@@ -187,28 +203,44 @@ export const createPart13Fixtures = async (db: ExtendedPrismaClient): Promise<Pa
     await db.adminProfile.create({ data: { userId: adminUserId } });
 
     const cleanup = async (): Promise<void> => {
+      const profileIds = [driverProfileId, secondDriverProfileId];
+      const vehicleIds = [vehicleId, secondVehicleId];
       const assignments = await db.rideAssignment.findMany({
-        where: { driverProfileId },
+        where: { driverProfileId: { in: profileIds } },
         select: { id: true },
       });
-      await db.rideAssignment.deleteMany({ where: { driverProfileId } });
-      await db.rideStatusHistory.deleteMany({
-        where: { ride: { driverProfileId } },
+      await db.rideAssignment.deleteMany({
+        where: { driverProfileId: { in: profileIds } },
       });
-      await db.rideEventOutbox.deleteMany({ where: { ride: { driverProfileId } } });
-      await db.rideOffer.deleteMany({ where: { driverProfileId } });
-      await db.driverVehicleAssignmentHistory.deleteMany({ where: { assignmentId: { in: assignments.map((a) => a.id) } } });
-      await db.driverVehicleAssignment.deleteMany({ where: { driverProfileId } });
-      await db.driverOperatorAssociation.deleteMany({ where: { driverProfileId } });
-      await db.driverDocument.deleteMany({ where: { driverProfileId } });
-      await db.driverDocumentRecord.deleteMany({ where: { driverProfileId } });
-      await db.driverEligibility.deleteMany({ where: { driverProfileId } });
-      await db.driverEligibilityHistory.deleteMany({ where: { driverProfileId } });
-      await db.driverEligibilityAudit.deleteMany({ where: { driverProfileId } });
-      await db.driverProfile.deleteMany({ where: { id: driverProfileId } });
-      await db.vehicleDocument.deleteMany({ where: { vehicleId } });
-      await db.vehicleHistory.deleteMany({ where: { vehicleId } });
-      await db.vehicle.deleteMany({ where: { id: vehicleId } });
+      await db.rideStatusHistory.deleteMany({
+        where: { ride: { driverProfileId: { in: profileIds } } },
+      });
+      await db.rideEventOutbox.deleteMany({
+        where: { ride: { driverProfileId: { in: profileIds } } },
+      });
+      await db.rideOffer.deleteMany({ where: { driverProfileId: { in: profileIds } } });
+      await db.driverVehicleAssignmentHistory.deleteMany({
+        where: { assignmentId: { in: assignments.map((a) => a.id) } },
+      });
+      await db.driverVehicleAssignment.deleteMany({
+        where: { driverProfileId: { in: profileIds } },
+      });
+      await db.driverOperatorAssociation.deleteMany({
+        where: { driverProfileId: { in: profileIds } },
+      });
+      await db.driverDocument.deleteMany({ where: { driverProfileId: { in: profileIds } } });
+      await db.driverDocumentRecord.deleteMany({ where: { driverProfileId: { in: profileIds } } });
+      await db.driverEligibility.deleteMany({ where: { driverProfileId: { in: profileIds } } });
+      await db.driverEligibilityHistory.deleteMany({
+        where: { driverProfileId: { in: profileIds } },
+      });
+      await db.driverEligibilityAudit.deleteMany({
+        where: { driverProfileId: { in: profileIds } },
+      });
+      await db.driverProfile.deleteMany({ where: { id: { in: profileIds } } });
+      await db.vehicleDocument.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
+      await db.vehicleHistory.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
+      await db.vehicle.deleteMany({ where: { id: { in: vehicleIds } } });
       await db.operatorMember.deleteMany({ where: { tvdeOperatorId: operatorId } });
       await db.tvdeOperator.deleteMany({ where: { id: operatorId } });
       await db.adminProfile.deleteMany({ where: { userId: { in: userIds } } });
@@ -219,9 +251,12 @@ export const createPart13Fixtures = async (db: ExtendedPrismaClient): Promise<Pa
     return {
       operatorId,
       operatorEmail,
-      driverUserId: driverUserId,
+      driverUserId: first.userId,
       driverProfileId,
       driverEmail,
+      secondDriverUserId: second.userId,
+      secondDriverProfileId,
+      secondDriverEmail,
       fleetEmail,
       adminEmail,
       password,
@@ -229,7 +264,9 @@ export const createPart13Fixtures = async (db: ExtendedPrismaClient): Promise<Pa
     };
   } catch (err) {
     // Best effort: remove anything already created.
-    await db.operatorMember.deleteMany({ where: { tvdeOperatorId: operatorId } }).catch(() => undefined);
+    await db.operatorMember
+      .deleteMany({ where: { tvdeOperatorId: operatorId } })
+      .catch(() => undefined);
     await db.tvdeOperator.deleteMany({ where: { id: operatorId } }).catch(() => undefined);
     await db.session.deleteMany({ where: { userId: { in: userIds } } }).catch(() => undefined);
     await db.user.deleteMany({ where: { id: { in: userIds } } }).catch(() => undefined);

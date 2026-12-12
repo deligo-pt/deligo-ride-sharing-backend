@@ -72,7 +72,10 @@ const login = async (
 ): Promise<string> => {
   const response = await api(baseUrl, 'POST', route, { email, password });
   const token = response.body?.data?.tokens?.accessToken;
-  assert.ok(response.status === 200 && token, `${route} login failed: ${JSON.stringify(response.body)}`);
+  assert.ok(
+    response.status === 200 && token,
+    `${route} login failed: ${JSON.stringify(response.body)}`,
+  );
   return token as string;
 };
 
@@ -114,11 +117,15 @@ const runNewman = (): Promise<number> =>
       '--timeout-request',
       '30000',
     ];
-    const child = spawn('npx', args.map((arg) => `"${arg}"`), {
-      cwd: ROOT,
-      shell: true,
-      stdio: 'inherit',
-    });
+    const child = spawn(
+      'npx',
+      args.map((arg) => `"${arg}"`),
+      {
+        cwd: ROOT,
+        shell: true,
+        stdio: 'inherit',
+      },
+    );
     child.on('close', (code) => resolve(code ?? 1));
   });
 
@@ -156,14 +163,21 @@ async function main(): Promise<number> {
   setEnv('runId', RUN);
 
   const customerEmail = `part13.${RUN}@deligo.test`;
+  const otherCustomerEmail = `part13.other.${RUN}@deligo.test`;
   let fixtures: Awaited<ReturnType<typeof createPart13Fixtures>> | undefined;
   try {
     setEnv('part13CustomerToken', await customerSignIn(baseUrl, customerEmail));
+    setEnv('part13OtherCustomerToken', await customerSignIn(baseUrl, otherCustomerEmail));
     fixtures = await createPart13Fixtures(prisma);
     setEnv(
       'part13DriverToken',
       await login(baseUrl, '/auth/driver/login', fixtures.driverEmail, fixtures.password),
     );
+    setEnv(
+      'part13SecondDriverToken',
+      await login(baseUrl, '/auth/driver/login', fixtures.secondDriverEmail, fixtures.password),
+    );
+    setEnv('part13SecondDriverUserId', fixtures.secondDriverUserId);
     setEnv(
       'part13OperatorToken',
       await login(baseUrl, '/auth/operator/login', fixtures.operatorEmail, fixtures.password),
@@ -181,16 +195,13 @@ async function main(): Promise<number> {
     setEnv('part13CancelRideId', '');
 
     fs.mkdirSync(TEMP_DIR, { recursive: true });
-    fs.writeFileSync(
-      TEMP_ENVIRONMENT,
-      JSON.stringify({ ...template, values }, null, 2),
-      'utf8',
-    );
+    fs.writeFileSync(TEMP_ENVIRONMENT, JSON.stringify({ ...template, values }, null, 2), 'utf8');
 
     const code = await runNewman();
     return code;
   } finally {
     await cleanupCustomer(customerEmail).catch(() => undefined);
+    await cleanupCustomer(otherCustomerEmail).catch(() => undefined);
     if (fixtures) await fixtures.cleanup().catch(() => undefined);
     fs.rmSync(TEMP_DIR, { recursive: true, force: true });
     server.close();

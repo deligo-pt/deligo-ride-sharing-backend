@@ -38,6 +38,12 @@ const { RideService } =
   require('../src/modules/ride/ride.service') as typeof import('../src/modules/ride/ride.service');
 const { canAccessRideRoom } =
   require('../src/modules/ride/ride.access') as typeof import('../src/modules/ride/ride.access');
+const { sweepStaleSearches, runRideMaintenance } =
+  require('../src/modules/ride/ride.maintenance.service') as typeof import('../src/modules/ride/ride.maintenance.service');
+const { processScheduledRide } =
+  require('../src/queues/ride.processor') as typeof import('../src/queues/ride.processor');
+const { RideMetrics } =
+  require('../src/modules/ride/ride.observability') as typeof import('../src/modules/ride/ride.observability');
 
 const DAY = 86_400_000;
 const FUTURE = new Date(Date.now() + 365 * DAY);
@@ -146,7 +152,12 @@ const call = async (
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = (await response.json()) as any;
-  return { status: response.status, body: json, text: JSON.stringify(json), headers: response.headers };
+  return {
+    status: response.status,
+    body: json,
+    text: JSON.stringify(json),
+    headers: response.headers,
+  };
 };
 
 const expectStatus = (res: ApiResult, status: number): void =>
@@ -182,8 +193,22 @@ const rememberRide = (rideId: string): void => {
 
 const makeDirectRide = async (
   customerProfileId: string,
-  status: 'REQUESTED' | 'SEARCHING' | 'DRIVER_ASSIGNED' | 'DRIVER_ARRIVED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED',
-  extra: { driverProfileId?: string; finalFare?: number } = {},
+  status:
+    | 'SCHEDULED'
+    | 'REQUESTED'
+    | 'SEARCHING'
+    | 'DRIVER_ASSIGNED'
+    | 'DRIVER_ARRIVED'
+    | 'IN_PROGRESS'
+    | 'COMPLETED'
+    | 'CANCELLED',
+  extra: {
+    driverProfileId?: string;
+    finalFare?: number;
+    scheduledAt?: Date;
+    requestedAt?: Date;
+    searchStartedAt?: Date;
+  } = {},
 ) => {
   const ride = await prisma.ride.create({
     data: {
@@ -200,6 +225,9 @@ const makeDirectRide = async (
       estimatedFare: 10,
       finalFare: extra.finalFare,
       status,
+      scheduledAt: extra.scheduledAt,
+      requestedAt: extra.requestedAt,
+      searchStartedAt: extra.searchStartedAt,
     },
   });
   rememberRide(ride.id);
@@ -368,16 +396,28 @@ const cleanupDriverFixture = async (fixture: DriverFixture): Promise<void> => {
     select: { userId: true },
   });
   await prisma.rideAssignment.deleteMany({ where: { driverProfileId: fixture.driverProfileId } });
-  await prisma.driverVehicleAssignment.deleteMany({ where: { driverProfileId: fixture.driverProfileId } });
+  await prisma.driverVehicleAssignment.deleteMany({
+    where: { driverProfileId: fixture.driverProfileId },
+  });
   await prisma.driverVehicleAssignmentHistory.deleteMany({
     where: { assignment: { driverProfileId: fixture.driverProfileId } },
   });
-  await prisma.driverOperatorAssociation.deleteMany({ where: { driverProfileId: fixture.driverProfileId } });
+  await prisma.driverOperatorAssociation.deleteMany({
+    where: { driverProfileId: fixture.driverProfileId },
+  });
   await prisma.driverDocument.deleteMany({ where: { driverProfileId: fixture.driverProfileId } });
-  await prisma.driverDocumentRecord.deleteMany({ where: { driverProfileId: fixture.driverProfileId } });
-  await prisma.driverEligibility.deleteMany({ where: { driverProfileId: fixture.driverProfileId } });
-  await prisma.driverEligibilityHistory.deleteMany({ where: { driverProfileId: fixture.driverProfileId } });
-  await prisma.driverEligibilityAudit.deleteMany({ where: { driverProfileId: fixture.driverProfileId } });
+  await prisma.driverDocumentRecord.deleteMany({
+    where: { driverProfileId: fixture.driverProfileId },
+  });
+  await prisma.driverEligibility.deleteMany({
+    where: { driverProfileId: fixture.driverProfileId },
+  });
+  await prisma.driverEligibilityHistory.deleteMany({
+    where: { driverProfileId: fixture.driverProfileId },
+  });
+  await prisma.driverEligibilityAudit.deleteMany({
+    where: { driverProfileId: fixture.driverProfileId },
+  });
   await prisma.driverProfile.deleteMany({ where: { id: fixture.driverProfileId } });
   await prisma.vehicleDocument.deleteMany({ where: { vehicleId: fixture.vehicleId } });
   await prisma.vehicleHistory.deleteMany({ where: { vehicleId: fixture.vehicleId } });
@@ -453,10 +493,10 @@ const main = async (): Promise<void> => {
       );
 
       const events = await prisma.rideEventOutbox.findMany({ where: { rideId: ride.id } });
-      assert.deepEqual(
-        events.map((event) => event.eventType).sort(),
-        ['RIDE_REQUESTED', 'RIDE_SEARCH_STARTED'],
-      );
+      assert.deepEqual(events.map((event) => event.eventType).sort(), [
+        'RIDE_REQUESTED',
+        'RIDE_SEARCH_STARTED',
+      ]);
 
       await cleanupCustomer(customer.user.id);
     });
@@ -488,10 +528,23 @@ const main = async (): Promise<void> => {
     await test('13B rejects invalid coordinates, identical points and bad passenger counts', async () => {
       const customer = await makeCustomer();
 
-      expectStatus(
-        await call('POST', '/rides', customer.token, requestBody({ pickup: { address: 'x', lat: 91, lng: 0 } })),
-        422,
+      const badPickup = await call(
+        'POST',
+        '/rides',
+        customer.token,
+        requestBody({ pickup: { address: 'x', lat: 91, lng: 0 } }),
       );
+      expectStatus(badPickup, 400);
+      expectCode(badPickup, 'INVALID_PICKUP_LOCATION');
+
+      const badDestination = await call(
+        'POST',
+        '/rides',
+        customer.token,
+        requestBody({ destination: { address: 'x', lat: 0, lng: 181 } }),
+      );
+      expectStatus(badDestination, 400);
+      expectCode(badDestination, 'INVALID_DESTINATION');
 
       const samePoint = await call(
         'POST',
@@ -916,7 +969,9 @@ const main = async (): Promise<void> => {
         }),
         (err: any) =>
           err?.code === 'DRIVER_NOT_ELIGIBLE' ||
-          (err?.details ?? []).some((detail: any) => detail.path === 'OPERATOR_ASSOCIATION_SUSPENDED'),
+          (err?.details ?? []).some(
+            (detail: any) => detail.path === 'OPERATOR_ASSOCIATION_SUSPENDED',
+          ),
       );
 
       await assert.rejects(
@@ -956,10 +1011,7 @@ const main = async (): Promise<void> => {
         drivers.map((driver) => RideService.acceptRide(driver.driverUserId, ride.id)),
       );
       assert.equal(outcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
-      assert.equal(
-        outcomes.filter((outcome) => outcome.status === 'rejected').length,
-        1,
-      );
+      assert.equal(outcomes.filter((outcome) => outcome.status === 'rejected').length, 1);
 
       const won = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
       assert.equal(won.status, 'DRIVER_ASSIGNED');
@@ -1131,7 +1183,15 @@ const main = async (): Promise<void> => {
       });
       assert.deepEqual(
         history.map((row) => row.action),
-        ['CREATE', 'START_SEARCH', 'ASSIGN_DRIVER', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'START', 'COMPLETE'],
+        [
+          'CREATE',
+          'START_SEARCH',
+          'ASSIGN_DRIVER',
+          'DRIVER_ARRIVING',
+          'DRIVER_ARRIVED',
+          'START',
+          'COMPLETE',
+        ],
       );
 
       assert.ok(
@@ -1140,10 +1200,7 @@ const main = async (): Promise<void> => {
       const completedEvent = await prisma.rideEventOutbox.findFirstOrThrow({
         where: { rideId, eventType: 'RIDE_COMPLETED' },
       });
-      assert.equal(
-        (completedEvent.payload as { paymentStatus?: string }).paymentStatus,
-        'PENDING',
-      );
+      assert.equal((completedEvent.payload as { paymentStatus?: string }).paymentStatus, 'PENDING');
 
       const duplicate = await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
         actualDistanceKm: 10,
@@ -1230,10 +1287,15 @@ const main = async (): Promise<void> => {
       expectStatus(searchingRide, 201);
       const searchingId = searchingRide.body.data.ride.id;
       rememberRide(searchingId);
-      const customerCancel = await call('POST', `/rides/${searchingId}/cancel`, searchingCustomer.token, {
-        reason: 'Plans changed',
-        note: 'No longer needed',
-      });
+      const customerCancel = await call(
+        'POST',
+        `/rides/${searchingId}/cancel`,
+        searchingCustomer.token,
+        {
+          reason: 'Plans changed',
+          note: 'No longer needed',
+        },
+      );
       expectStatus(customerCancel, 200);
       assert.equal(customerCancel.body.data.ride.status, 'CANCELLED');
       assert.equal(customerCancel.body.data.ride.cancellationReason, 'Plans changed');
@@ -1244,9 +1306,14 @@ const main = async (): Promise<void> => {
         }),
       );
 
-      const duplicate = await call('POST', `/rides/${searchingId}/cancel`, searchingCustomer.token, {
-        reason: 'Again',
-      });
+      const duplicate = await call(
+        'POST',
+        `/rides/${searchingId}/cancel`,
+        searchingCustomer.token,
+        {
+          reason: 'Again',
+        },
+      );
       expectStatus(duplicate, 200);
       assert.equal(duplicate.body.data.ride.status, 'CANCELLED');
       assert.equal(
@@ -1314,26 +1381,18 @@ const main = async (): Promise<void> => {
       expectStatus(customerInProgress, 403);
       expectCode(customerInProgress, 'RIDE_CANCELLATION_NOT_ALLOWED');
 
-      const noException = await call(
-        'POST',
-        `/admin/rides/${adminRideId}/cancel`,
-        admin.token,
-        { reason: 'Operational cancellation' },
-      );
+      const noException = await call('POST', `/admin/rides/${adminRideId}/cancel`, admin.token, {
+        reason: 'Operational cancellation',
+      });
       expectStatus(noException, 403);
       expectCode(noException, 'RIDE_CANCELLATION_NOT_ALLOWED');
 
-      const exceptional = await call(
-        'POST',
-        `/admin/rides/${adminRideId}/cancel`,
-        admin.token,
-        {
-          reason: 'Safety incident reported',
-          exceptional: true,
-          exceptionalApprovalReference: `CASE-${RUN}`,
-          note: 'Approved by operations',
-        },
-      );
+      const exceptional = await call('POST', `/admin/rides/${adminRideId}/cancel`, admin.token, {
+        reason: 'Safety incident reported',
+        exceptional: true,
+        exceptionalApprovalReference: `CASE-${RUN}`,
+        note: 'Approved by operations',
+      });
       expectStatus(exceptional, 200);
       assert.equal(exceptional.body.data.ride.status, 'CANCELLED');
       assert.equal(exceptional.body.data.ride.cancelledByRole, 'ADMIN');
@@ -1457,7 +1516,11 @@ const main = async (): Promise<void> => {
 
       const fleet = await makeFleetManager(fixture.operatorId);
       const limitedFleet = await makeFleetManager(fixture.operatorId, ['VEHICLE_VIEW']);
-      const suspendedFleet = await makeFleetManager(fixture.operatorId, ['DRIVER_VIEW'], 'SUSPENDED');
+      const suspendedFleet = await makeFleetManager(
+        fixture.operatorId,
+        ['DRIVER_VIEW'],
+        'SUSPENDED',
+      );
 
       const created = await call('POST', '/rides', customer.token, requestBody());
       expectStatus(created, 201);
@@ -1487,10 +1550,7 @@ const main = async (): Promise<void> => {
       const masked = ownGet.body.data.ride;
       assert.equal(masked.piiMasked, true);
       assert.equal(masked.customerProfile.user.email, undefined);
-      assert.equal(
-        masked.customerProfile.user.lastName,
-        `${customer.user.lastName?.charAt(0)}.`,
-      );
+      assert.equal(masked.customerProfile.user.lastName, `${customer.user.lastName?.charAt(0)}.`);
       assert.equal(masked.pickupLatitude, Math.round(AIRPORT.lat * 1_000) / 1_000);
 
       const fleetList = await call('GET', '/fleet-manager/rides', fleet.token);
@@ -1503,11 +1563,26 @@ const main = async (): Promise<void> => {
       const suspendedMembership = await call('GET', '/fleet-manager/rides', suspendedFleet.token);
       expectStatus(suspendedMembership, 403);
 
-      assert.equal(await canAccessRideRoom({ id: customer.user.id, role: 'CUSTOMER' }, rideId), true);
-      assert.equal(await canAccessRideRoom({ id: fixture.operatorUserId, role: 'TVDE_OPERATOR' }, rideId), true);
-      assert.equal(await canAccessRideRoom({ id: otherFixture.operatorUserId, role: 'TVDE_OPERATOR' }, rideId), false);
-      assert.equal(await canAccessRideRoom({ id: fleet.user.id, role: 'FLEET_MANAGER' }, rideId), true);
-      assert.equal(await canAccessRideRoom({ id: limitedFleet.user.id, role: 'FLEET_MANAGER' }, rideId), false);
+      assert.equal(
+        await canAccessRideRoom({ id: customer.user.id, role: 'CUSTOMER' }, rideId),
+        true,
+      );
+      assert.equal(
+        await canAccessRideRoom({ id: fixture.operatorUserId, role: 'TVDE_OPERATOR' }, rideId),
+        true,
+      );
+      assert.equal(
+        await canAccessRideRoom({ id: otherFixture.operatorUserId, role: 'TVDE_OPERATOR' }, rideId),
+        false,
+      );
+      assert.equal(
+        await canAccessRideRoom({ id: fleet.user.id, role: 'FLEET_MANAGER' }, rideId),
+        true,
+      );
+      assert.equal(
+        await canAccessRideRoom({ id: limitedFleet.user.id, role: 'FLEET_MANAGER' }, rideId),
+        false,
+      );
 
       await cleanupRide(rideId);
       for (const user of [fleet.user, limitedFleet.user, suspendedFleet.user]) {
@@ -1520,10 +1595,8 @@ const main = async (): Promise<void> => {
     });
 
     await test('13H outbox survives a publishing failure and a retry publishes it exactly once', async () => {
-      const {
-        setRideEventTransport,
-        flushPendingRideEvents,
-      } = require('../src/modules/ride/ride.events') as typeof import('../src/modules/ride/ride.events');
+      const { setRideEventTransport, flushPendingRideEvents } =
+        require('../src/modules/ride/ride.events') as typeof import('../src/modules/ride/ride.events');
       const customer = await makeCustomer();
 
       setRideEventTransport(() => {
@@ -1553,6 +1626,271 @@ const main = async (): Promise<void> => {
       } finally {
         setRideEventTransport(null);
       }
+      await cleanupCustomer(customer.user.id);
+    });
+
+    /* --------------------------------------------------------------------------------- 13I gaps */
+
+    await test('13I persists place references and location metadata', async () => {
+      const customer = await makeCustomer();
+      const created = await call(
+        'POST',
+        '/rides',
+        customer.token,
+        requestBody({
+          pickup: {
+            address: 'Aeroporto de Lisboa',
+            lat: AIRPORT.lat,
+            lng: AIRPORT.lng,
+            placeReference: 'place-airport',
+            metadata: { terminal: 'T1', gate: 'A12' },
+          },
+          destination: {
+            address: 'Gare do Oriente',
+            lat: ORIENTE.lat,
+            lng: ORIENTE.lng,
+            placeReference: 'place-oriente',
+            metadata: { floor: '0' },
+          },
+        }),
+      );
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+
+      const stored = await prisma.ride.findUniqueOrThrow({ where: { id: rideId } });
+      assert.equal(stored.pickupPlaceReference, 'place-airport');
+      assert.deepEqual(stored.pickupMetadata, { terminal: 'T1', gate: 'A12' });
+      assert.equal(stored.dropoffPlaceReference, 'place-oriente');
+      assert.deepEqual(stored.dropoffMetadata, { floor: '0' });
+
+      await cleanupRide(rideId);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13I sweep closes stale searches as NO_DRIVER_FOUND or EXPIRED', async () => {
+      const noDriverCustomer = await makeCustomer();
+      const offeredCustomer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const old = new Date(Date.now() - 10 * 60_000);
+
+      const noDriverRide = await makeDirectRide(noDriverCustomer.profile.id, 'SEARCHING', {
+        searchStartedAt: old,
+        requestedAt: old,
+      });
+      const offeredRide = await makeDirectRide(offeredCustomer.profile.id, 'SEARCHING', {
+        searchStartedAt: old,
+        requestedAt: old,
+      });
+      await prisma.rideOffer.create({
+        data: { rideId: offeredRide.id, driverProfileId: driver.driverProfileId },
+      });
+
+      const result = await sweepStaleSearches({ now: new Date() });
+      assert.ok(result.scanned >= 2, JSON.stringify(result));
+      assert.ok(result.noDriverFound >= 1);
+      assert.ok(result.expired >= 1);
+
+      const noDriver = await prisma.ride.findUniqueOrThrow({ where: { id: noDriverRide.id } });
+      const expired = await prisma.ride.findUniqueOrThrow({ where: { id: offeredRide.id } });
+      assert.equal(noDriver.status, 'NO_DRIVER_FOUND');
+      assert.equal(expired.status, 'EXPIRED');
+      assert.ok(
+        await prisma.rideStatusHistory.findFirst({
+          where: { rideId: noDriverRide.id, action: 'NO_DRIVER_FOUND' },
+        }),
+      );
+      assert.ok(
+        await prisma.rideStatusHistory.findFirst({
+          where: { rideId: offeredRide.id, action: 'EXPIRE' },
+        }),
+      );
+      assert.ok(
+        await prisma.rideEventOutbox.findFirst({
+          where: { rideId: noDriverRide.id, eventType: 'RIDE_NO_DRIVER_FOUND' },
+        }),
+      );
+      assert.ok(
+        await prisma.rideEventOutbox.findFirst({
+          where: { rideId: offeredRide.id, eventType: 'RIDE_EXPIRED' },
+        }),
+      );
+
+      await cleanupRide(noDriverRide.id);
+      await cleanupRide(offeredRide.id);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(noDriverCustomer.user.id);
+      await cleanupCustomer(offeredCustomer.user.id);
+    });
+
+    await test('13I scheduled activation and expiry write lifecycle history', async () => {
+      const activationCustomer = await makeCustomer();
+      const expiryCustomer = await makeCustomer();
+      const future = new Date(Date.now() + 10 * 60_000);
+      const past = new Date(Date.now() - 60 * 60_000);
+      const activationRide = await makeDirectRide(activationCustomer.profile.id, 'SCHEDULED', {
+        scheduledAt: future,
+      });
+      const expiryRide = await makeDirectRide(expiryCustomer.profile.id, 'SCHEDULED', {
+        scheduledAt: past,
+      });
+      const deps = {
+        now: () => new Date(),
+        scheduleBusyRetry: async () => undefined,
+      };
+
+      const activation = await processScheduledRide(
+        { data: { rideId: activationRide.id }, attemptsMade: 0 },
+        deps,
+      );
+      assert.equal(activation, 'DISPATCHED');
+      const activated = await prisma.ride.findUniqueOrThrow({ where: { id: activationRide.id } });
+      assert.equal(activated.status, 'REQUESTED');
+      assert.ok(
+        await prisma.rideStatusHistory.findFirst({
+          where: { rideId: activationRide.id, action: 'ACTIVATE' },
+        }),
+      );
+
+      const expiry = await processScheduledRide(
+        { data: { rideId: expiryRide.id }, attemptsMade: 0 },
+        deps,
+      );
+      assert.equal(expiry, 'EXPIRED');
+      const expired = await prisma.ride.findUniqueOrThrow({ where: { id: expiryRide.id } });
+      assert.equal(expired.status, 'CANCELLED');
+      assert.ok(
+        await prisma.rideStatusHistory.findFirst({
+          where: { rideId: expiryRide.id, action: 'CANCEL' },
+        }),
+      );
+
+      await cleanupRide(activationRide.id);
+      await cleanupRide(expiryRide.id);
+      await cleanupCustomer(activationCustomer.user.id);
+      await cleanupCustomer(expiryCustomer.user.id);
+    });
+
+    await test('13I SOS emergency escalation writes lifecycle history', async () => {
+      const customer = await makeCustomer();
+      const ride = await makeDirectRide(customer.profile.id, 'IN_PROGRESS');
+
+      const escalated = await RideService.escalateRideToEmergency(
+        { id: ride.id, status: 'IN_PROGRESS' },
+        { id: customer.user.id, role: 'CUSTOMER' },
+      );
+      assert.equal(escalated, true);
+      const updated = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
+      assert.equal(updated.status, 'EMERGENCY');
+      const history = await prisma.rideStatusHistory.findFirst({
+        where: { rideId: ride.id, action: 'ESCALATE_EMERGENCY' },
+      });
+      assert.ok(history);
+      assert.equal(history.newStatus, 'EMERGENCY');
+
+      await cleanupRide(ride.id);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13I mid-search Operator/Vehicle invalidation blocks assignment', async () => {
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+
+      await prisma.tvdeOperator.update({
+        where: { id: driver.operatorId },
+        data: { status: 'SUSPENDED' },
+      });
+      await assert.rejects(
+        assignDriver({
+          rideId,
+          driverUserId: driver.driverUserId,
+          actor: { id: null, role: 'DISPATCH' },
+          source: 'DISPATCH',
+        }),
+        (err: any) => err?.code === 'DRIVER_NOT_ELIGIBLE',
+      );
+
+      await prisma.tvdeOperator.update({
+        where: { id: driver.operatorId },
+        data: { status: 'APPROVED' },
+      });
+      await prisma.vehicle.update({
+        where: { id: driver.vehicleId },
+        data: { approvalStatus: 'SUSPENDED' },
+      });
+      await assert.rejects(
+        assignDriver({
+          rideId,
+          driverUserId: driver.driverUserId,
+          actor: { id: null, role: 'DISPATCH' },
+          source: 'DISPATCH',
+        }),
+        (err: any) => err?.code === 'DRIVER_NOT_ELIGIBLE',
+      );
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13I concurrent cancellation and assignment cannot corrupt the ride', async () => {
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const ride = await makeDirectRide(customer.profile.id, 'SEARCHING');
+
+      const outcomes = await Promise.allSettled([
+        RideService.cancelRide(customer.user.id, ride.id, { reason: 'Concurrent cancellation' }),
+        assignDriver({
+          rideId: ride.id,
+          driverUserId: driver.driverUserId,
+          actor: { id: null, role: 'DISPATCH' },
+          source: 'DISPATCH',
+        }),
+      ]);
+      assert.ok(outcomes.length === 2);
+      const current = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
+      assert.ok(['CANCELLED', 'DRIVER_ASSIGNED'].includes(current.status));
+      if (current.status === 'CANCELLED') {
+        assert.equal(
+          await prisma.rideAssignment.count({ where: { rideId: ride.id, status: 'ACTIVE' } }),
+          0,
+        );
+      }
+      const history = await prisma.rideStatusHistory.findMany({
+        where: { rideId: ride.id },
+        orderBy: { createdAt: 'asc' },
+      });
+      assert.ok(history.length >= 1);
+
+      await cleanupRide(ride.id);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13I maintenance run retries outbox events and keeps metrics complete', async () => {
+      const customer = await makeCustomer();
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+
+      const maintenance = await runRideMaintenance();
+      assert.equal(typeof maintenance.outboxRideIdsRetried, 'number');
+      const metrics = RideMetrics.snapshot();
+      for (const key of [
+        'averageAssignmentTimeMs',
+        'dispatchIntegrationFailures',
+        'outboxPublishingFailures',
+        'completionFailures',
+      ] as const) {
+        assert.equal(typeof metrics[key], 'number');
+      }
+
+      await cleanupRide(rideId);
       await cleanupCustomer(customer.user.id);
     });
 

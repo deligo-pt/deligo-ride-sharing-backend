@@ -30,7 +30,7 @@ const folders = collection.item.filter((item) => item.name === FOLDER);
 assert.equal(folders.length, 1, `expected exactly one "${FOLDER}" folder, found ${folders.length}`);
 
 const requests = (folders[0].item ?? []).filter((item) => item.request);
-assert.ok(requests.length >= 20, `expected at least 20 Part 13 requests, found ${requests.length}`);
+assert.ok(requests.length >= 40, `expected at least 40 Part 13 requests, found ${requests.length}`);
 
 const names = new Set<string>();
 for (const request of requests) {
@@ -54,13 +54,28 @@ const required = [
   'GET {{baseUrl}}/fleet-manager/rides',
   'GET {{baseUrl}}/admin/rides/metrics',
   'GET {{baseUrl}}/admin/rides/{{part13RideId}}/history',
+  'GET {{baseUrl}}/operator/rides/{{part13RideId}}',
+  'GET {{baseUrl}}/fleet-manager/rides/{{part13RideId}}',
+  'POST {{baseUrl}}/admin/rides/{{part13AdminRideId}}/reassign',
+  'POST {{baseUrl}}/admin/rides/{{part13AdminRideId}}/cancel',
+  'POST {{baseUrl}}/admin/rides/{{part13ExceptionalRideId}}/cancel',
+  'POST {{baseUrl}}/driver/rides/{{part13DriverCancelRideId}}/cancel',
 ];
 
 for (const endpoint of required) {
   assert.ok(raw.includes(endpoint), `Part 13 Postman collection is missing: ${endpoint}`);
 }
 
-for (const key of ['part13RideId', 'part13RideReference', 'part13CancelRideId']) {
+for (const key of [
+  'part13RideId',
+  'part13RideReference',
+  'part13CancelRideId',
+  'part13AdminRideId',
+  'part13ExceptionalRideId',
+  'part13DriverCancelRideId',
+  'part13OtherCustomerToken',
+  'part13SecondDriverToken',
+]) {
   assert.ok(
     environment.values.some((value) => value.key === key),
     `environment is missing ${key}`,
