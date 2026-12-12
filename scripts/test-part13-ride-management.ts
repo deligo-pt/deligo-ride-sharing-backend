@@ -44,6 +44,10 @@ const { processScheduledRide } =
   require('../src/queues/ride.processor') as typeof import('../src/queues/ride.processor');
 const { RideMetrics } =
   require('../src/modules/ride/ride.observability') as typeof import('../src/modules/ride/ride.observability');
+const { NotificationService } =
+  require('../src/modules/notification/notification.service') as typeof import('../src/modules/notification/notification.service');
+const { setRideEventTransport, flushPendingRideEvents } =
+  require('../src/modules/ride/ride.events') as typeof import('../src/modules/ride/ride.events');
 
 const DAY = 86_400_000;
 const FUTURE = new Date(Date.now() + 365 * DAY);
@@ -1891,6 +1895,144 @@ const main = async (): Promise<void> => {
       }
 
       await cleanupRide(rideId);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13I mid-search driver document expiry blocks assignment', async () => {
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+
+      await prisma.driverDocument.updateMany({
+        where: { driverProfileId: driver.driverProfileId },
+        data: { drivingLicenseExpiresAt: PAST },
+      });
+
+      await assert.rejects(
+        assignDriver({
+          rideId,
+          driverUserId: driver.driverUserId,
+          actor: { id: null, role: 'DISPATCH' },
+          source: 'DISPATCH',
+        }),
+        (err: any) =>
+          err?.code === 'DRIVER_NOT_ELIGIBLE' &&
+          (err?.details ?? []).some((detail: any) => detail.path === 'DRIVER_DOCUMENT_EXPIRED'),
+      );
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13I notification failure keeps completion and increments downstreamFailures', async () => {
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const driverToken = await tokenForUserId(driver.driverUserId);
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+      await assignDriver({
+        rideId,
+        driverUserId: driver.driverUserId,
+        actor: { id: null, role: 'DISPATCH' },
+        source: 'DISPATCH',
+      });
+      for (const path of ['arriving', 'arrived', 'start']) {
+        expectStatus(await call('POST', `/driver/rides/${rideId}/${path}`, driverToken), 200);
+      }
+
+      const originalDispatch = NotificationService.dispatch;
+      const before = RideMetrics.snapshot().downstreamFailures;
+      (NotificationService as unknown as { dispatch: typeof originalDispatch }).dispatch =
+        async () => {
+          throw new Error('notification transport unavailable');
+        };
+
+      try {
+        const completed = await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
+          actualDistanceKm: 5,
+          actualDurationMinutes: 12,
+        });
+        expectStatus(completed, 200);
+        assert.equal(completed.body.data.ride.status, 'COMPLETED');
+
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        assert.ok(
+          RideMetrics.snapshot().downstreamFailures > before,
+          'notification failure must increment downstreamFailures',
+        );
+        assert.equal(
+          (await prisma.ride.findUniqueOrThrow({ where: { id: rideId } })).status,
+          'COMPLETED',
+          'notification failure must not undo completion',
+        );
+      } finally {
+        (NotificationService as unknown as { dispatch: typeof originalDispatch }).dispatch =
+          originalDispatch;
+      }
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13I completion downstream event failure stays COMPLETED and recovers', async () => {
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const driverToken = await tokenForUserId(driver.driverUserId);
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+      await assignDriver({
+        rideId,
+        driverUserId: driver.driverUserId,
+        actor: { id: null, role: 'DISPATCH' },
+        source: 'DISPATCH',
+      });
+      for (const path of ['arriving', 'arrived', 'start']) {
+        expectStatus(await call('POST', `/driver/rides/${rideId}/${path}`, driverToken), 200);
+      }
+
+      const before = RideMetrics.snapshot().downstreamFailures;
+      setRideEventTransport(() => {
+        throw new Error('downstream event consumer unavailable');
+      });
+
+      try {
+        const completed = await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
+          actualDistanceKm: 6,
+          actualDurationMinutes: 14,
+        });
+        expectStatus(completed, 200);
+        assert.equal(completed.body.data.ride.status, 'COMPLETED');
+        assert.ok(RideMetrics.snapshot().downstreamFailures > before);
+
+        const event = await prisma.rideEventOutbox.findFirstOrThrow({
+          where: { rideId, eventType: 'RIDE_COMPLETED' },
+        });
+        assert.notEqual(event.status, 'PUBLISHED');
+      } finally {
+        setRideEventTransport(null);
+      }
+
+      await flushPendingRideEvents();
+      const recovered = await prisma.rideEventOutbox.findFirstOrThrow({
+        where: { rideId, eventType: 'RIDE_COMPLETED' },
+      });
+      assert.equal(recovered.status, 'PUBLISHED');
+      assert.equal(
+        (await prisma.ride.findUniqueOrThrow({ where: { id: rideId } })).status,
+        'COMPLETED',
+      );
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(driver);
       await cleanupCustomer(customer.user.id);
     });
 
