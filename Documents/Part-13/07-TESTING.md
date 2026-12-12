@@ -4,7 +4,7 @@
 
 | Command | Coverage |
 |---|---|
-| `npm run test:part13` | 29 Part 13 service/HTTP checks (creation, idempotency, lifecycle, assignment, arrive/start/complete, cancellation, RBAC, outbox, maintenance sweep, scheduled/safety history, metadata, metrics). |
+| `npm run test:part13` | 32 Part 13 service/HTTP checks (creation, idempotency, lifecycle, assignment, arrive/start/complete, cancellation, RBAC, outbox, maintenance sweep, scheduled/safety history, metadata, metrics, document expiry, notification failure, completion downstream failure). |
 | `npm run test:ride` | Pre-Part-13 ride billing end-to-end, kept green. |
 | `npm run test:driver-eligibility` | 55 eligibility/scheduled/acceptance/concurrency checks. |
 | `npm run test:dispatch-integration` | 22 Part 10 dispatch checks. |
@@ -28,6 +28,9 @@
 | Scheduled and SOS lifecycle history | `test:part13` 13I scheduled/safety checks |
 | Mid-search Operator/Vehicle invalidation | `test:part13` 13I check |
 | Concurrent cancel vs assignment | `test:part13` 13I check |
+| Mid-search document expiry | `test:part13` 13I check |
+| Notification failure during completion | `test:part13` 13I check |
+| Completion downstream event failure + recovery | `test:part13` 13I check |
 
 ## 3. How to run safely
 
