@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createPart9Fixtures } from './helpers/part9-fixtures';
 import { createPart10Fixtures } from './helpers/part10-fixtures';
+import { createPart13Fixtures } from './helpers/part13-fixtures';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -169,6 +170,56 @@ async function login(
   return token;
 }
 
+async function customerSignIn(baseUrl: string, email: string): Promise<string> {
+  const requestOtp = await fetch(`${baseUrl}/auth/customer/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  const session = (await requestOtp.json()) as {
+    data?: { authSessionId?: string };
+    message?: string;
+  };
+  if (!requestOtp.ok || !session.data?.authSessionId) {
+    throw new Error(`Part 13 customer OTP failed: ${requestOtp.status} ${session.message ?? ''}`);
+  }
+  const verify = await fetch(`${baseUrl}/auth/customer/verify-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ authSessionId: session.data.authSessionId, email, otp: '123456' }),
+  });
+  const login = (await verify.json()) as {
+    data?: { tokens?: { accessToken?: string } };
+    message?: string;
+  };
+  const token = login.data?.tokens?.accessToken;
+  if (!verify.ok || !token) {
+    throw new Error(`Part 13 customer verify failed: ${verify.status} ${login.message ?? ''}`);
+  }
+  return token;
+}
+
+async function cleanupPart13Customer(email: string): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { email },
+    include: { customerProfile: true },
+  });
+  if (!user) return;
+  if (user.customerProfile) {
+    const rides = await prisma.ride.findMany({ where: { customerId: user.customerProfile.id } });
+    for (const ride of rides) {
+      await prisma.rideIdempotencyRecord.deleteMany({ where: { rideId: ride.id } });
+      await prisma.rideEventOutbox.deleteMany({ where: { rideId: ride.id } });
+      await prisma.rideAssignment.deleteMany({ where: { rideId: ride.id } });
+      await prisma.rideStatusHistory.deleteMany({ where: { rideId: ride.id } });
+      await prisma.rideOffer.deleteMany({ where: { rideId: ride.id } });
+      await prisma.ride.delete({ where: { id: ride.id } });
+    }
+  }
+  await prisma.session.deleteMany({ where: { userId: user.id } });
+  await prisma.user.delete({ where: { id: user.id } });
+}
+
 async function main(): Promise<number> {
   const server = http.createServer(createApp());
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
@@ -178,6 +229,50 @@ async function main(): Promise<number> {
   const serverUrl = `http://127.0.0.1:${port}`;
   setEnv('baseUrl', baseUrl);
   setEnv('serverUrl', serverUrl);
+
+  // Part 13 uses its own fresh identity so session-revocation tests earlier in the collection
+  // cannot invalidate the tokens the ride flow depends on.
+  const part13CustomerEmail = `part13.${RUN}@deligo.test`;
+  setEnv('part13CustomerEmail', part13CustomerEmail);
+  setEnv('part13CustomerToken', await customerSignIn(baseUrl, part13CustomerEmail));
+
+  let part13Fixtures: Awaited<ReturnType<typeof createPart13Fixtures>> | undefined;
+  try {
+    part13Fixtures = await createPart13Fixtures(prisma);
+    setEnv(
+      'part13DriverToken',
+      await login(
+        baseUrl,
+        '/auth/driver/login',
+        part13Fixtures.driverEmail,
+        part13Fixtures.password,
+      ),
+    );
+    setEnv(
+      'part13OperatorToken',
+      await login(
+        baseUrl,
+        '/auth/operator/login',
+        part13Fixtures.operatorEmail,
+        part13Fixtures.password,
+      ),
+    );
+    setEnv(
+      'part13FleetManagerToken',
+      await login(
+        baseUrl,
+        '/auth/fleet-manager/login',
+        part13Fixtures.fleetEmail,
+        part13Fixtures.password,
+      ),
+    );
+    setEnv(
+      'part13AdminToken',
+      await login(baseUrl, '/auth/admin/login', part13Fixtures.adminEmail, part13Fixtures.password),
+    );
+  } catch (err) {
+    console.warn('Part 13 fixtures could not be created; Part 13 folder will fail:', err);
+  }
 
   let part9Fixtures: Awaited<ReturnType<typeof createPart9Fixtures>> | undefined;
   try {
@@ -266,6 +361,8 @@ async function main(): Promise<number> {
     }
     return code;
   } finally {
+    await cleanupPart13Customer(part13CustomerEmail).catch(() => undefined);
+    if (part13Fixtures) await part13Fixtures.cleanup().catch(() => undefined);
     if (part9Fixtures) await part9Fixtures.cleanup();
     if (part10Fixtures) await part10Fixtures.cleanup();
     if (process.env.KEEP_POSTMAN_REPORT !== 'true') {

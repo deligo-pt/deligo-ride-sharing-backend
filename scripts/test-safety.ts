@@ -258,6 +258,7 @@ const INTEGRATION = new Set([
   'test-driver-eligibility-management',
   'test-dispatch-integration',
   'test-parts6-10-hardening',
+  'test-part13-ride-management',
   'test-driver-vehicle-assignment',
   'test-error-handler',
   'test-google-auth',
@@ -304,6 +305,7 @@ const TOOLING = new Set([
   'verify-part7-postman',
   'verify-part9-postman',
   'verify-part10-postman',
+  'verify-part13-postman',
 ]);
 
 /**
@@ -319,6 +321,7 @@ const LOCAL_DB_SUITES = new Set([
   'run-part8-postman',
   'run-part9-postman',
   'run-part10-postman',
+  'run-part13-postman',
   'run-full-postman',
 ]);
 
