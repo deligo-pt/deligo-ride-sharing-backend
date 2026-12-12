@@ -198,6 +198,17 @@ after commit and retryable.
 
 ---
 
+## 8.1 Background maintenance
+
+- `ride-maintenance` runs every minute.
+- `SEARCHING` rides older than `RIDE_DISPATCH_EXPIRY_MINUTES`:
+  - no offers -> `NO_DRIVER_FOUND`
+  - offers but no acceptance -> `EXPIRED`
+- Both paths write history, outbox and customer notification through the centralized services.
+- Pending/failed outbox events are retried automatically.
+- Scheduled activation/expiry and SOS escalation also go through the lifecycle service, so they
+  write `ACTIVATE` / `CANCEL` / `ESCALATE_EMERGENCY` history rows.
+
 ## 9. Observability
 
 - One JSON log line per operation with ride id/reference, correlation id, actor, statuses, event id

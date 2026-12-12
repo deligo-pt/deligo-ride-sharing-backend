@@ -9,11 +9,21 @@
 | `RIDE_SUPPORTED_SERVICE_AREAS` | empty | Comma-separated allow-list for the optional `serviceArea` request field. |
 | `RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS` | `false` | Business/legal switch for customer cancellation during a trip. |
 | `RIDE_REQUIRE_PAYMENT_METHOD` | `false` | Require a payment method or method reference before creation. |
-| `RIDE_DISPATCH_EXPIRY_MINUTES` | `5` | Policy value for a dispatch/expiry worker. |
+| `RIDE_DISPATCH_EXPIRY_MINUTES` | `5` | A SEARCHING ride older than this is closed by the minute-level maintenance sweep. |
 
 `src/config/index.ts` exposes these under `config.ride`; business code reads the mutable
 `rideRuntimeConfig` (`src/modules/ride/ride.config.ts`) so tests and future admin policy changes do
 not require a restart.
+
+## 1.1 Background maintenance
+
+`src/queues/ride-maintenance.worker.ts` runs every minute (BullMQ scheduler id
+`ride-maintenance-schedule`). It:
+
+1. closes stale `SEARCHING` rides older than `RIDE_DISPATCH_EXPIRY_MINUTES` — zero offers becomes
+   `NO_DRIVER_FOUND`, offers-but-no-acceptance becomes `EXPIRED`, both through the centralized
+   lifecycle with history, outbox and notification;
+2. calls `flushPendingRideEvents()` to retry `PENDING`/`FAILED` ride outbox events.
 
 ## 2. Fixed policy values
 

@@ -121,7 +121,7 @@ Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
 
 | Field | Required | Rule |
 |---|---|---|
-| `pickup` / `destination` | Yes | `{ address, lat, lng }`; the flat pre-Part-13 fields also work |
+| `pickup` / `destination` | Yes | `{ address, lat, lng, placeReference?, metadata? }`; the flat pre-Part-13 fields also work. Place reference and metadata are persisted and returned. |
 | `vehicleType` or `vehicleCategory` | Yes | Enum; category defaults to a representative type |
 | `passengerCount` | No | `1..8` and within the category capacity (default 1) |
 | `customerInstructions` | No | Max 1000 chars |

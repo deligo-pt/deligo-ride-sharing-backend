@@ -4,12 +4,12 @@
 
 | Command | Coverage |
 |---|---|
-| `npm run test:part13` | 22 Part 13 service/HTTP checks (creation, idempotency, lifecycle, assignment, arrive/start/complete, cancellation, RBAC, outbox). |
+| `npm run test:part13` | 29 Part 13 service/HTTP checks (creation, idempotency, lifecycle, assignment, arrive/start/complete, cancellation, RBAC, outbox, maintenance sweep, scheduled/safety history, metadata, metrics). |
 | `npm run test:ride` | Pre-Part-13 ride billing end-to-end, kept green. |
 | `npm run test:driver-eligibility` | 55 eligibility/scheduled/acceptance/concurrency checks. |
 | `npm run test:dispatch-integration` | 22 Part 10 dispatch checks. |
 | `npm run test:parts6-10-hardening` | 17 audit-hardening checks. |
-| `npm run test:postman:part13` | Newman run of the Part 13 Postman folder (23 requests, 24 assertions). |
+| `npm run test:postman:part13` | Newman run of the Part 13 Postman folder (43 requests, 44 assertions). |
 | `npm run postman:verify:part13` | Duplicate audit and required-endpoint check. |
 | `npm run test:postman:full` | Full unified Postman regression. |
 
@@ -23,7 +23,11 @@
 | Arrival/start/completion (duplicate start/completion, payment decoupling) | `test:part13` 13E/F checks |
 | Cancellation (Customer/Driver/Admin/exceptional/duplicate) | `test:part13` 13G checks |
 | Authorization (IDOR, Operator, Fleet permission/membership, Admin) | `test:part13` 13H checks |
-| Reliability (outbox failure/retry, duplicate events, downstream failure) | `test:part13` 13H outbox check; completion check |
+| Reliability (outbox failure/retry, duplicate events, downstream failure) | `test:part13` outbox + maintenance checks; completion check |
+| Maintenance sweep (no-driver vs expired) | `test:part13` 13I sweep check |
+| Scheduled and SOS lifecycle history | `test:part13` 13I scheduled/safety checks |
+| Mid-search Operator/Vehicle invalidation | `test:part13` 13I check |
+| Concurrent cancel vs assignment | `test:part13` 13I check |
 
 ## 3. How to run safely
 
@@ -64,5 +68,5 @@ deleted with the ride. The seeded Driver's availability is restored after the Po
 | Migration on an empty throwaway database | passes |
 | `npm run test:safe` | passes |
 | `npm run test:integration` | passes |
-| `npm run test:postman:part13` | 23 requests, 24 assertions, 0 failures |
+| `npm run test:postman:part13` | 43 requests, 44 assertions, 0 failures |
 | `npm run postman:verify:part13` | no duplicates |

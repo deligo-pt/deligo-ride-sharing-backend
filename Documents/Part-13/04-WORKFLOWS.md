@@ -162,6 +162,30 @@ Ride Management owns orchestration, authorization, status, reason/actor history 
 stop event. Cancellation & Refund / Payment own fee calculation, refund eligibility, reversal and
 financial adjustment records. Only `cancellationFeeReference` is stored on the ride.
 
+## 11.1 Maintenance sweep
+
+The minute-level `ride-maintenance` worker:
+
+- reads `SEARCHING` rides whose `searchStartedAt` (or `requestedAt`) is older than
+  `RIDE_DISPATCH_EXPIRY_MINUTES`;
+- transitions a ride with no offers to `NO_DRIVER_FOUND` and a ride with offers but no acceptance
+  to `EXPIRED`, using `markNoDriverFound` / `markExpired`;
+- writes `RideStatusHistory`, the `RIDE_NO_DRIVER_FOUND` / `RIDE_EXPIRED` outbox event and the
+  customer notification;
+- retries pending/failed outbox events.
+
+The sweep is safe on several instances: every transition is guarded by status + version, so a
+concurrent accept/cancel simply makes one worker skip the ride.
+
+## 11.2 Scheduled and safety states
+
+- Scheduled activation (`SCHEDULED → REQUESTED`) and expiry (`SCHEDULED → CANCELLED`) go through
+  `RideLifecycleService` with `source: SCHEDULER`, writing `ACTIVATE` / `CANCEL` history and a
+  cancellation outbox event.
+- Recurring ride creation records the initial `CREATE` history row.
+- SOS escalation (`→ EMERGENCY`) goes through the lifecycle service and writes
+  `ESCALATE_EMERGENCY` history; the SOS alert itself remains owned by the safety module.
+
 ## 12. Reliability
 
 - Creation and lifecycle writes are transactional.

@@ -21,13 +21,13 @@ All errors use the shared envelope. Branch on `code`, not `message`.
 | `RIDE_ALREADY_ASSIGNED` | 409 | The ride already has a live assignment. |
 | `DRIVER_NOT_ELIGIBLE` | 403 | Centralized eligibility refused the Driver (reasons in `errorSources`). |
 | `DRIVER_NOT_AVAILABLE` | 409 | Driver offline, busy or already on another ride. |
-| `INVALID_PICKUP_LOCATION` | 400 | Pickup invalid. |
-| `INVALID_DESTINATION` | 400 | Destination invalid or too close to pickup. |
+| `INVALID_PICKUP_LOCATION` | 400 | Pickup coordinates out of range or pickup address invalid. |
+| `INVALID_DESTINATION` | 400 | Destination coordinates out of range, address invalid, or too close to pickup. |
 | `RIDE_CANCELLATION_NOT_ALLOWED` | 403 | Stage/actor/exceptional approval does not permit cancellation. |
 | `RIDE_ALREADY_COMPLETED` | 409 | Completion or cancellation of a completed ride. |
 | `RIDE_ACCESS_DENIED` | 403 | Resource belongs to another Customer/Driver/Operator. |
 | `RIDE_ALREADY_STARTED` | 409 | Duplicate start. |
-| `RIDE_ASSIGNMENT_FAILED` | 409 | Assignment could not be completed. |
+| `RIDE_ASSIGNMENT_FAILED` | 409 | A generic/unexpected assignment failure occurred (known eligibility/availability/race failures keep their own codes). |
 | `DUPLICATE_RIDE_REQUEST` | 409 | Idempotency key reuse with another payload, or an active ride. |
 | `INVALID_RIDE_TRANSITION` | 409 | Transition matrix/terminal protection rejected the target. |
 | `RIDE_OPERATION_CONFLICT` | 409 | Optimistic-concurrency race; refresh and retry. |

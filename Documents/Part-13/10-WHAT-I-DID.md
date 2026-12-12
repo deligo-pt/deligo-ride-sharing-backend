@@ -22,8 +22,15 @@
   audit logging.
 - **Role APIs:** Customer, Driver, Operator, Fleet Manager and Admin routes, resource-level IDOR
   protection, PII masking and permission-scoped Fleet Manager reads.
-- **Observability:** structured JSON logs, in-memory metrics + Admin metrics endpoint and outbox
-  retry.
+- **Observability:** structured JSON logs, in-memory metrics + Admin metrics endpoint
+  (`averageAssignmentTimeMs`, `dispatchIntegrationFailures`, `outboxPublishingFailures`,
+  `completionFailures`) and a scheduled outbox retry.
+- **Maintenance sweep:** a minute-level BullMQ worker closes stale `SEARCHING` rides as
+  `NO_DRIVER_FOUND`/`EXPIRED` and retries the ride outbox.
+- **Full lifecycle coverage:** scheduled activation/expiry and SOS escalation now go through
+  `RideLifecycleService` and write immutable history; recurring creation records `CREATE`.
+- **Location metadata:** `pickupPlaceReference`, `pickupMetadata`, `dropoffPlaceReference` and
+  `dropoffMetadata` are persisted and returned to participants/Admin.
 - **Tests and docs:** 22 Part 13 checks, 23-request Newman folder, audit script, Part 13 documents,
   frontend guides and workflow updates.
 

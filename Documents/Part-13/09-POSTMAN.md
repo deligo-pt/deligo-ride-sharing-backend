@@ -5,7 +5,7 @@
 Folder: **13 - Part 13 Ride Management** in
 `postman/DeliGo Ride-Sharing API.postman_collection.json`.
 
-It contains 23 requests:
+It contains 43 requests:
 
 ```text
 00 Driver goes online
@@ -31,6 +31,26 @@ It contains 23 requests:
 20 Invalid coordinates are rejected
 21 Customer creates a second ride (cancellation)
 22 Customer cancellation is recorded
+23 IDOR: another customer cannot read the ride
+24 Idempotency key reuse with another payload is rejected
+25 Operator reads ride detail
+26 Fleet Manager reads ride detail
+27 Create ride for Admin reassignment
+28 First Driver accepts the reassignment ride
+29 Admin reassigns to the second Driver
+30 Admin cancels the reassigned ride
+30b Second Driver goes online
+30c Second Driver location
+31 Create ride for exceptional cancellation
+32 Second Driver accepts the exceptional ride
+33 Second Driver is arriving
+34 Second Driver arrived
+35 Second Driver starts the exceptional ride
+36 Admin exceptional cancellation requires the flag
+37 Admin exceptional IN_PROGRESS cancellation succeeds
+38 Create ride for Driver cancellation
+39 Second Driver accepts the driver-cancel ride
+40 Driver cancels the ride
 ```
 
 ## 2. Environment keys
@@ -42,7 +62,9 @@ It contains 23 requests:
 | `part13RideId` | Request 02 / 21 |
 | `part13RideReference` | Request 02 |
 | `part13CancelRideId` | Request 21 |
-| `part13CustomerToken` | The isolated Part 13 customer |
+| `part13AdminRideId`, `part13ExceptionalRideId`, `part13DriverCancelRideId` | Requests 27 / 31 / 38 |
+| `part13CustomerToken`, `part13OtherCustomerToken` | The isolated Part 13 customers |
+| `part13SecondDriverToken`, `part13SecondDriverUserId` | The second eligible Driver fixture |
 | `part13DriverToken`, `part13OperatorToken`, `part13FleetManagerToken`, `part13AdminToken` | The isolated Part 13 fixtures |
 
 The folder deliberately does not reuse the shared `customerToken`/`driverToken`/... because earlier
