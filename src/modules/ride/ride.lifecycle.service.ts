@@ -35,6 +35,7 @@ export interface RideTransitionActor {
 
 export type RideTransitionAction =
   | 'CREATE'
+  | 'ACTIVATE'
   | 'START_SEARCH'
   | 'ASSIGN_DRIVER'
   | 'NO_DRIVER_FOUND'
@@ -44,11 +45,15 @@ export type RideTransitionAction =
   | 'START'
   | 'COMPLETE'
   | 'CANCEL'
+  | 'ESCALATE_EMERGENCY'
   | 'CORRECT';
 
 /** The target status each action owns. CORRECT may target any status (administrative workflow). */
 const ACTION_TARGET: Record<Exclude<RideTransitionAction, 'CORRECT'>, RideStatus> = {
   CREATE: 'REQUESTED',
+  // A scheduled ride is activated into the pre-search REQUESTED state; assignment then moves it
+  // through SEARCHING -> DRIVER_ASSIGNED as usual.
+  ACTIVATE: 'REQUESTED',
   START_SEARCH: 'SEARCHING',
   ASSIGN_DRIVER: 'DRIVER_ASSIGNED',
   NO_DRIVER_FOUND: 'NO_DRIVER_FOUND',
@@ -58,11 +63,13 @@ const ACTION_TARGET: Record<Exclude<RideTransitionAction, 'CORRECT'>, RideStatus
   START: 'IN_PROGRESS',
   COMPLETE: 'COMPLETED',
   CANCEL: 'CANCELLED',
+  ESCALATE_EMERGENCY: 'EMERGENCY',
 };
 
 /** Who may perform each action. Automated actions never accept a human role. */
 const ACTION_ROLES: Record<RideTransitionAction, readonly (UserRole | RideSystemRole)[]> = {
   CREATE: ['CUSTOMER', 'SYSTEM', 'ADMIN', 'SUPER_ADMIN'],
+  ACTIVATE: ['SYSTEM', 'ADMIN', 'SUPER_ADMIN'],
   START_SEARCH: ['SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],
   // A Driver may assign only themself, and only by accepting an offer (enforced by the
   // assignment service); ADMIN/SYSTEM/DISPATCH assign or reassign operationally.
@@ -74,6 +81,7 @@ const ACTION_ROLES: Record<RideTransitionAction, readonly (UserRole | RideSystem
   START: ['DRIVER', 'SYSTEM'],
   COMPLETE: ['DRIVER', 'SYSTEM'],
   CANCEL: ['CUSTOMER', 'DRIVER', 'ADMIN', 'SUPER_ADMIN', 'SYSTEM'],
+  ESCALATE_EMERGENCY: ['CUSTOMER', 'DRIVER', 'SYSTEM', 'ADMIN', 'SUPER_ADMIN'],
   CORRECT: ['ADMIN', 'SUPER_ADMIN'],
 };
 
@@ -114,10 +122,7 @@ export interface TransitionRideResult {
 const isTerminal = (status: RideStatus): boolean =>
   (TERMINAL_RIDE_STATUSES as readonly RideStatus[]).includes(status);
 
-const actorAllowed = (
-  action: RideTransitionAction,
-  actor: RideTransitionActor,
-): boolean => {
+const actorAllowed = (action: RideTransitionAction, actor: RideTransitionActor): boolean => {
   const allowed = ACTION_ROLES[action];
   if ((allowed as readonly string[]).includes(actor.role)) return true;
   // SUPER_ADMIN implies ADMIN for administrative actions.
@@ -269,8 +274,7 @@ export const transitionRide = async (input: TransitionRideInput): Promise<Transi
       previousStatus,
       newStatus: to,
       actorId: actor.id,
-      actorRole:
-        actor.role === 'SYSTEM' || actor.role === 'DISPATCH' ? null : actor.role,
+      actorRole: actor.role === 'SYSTEM' || actor.role === 'DISPATCH' ? null : actor.role,
       actionSource: source,
       action,
       reason: input.reason ?? null,
@@ -316,8 +320,7 @@ export const recordRideCreated = async (
       previousStatus: null,
       newStatus: ride.status,
       actorId: actor.id,
-      actorRole:
-        actor.role === 'SYSTEM' || actor.role === 'DISPATCH' ? null : actor.role,
+      actorRole: actor.role === 'SYSTEM' || actor.role === 'DISPATCH' ? null : actor.role,
       actionSource: source,
       action: 'CREATE',
       metadata,

@@ -48,10 +48,14 @@ const EstimateFareSchema = z.object({
 });
 export type EstimateFareDto = z.infer<typeof EstimateFareSchema>;
 
+const rideCoordinate = (name: string) => z.number({ error: `${name} must be a number` });
+
 const RideLocationSchema = z.object({
   address: z.string({ error: 'address is required' }).min(1, 'address cannot be empty'),
-  lat: latField('lat'),
-  lng: lngField('lng'),
+  // Range validation is done in the service so the standardized INVALID_PICKUP_LOCATION /
+  // INVALID_DESTINATION codes are returned instead of a generic 422.
+  lat: rideCoordinate('lat'),
+  lng: rideCoordinate('lng'),
   placeReference: z.string().max(200).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
@@ -111,12 +115,12 @@ const CreateRideSchema = z
     destination: RideLocationSchema.optional(),
 
     pickupAddress: z.string().min(1, 'pickupAddress cannot be empty').optional(),
-    pickupLat: latField('pickupLat').optional(),
-    pickupLng: lngField('pickupLng').optional(),
+    pickupLat: rideCoordinate('pickupLat').optional(),
+    pickupLng: rideCoordinate('pickupLng').optional(),
     pickupPlaceReference: z.string().max(200).optional(),
     dropoffAddress: z.string().min(1, 'dropoffAddress cannot be empty').optional(),
-    dropoffLat: latField('dropoffLat').optional(),
-    dropoffLng: lngField('dropoffLng').optional(),
+    dropoffLat: rideCoordinate('dropoffLat').optional(),
+    dropoffLng: rideCoordinate('dropoffLng').optional(),
     dropoffPlaceReference: z.string().max(200).optional(),
 
     vehicleType: z
@@ -218,8 +222,7 @@ const CreateRideSchema = z
     };
 
     const vehicleType =
-      value.vehicleType ??
-      CATEGORY_DEFAULT_VEHICLE[value.vehicleCategory ?? 'ECONOMY'];
+      value.vehicleType ?? CATEGORY_DEFAULT_VEHICLE[value.vehicleCategory ?? 'ECONOMY'];
 
     return {
       pickupAddress: pickup.address,

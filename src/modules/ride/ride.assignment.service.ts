@@ -3,7 +3,7 @@ import prisma, { type TransactionClient } from '../../config/db';
 import { EligibilityService } from '../driver/eligibility.service';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { DriverNotEligibleError } from '../driver/eligibility.service';
-import { NotFoundError } from '../../utils/errors';
+import { AppError, NotFoundError } from '../../utils/errors';
 import type { RideTransitionActor } from './ride.lifecycle.service';
 import { transitionRide } from './ride.lifecycle.service';
 import { RideErrors } from './ride.errors';
@@ -59,10 +59,7 @@ const activeAssignmentSelect = {
   operatorId: true,
 } as const;
 
-const driverAssignmentContext = async (
-  tx: TransactionClient,
-  driverUserId: string,
-) => {
+const driverAssignmentContext = async (tx: TransactionClient, driverUserId: string) => {
   const driver = await tx.user.findUnique({
     where: { id: driverUserId },
     select: {
@@ -165,7 +162,10 @@ const driverAssignmentContext = async (
 
   if (!vehicleAssignment) {
     throw RideErrors.driverNotEligible([
-      { code: 'VEHICLE_ASSIGNMENT_MISSING', message: 'The driver has no active Vehicle assignment.' },
+      {
+        code: 'VEHICLE_ASSIGNMENT_MISSING',
+        message: 'The driver has no active Vehicle assignment.',
+      },
     ]);
   }
   // Legacy assignments may predate the Operator column on the assignment row: the Vehicle's
@@ -228,7 +228,11 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
   if (ride.status === 'IN_PROGRESS' || ride.status === 'COMPLETED') {
     throw RideErrors.invalidStatus(ride.status, 'reassign');
   }
-  if (ride.status === 'CANCELLED' || ride.status === 'NO_DRIVER_FOUND' || ride.status === 'EXPIRED') {
+  if (
+    ride.status === 'CANCELLED' ||
+    ride.status === 'NO_DRIVER_FOUND' ||
+    ride.status === 'EXPIRED'
+  ) {
     throw RideErrors.invalidStatus(ride.status, 'assign a driver');
   }
 
@@ -322,7 +326,14 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
           id: { not: ride.id },
           driverProfileId: context.driverProfileId,
           status: {
-            in: ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'IN_PROGRESS', 'ACCEPTED', 'EMERGENCY'],
+            in: [
+              'DRIVER_ASSIGNED',
+              'DRIVER_ARRIVING',
+              'DRIVER_ARRIVED',
+              'IN_PROGRESS',
+              'ACCEPTED',
+              'EMERGENCY',
+            ],
           },
         },
         select: { id: true },
@@ -378,7 +389,7 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
             status: reassigned ? 'REASSIGNED' : 'RELEASED',
             endedAt: new Date(),
             endReason: reassigned
-              ? input.reason ?? 'Driver reassigned'
+              ? (input.reason ?? 'Driver reassigned')
               : 'Assignment replaced by the same Driver',
           },
         });
@@ -510,7 +521,17 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
         }
         throw RideErrors.alreadyAssigned();
       }
-      throw err;
+      if (err instanceof AppError) throw err;
+      // A generic/unexpected assignment failure is exposed with the standardized Part 13 code.
+      logRide('error', {
+        operation: 'assignment',
+        rideId: ride.id,
+        rideReference: ride.rideReference,
+        correlationId: input.correlationId,
+        code: 'RIDE_ASSIGNMENT_FAILED',
+        metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+      });
+      throw RideErrors.assignmentFailed();
     });
 
   if ('unchanged' in result && result.unchanged) {
@@ -520,6 +541,11 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
       reassigned: false,
       previousDriverProfileId: null,
     };
+  }
+
+  if (!result.reassigned && result.ride.assignedAt) {
+    const searchStartedAt = ride.searchStartedAt ?? ride.requestedAt;
+    RideMetrics.observeAssignmentTime(result.ride.assignedAt.getTime() - searchStartedAt.getTime());
   }
 
   if (result.reassigned) {
@@ -649,7 +675,6 @@ export const markExpired = async (input: {
     throw RideErrors.invalidStatus(ride.status, 'expire');
   }
 
-
   const updated = await prisma.$transaction(async (tx) => {
     const result = await transitionRide({
       tx,
@@ -689,4 +714,3 @@ export const markExpired = async (input: {
   await flushRideEvents(ride.id);
   return updated;
 };
-

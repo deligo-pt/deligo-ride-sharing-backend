@@ -1,6 +1,6 @@
 import { Prisma, type RideEventType } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
-import { logRide } from './ride.observability';
+import { RideMetrics, logRide } from './ride.observability';
 
 /**
  * Part 13 §17.4 — transactional outbox.
@@ -103,6 +103,7 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
         newStatus: event.eventType,
       });
     } catch (err) {
+      RideMetrics.increment('outboxPublishingFailures');
       const attempts = event.attempts + 1;
       await prisma.rideEventOutbox
         .update({

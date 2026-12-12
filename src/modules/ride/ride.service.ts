@@ -21,7 +21,7 @@ import {
   startRide,
 } from './ride.operation.service';
 import { assignDriver } from './ride.assignment.service';
-import { getRideHistory } from './ride.lifecycle.service';
+import { getRideHistory, transitionRide } from './ride.lifecycle.service';
 import { cancelRide as cancelRideCoordinated } from './ride.cancellation.service';
 import { operatorRideScope, resolveRideOperator } from './ride.access';
 import { RideErrors } from './ride.errors';
@@ -286,17 +286,38 @@ const assertCanRaiseEmergency = async (
   return { id: ride.id, status: ride.status };
 };
 
-const escalateRideToEmergency = async (ride: {
-  id: string;
-  status: RideStatus;
-}): Promise<boolean> => {
+const escalateRideToEmergency = async (
+  ride: { id: string; status: RideStatus },
+  actor: { id: string; role: string } = { id: '', role: 'SYSTEM' },
+): Promise<boolean> => {
+  if (ride.status === 'EMERGENCY') return false;
   if (!canTransitionRide(ride.status, 'EMERGENCY')) return false;
 
-  const result = await prisma.ride.updateMany({
-    where: { id: ride.id, status: ride.status },
-    data: { status: 'EMERGENCY' },
-  });
-  return result.count > 0;
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const current = await tx.ride.findUnique({
+        where: { id: ride.id },
+        select: { id: true, status: true, version: true, isDeleted: true },
+      });
+      if (!current || current.isDeleted || current.status === 'EMERGENCY') return false;
+
+      await transitionRide({
+        tx,
+        ride: current,
+        action: 'ESCALATE_EMERGENCY',
+        actor: { id: actor.id || null, role: actor.role as UserRole },
+        source: actor.role === 'ADMIN' || actor.role === 'SUPER_ADMIN' ? 'ADMIN_API' : 'API',
+        reason: 'SOS emergency escalated the ride',
+        metadata: { initiatedBy: actor.id || null },
+        idempotent: true,
+      });
+      return true;
+    });
+    return result;
+  } catch {
+    // A ride that moved on (completed/cancelled) simply does not escalate; SOS still succeeds.
+    return false;
+  }
 };
 
 const shareRide = async (
@@ -346,9 +367,13 @@ const rideBaseSelect = {
   pickupAddress: true,
   pickupLatitude: true,
   pickupLongitude: true,
+  pickupPlaceReference: true,
+  pickupMetadata: true,
   dropoffAddress: true,
   dropoffLatitude: true,
   dropoffLongitude: true,
+  dropoffPlaceReference: true,
+  dropoffMetadata: true,
   estimatedFare: true,
   finalFare: true,
   estimatedDistance: true,
@@ -508,8 +533,15 @@ const presentRideForOperator = (ride: OperatorRideShape): Record<string, unknown
   const coord = (value?: number | null): number | null | undefined =>
     typeof value === 'number' ? Math.round(value * 1_000) / 1_000 : value;
 
+  // Client instructions and arbitrary location metadata can contain private data; Operators and
+  // Fleet Managers only need the operational ride fields.
+  const { pickupMetadata, dropoffMetadata, customerInstructions, ...safe } = ride;
+  void pickupMetadata;
+  void dropoffMetadata;
+  void customerInstructions;
+
   return {
-    ...ride,
+    ...safe,
     pickupLatitude: coord(ride.pickupLatitude),
     pickupLongitude: coord(ride.pickupLongitude),
     dropoffLatitude: coord(ride.dropoffLatitude),

@@ -123,13 +123,17 @@ model Ride {
   /// it still holds the version the caller read.
   version Int        @default(0)
 
-  pickupAddress   String
-  pickupLatitude  Float
-  pickupLongitude Float
+  pickupAddress        String
+  pickupLatitude       Float
+  pickupLongitude      Float
+  pickupPlaceReference String?
+  pickupMetadata       Json?
 
-  dropoffAddress   String
-  dropoffLatitude  Float
-  dropoffLongitude Float
+  dropoffAddress        String
+  dropoffLatitude       Float
+  dropoffLongitude      Float
+  dropoffPlaceReference String?
+  dropoffMetadata       Json?
 
   passengerCount       Int     @default(1)
   customerInstructions String? @db.Text

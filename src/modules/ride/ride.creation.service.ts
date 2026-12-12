@@ -25,7 +25,7 @@ import { generateRideReference } from './ride.reference';
 import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
 import { recordRideCreated, transitionRide } from './ride.lifecycle.service';
-import { logRide } from './ride.observability';
+import { RideMetrics, logRide } from './ride.observability';
 
 export interface CreateRideResult {
   ride: Ride;
@@ -40,7 +40,9 @@ const isUniqueViolation = (err: unknown): boolean =>
 /** True when the Prisma unique-violation target names the given columns/constraint. */
 const violationMentions = (err: unknown, fragment: string): boolean => {
   if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') return false;
-  return JSON.stringify(err.meta ?? {}).toLowerCase().includes(fragment.toLowerCase());
+  return JSON.stringify(err.meta ?? {})
+    .toLowerCase()
+    .includes(fragment.toLowerCase());
 };
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
@@ -97,21 +99,41 @@ const resolveActiveCustomer = async (userId: string): Promise<ResolvedCustomer> 
   return { customerProfileId: user.customerProfile.id, customerUserId: user.id };
 };
 
-const assertDistinctLocations = (dto: CreateRideDto): void => {
+const assertLocationBounds = (dto: CreateRideDto): void => {
   if (
-    dto.pickupLat === dto.dropoffLat &&
-    dto.pickupLng === dto.dropoffLng
+    !Number.isFinite(dto.pickupLat) ||
+    !Number.isFinite(dto.pickupLng) ||
+    dto.pickupLat < -90 ||
+    dto.pickupLat > 90 ||
+    dto.pickupLng < -180 ||
+    dto.pickupLng > 180 ||
+    dto.pickupAddress.trim().length === 0
   ) {
+    throw RideErrors.invalidPickup('Pickup coordinates or address are invalid.');
+  }
+
+  if (
+    !Number.isFinite(dto.dropoffLat) ||
+    !Number.isFinite(dto.dropoffLng) ||
+    dto.dropoffLat < -90 ||
+    dto.dropoffLat > 90 ||
+    dto.dropoffLng < -180 ||
+    dto.dropoffLng > 180 ||
+    dto.dropoffAddress.trim().length === 0
+  ) {
+    throw RideErrors.invalidDestination('Destination coordinates or address are invalid.');
+  }
+};
+
+const assertDistinctLocations = (dto: CreateRideDto): void => {
+  assertLocationBounds(dto);
+  if (dto.pickupLat === dto.dropoffLat && dto.pickupLng === dto.dropoffLng) {
     throw RideErrors.invalidDestination('Pickup and destination cannot be the same location.');
   }
 
   const metres =
-    PricingService.haversineKm(
-      dto.pickupLat,
-      dto.pickupLng,
-      dto.dropoffLat,
-      dto.dropoffLng,
-    ) * 1_000;
+    PricingService.haversineKm(dto.pickupLat, dto.pickupLng, dto.dropoffLat, dto.dropoffLng) *
+    1_000;
 
   if (metres < MIN_TRIP_DISTANCE_METERS) {
     throw RideErrors.invalidDestination(
@@ -165,11 +187,7 @@ const assertPaymentReady = async (
   if (method === 'CARD' && !dto.paymentMethodReference) {
     throw RideErrors.paymentMethodRequired();
   }
-  if (
-    rideRuntimeConfig.requirePaymentMethod &&
-    !dto.paymentMethod &&
-    !dto.paymentMethodReference
-  ) {
+  if (rideRuntimeConfig.requirePaymentMethod && !dto.paymentMethod && !dto.paymentMethodReference) {
     throw RideErrors.paymentMethodRequired();
   }
 
@@ -194,9 +212,9 @@ const cachedEstimateFor = async (
   customerUserId: string,
   vehicleType: VehicleType,
 ): Promise<FareBreakdown> => {
-  const cached = JSON.parse(
-    (await redis.get(`fare_estimate:${customerUserId}`)) ?? 'null',
-  ) as FareBreakdown[] | null;
+  const cached = JSON.parse((await redis.get(`fare_estimate:${customerUserId}`)) ?? 'null') as
+    | FareBreakdown[]
+    | null;
   const matching = cached?.find((estimate) => estimate.vehicleType === vehicleType);
   if (!matching) {
     throw fareMismatch(
@@ -252,10 +270,7 @@ interface ResolvedQuote {
  * pre-Part-13 integrity rules are kept (it must match the cached estimate, its zone surcharges and
  * its promo). When it does not, the backend asks Part 16 for a fresh estimate.
  */
-const resolveQuote = async (
-  customerUserId: string,
-  dto: CreateRideDto,
-): Promise<ResolvedQuote> => {
+const resolveQuote = async (customerUserId: string, dto: CreateRideDto): Promise<ResolvedQuote> => {
   const estimate =
     dto.estimatedFare !== undefined
       ? await cachedEstimateFor(customerUserId, dto.vehicleType)
@@ -275,9 +290,7 @@ const resolveQuote = async (
     { lat: dto.pickupLat, lng: dto.pickupLng },
     { lat: dto.dropoffLat, lng: dto.dropoffLng },
   );
-  if (
-    PricingService.sumZoneSurcharges(routeZoneSurcharges) !== estimate.zoneSurchargeTotal
-  ) {
+  if (PricingService.sumZoneSurcharges(routeZoneSurcharges) !== estimate.zoneSurchargeTotal) {
     throw fareMismatch(
       'Zone surcharges for this route differ from the latest estimate. Please request a new fare estimate.',
     );
@@ -448,9 +461,17 @@ export const createRide = async (
           pickupAddress: dto.pickupAddress,
           pickupLatitude: dto.pickupLat,
           pickupLongitude: dto.pickupLng,
+          pickupPlaceReference: dto.pickupPlaceReference,
+          pickupMetadata: dto.pickupMetadata
+            ? (JSON.parse(JSON.stringify(dto.pickupMetadata)) as Prisma.InputJsonValue)
+            : undefined,
           dropoffAddress: dto.dropoffAddress,
           dropoffLatitude: dto.dropoffLat,
           dropoffLongitude: dto.dropoffLng,
+          dropoffPlaceReference: dto.dropoffPlaceReference,
+          dropoffMetadata: dto.dropoffMetadata
+            ? (JSON.parse(JSON.stringify(dto.dropoffMetadata)) as Prisma.InputJsonValue)
+            : undefined,
           vehicleType: dto.vehicleType,
           vehicleClass: dto.vehicleCategory ?? 'ECONOMY',
           rideType: dto.rideType ?? 'STANDARD',
@@ -555,9 +576,7 @@ export const createRide = async (
               rideReference: created.rideReference,
               status: ride.status,
             },
-            expiresAt: new Date(
-              Date.now() + RIDE_IDEMPOTENCY_RETENTION_HOURS * 60 * 60 * 1_000,
-            ),
+            expiresAt: new Date(Date.now() + RIDE_IDEMPOTENCY_RETENTION_HOURS * 60 * 60 * 1_000),
           },
         });
       }
@@ -607,13 +626,28 @@ export const createRide = async (
     return { ride, dispatchedDriverIds: [], scheduled: true, replayed: false };
   }
 
-  const dispatchedDriverIds = await dispatchToEligibleDrivers({
-    rideId: ride.id,
-    pickupLat: dto.pickupLat,
-    pickupLng: dto.pickupLng,
-    pickupAddress: dto.pickupAddress,
-    vehicleType: dto.vehicleType,
-  });
+  let dispatchedDriverIds: string[] = [];
+  try {
+    dispatchedDriverIds = await dispatchToEligibleDrivers({
+      rideId: ride.id,
+      pickupLat: dto.pickupLat,
+      pickupLng: dto.pickupLng,
+      pickupAddress: dto.pickupAddress,
+      vehicleType: dto.vehicleType,
+    });
+  } catch (err) {
+    // The ride is already committed and SEARCHING. A dispatch outage must not turn a successful
+    // booking into a 500; the maintenance sweep will expire the ride if nobody can be found.
+    RideMetrics.increment('dispatchIntegrationFailures');
+    logRide('error', {
+      operation: 'dispatch',
+      rideId: ride.id,
+      rideReference: ride.rideReference,
+      correlationId: options.correlationId,
+      code: 'DISPATCH_INTEGRATION_FAILED',
+      metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+    });
+  }
 
   void NotificationService.dispatch(
     {
@@ -686,5 +720,3 @@ export const dispatchToEligibleDrivers = async (ride: {
 
   return eligibleUserIds;
 };
-
-

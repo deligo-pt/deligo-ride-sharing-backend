@@ -70,10 +70,21 @@ export interface RideMetricsSnapshot {
   expired: number;
   transitionConflicts: number;
   assignmentFailures: number;
+  dispatchIntegrationFailures: number;
+  outboxPublishingFailures: number;
+  completionFailures: number;
   downstreamFailures: number;
+  averageAssignmentTimeMs: number;
 }
 
-const counters: RideMetricsSnapshot = {
+export type RideMetricCounter = Exclude<keyof RideMetricsSnapshot, 'averageAssignmentTimeMs'>;
+
+interface RideMetricState extends Record<RideMetricCounter, number> {
+  assignmentDurationTotalMs: number;
+  assignmentCount: number;
+}
+
+const counters: RideMetricState = {
   created: 0,
   searching: 0,
   assigned: 0,
@@ -84,12 +95,30 @@ const counters: RideMetricsSnapshot = {
   expired: 0,
   transitionConflicts: 0,
   assignmentFailures: 0,
+  dispatchIntegrationFailures: 0,
+  outboxPublishingFailures: 0,
+  completionFailures: 0,
   downstreamFailures: 0,
+  assignmentDurationTotalMs: 0,
+  assignmentCount: 0,
 };
 
 export const RideMetrics = {
-  increment: (key: keyof RideMetricsSnapshot, by = 1): void => {
+  increment: (key: RideMetricCounter, by = 1): void => {
     counters[key] += by;
   },
-  snapshot: (): RideMetricsSnapshot => ({ ...counters }),
+  /** Records the time from SEARCHING to the final assignment; the snapshot exposes the average. */
+  observeAssignmentTime: (durationMs: number): void => {
+    if (!Number.isFinite(durationMs) || durationMs < 0) return;
+    counters.assignmentDurationTotalMs += durationMs;
+    counters.assignmentCount += 1;
+  },
+  snapshot: (): RideMetricsSnapshot => {
+    const { assignmentDurationTotalMs, assignmentCount, ...rest } = counters;
+    return {
+      ...rest,
+      averageAssignmentTimeMs:
+        assignmentCount > 0 ? Math.round(assignmentDurationTotalMs / assignmentCount) : 0,
+    };
+  },
 };

@@ -6,6 +6,7 @@ import type { RecurringProfileDto } from './ride.validation';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { NEXT_OCCURRENCE_SCAN_DAYS } from './recurring.constant';
 import { generateRideReference } from './ride.reference';
+import { recordRideCreated } from './ride.lifecycle.service';
 
 const createRecurringProfile = async (userId: string, dto: RecurringProfileDto) => {
   if (dto.endDate <= dto.startDate) {
@@ -182,26 +183,34 @@ const evaluateRecurringProfiles = async (): Promise<{
       );
       const estimatedFare = fareBreakdowns[0]?.grandTotal ?? 0;
 
-      const ride = await prisma.ride.create({
-        data: {
-          rideReference: generateRideReference(),
-          customerId: customerProfile.id,
-          vehicleType: profile.vehicleType,
-          pickupAddress: profile.pickupAddress,
-          pickupLatitude: profile.pickupLat,
-          pickupLongitude: profile.pickupLng,
-          dropoffAddress: profile.dropoffAddress,
-          dropoffLatitude: profile.dropoffLat,
-          dropoffLongitude: profile.dropoffLng,
-          estimatedFare,
-          zoneSurcharges: (fareBreakdowns[0]?.zoneSurcharges ?? []).map(
-            ({ zoneId, zoneName, amount }) => ({ zoneId, zoneName, amount }),
-          ),
-          estimatedDistance,
-          estimatedDuration,
-          status: 'SCHEDULED',
-          scheduledAt: nextAt,
-        },
+      const ride = await prisma.$transaction(async (tx) => {
+        const created = await tx.ride.create({
+          data: {
+            rideReference: generateRideReference(),
+            customerId: customerProfile.id,
+            vehicleType: profile.vehicleType,
+            pickupAddress: profile.pickupAddress,
+            pickupLatitude: profile.pickupLat,
+            pickupLongitude: profile.pickupLng,
+            dropoffAddress: profile.dropoffAddress,
+            dropoffLatitude: profile.dropoffLat,
+            dropoffLongitude: profile.dropoffLng,
+            estimatedFare,
+            zoneSurcharges: (fareBreakdowns[0]?.zoneSurcharges ?? []).map(
+              ({ zoneId, zoneName, amount }) => ({ zoneId, zoneName, amount }),
+            ),
+            estimatedDistance,
+            estimatedDuration,
+            status: 'SCHEDULED',
+            scheduledAt: nextAt,
+          },
+        });
+
+        await recordRideCreated(tx, created, { id: null, role: 'SYSTEM' }, 'SCHEDULER', {
+          recurringProfileId: profile.id,
+          scheduledAt: nextAt.toISOString(),
+        });
+        return created;
       });
 
       await addScheduledRideJob(ride.id, nextAt);
