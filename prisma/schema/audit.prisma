@@ -1,0 +1,40 @@
+/// Platform-wide audit log for privileged operations.
+///
+/// Domain-specific append-only trails (RideStatusHistory, DriverEligibilityAudit, OperatorAuditLog,
+/// association/vehicle history) remain the source of truth for their module. This table is the
+/// cross-module record Part 13 requires for administrative actions such as an Admin cancellation or
+/// reassignment, so a privileged operation is visible in one place regardless of the module that
+/// performed it.
+///
+/// `actorId` intentionally has no foreign key: an audit row must survive the deletion of the User it
+/// names. `before`/`after` hold redacted snapshots; never secrets, credentials or full contact data.
+model AuditLog {
+  id String @id @default(uuid())
+
+  actorId   String?
+  actorRole UserRole?
+
+  /// Machine-readable action, for example RIDE_CANCELLED or RIDE_REASSIGNED.
+  action       String
+  resourceType String
+  resourceId   String
+
+  /// Convenience pointer for Ride-related actions. Plain column (no FK) so the log is immutable.
+  rideId String?
+
+  description String? @db.Text
+  before      Json?
+  after       Json?
+  metadata    Json?
+
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([resourceType, resourceId, createdAt])
+  @@index([rideId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}

@@ -252,6 +252,7 @@ const makeRide = (
 ) =>
   prisma.ride.create({
     data: {
+      rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       customerId: customerProfileId,
       driverProfileId: extra.driverProfileId ?? null,
       vehicleType: extra.vehicleType ?? 'Hatchback',
@@ -579,7 +580,7 @@ async function run(): Promise<void> {
     );
     assert.equal(outcomes.filter((o) => o.status === 'fulfilled').length, 1);
     const winner = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
-    assert.equal(winner.status, 'ACCEPTED');
+    assert.equal(winner.status, 'DRIVER_ASSIGNED');
     const winners = drivers.filter((d) => d.profileId === winner.driverProfileId);
     assert.equal(winners.length, 1);
     // every loser is still online and free: their failed attempt rolled back
@@ -598,7 +599,7 @@ async function run(): Promise<void> {
     );
     assert.equal(outcomes.filter((o) => o.status === 'fulfilled').length, 1);
     const active = await prisma.ride.count({
-      where: { driverProfileId: d.profileId, status: { in: ['ACCEPTED', 'IN_PROGRESS'] } },
+      where: { driverProfileId: d.profileId, status: { in: ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'IN_PROGRESS', 'ACCEPTED'] } },
     });
     assert.equal(active, 1);
   });
@@ -661,12 +662,15 @@ async function run(): Promise<void> {
         pickupAddress: 'A',
         dropoffAddress: 'B',
         vehicleType: 'Hatchback',
+        passengerCount: 1,
         estimatedFare: quote.grandTotal,
       });
     const outcomes = await Promise.allSettled([request(), request(), request()]);
     assert.equal(outcomes.filter((o) => o.status === 'fulfilled').length, 1);
     assert.equal(
-      await prisma.ride.count({ where: { customerId: c.profileId, status: 'REQUESTED' } }),
+      await prisma.ride.count({
+        where: { customerId: c.profileId, status: { in: ['REQUESTED', 'SEARCHING'] } },
+      }),
       1,
     );
     for (const o of outcomes) {
@@ -936,7 +940,7 @@ async function run(): Promise<void> {
     });
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } })).status,
-      'ACCEPTED',
+      'DRIVER_ASSIGNED',
       'nothing cancelled it',
     );
 
@@ -1003,7 +1007,7 @@ async function run(): Promise<void> {
     assert.equal(offline.status, 200);
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } })).status,
-      'ACCEPTED',
+      'DRIVER_ASSIGNED',
     );
 
     await completeRide(d.userId, ride.id);
@@ -1032,7 +1036,11 @@ async function run(): Promise<void> {
       } else if (cancel === 'driver') {
         await RideService.cancelRide(d.userId, ride.id, { reason: 'test' });
       } else {
-        await RideService.cancelRideByAdmin(ride.id, { reason: 'test' });
+        await RideService.cancelRideByAdmin(
+          ride.id,
+          { reason: 'test cancellation' },
+          { id: c.userId, role: 'ADMIN' },
+        );
       }
       assert.equal(await isOnline(d.profileId), false, `cancelled by ${cancel}`);
     }
@@ -1144,7 +1152,7 @@ async function run(): Promise<void> {
 
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } })).status,
-      'ACCEPTED',
+      'DRIVER_ASSIGNED',
     );
     await completeRide(d.userId, ride.id);
     assert.equal(

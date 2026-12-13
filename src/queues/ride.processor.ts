@@ -12,6 +12,9 @@ import { DispatchEligibilityService } from '../modules/dispatch/dispatch.service
 import { PromotionService } from '../modules/promotion/promotion.service';
 import { config } from '../config';
 import { addBusyRetryJob, type ScheduledRideJobData } from './ride.queue';
+import { transitionRide } from '../modules/ride/ride.lifecycle.service';
+import { enqueueRideEvent } from '../modules/ride/ride.events';
+import { RideMetrics } from '../modules/ride/ride.observability';
 
 /** What the processor needs from a BullMQ job (so it can be run without a queue). */
 export interface ScheduledRideJob {
@@ -42,7 +45,8 @@ const defaultDeps: ScheduledRideDeps = {
 };
 
 export type ScheduledRideExpiryReason =
-  'DISPATCH_WINDOW_PASSED' | 'CUSTOMER_BUSY_RETRIES_EXHAUSTED';
+  | 'DISPATCH_WINDOW_PASSED'
+  | 'CUSTOMER_BUSY_RETRIES_EXHAUSTED';
 
 const EXPIRY_TEXT: Record<ScheduledRideExpiryReason, { reason: string; message: string }> = {
   DISPATCH_WINDOW_PASSED: {
@@ -68,17 +72,47 @@ const expireScheduledRide = async (
   now: Date,
 ): Promise<ScheduledRideOutcome> => {
   const cancelled = await prisma.$transaction(async (tx) => {
-    const claim = await tx.ride.updateMany({
-      where: { id: ride.id, status: 'SCHEDULED', isDeleted: false },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: now,
-        cancellationReason: EXPIRY_TEXT[why].reason,
-        promoDiscount: 0,
+    const current = await tx.ride.findUnique({
+      where: { id: ride.id },
+      select: { id: true, status: true, version: true, isDeleted: true },
+    });
+    if (!current || current.isDeleted || current.status !== 'SCHEDULED') return false;
+
+    try {
+      await transitionRide({
+        tx,
+        ride: current,
+        action: 'CANCEL',
+        actor: { id: null, role: 'SYSTEM' },
+        source: 'SCHEDULER',
+        reason: EXPIRY_TEXT[why].reason,
+        metadata: { scheduledExpiry: why },
+        data: {
+          cancelledAt: now,
+          cancellationReason: EXPIRY_TEXT[why].reason,
+          promoDiscount: 0,
+        },
+      });
+    } catch {
+      // A concurrent activation/cancel already moved the ride: this run loses cleanly.
+      return false;
+    }
+
+    await PromotionService.releaseRidePromo(tx, ride.id);
+    await enqueueRideEvent(tx, {
+      rideId: ride.id,
+      eventType: 'RIDE_CANCELLED',
+      payload: {
+        rideId: ride.id,
+        previousStatus: 'SCHEDULED',
+        cancelledBy: null,
+        cancelledByRole: 'SYSTEM',
+        actorType: 'SYSTEM',
+        reason: EXPIRY_TEXT[why].reason,
+        refundRequested: true,
+        stoppedDispatch: true,
       },
     });
-    if (claim.count === 0) return false;
-    await PromotionService.releaseRidePromo(tx, ride.id);
     return true;
   });
 
@@ -212,11 +246,27 @@ export async function processScheduledRide(
     return expireScheduledRide(expiring, 'DISPATCH_WINDOW_PASSED', now);
   }
 
-  let activated: Prisma.BatchPayload;
+  let activated: boolean;
   try {
-    activated = await prisma.ride.updateMany({
-      where: { id: rideId, status: 'SCHEDULED', isDeleted: false },
-      data: { status: 'REQUESTED', requestedAt: now },
+    activated = await prisma.$transaction(async (tx) => {
+      const current = await tx.ride.findUnique({
+        where: { id: rideId },
+        select: { id: true, status: true, version: true, isDeleted: true },
+      });
+      if (!current || current.isDeleted || current.status !== 'SCHEDULED') return false;
+
+      const result = await transitionRide({
+        tx,
+        ride: current,
+        action: 'ACTIVATE',
+        actor: { id: null, role: 'SYSTEM' },
+        source: 'SCHEDULER',
+        reason: 'Scheduled pickup window reached',
+        metadata: { scheduledAt: ride.scheduledAt?.toISOString() ?? null },
+        data: { requestedAt: now },
+        idempotent: true,
+      });
+      return result.changed;
     });
   } catch (err) {
     // rides_customerId_active_key: the customer already has a ride in progress or waiting.
@@ -237,8 +287,13 @@ export async function processScheduledRide(
     return 'RETRY_SCHEDULED';
   }
 
-  if (activated.count === 1) {
-    await dispatchToEligibleDrivers(ride);
+  if (activated) {
+    try {
+      await dispatchToEligibleDrivers(ride);
+    } catch (err) {
+      RideMetrics.increment('dispatchIntegrationFailures');
+      throw err;
+    }
     return 'DISPATCHED';
   }
 

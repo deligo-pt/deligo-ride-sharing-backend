@@ -309,6 +309,7 @@ const requestRide = (customerUserId: string, estimatedFare: number, vehicleType 
     pickupAddress: 'Part 10 pickup',
     dropoffAddress: 'Part 10 dropoff',
     vehicleType: vehicleType as never,
+    passengerCount: 1,
     estimatedFare,
   });
 
@@ -679,6 +680,7 @@ async function main(): Promise<void> {
       const customer = await makeCustomer();
       const ride = await prisma.ride.create({
         data: {
+          rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
           customerId: customer.profileId,
           driverProfileId: driver.profileId,
           vehicleType: 'Sedan',

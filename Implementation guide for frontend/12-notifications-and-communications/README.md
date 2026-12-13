@@ -56,7 +56,7 @@ The database/API field is `body`, not `message`:
   "type": "RIDE_UPDATE",
   "title": "Driver found",
   "body": "A driver accepted your ride.",
-  "data": { "rideId": "r1...", "status": "ACCEPTED" },
+  "data": { "rideId": "r1...", "status": "DRIVER_ASSIGNED" },
   "isRead": false,
   "readAt": null,
   "createdAt": "2026-12-10T09:00:00.000Z",

@@ -44,7 +44,7 @@ const triggerSos = async (userId: string, role: string, dto: TriggerSosDto) => {
   });
 
   const rideStatusUpdated = emergencyRide
-    ? await RideService.escalateRideToEmergency(emergencyRide)
+    ? await RideService.escalateRideToEmergency(emergencyRide, { id: userId, role })
     : false;
 
   const io = NotificationService.getIo();

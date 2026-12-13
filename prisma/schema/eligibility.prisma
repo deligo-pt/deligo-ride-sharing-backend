@@ -178,9 +178,9 @@ model DriverEligibilityAudit {
 
   action    DriverEligibilityAuditAction
   actorId   String?
-  actor     User?   @relation("EligibilityAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actor     User?                        @relation("EligibilityAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
   actorRole String?
-  reason    String? @db.Text
+  reason    String?                      @db.Text
   metadata  Json?
 
   createdAt DateTime @default(now())

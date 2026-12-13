@@ -32,7 +32,7 @@ The server verifies the token and the session. A revoked/expired token fails the
   "title": "Driver found",
   "message": "A driver accepted your ride.",
   "type": "RIDE_UPDATE",
-  "data": { "rideId": "r1...", "status": "ACCEPTED" },
+  "data": { "rideId": "r1...", "status": "DRIVER_ASSIGNED" },
   "timestamp": "2026-12-10T09:00:00.000Z"
 }
 ```

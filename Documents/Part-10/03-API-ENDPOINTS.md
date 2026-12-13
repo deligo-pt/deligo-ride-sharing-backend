@@ -55,7 +55,7 @@ filter and the final live validation.
 ```json
 {
   "data": {
-    "ride": { "id": "r1...", "status": "REQUESTED" },
+    "ride": { "id": "r1...", "status": "SEARCHING" },
     "scheduled": false,
     "dispatchedDriverIds": ["u9..."]
   }

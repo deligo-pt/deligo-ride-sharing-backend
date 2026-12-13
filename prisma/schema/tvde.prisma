@@ -105,6 +105,8 @@ model TvdeOperator {
 
   members                  OperatorMember[]
   vehicles                 Vehicle[]
+  rides                    Ride[]                      @relation("OperatorRides")
+  rideAssignments          RideAssignment[]            @relation("OperatorRideAssignments")
   driverAssociations       DriverOperatorAssociation[]
   driverInvitations        DriverInvitation[]
   driverContracts          DriverOperatorContract[]
@@ -258,9 +260,11 @@ model Vehicle {
   reviewedById String?
   reviewedBy   User?   @relation("VehicleReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
-  documents   VehicleDocument[]
-  history     VehicleHistory[]
-  assignments DriverVehicleAssignment[]
+  documents       VehicleDocument[]
+  history         VehicleHistory[]
+  assignments     DriverVehicleAssignment[]
+  rides           Ride[]                    @relation("VehicleRides")
+  rideAssignments RideAssignment[]          @relation("VehicleRideAssignments")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

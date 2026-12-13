@@ -16,6 +16,7 @@ export interface RequestRideResult {
   ride: Ride;
   dispatchedDriverIds: string[];
   scheduled: boolean;
+  replayed?: boolean;
 }
 
 export interface RideViewer {

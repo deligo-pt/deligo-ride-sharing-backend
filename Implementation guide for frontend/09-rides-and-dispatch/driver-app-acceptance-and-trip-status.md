@@ -37,16 +37,21 @@ Also emits live location to the ride room over Socket.IO after joining it.
 Keep sending the location while online, well within every 5 minutes. Without it the Driver drops out
 of search.
 
-## 3. List/read assigned rides
+## 3. Read the current ride and history
 
-### `GET /api/v1/rides`
+### `GET /api/v1/driver/rides/current`
 
-Query: `page?`, `limit?`, `status?`. Driver sees rides where `driverProfile.userId` is the caller.
+Returns `data.ride` for the live assigned ride (`DRIVER_ASSIGNED`, `DRIVER_ARRIVING`,
+`DRIVER_ARRIVED`, `IN_PROGRESS`, or the legacy `ACCEPTED`/`EMERGENCY`), or `null`.
+
+### `GET /api/v1/driver/rides/history`
+
+Query: `page?`, `limit?` (max 100), `status?`. Paginated assigned-ride history.
 
 ### `GET /api/v1/rides/:id`
 
 Driver sees only an assigned ride. `200` returns `data.ride` with customer name/average rating.
-Another Driver's ride is `404`.
+Another Driver's ride is `404 RIDE_NOT_FOUND`.
 
 ## 4. Accept a ride
 
@@ -55,107 +60,106 @@ Another Driver's ride is `404`.
 No body. Driver must be online, eligible for the ride's vehicle type, and among the Drivers this ride
 was offered to.
 
-`200` returns `data.ride` with `status: "ACCEPTED"`.
+`200` returns `data.ride` with `status: "DRIVER_ASSIGNED"` (old rows may still say `ACCEPTED`;
+treat them the same).
 
 The server:
 
-- re-runs the authoritative eligibility check;
+- re-runs the authoritative eligibility check against the database;
+- validates the active Operator association, Operator licence, approved Vehicle and active
+  Driver-Vehicle assignment;
+- requires that Dispatch actually offered this ride to the Driver;
 - marks the Driver unavailable (`isAvailable: false`, `resumeOnlineAfterRide: true`);
-- claims the ride only if it is still `REQUESTED` and has no Driver;
+- claims the ride with a status + version guard and writes `RideStatusHistory`;
+- records a `RideAssignment` and publishes `RIDE_DRIVER_ASSIGNED`;
 - notifies the customer.
 
 Errors:
 
-| Status | Cause |
-|---|---|
-| `400` | Driver not available / ride no longer available |
-| `403` | Not eligible (`DRIVER_NOT_ELIGIBLE`), or `FORBIDDEN` `This ride was not offered to you.` |
-| `404` | Ride/Driver profile missing |
-| `409` | Driver already has an active ride |
+| Status | Code | Cause |
+|---|---|---|
+| `403` | `DRIVER_NOT_ELIGIBLE` | Eligibility/association/vehicle/licence refused (reasons in `errorSources`). |
+| `403` | `RIDE_ACCESS_DENIED` | Ride not offered to this Driver. |
+| `404` | `RIDE_NOT_FOUND` / driver-profile 404 | Ride/Driver profile missing. |
+| `409` | `DRIVER_NOT_AVAILABLE` / `RIDE_ALREADY_ASSIGNED` | Offline/busy or another Driver won. |
+| `409` | `RIDE_OPERATION_CONFLICT` | Concurrent state change; refresh. |
 
-## 5. Update trip status
+## 5. Trip actions
 
-### `PATCH /api/v1/rides/:id/status`
+Use the dedicated endpoints in this order:
+
+| Step | Endpoint | New status |
+|---|---|---|
+| Travelling to pickup | `POST /api/v1/driver/rides/:rideId/arriving` | `DRIVER_ARRIVING` |
+| At pickup | `POST /api/v1/driver/rides/:rideId/arrived` | `DRIVER_ARRIVED` |
+| Start trip | `POST /api/v1/driver/rides/:rideId/start` | `IN_PROGRESS` |
+| Finish trip | `POST /api/v1/driver/rides/:rideId/complete` | `COMPLETED` |
+
+Location bodies are optional; if sent, include both `lat` and `lng`:
+
+```json
+{ "lat": 38.7223, "lng": -9.1393 }
+```
+
+Completion body:
 
 ```json
 {
-  "status": "DRIVER_ARRIVED"
+  "actualDistanceKm": 10,
+  "actualDurationMinutes": 20,
+  "finalDistanceKm": 10,
+  "finalDurationMinutes": 20,
+  "tolls": 1.5,
+  "waitingTimeMinutes": 2,
+  "endLocation": { "lat": 38.76, "lng": -9.09 }
 }
 ```
 
-```json
-{
-  "status": "IN_PROGRESS"
-}
-```
-
-```json
-{
-  "status": "COMPLETED",
-  "actualDistanceKm": 3.6,
-  "actualDurationMinutes": 15,
-  "tolls": 0,
-  "waitingTimeMinutes": 2
-}
-```
-
-Allowed `status`: `DRIVER_ARRIVED`, `IN_PROGRESS`, `COMPLETED`.
-
-Transitions:
-
-`ACCEPTED -> DRIVER_ARRIVED -> IN_PROGRESS -> COMPLETED`.
-
-`200` for non-completion:
-
-```json
-{
-  "success": true,
-  "statusCode": 200,
-  "message": "Ride status updated successfully",
-  "data": {
-    "ride": {},
-    "fareBreakdown": null
-  }
-}
-```
-
-`200` for completion includes `fareBreakdown`.
+Each success returns `data.ride`. Completion returns
+`{ ride, fareBreakdown, alreadyCompleted }`.
 
 Rules:
 
-- Only the assigned Driver can update.
-- Invalid transition is `400`.
-- A concurrent change is `409`.
-- On completion, the final fare is calculated, promo usage is updated, Driver/customer ride counts
-  increment, and the Driver returns online only if still eligible and was online before the ride.
-- A receipt is generated and sent.
+- Only the assigned Driver can act; another Driver gets `403 RIDE_DRIVER_NOT_ASSIGNED`.
+- A duplicate start is `409 RIDE_ALREADY_STARTED`; a duplicate arrival is a no-op.
+- A duplicate completion returns `200` with `alreadyCompleted: true` and writes nothing new.
+- Completion calculates the final fare, marks the ride rating-eligible, releases/updates promo
+  usage, increments ride counts, closes the assignment and may switch the Driver back online.
+- Payment is separate. A pending/failed payment never changes `COMPLETED`.
 
-### Eligibility changes during a ride (Part 10)
+The legacy `PATCH /api/v1/rides/:id/status` still works for
+`{ "status": "DRIVER_ARRIVED" | "IN_PROGRESS" | "COMPLETED" }` and maps to the same operations.
+Prefer the dedicated routes.
 
-An eligibility restriction only blocks **new** dispatch. It never cancels an active ride:
+### Eligibility or account changes during a ride
 
-- `ACCEPTED` / `DRIVER_ARRIVED` / `IN_PROGRESS` / `EMERGENCY` continue normally;
-- the Driver finishes the ride and then stays offline;
-- the Driver is put back online after completion only if they were online before the ride **and** are
-  still eligible.
+A restriction only blocks **new** dispatch. It never cancels an active ride:
+
+- `DRIVER_ASSIGNED` / `DRIVER_ARRIVING` / `DRIVER_ARRIVED` / `IN_PROGRESS` continue;
+- the Driver can still arrive/start/complete;
+- the Driver is put back online after completion only if they were online before the ride **and**
+  are still eligible.
 
 Driver-app rules:
 
-- Keep the trip actions available; do not overlay a "blocked" wall on an active ride.
+- Keep trip actions available; do not overlay a "blocked" wall on an active ride.
 - Show a non-blocking banner ("New ride requests are paused until eligibility is restored").
 - After completion, refetch `GET /api/v1/drivers/me/eligibility` before showing the online toggle.
-- If not eligible, show the reason screen; if eligible but offline, show Go Online (restoration does
-  not auto-online).
 
 See [shared-dispatch-integration.md](../08-driver-eligibility-management/shared-dispatch-integration.md).
 
 ## 6. Cancel
 
-### `POST /api/v1/rides/:id/cancel`
+### `POST /api/v1/driver/rides/:rideId/cancel`
 
 ```json
-{ "reason": "Vehicle problem" }
+{ "reason": "Vehicle problem", "note": "Optional" }
 ```
+
+Allowed from `DRIVER_ASSIGNED`, `DRIVER_ARRIVING` and `DRIVER_ARRIVED` (and legacy `ACCEPTED`). A
+trip already `IN_PROGRESS` is not driver-cancellable; an Admin can use the exceptional workflow.
+The legacy `POST /api/v1/rides/:id/cancel` also accepts a Driver participant. The response is the
+cancelled ride with `cancelledByRole: "DRIVER"` and `cancellationReason`.
 
 Assigned Driver can cancel before completion. The ride becomes `CANCELLED`; promo released; Driver
 returns online if eligible; customer notified.

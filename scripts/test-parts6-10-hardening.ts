@@ -832,6 +832,7 @@ async function run(): Promise<void> {
       const driver = await makeDriver(operator, { online: true });
       const ride = await prisma.ride.create({
         data: {
+          rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
           customerId: customer.id,
           vehicleType: 'Sedan',
           pickupAddress: 'A',
@@ -850,7 +851,7 @@ async function run(): Promise<void> {
       );
       await DispatchEligibilityService.recordOffers(ride.id, [driver.userId]);
       const accepted = await RideService.acceptRide(driver.userId, ride.id);
-      assert.equal(accepted.status, 'ACCEPTED');
+      assert.equal(accepted.status, 'DRIVER_ASSIGNED');
       await LocationService.removeDriver(driver.userId);
     });
 

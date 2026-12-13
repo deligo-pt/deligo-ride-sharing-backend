@@ -64,6 +64,18 @@ export const config = {
     requireContractOnActivation: env.ASSOCIATION_REQUIRE_CONTRACT_ON_ACTIVATION ?? true,
   },
 
+  ride: {
+    idempotencyRetentionHours: env.RIDE_IDEMPOTENCY_RETENTION_HOURS,
+    serviceAreaEnforced: env.RIDE_SERVICE_AREA_ENFORCED ?? false,
+    supportedServiceAreas: (env.RIDE_SUPPORTED_SERVICE_AREAS ?? '')
+      .split(',')
+      .map((area) => area.trim())
+      .filter(Boolean),
+    allowCustomerCancelInProgress: env.RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS ?? false,
+    requirePaymentMethod: env.RIDE_REQUIRE_PAYMENT_METHOD ?? false,
+    dispatchExpiryMinutes: env.RIDE_DISPATCH_EXPIRY_MINUTES,
+  },
+
   scheduledRides: {
     dispatchGraceMs: env.SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES * 60_000,
     busyRetryDelayMs: env.SCHEDULED_RIDE_BUSY_RETRY_SECONDS * 1_000,

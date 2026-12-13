@@ -25,7 +25,7 @@ omitted/false shows all).
         "type": "RIDE_UPDATE",
         "title": "Driver found",
         "body": "A driver accepted your ride.",
-        "data": { "rideId": "r1...", "status": "ACCEPTED" },
+        "data": { "rideId": "r1...", "status": "DRIVER_ASSIGNED" },
         "isRead": false,
         "readAt": null,
         "createdAt": "2026-12-10T09:00:00.000Z",
@@ -107,7 +107,7 @@ A connected Socket.IO client receives a `notification` event:
   "title": "Driver found",
   "message": "A driver accepted your ride.",
   "type": "RIDE_UPDATE",
-  "data": { "rideId": "r1...", "status": "ACCEPTED" },
+  "data": { "rideId": "r1...", "status": "DRIVER_ASSIGNED" },
   "timestamp": "2026-12-10T09:00:00.000Z"
 }
 ```

@@ -7,6 +7,17 @@ import { rideRateLimiter } from '../../middlewares/rateLimiter';
 
 const router: Router = Router();
 
+// Part 13 canonical creation endpoint. `/request` below is the pre-Part-13 name and stays as an
+// alias so existing clients keep working.
+router.post(
+  '/',
+  authenticate,
+  authorize('CUSTOMER'),
+  rideRateLimiter,
+  validateRequest(RideValidation.createRide),
+  RideController.createRide,
+);
+
 router.get(
   '/',
   authenticate,
@@ -105,6 +116,14 @@ router.patch(
 );
 
 router.post('/:id/share', authenticate, authorize('CUSTOMER', 'DRIVER'), RideController.shareRide);
+
+router.get(
+  '/:id/tracking',
+  authenticate,
+  authorize('CUSTOMER'),
+  validateRequest(RideValidation.getRide),
+  RideController.rideTracking,
+);
 
 router.get(
   '/:id',

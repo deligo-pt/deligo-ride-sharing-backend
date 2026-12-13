@@ -1426,6 +1426,7 @@ async function statusTests(): Promise<void> {
     const customerProfile = await prisma.customerProfile.create({ data: { userId: customer.id } });
     const ride = await prisma.ride.create({
       data: {
+        rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
         customerId: customerProfile.id,
         driverProfileId: profile.id,
         status: 'IN_PROGRESS',
