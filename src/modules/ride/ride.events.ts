@@ -16,8 +16,8 @@ import { RideMetrics, logRide } from './ride.observability';
  * makes a repeated transition (duplicate completion, retried cancellation) a no-op.
  *
  * Consumers (Dispatch, Payments, Earnings, Notifications) read `ride_event_outbox` by eventType.
- * `flushRideEvents` marks the rows PUBLISHED after the in-process transports have run; failures
- * are retryable and observable.
+ * `flushRideEvents` marks a row PUBLISHED only after a configured transport succeeds. A missing
+ * transport leaves it PENDING with an explanatory lastError; failures are retryable and observable.
  */
 
 type Db = TransactionClient | typeof prisma;
