@@ -5,7 +5,7 @@
 Folder: **13 - Part 13 Ride Management** in
 `postman/DeliGo Ride-Sharing API.postman_collection.json`.
 
-It contains 43 requests:
+It contains 46 requests:
 
 ```text
 00 Driver goes online
@@ -15,9 +15,12 @@ It contains 43 requests:
 04 Customer reads the ride
 05 Customer tracking
 06 Driver accepts the dispatch offer
+06b Second Driver takeover is rejected
 07 Driver is arriving
+07b Arrival far from pickup is rejected
 08 Driver arrived
 09 Driver starts the ride
+09b Completion rejects untrusted distance
 10 Duplicate start is rejected
 11 Driver completes the ride
 12 Duplicate completion is idempotent
@@ -39,8 +42,8 @@ It contains 43 requests:
 28 First Driver accepts the reassignment ride
 29 Admin reassigns to the second Driver
 30 Admin cancels the reassigned ride
-30b Second Driver goes online
 30c Second Driver location
+30b Second Driver goes online
 31 Create ride for exceptional cancellation
 32 Second Driver accepts the exceptional ride
 33 Second Driver is arriving
@@ -83,12 +86,17 @@ npm run test:postman:full       # full unified collection, includes this folder
 isolated eligible Operator/Driver/Vehicle/Fleet/Admin fixture (`scripts/helpers/part13-fixtures.ts`),
 runs the folder with Newman, then removes every fixture, ride and temporary report. The full runner
 (`run-full-postman.ts`) does the same before Newman and passes the same `part13*` tokens, so earlier
-folders cannot invalidate the ride flow.
+folders cannot invalidate the ride flow. Latest results: Part 13 = 46 requests / 49 assertions; full
+collection = 279 requests / 697 assertions; both 0 failures.
 
 ## 4. Notes
 
 - The idempotency key is `part13-{{runId}}-create`, unique per run.
 - The first creation replays the same ride; the header `Idempotent-Replay: true` proves it.
+- Request 06b proves a second Driver cannot take over the active assignment; 07b proves the arrival
+  radius; 09b proves untrusted final telemetry is rejected without closing the ride.
+- Request 22 asserts the Customer projection hides `cancelledById`/`cancellationNote`; request 37
+  asserts the Admin projection still exposes them.
 - Completion is deliberately idempotent; request 12 expects `alreadyCompleted: true`.
 - The Operator/Fleet tests only require scoping and masking; Fleet Manager may legitimately receive
   `403` when the membership lacks `DRIVER_VIEW`, so the assertion accepts 200 or 403.

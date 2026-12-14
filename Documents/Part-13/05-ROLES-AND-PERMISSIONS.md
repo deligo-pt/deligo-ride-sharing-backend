@@ -7,6 +7,8 @@
 - Can cancel at the customer-permitted stages.
 - Can call tracking only for an active ride they own.
 - Cannot call any Driver action.
+- Ride responses omit internal `cancelledById` and `cancellationNote`; they keep public
+  `cancelledByRole`, `cancellationReason`, `cancelledAt` and the optional fee reference.
 
 ## 2. Driver
 
@@ -17,6 +19,9 @@
   association, an approved vehicle and an active vehicle assignment.
 - An already-running ride can be finished even if eligibility/account standing changes; the change
   blocks new offers, not the current trip.
+- Ride responses omit internal `cancelledById` and `cancellationNote`.
+- Accepting an offer cannot replace another Driver's active assignment; the attempt returns
+  `409 RIDE_ALREADY_ASSIGNED`.
 
 ## 3. TVDE Operator
 
@@ -65,5 +70,8 @@ customer participant, assigned Driver, Admin/Super Admin, or the ride's Operator
 - Drivers see the customer's first/last name and rating; not phone/e-mail.
 - Operators/Fleet Managers get operational ride data with masked customer identity and coarse
   coordinates.
-- Admin gets contact details only because support needs them; access is audited for writes.
+- Admin gets contact details and the internal cancellation note/actor because support needs them;
+  access is audited for writes. Customer/Driver/Operator/Fleet projections never select
+  `cancelledById` or `cancellationNote`.
+- Customer/Driver cancellation responses are re-read through the role projection, not the raw row.
 - No API returns raw Prisma models or internal compliance documents.

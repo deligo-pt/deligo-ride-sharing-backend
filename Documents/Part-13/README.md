@@ -56,11 +56,11 @@ pre-dispatch state for recurring rides, `ACCEPTED` is the legacy name for `DRIVE
 | 2 | Duplicate requests with the same key replay; key reuse with another payload conflicts. | 04 section 2 |
 | 3 | Every transition passes the centralized matrix and writes immutable history. | 04 sections 3-4 |
 | 4 | Terminal rides cannot silently return to active status. | 04 section 5 |
-| 5 | Only an eligible, associated, approved Driver with a valid vehicle is assigned. | 04 section 6 |
+| 5 | Only an eligible, associated, approved Driver with a valid vehicle is assigned; offer acceptance cannot take over another active assignment. | 04 sections 6-7 |
 | 6 | Reassignment preserves the previous assignment and status history. | 04 section 7 |
-| 7 | Only the assigned Driver can arrive, start and complete. | 04 sections 8-10 |
-| 8 | Completion is idempotent and payment-decoupled. | 04 sections 10-11 |
-| 9 | Cancellation is stage-aware, audited and published to refunds/dispatch. | 04 section 12 |
+| 7 | Only the assigned Driver can arrive, start and complete; arrival is inside the pickup radius. | 04 sections 8-10 |
+| 8 | Completion is idempotent, telemetry-bounded and payment-decoupled. | 04 sections 9-10 |
+| 9 | Cancellation is stage-aware, atomically audited, withdraws offers and publishes to refunds/dispatch. | 04 section 10 |
 | 10 | Operator/Fleet/Admin access is resource-scoped; PII is masked. | 05 |
 | 11 | Critical integrations are reliable and observable. | 04 section 13, 07 |
 | 12 | The documented API matches the code. | 03, `Implementation guide for frontend/09-rides-and-dispatch/` |

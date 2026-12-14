@@ -57,7 +57,9 @@ cached estimate; when omitted, the backend asks Part 16 for a fresh estimate.
 }
 ```
 
-A replay returns `201` with the same ride and `Idempotent-Replay: true`.
+A replay returns `201` with the same ride and `Idempotent-Replay: true`. Replay is decided from the
+stored idempotency record **before** a quote is resolved, so it still works after the Redis estimate
+cache expires. Reusing the key with a different payload is `409 DUPLICATE_RIDE_REQUEST`.
 
 ## 2. Driver
 
@@ -75,7 +77,16 @@ A replay returns `201` with the same ride and `Idempotent-Replay: true`.
 | PATCH | `/rides/location` | Driver heartbeat/location for dispatch, unchanged. |
 
 Location body for arriving/arrived/start: optional `{ "lat": number, "lng": number }` (both or
-neither). Completion body:
+neither). For `arrived`, the submitted point is validated against the ride pickup within
+`RIDE_DRIVER_ARRIVAL_RADIUS_KM` (default 200 m). If no body is sent, the Driver's last recorded
+location is used; if neither exists the request is `400 RIDE_ARRIVAL_LOCATION_REQUIRED`. A point
+outside the radius is `400 RIDE_DRIVER_NOT_AT_PICKUP`.
+
+Accepting a dispatch offer (`PATCH /rides/:id/accept`) can never replace an existing active Driver:
+a second Driver gets `409 RIDE_ALREADY_ASSIGNED`. Only the authorised Admin/Dispatch reassignment
+flow may replace an assignment.
+
+Completion body:
 
 ```json
 {
@@ -91,6 +102,14 @@ neither). Completion body:
 
 `complete` returns `{ ride, fareBreakdown, alreadyCompleted }`. A duplicate completion returns the
 same ride with `alreadyCompleted: true`; it does not write history, an event, a payment or earnings.
+
+Final inputs are bounded before `PricingService` runs: distance must be > 0 and <= 1,000 km, duration
+> 0 and <= 1,440 minutes, and the value must not exceed `max(3x estimate, estimate + 10 km / 30 min)`.
+Tolls are capped at EUR 200 and waiting time at 180 minutes. A violation is
+`400 RIDE_FINAL_TELEMETRY_INVALID` and the ride stays `IN_PROGRESS`.
+
+Customer and Driver ride responses exclude internal `cancelledById` and `cancellationNote` fields.
+Admin ride responses retain them.
 
 ## 3. TVDE Operator
 

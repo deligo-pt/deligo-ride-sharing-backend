@@ -29,12 +29,14 @@ state; the canonical lifecycle starts when the worker activates the ride.
 
 ```text
 request with key K, payload P
-  -> advisory lock(customer, K)
-  -> record exists and not expired?
+  -> resolve the active Customer and hash the payload
+  -> record exists and not expired?          (checked BEFORE any quote is resolved)
        same payload hash -> return the existing ride + Idempotent-Replay: true
        different hash    -> 409 DUPLICATE_RIDE_REQUEST
-  -> record expired -> delete and continue
-  -> create ride + idempotency record in one transaction
+  -> record expired -> continue
+  -> validate locations/service area and resolve the quote
+  -> advisory lock(customer, K) inside the transaction
+  -> re-check the record, delete an expired one, create ride + record in one transaction
   -> concurrent request loses on the unique (customerId, K) index
        -> re-read the winner and replay it
 ```
@@ -94,7 +96,10 @@ database:
 - Driver has an `ACTIVE` Driver-Vehicle assignment whose Vehicle belongs to that Operator.
 - Vehicle is `APPROVED`, its type matches the ride, and its capacity covers `passengerCount`.
 - Driver is online (accept/reassignment) and has no other live ride.
-- For offer acceptance, Dispatch actually offered this ride to this Driver.
+- For offer acceptance, Dispatch actually offered this ride to this Driver and the offer is `ACTIVE`.
+- The ride does not already have a different live assignment. An offer acceptance is never a
+  reassignment: it returns `409 RIDE_ALREADY_ASSIGNED` and has no side effect. Only an Admin
+  `ADMIN_API` or internal `DISPATCH`/`SYSTEM` reassignment may replace the Driver.
 
 The guarded ride update, the two active-assignment partial indexes and the active-ride indexes are the
 final concurrency safeguards; Redis is never the authority.
@@ -102,10 +107,11 @@ final concurrency safeguards; Redis is never the authority.
 ## 7. Reassignment
 
 ```text
-Admin reassign (or an operational/system event)
+Authorised Admin reassign (or internal Dispatch/System reassignment)
   -> validate the new Driver
   -> close the live RideAssignment as REASSIGNED
   -> create a new ACTIVE RideAssignment with previousAssignmentId
+  -> mark the new Driver's offer ACCEPTED and withdraw every other ACTIVE offer
   -> update the Ride snapshot (driverProfileId, vehicleId, operatorId, assignedAt)
   -> history ASSIGN_DRIVER (previous status preserved)
   -> RIDE_DRIVER_REASSIGNED event
@@ -120,6 +126,10 @@ second history/event.
 
 - `arriving`: assigned Driver, `DRIVER_ASSIGNED`/`ACCEPTED` -> `DRIVER_ARRIVING`.
 - `arrived`: assigned Driver, `DRIVER_ASSIGNED`/`ACCEPTED`/`DRIVER_ARRIVING` -> `DRIVER_ARRIVED`.
+- Arrival location: submitted `lat`/`lng` if present, otherwise the Driver's last recorded location.
+  The point must be finite/in range and within `RIDE_DRIVER_ARRIVAL_RADIUS_KM` (default 200 m) of the
+  pickup. No verifiable location is `400 RIDE_ARRIVAL_LOCATION_REQUIRED`; outside the radius is
+  `400 RIDE_DRIVER_NOT_AT_PICKUP`. Validation runs before any write.
 - `start`: assigned Driver, status `DRIVER_ARRIVED` -> `IN_PROGRESS`.
 - A repeated start returns `409 RIDE_ALREADY_STARTED`.
 - A repeated arrival is idempotent.
@@ -129,7 +139,9 @@ second history/event.
 
 ```text
 assigned Driver + IN_PROGRESS
-  -> final distance/duration (request or stored estimate)
+  -> validate final distance/duration/tolls/waiting (finite, positive, hard caps, estimate deviation)
+     -> outlier: 400 RIDE_FINAL_TELEMETRY_INVALID, no state/fare write
+  -> final distance/duration (request or stored estimate/straight-line fallback for legacy)
   -> Part 16 final fare + breakdown
   -> COMPLETED + completedAt + finalFare + finalFareBreakdown + ratingEligible
   -> close the active RideAssignment
@@ -151,10 +163,13 @@ same ride and does not duplicate history, the event, a payment or earnings.
 | Admin/Super Admin | every non-terminal stage | `IN_PROGRESS` requires `exceptional` + an approval reference; audited. |
 
 Processing: validate permission and stage -> transition `CANCELLED` with actor/reason/note/fee
-reference -> close the assignment -> release the promo -> resume the Driver if still eligible ->
-`RIDE_CANCELLED` event with `refundRequested` and `stoppedDispatch` -> notify the other parties ->
-`AuditLog` for Admin. Double cancellation returns the existing cancelled ride without overwriting the
-first reason or writing a second history row.
+reference -> close the assignment -> release the promo -> withdraw every `ACTIVE` offer -> resume the
+Driver if still eligible -> `RIDE_CANCELLED` event with `refundRequested`, `stoppedDispatch`,
+`withdrawnOfferCount` and `withdrawnOfferDriverProfileIds`. For an Admin cancellation the `AuditLog`
+row is inserted in the **same transaction**, so an audit failure rolls the cancellation back. After
+commit the other parties and offered Drivers are notified. Double cancellation returns the existing
+cancelled ride without overwriting the first reason or writing a second history row. Customer/Driver
+responses omit `cancelledById` and `cancellationNote`; those are Admin-only.
 
 ## 11. Cancellation/refund boundary
 
@@ -172,7 +187,9 @@ The minute-level `ride-maintenance` worker:
   to `EXPIRED`, using `markNoDriverFound` / `markExpired`;
 - writes `RideStatusHistory`, the `RIDE_NO_DRIVER_FOUND` / `RIDE_EXPIRED` outbox event and the
   customer notification;
-- retries pending/failed outbox events.
+- requeues cooled-down `FAILED` outbox events after the retry limit and retries retryable
+  `PENDING`/`FAILED` rows with exponential backoff. A missing transport never marks an event
+  `PUBLISHED`.
 
 The sweep is safe on several instances: every transition is guarded by status + version, so a
 concurrent accept/cancel simply makes one worker skip the ride.

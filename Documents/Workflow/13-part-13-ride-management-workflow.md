@@ -84,6 +84,7 @@ Key rules:
 - Pickup/destination must differ by at least 50 m.
 - Passenger count <= the category capacity.
 - Service area and payment readiness are configurable.
+- Replay is checked before quote resolution, so it works after the Redis estimate cache expires.
 - Same key + same payload replays; same key + another payload is `409 DUPLICATE_RIDE_REQUEST`.
 - A customer has at most one live ride (DB partial unique index).
 - The initial history is `CREATE` then `START_SEARCH`.
@@ -103,15 +104,19 @@ sequenceDiagram
     A->>E: assertEligible(vehicle type)
     E-->>A: eligible or structured reasons
     A->>A: Operator, licence, vehicle, capacity, online, no other ride
+    A->>A: reject if another Driver is live assigned (offer accept never reassigns)
     A->>DB: transaction
-    DB->>DB: close previous assignment (REASSIGNED)
+    DB->>DB: close previous assignment (REASSIGNED) only for authorised reassignment
     DB->>DB: create ACTIVE assignment (previousAssignmentId)
+    DB->>DB: winner offer ACCEPTED, other ACTIVE offers WITHDRAWN
     DB->>DB: guarded Ride update + history + event
-    A-->>D: DRIVER_ASSIGNED
+    A-->>D: DRIVER_ASSIGNED or 409 RIDE_ALREADY_ASSIGNED
 ```
 
 - Centralized eligibility is authoritative; Redis is only a hint.
 - The two active-assignment partial indexes and the active-ride indexes are the final safeguards.
+- Offer acceptance cannot replace another Driver's active assignment; only Admin `ADMIN_API` or
+  internal Dispatch/System reassignment can.
 - A duplicate assignment event for the same Driver is a no-op.
 - Reassignment preserves every previous assignment and status row.
 - No eligible Driver: `NO_DRIVER_FOUND`; timeout: `EXPIRED`.
@@ -129,8 +134,12 @@ Driver assigned
 ```
 
 - Only the assigned Driver can perform these actions.
+- Arrival is checked against the pickup within `RIDE_DRIVER_ARRIVAL_RADIUS_KM` (default 200 m), using
+  the submitted point or the Driver's last recorded location; missing/invalid/too-far is rejected
+  before any write.
 - A duplicate start is `409 RIDE_ALREADY_STARTED`; duplicate arrival is a no-op.
-- Completion requests final distance/duration/fare from Part 16, snapshots the breakdown, marks
+- Completion first bounds distance/duration/tolls/waiting and rejects unreasonable deviation from
+  the estimate (`RIDE_FINAL_TELEMETRY_INVALID`), then requests the final fare from Part 16, snapshots the breakdown, marks
   `ratingEligible`, closes the assignment, updates ride counts, resumes availability and qualifies
   referrals.
 - Completion is idempotent: no duplicate history, event, payment or earnings.
@@ -150,12 +159,14 @@ flowchart TD
     D -- no --> F[Guarded CANCEL + history]
     F --> G[Close assignment]
     G --> H[Release promo]
-    H --> I[Resume Driver if still eligible]
-    I --> J[RIDE_CANCELLED outbox: refundRequested, stoppedDispatch]
-    J --> K[Notify other parties]
-    K --> L{Admin?}
-    L -- yes --> M[AuditLog RIDE_CANCELLED]
-    L -- no --> N[Done]
+    H --> H2[Withdraw all ACTIVE offers]
+    H2 --> I[Resume Driver if still eligible]
+    I --> J[RIDE_CANCELLED outbox: refundRequested, stoppedDispatch, withdrawn offers]
+    J --> J2{Admin?}
+    J2 -- yes --> J3[AuditLog RIDE_CANCELLED in the same transaction]
+    J2 -- no --> J4[No platform audit row]
+    J3 --> K[Notify other parties + offered Drivers]
+    J4 --> K
 ```
 
 | Actor | Stages |
@@ -175,7 +186,10 @@ the reference and publishes the contract.
 - Operator reads use the ride's Operator snapshot, with a legacy association fallback.
 - Fleet Managers need an ACTIVE membership and `DRIVER_VIEW`.
 - Operator/Fleet responses mask customer contact data and round coordinates to three decimals.
-- Admin writes are audited with actor, role, before/after, IP and user agent.
+- Customer/Driver/Operator/Fleet projections omit `cancelledById` and `cancellationNote`; Admin rides
+  retain them. The Customer/Driver cancellation response is re-read through the role projection.
+- Admin writes are audited with actor, role, before/after, IP and user agent; the Admin cancellation
+  audit is in the same transaction as the status change.
 - Socket `join_ride` applies the same rules before joining `ride_<id>`.
 
 ---
@@ -193,8 +207,9 @@ the reference and publishes the contract.
 | `RIDE_CANCELLED` | Cancellation & Refund, Dispatch, notifications |
 | `RIDE_NO_DRIVER_FOUND` / `RIDE_EXPIRED` | Dispatch, notifications |
 
-Events are written to `ride_event_outbox` with a unique idempotency key. Publishing is best-effort
-after commit and retryable.
+Events are written to `ride_event_outbox` with a unique idempotency key. A row is `PUBLISHED` only
+after a configured transport succeeds; no transport leaves it `PENDING`, failures use exponential
+backoff, and exhausted `FAILED` rows are requeued after a cooldown.
 
 ---
 
@@ -205,7 +220,8 @@ after commit and retryable.
   - no offers -> `NO_DRIVER_FOUND`
   - offers but no acceptance -> `EXPIRED`
 - Both paths write history, outbox and customer notification through the centralized services.
-- Pending/failed outbox events are retried automatically.
+- Cooled-down `FAILED` outbox events are requeued, then retryable `PENDING`/`FAILED` events are
+  retried automatically.
 - Scheduled activation/expiry and SOS escalation also go through the lifecycle service, so they
   write `ACTIVATE` / `CANCEL` / `ESCALATE_EMERGENCY` history rows.
 

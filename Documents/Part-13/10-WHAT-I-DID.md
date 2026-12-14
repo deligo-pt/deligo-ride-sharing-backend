@@ -12,14 +12,17 @@
   optimistic concurrency and immutable history.
 - **Assignment:** centralized eligibility, Operator association/licence, vehicle assignment/approval,
   online/conflict checks, database-level double-assignment protection, reassignment history and
-  `NO_DRIVER_FOUND`/`EXPIRED` outcomes.
+  `NO_DRIVER_FOUND`/`EXPIRED` outcomes. Offer acceptance can never replace an existing active
+  assignment (`RIDE_ALREADY_ASSIGNED`); only authorised Admin/Dispatch reassignment can.
 - **Driver operations:** arriving, arrived, start and complete, with assigned-Driver checks,
-  duplicate start protection, location snapshots, events, socket updates and notifications.
-- **Completion:** final distance/duration/fare, `COMPLETED`, history, rating eligibility, referral
-  qualification, receipt and events. Fully idempotent and payment-decoupled.
+  duplicate start protection, location snapshots, events, socket updates and notifications. Arrival
+  is validated against the pickup radius with a last-known-location fallback.
+- **Completion:** final distance/duration/tolls/waiting are bounded and compared with the original
+  estimate before `PricingService` runs; `COMPLETED`, history, rating eligibility, referral
+  qualification, receipt and events remain idempotent and payment-decoupled.
 - **Cancellation:** Customer, Driver and Admin workflows, stage rules, exceptional IN_PROGRESS
-  approval, actor/reason/fee storage, assignment close, promo release, dispatch/refund events and
-  audit logging.
+  approval, actor/reason/fee storage, assignment close, promo release, outstanding-offer withdrawal,
+  dispatch/refund events, atomic Admin audit and Admin-only internal notes/actor ids.
 - **Role APIs:** Customer, Driver, Operator, Fleet Manager and Admin routes, resource-level IDOR
   protection, PII masking and permission-scoped Fleet Manager reads.
 - **Observability:** structured JSON logs, in-memory metrics + Admin metrics endpoint
@@ -31,9 +34,11 @@
   `RideLifecycleService` and write immutable history; recurring creation records `CREATE`.
 - **Location metadata:** `pickupPlaceReference`, `pickupMetadata`, `dropoffPlaceReference` and
   `dropoffMetadata` are persisted and returned to participants/Admin.
-- **Tests and docs:** 32 Part 13 checks, including mid-search document expiry, notification
-  failure, completion downstream event failure/recovery, and a 43-request Newman folder; audit
-  script, Part 13 documents, frontend guides and workflow updates.
+- **Reliability fixes:** a missing outbox transport never marks an event `PUBLISHED`; transport
+  failures use exponential backoff; exhausted `FAILED` rows are requeued after a cooldown.
+- **Tests and docs:** 42 Part 13 checks, including takeover protection, expired-fare-cache replay,
+  arrival radius, fare telemetry bounds, cancellation privacy/atomic audit and offer withdrawal,
+  plus the Newman folder; audit script, Part 13 documents, frontend guides and workflow updates.
 
 ## 2. Boundaries respected
 

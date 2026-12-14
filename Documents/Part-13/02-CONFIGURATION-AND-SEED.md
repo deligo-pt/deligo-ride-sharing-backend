@@ -9,6 +9,8 @@
 | `RIDE_SUPPORTED_SERVICE_AREAS` | empty | Comma-separated allow-list for the optional `serviceArea` request field. |
 | `RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS` | `false` | Business/legal switch for customer cancellation during a trip. |
 | `RIDE_REQUIRE_PAYMENT_METHOD` | `false` | Require a payment method or method reference before creation. |
+| `RIDE_DRIVER_ARRIVAL_RADIUS_KM` | `0.2` | Approved pickup radius for Driver arrival confirmation (200 m). |
+| `RIDE_REQUIRE_ARRIVAL_LOCATION` | `true` | Reject arrival when neither submitted coordinates nor the last recorded Driver location are available. |
 | `RIDE_DISPATCH_EXPIRY_MINUTES` | `5` | A SEARCHING ride older than this is closed by the minute-level maintenance sweep. |
 
 `src/config/index.ts` exposes these under `config.ride`; business code reads the mutable
@@ -23,7 +25,8 @@ not require a restart.
 1. closes stale `SEARCHING` rides older than `RIDE_DISPATCH_EXPIRY_MINUTES` — zero offers becomes
    `NO_DRIVER_FOUND`, offers-but-no-acceptance becomes `EXPIRED`, both through the centralized
    lifecycle with history, outbox and notification;
-2. calls `flushPendingRideEvents()` to retry `PENDING`/`FAILED` ride outbox events.
+2. calls `requeueFailedRideEvents()` to return cooled-down `FAILED` outbox rows to `PENDING` after
+   the retry limit, then `flushPendingRideEvents()` to retry retryable `PENDING`/`FAILED` events.
 
 ## 2. Fixed policy values
 
@@ -34,6 +37,11 @@ not require a restart.
 | Hard passenger maximum | 8 | `MAX_PASSENGERS` |
 | Nearby driver radius | 5 km | `NEARBY_DRIVER_RADIUS_KM` |
 | Fare match tolerance | 0.01 + epsilon | `FARE_MATCH_TOLERANCE` |
+| Final distance hard cap | 1,000 km | `MAX_FINAL_DISTANCE_KM` |
+| Final duration hard cap | 1,440 min | `MAX_FINAL_DURATION_MINUTES` |
+| Final distance/duration deviation | `max(3x estimate, estimate + 10 km / 30 min)` | `MAX_FINAL_*_DEVIATION_FACTOR`, `FINAL_*_GRACE_*` |
+| Final tolls / waiting caps | EUR 200 / 180 min | `MAX_FINAL_TOLLS`, `MAX_FINAL_WAITING_MINUTES` |
+| Outbox attempts / backoff / requeue | 3 attempts, 30 s exponential (max 15 min), 30 min requeue | `RIDE_OUTBOX_*` |
 
 ## 3. Seed
 
@@ -51,10 +59,12 @@ creates it. A Driver must be online and eligible before they can accept a dispat
 
 ## 4. Migration / rollback
 
-The Part 13 migration is forward-only and additive. It adds enum values instead of rebuilding the
+The Part 13 migrations are forward-only and additive. They add enum values instead of rebuilding the
 type (PostgreSQL cannot drop enum values safely), backfills `rideReference` for existing rows,
 copies the live Driver-Vehicle snapshot onto existing rides, creates the new tables/indexes and
-recreates the two active-ride partial indexes with the canonical statuses.
+recreates the two active-ride partial indexes with the canonical statuses. The offer-withdrawal
+migration adds `RideOfferStatus`, `ride_offers.status` (default `ACTIVE` so existing offers stay
+live) and `ride_offers.withdrawnAt`.
 
 Rollback is intentionally not automated: dropping the new tables would destroy ride history. A
 controlled rollback must restore the previous application version and leave the additive schema in

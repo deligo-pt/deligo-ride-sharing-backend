@@ -83,16 +83,22 @@ Legacy/support: `SCHEDULED` (future recurring ride), `ACCEPTED` (treat as `DRIVE
 ## 6. Important rules
 
 - Prefer `POST /api/v1/rides` and send an `Idempotency-Key`. Same key + same payload replays the
-  ride; same key + different payload is `409`.
+  ride even after the fare cache expires; same key + different payload is `409`.
 - `estimatedFare` is optional on creation. If supplied it must match the cached estimate; if omitted
   the backend requests a fresh quote.
 - Driver actions are the dedicated `/driver/rides/...` endpoints. The old `PATCH /rides/:id/status`
   still maps to the same lifecycle.
+- Accepting an offer can never take over another Driver's active ride (`409 RIDE_ALREADY_ASSIGNED`).
+- Arrival is checked against the pickup radius (default 200 m) and may fall back to the last recorded
+  location.
+- Final distance/duration/tolls/waiting are bounded and compared with the estimate
+  (`400 RIDE_FINAL_TELEMETRY_INVALID` on outliers).
 - Duplicate start is `409 RIDE_ALREADY_STARTED`; duplicate completion returns
   `alreadyCompleted: true`.
 - Completion and payment are separate: a `COMPLETED` ride may still have a pending payment.
-- An Operator/Fleet response sets `piiMasked: true`; do not expect customer e-mail/phone or exact
-  coordinates.
+- Customer/Driver/Operator/Fleet ride responses omit internal `cancelledById` and
+  `cancellationNote`; Admin responses keep them. An Operator/Fleet response sets `piiMasked: true`;
+  do not expect customer e-mail/phone or exact coordinates.
 - Live GPS history remains Part 15; `tracking` returns the last-known authorized location.
 - Socket `join_ride` uses the same access rules as REST.
 

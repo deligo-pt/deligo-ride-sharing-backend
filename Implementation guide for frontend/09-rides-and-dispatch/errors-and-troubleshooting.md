@@ -8,6 +8,10 @@
 | `400` | `ESTIMATED_FARE_MISMATCH` | Quote/promo/surcharges changed | Request a new estimate |
 | `400` | `PAYMENT_METHOD_REQUIRED` | Payment policy requires a method | Open payment selector |
 | `400` | `RIDE_SERVICE_AREA_UNAVAILABLE` | Pickup/service area not served | Explain and disable booking |
+| `400` | `RIDE_FINAL_TELEMETRY_INVALID` | Final distance/duration/tolls/waiting is negative, over the cap, or an unreasonable estimate deviation | Re-measure; do not retry the same values |
+| `400` | `RIDE_ARRIVAL_LOCATION_REQUIRED` | Arrival has no submitted and no last recorded location | Send `lat`/`lng` or update location first |
+| `400` | `RIDE_ARRIVAL_LOCATION_INVALID` | Arrival coordinates invalid | Fix the GPS payload |
+| `400` | `RIDE_DRIVER_NOT_AT_PICKUP` | Driver is outside the pickup radius | Move to pickup and retry |
 | `401` | `UNAUTHORIZED` | Token expired/revoked | Refresh/sign in |
 | `403` | `FORBIDDEN` | Role route | Hide action |
 | `403` | `DRIVER_NOT_ELIGIBLE` | Eligibility/association/vehicle/licence refused | Show reasons from `errorSources` |
@@ -40,7 +44,8 @@ creating another.
 ### Idempotency
 
 Always send `Idempotency-Key` on create. Retries with the same key + body are safe; a changed body
-with the same key is a `409`. Generate a new UUID when the user edits the request.
+with the same key is a `409`. Replay is checked before quote resolution, so it works after the fare
+cache expires. Generate a new UUID when the user edits the request.
 
 ### Scheduled ride not dispatching
 
@@ -60,7 +65,14 @@ Offline, busy, or already on another ride. Go online after eligibility passes.
 
 ### `RIDE_ALREADY_ASSIGNED`
 
-Another Driver won the race. Refresh and move on.
+The ride already has an active Driver. An offer acceptance never reassigns it; only the Admin or
+internal Dispatch reassignment flow can. Refresh and move on.
+
+### Arrival location errors
+
+For `arrived`, send `{ "lat", "lng" }` within the configured pickup radius (default 200 m). If omitted,
+the server falls back to the Driver's last location. Missing -> `RIDE_ARRIVAL_LOCATION_REQUIRED`;
+invalid -> `RIDE_ARRIVAL_LOCATION_INVALID`; too far -> `RIDE_DRIVER_NOT_AT_PICKUP`.
 
 ## 4. Trip actions
 
@@ -69,6 +81,8 @@ Direct arrival from `DRIVER_ASSIGNED` is accepted. Do not skip start.
 
 - Duplicate start: `409 RIDE_ALREADY_STARTED`; show the in-progress trip.
 - Duplicate completion: `200` with `alreadyCompleted: true`; show the completion screen.
+- Final distance/duration/tolls/waiting outlier: `400 RIDE_FINAL_TELEMETRY_INVALID`; the ride stays
+  `IN_PROGRESS`.
 - Concurrent change: `409 RIDE_OPERATION_CONFLICT`; refetch.
 
 ## 5. Cancellation
@@ -77,7 +91,9 @@ Direct arrival from `DRIVER_ASSIGNED` is accepted. Do not skip start.
 - Admin: `POST /admin/rides/:rideId/cancel`; `IN_PROGRESS` needs `exceptional` + approval reference.
 - Completed -> `409 RIDE_ALREADY_COMPLETED`; a bad stage -> `403 RIDE_CANCELLATION_NOT_ALLOWED`.
 - Duplicate cancellation returns the original cancelled ride; do not overwrite the shown reason.
-- Promo is released; the assignment is closed; refund processing is separate.
+- Promo is released; the assignment is closed; outstanding offers are withdrawn; refund processing is separate.
+- Customer/Driver responses omit `cancelledById` and `cancellationNote`; Admin responses keep them.
+- Admin cancellation and its audit row are atomic: an audit failure rolls the cancellation back.
 
 ## 6. Recurring
 

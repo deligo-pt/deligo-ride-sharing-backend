@@ -51,7 +51,9 @@ Operator/Fleet responses set `piiMasked: true`:
 - Customer surname is reduced to an initial (`P.`).
 - Coordinates are rounded to three decimals (about 100 m).
 - Driver name, rating and vehicle remain available for operations.
-- Payment method references and internal compliance data are not returned.
+- Payment method references, internal compliance data, `cancelledById` and `cancellationNote` are not
+  returned. Public cancellation fields (`cancelledByRole`, `cancellationReason`, `cancelledAt`, fee
+  reference) remain available.
 
 ```json
 {
