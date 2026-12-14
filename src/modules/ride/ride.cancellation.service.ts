@@ -170,6 +170,29 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
       },
     });
 
+    // Part 13 §9.3 — write the Admin audit row immediately after the guarded transition, before
+    // any availability/Redis side effect. A failure rolls the whole cancellation back.
+    if (input.actorType === 'ADMIN') {
+      await recordRideAudit(tx, {
+        actorId: input.actor.id,
+        actorRole: input.actor.role as UserRole,
+        action: 'RIDE_CANCELLED',
+        resourceId: ride.id,
+        rideId: ride.id,
+        description: input.reason,
+        before: { status: ride.status },
+        after: { status: 'CANCELLED' },
+        metadata: {
+          note: input.note ?? null,
+          exceptional: input.exceptional === true,
+          exceptionalApprovalReference: input.exceptionalApprovalReference ?? null,
+          cancellationFeeReference: input.cancellationFeeReference ?? null,
+        },
+        ipAddress: input.ipAddress ?? null,
+        userAgent: input.userAgent ?? null,
+      });
+    }
+
     await closeActiveRideAssignment(tx, ride.id, `Ride cancelled: ${input.reason}`);
     await PromotionService.releaseRidePromo(tx, ride.id);
 
@@ -219,30 +242,6 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
         withdrawnOfferCount: outstandingOffers.length,
       },
     });
-
-    // Part 13 §9.3 — the Admin cancellation and its platform audit record are one atomic decision.
-    // If the audit insert fails, the whole cancellation rolls back instead of leaving a cancelled
-    // ride with no audit trail.
-    if (input.actorType === 'ADMIN') {
-      await recordRideAudit(tx, {
-        actorId: input.actor.id,
-        actorRole: input.actor.role as UserRole,
-        action: 'RIDE_CANCELLED',
-        resourceId: ride.id,
-        rideId: ride.id,
-        description: input.reason,
-        before: { status: ride.status },
-        after: { status: 'CANCELLED' },
-        metadata: {
-          note: input.note ?? null,
-          exceptional: input.exceptional === true,
-          exceptionalApprovalReference: input.exceptionalApprovalReference ?? null,
-          cancellationFeeReference: input.cancellationFeeReference ?? null,
-        },
-        ipAddress: input.ipAddress ?? null,
-        userAgent: input.userAgent ?? null,
-      });
-    }
 
     return { ride: transition.ride, standing, offeredDrivers: outstandingOffers };
   });

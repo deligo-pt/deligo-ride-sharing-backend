@@ -210,7 +210,9 @@ export const requeueFailedRideEvents = async (
   if (rows.length === 0) return 0;
 
   const result = await prisma.rideEventOutbox.updateMany({
-    where: { id: { in: rows.map((row) => row.id) } },
+    // Re-check FAILED in the write so a row another worker published/requeued in between is not
+    // dragged back to PENDING and delivered again.
+    where: { id: { in: rows.map((row) => row.id) }, status: 'FAILED' },
     data: { status: 'PENDING', attempts: 0, availableAt: now },
   });
   logRide('warn', {
