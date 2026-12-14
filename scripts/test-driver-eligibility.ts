@@ -142,6 +142,9 @@ const makeDriver = async (spec: DriverSpec = {}, sharedOperatorId?: string) => {
       imtDriverRegistrationNumber: `IMT-DRV-${RUN}-${tag}`,
       ...verifiedCompliance(),
       isAvailable: spec.available ?? true,
+      // Part 13 arrival validation falls back to the last recorded location for legacy clients.
+      currentLatitude: PICKUP.lat,
+      currentLongitude: PICKUP.lng,
     },
   });
   driverProfileIds.push(profile.id);

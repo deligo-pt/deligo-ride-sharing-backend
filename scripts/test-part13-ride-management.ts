@@ -698,6 +698,53 @@ const main = async (): Promise<void> => {
       await cleanupCustomer(customer.user.id);
     });
 
+    await test('13B replays an expired fare-cache request and rejects key reuse', async () => {
+      const customer = await makeCustomer();
+      const estimate = await call('POST', '/rides/estimate', customer.token, {
+        pickupLat: AIRPORT.lat,
+        pickupLng: AIRPORT.lng,
+        dropoffLat: ORIENTE.lat,
+        dropoffLng: ORIENTE.lng,
+        vehicleType: 'Sedan',
+      });
+      expectStatus(estimate, 200);
+      const quote = estimate.body.data[0];
+      const key = `idem-expired-${RUN}-${crypto.randomUUID()}`;
+      const body = requestBody({ estimatedFare: quote.grandTotal });
+
+      const first = await call('POST', '/rides', customer.token, body, {
+        'Idempotency-Key': key,
+      });
+      expectStatus(first, 201);
+      rememberRide(first.body.data.ride.id);
+
+      await redis.del(`fare_estimate:${customer.user.id}`);
+
+      const replay = await call('POST', '/rides', customer.token, body, {
+        'Idempotency-Key': key,
+      });
+      expectStatus(replay, 201);
+      assert.equal(replay.body.data.ride.id, first.body.data.ride.id);
+      assert.equal(replay.headers.get('idempotent-replay'), 'true');
+
+      const reused = await call(
+        'POST',
+        '/rides',
+        customer.token,
+        requestBody({ estimatedFare: quote.grandTotal, passengerCount: 3 }),
+        { 'Idempotency-Key': key },
+      );
+      expectStatus(reused, 409);
+      expectCode(reused, 'DUPLICATE_RIDE_REQUEST');
+      assert.equal(
+        await prisma.ride.count({ where: { customerId: customer.profile.id } }),
+        1,
+        'neither the replay nor the rejected reuse creates a second ride',
+      );
+
+      await cleanupCustomer(customer.user.id);
+    });
+
     await test('13B prevents concurrent duplicate creation with the same key', async () => {
       const customer = await makeCustomer();
       const key = `concurrent-${RUN}-${crypto.randomUUID()}`;
@@ -1095,6 +1142,94 @@ const main = async (): Promise<void> => {
       await cleanupCustomer(customer.user.id);
     });
 
+    await test('13D blocks a second Driver from taking over an active assignment', async () => {
+      const customer = await makeCustomer();
+      const first = await makeDriverFixture();
+      const second = await makeDriverFixture();
+      const firstToken = await tokenForUserId(first.driverUserId);
+      const secondToken = await tokenForUserId(second.driverUserId);
+
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+
+      await prisma.rideOffer.createMany({
+        data: [
+          { rideId, driverProfileId: first.driverProfileId },
+          { rideId, driverProfileId: second.driverProfileId },
+        ],
+      });
+      await assignDriver({
+        rideId,
+        driverUserId: first.driverUserId,
+        actor: { id: null, role: 'DISPATCH' },
+        source: 'DISPATCH',
+      });
+
+      const offers = await prisma.rideOffer.findMany({ where: { rideId } });
+      assert.equal(
+        offers.find((offer) => offer.driverProfileId === first.driverProfileId)?.status,
+        'ACCEPTED',
+      );
+      assert.equal(
+        offers.find((offer) => offer.driverProfileId === second.driverProfileId)?.status,
+        'WITHDRAWN',
+      );
+
+      const scenarios = [
+        { action: null, status: 'DRIVER_ASSIGNED' as const },
+        { action: 'arriving', status: 'DRIVER_ARRIVING' as const },
+        { action: 'arrived', status: 'DRIVER_ARRIVED' as const },
+      ];
+
+      for (const scenario of scenarios) {
+        if (scenario.action) {
+          expectStatus(
+            await call('POST', `/driver/rides/${rideId}/${scenario.action}`, firstToken, {
+              lat: AIRPORT.lat,
+              lng: AIRPORT.lng,
+            }),
+            200,
+          );
+        }
+
+        const takeover = await call('PATCH', `/rides/${rideId}/accept`, secondToken);
+        expectStatus(takeover, 409);
+        expectCode(takeover, 'RIDE_ALREADY_ASSIGNED');
+
+        const stored = await prisma.ride.findUniqueOrThrow({ where: { id: rideId } });
+        assert.equal(stored.status, scenario.status, 'the ride status must not change');
+        assert.equal(stored.driverProfileId, first.driverProfileId, 'the Driver must not change');
+        assert.equal(
+          await prisma.rideAssignment.count({ where: { rideId, status: 'ACTIVE' } }),
+          1,
+          'the original assignment stays the only active one',
+        );
+        assert.equal(
+          await prisma.rideAssignment.count({ where: { rideId, driverProfileId: second.driverProfileId } }),
+          0,
+          'the rejected Driver gets no assignment row',
+        );
+        assert.equal(
+          await prisma.rideStatusHistory.count({ where: { rideId, action: 'ASSIGN_DRIVER' } }),
+          1,
+          'the rejected takeover writes no assignment history',
+        );
+        assert.equal(
+          (await prisma.driverProfile.findUniqueOrThrow({ where: { id: second.driverProfileId } }))
+            .isAvailable,
+          true,
+          'the rejected Driver stays online',
+        );
+      }
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(first);
+      await cleanupDriverFixture(second);
+      await cleanupCustomer(customer.user.id);
+    });
+
     await test('13D records NO_DRIVER_FOUND and EXPIRED without assigning anyone', async () => {
       const noDriverCustomer = await makeCustomer();
       const expiredCustomer = await makeCustomer();
@@ -1246,6 +1381,165 @@ const main = async (): Promise<void> => {
       await cleanupCustomer(customer.user.id);
     });
 
+    await test('13E validates the Driver arrival location against the pickup radius', async () => {
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const driverToken = await tokenForUserId(driver.driverUserId);
+
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+      await assignDriver({
+        rideId,
+        driverUserId: driver.driverUserId,
+        actor: { id: null, role: 'DISPATCH' },
+        source: 'DISPATCH',
+      });
+      expectStatus(
+        await call('POST', `/driver/rides/${rideId}/arriving`, driverToken, {
+          lat: AIRPORT.lat,
+          lng: AIRPORT.lng,
+        }),
+        200,
+      );
+
+      const farAway = await call('POST', `/driver/rides/${rideId}/arrived`, driverToken, {
+        lat: PORTO.lat,
+        lng: PORTO.lng,
+      });
+      expectStatus(farAway, 400);
+      expectCode(farAway, 'RIDE_DRIVER_NOT_AT_PICKUP');
+
+      const missing = await call('POST', `/driver/rides/${rideId}/arrived`, driverToken);
+      expectStatus(missing, 400);
+      expectCode(missing, 'RIDE_ARRIVAL_LOCATION_REQUIRED');
+
+      const rejected = await prisma.ride.findUniqueOrThrow({ where: { id: rideId } });
+      assert.equal(rejected.status, 'DRIVER_ARRIVING');
+      assert.equal(rejected.arrivedAt, null);
+      assert.equal(
+        await prisma.rideStatusHistory.count({ where: { rideId, action: 'DRIVER_ARRIVED' } }),
+        0,
+      );
+
+      const nearPickup = await call('POST', `/driver/rides/${rideId}/arrived`, driverToken, {
+        lat: AIRPORT.lat + 0.0005,
+        lng: AIRPORT.lng,
+      });
+      expectStatus(nearPickup, 200);
+      assert.equal(nearPickup.body.data.ride.status, 'DRIVER_ARRIVED');
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13E falls back to the last recorded Driver location when arrival has no body', async () => {
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const driverToken = await tokenForUserId(driver.driverUserId);
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+      await assignDriver({
+        rideId,
+        driverUserId: driver.driverUserId,
+        actor: { id: null, role: 'DISPATCH' },
+        source: 'DISPATCH',
+      });
+      await prisma.driverProfile.update({
+        where: { id: driver.driverProfileId },
+        data: { currentLatitude: AIRPORT.lat, currentLongitude: AIRPORT.lng },
+      });
+      expectStatus(
+        await call('POST', `/driver/rides/${rideId}/arriving`, driverToken, {
+          lat: AIRPORT.lat,
+          lng: AIRPORT.lng,
+        }),
+        200,
+      );
+      const arrived = await call('POST', `/driver/rides/${rideId}/arrived`, driverToken);
+      expectStatus(arrived, 200);
+      assert.equal(arrived.body.data.ride.status, 'DRIVER_ARRIVED');
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13F rejects untrusted final distance/duration and keeps pricing via PricingService', async () => {
+      const { PricingService } =
+        require('../src/modules/ride/pricing.service') as typeof import('../src/modules/ride/pricing.service');
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const driverToken = await tokenForUserId(driver.driverUserId);
+
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+      await assignDriver({
+        rideId,
+        driverUserId: driver.driverUserId,
+        actor: { id: null, role: 'DISPATCH' },
+        source: 'DISPATCH',
+      });
+      for (const path of ['arriving', 'arrived', 'start']) {
+        expectStatus(
+          await call('POST', `/driver/rides/${rideId}/${path}`, driverToken, {
+            lat: AIRPORT.lat,
+            lng: AIRPORT.lng,
+          }),
+          200,
+        );
+      }
+
+      const tooFar = await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
+        actualDistanceKm: 9_999,
+        actualDurationMinutes: 20,
+      });
+      expectStatus(tooFar, 400);
+      expectCode(tooFar, 'RIDE_FINAL_TELEMETRY_INVALID');
+
+      const deviation = await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
+        actualDistanceKm: 100,
+        actualDurationMinutes: 20,
+      });
+      expectStatus(deviation, 400);
+      expectCode(deviation, 'RIDE_FINAL_TELEMETRY_INVALID');
+
+      const negative = await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
+        actualDistanceKm: -1,
+        actualDurationMinutes: 20,
+      });
+      expectStatus(negative, 422);
+
+      const rejected = await prisma.ride.findUniqueOrThrow({ where: { id: rideId } });
+      assert.equal(rejected.status, 'IN_PROGRESS', 'a rejected telemetry payload must not close it');
+      assert.equal(rejected.finalFare, null);
+
+      const expected = await PricingService.calculateFinalFare(
+        rejected.vehicleType,
+        6,
+        14,
+        { zoneSurcharges: PricingService.parseZoneSurcharges(rejected.zoneSurcharges) },
+      );
+      const completed = await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
+        actualDistanceKm: 6,
+        actualDurationMinutes: 14,
+      });
+      expectStatus(completed, 200);
+      assert.equal(completed.body.data.ride.status, 'COMPLETED');
+      assert.equal(Number(completed.body.data.ride.finalFare), expected.grandTotal);
+      assert.equal(completed.body.data.fareBreakdown.grandTotal, expected.grandTotal);
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+    });
+
     await test('13F rejects completion before the ride has started and by another Driver', async () => {
       const customer = await makeCustomer();
       const assignedDriver = await makeDriverFixture();
@@ -1372,6 +1666,7 @@ const main = async (): Promise<void> => {
           'POST',
           `/driver/rides/${adminRideId}/${path}`,
           adminDriverToken,
+          { lat: AIRPORT.lat, lng: AIRPORT.lng },
         );
         expectStatus(response, 200);
       }
@@ -1416,6 +1711,234 @@ const main = async (): Promise<void> => {
       await cleanupCustomer(adminCustomer.user.id);
     });
 
+    await test('13G keeps internal cancellation notes and actor ids Admin-only', async () => {
+      const admin = await makeAdminUser();
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const driverToken = await tokenForUserId(driver.driverUserId);
+
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+      await assignDriver({
+        rideId,
+        driverUserId: driver.driverUserId,
+        actor: { id: null, role: 'DISPATCH' },
+        source: 'DISPATCH',
+      });
+
+      const cancelled = await call('POST', `/admin/rides/${rideId}/cancel`, admin.token, {
+        reason: 'Operational cancellation',
+        note: 'Internal support note',
+        cancellationFeeReference: 'FEE-PRIVATE-1',
+      });
+      expectStatus(cancelled, 200);
+      assert.equal(cancelled.body.data.ride.cancellationNote, 'Internal support note');
+      assert.equal(cancelled.body.data.ride.cancelledById, admin.user.id);
+
+      const customerView = await call('GET', `/rides/${rideId}`, customer.token);
+      expectStatus(customerView, 200);
+      assert.equal('cancellationNote' in customerView.body.data.ride, false);
+      assert.equal('cancelledById' in customerView.body.data.ride, false);
+      assert.equal(customerView.body.data.ride.cancelledByRole, 'ADMIN');
+
+      const customerList = await call('GET', '/rides?limit=50', customer.token);
+      expectStatus(customerList, 200);
+      const customerRow = customerList.body.data.rides.find(
+        (ride: { id: string }) => ride.id === rideId,
+      );
+      assert.ok(customerRow);
+      assert.equal('cancellationNote' in customerRow, false);
+      assert.equal('cancelledById' in customerRow, false);
+
+      const driverView = await call('GET', `/rides/${rideId}`, driverToken);
+      expectStatus(driverView, 200);
+      assert.equal('cancellationNote' in driverView.body.data.ride, false);
+      assert.equal('cancelledById' in driverView.body.data.ride, false);
+
+      const driverHistory = await call('GET', '/driver/rides/history?limit=50', driverToken);
+      expectStatus(driverHistory, 200);
+      const driverRow = driverHistory.body.data.rides.find(
+        (ride: { id: string }) => ride.id === rideId,
+      );
+      assert.ok(driverRow);
+      assert.equal('cancellationNote' in driverRow, false);
+      assert.equal('cancelledById' in driverRow, false);
+
+      // The cancellation endpoint itself returns the role projection, not the raw row.
+      const customerCancelRide = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(customerCancelRide, 201);
+      const customerCancelId = customerCancelRide.body.data.ride.id;
+      rememberRide(customerCancelId);
+      const customerCancel = await call(
+        'POST',
+        `/rides/${customerCancelId}/cancel`,
+        customer.token,
+        { reason: 'Plans changed', note: 'Customer-visible? no' },
+      );
+      expectStatus(customerCancel, 200);
+      assert.equal('cancellationNote' in customerCancel.body.data.ride, false);
+      assert.equal('cancelledById' in customerCancel.body.data.ride, false);
+
+      const adminView = await call('GET', `/admin/rides/${rideId}`, admin.token);
+      expectStatus(adminView, 200);
+      assert.equal(adminView.body.data.ride.cancellationNote, 'Internal support note');
+      assert.equal(adminView.body.data.ride.cancelledById, admin.user.id);
+
+      await cleanupRide(rideId);
+      await cleanupRide(customerCancelId);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+      await prisma.user.deleteMany({ where: { id: admin.user.id } });
+    });
+
+    await test('13G rolls back an Admin cancellation when its audit insert fails', async () => {
+      const admin = await makeAdminUser();
+      const customer = await makeCustomer();
+      const driver = await makeDriverFixture();
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+      await assignDriver({
+        rideId,
+        driverUserId: driver.driverUserId,
+        actor: { id: null, role: 'DISPATCH' },
+        source: 'DISPATCH',
+      });
+
+      const fn = `test_fail_audit_${RUN}`;
+      await prisma.$executeRawUnsafe(
+        `CREATE OR REPLACE FUNCTION "${fn}"() RETURNS trigger AS $$ BEGIN IF NEW."rideId" = '${rideId}' THEN RAISE EXCEPTION 'simulated audit insert failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE TRIGGER "${fn}_trg" BEFORE INSERT ON "audit_logs" FOR EACH ROW EXECUTE FUNCTION "${fn}"()`,
+      );
+
+      try {
+        const failed = await call('POST', `/admin/rides/${rideId}/cancel`, admin.token, {
+          reason: 'Operational cancellation',
+          note: 'This audit must roll back',
+        });
+        assert.ok(failed.status >= 500, failed.text);
+
+        const stored = await prisma.ride.findUniqueOrThrow({ where: { id: rideId } });
+        assert.equal(stored.status, 'DRIVER_ASSIGNED', 'the cancellation rolled back');
+        assert.equal(stored.cancelledAt, null);
+        assert.equal(
+          await prisma.rideStatusHistory.count({ where: { rideId, action: 'CANCEL' } }),
+          0,
+        );
+        assert.equal(
+          await prisma.rideEventOutbox.count({ where: { rideId, eventType: 'RIDE_CANCELLED' } }),
+          0,
+        );
+        assert.equal(
+          await prisma.auditLog.count({ where: { rideId, action: 'RIDE_CANCELLED' } }),
+          0,
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${fn}_trg" ON "audit_logs"`);
+        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${fn}"()`);
+      }
+
+      const retry = await call('POST', `/admin/rides/${rideId}/cancel`, admin.token, {
+        reason: 'Operational cancellation',
+      });
+      expectStatus(retry, 200);
+      assert.equal(retry.body.data.ride.status, 'CANCELLED');
+      assert.ok(
+        await prisma.auditLog.findFirst({ where: { rideId, action: 'RIDE_CANCELLED' } }),
+      );
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(driver);
+      await cleanupCustomer(customer.user.id);
+      await prisma.user.deleteMany({ where: { id: admin.user.id } });
+    });
+
+    await test('13G withdraws outstanding offers on cancellation and tells offered Drivers', async () => {
+      const customer = await makeCustomer();
+      const first = await makeDriverFixture();
+      const second = await makeDriverFixture();
+      const secondToken = await tokenForUserId(second.driverUserId);
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+
+      await prisma.rideOffer.createMany({
+        data: [
+          { rideId, driverProfileId: first.driverProfileId },
+          { rideId, driverProfileId: second.driverProfileId },
+        ],
+      });
+
+      const originalDispatch = NotificationService.dispatch;
+      const notified: Array<{ userId: string; title: string }> = [];
+      const captureDispatch: typeof originalDispatch = async (input) => {
+        notified.push({ userId: input.userId, title: input.title });
+      };
+      (NotificationService as unknown as { dispatch: typeof originalDispatch }).dispatch =
+        captureDispatch;
+
+      try {
+        const cancelled = await call('POST', `/rides/${rideId}/cancel`, customer.token, {
+          reason: 'Customer cancelled while searching',
+        });
+        expectStatus(cancelled, 200);
+      } finally {
+        (NotificationService as unknown as { dispatch: typeof originalDispatch }).dispatch =
+          originalDispatch;
+      }
+
+      const offers = await prisma.rideOffer.findMany({ where: { rideId } });
+      assert.equal(offers.length, 2);
+      assert.ok(offers.every((offer) => offer.status === 'WITHDRAWN'));
+      assert.ok(offers.every((offer) => offer.withdrawnAt !== null));
+
+      const event = await prisma.rideEventOutbox.findFirstOrThrow({
+        where: { rideId, eventType: 'RIDE_CANCELLED' },
+      });
+      const payload = event.payload as {
+        stoppedDispatch?: boolean;
+        withdrawnOfferCount?: number;
+        withdrawnOfferDriverProfileIds?: string[];
+      };
+      assert.equal(payload.stoppedDispatch, true);
+      assert.equal(payload.withdrawnOfferCount, 2);
+      assert.deepEqual(
+        [...(payload.withdrawnOfferDriverProfileIds ?? [])].sort(),
+        [first.driverProfileId, second.driverProfileId].sort(),
+      );
+
+      const acceptedAfterCancel = await call('PATCH', `/rides/${rideId}/accept`, secondToken);
+      expectStatus(acceptedAfterCancel, 409);
+      expectCode(acceptedAfterCancel, 'INVALID_RIDE_STATUS');
+      assert.equal(await prisma.rideAssignment.count({ where: { rideId } }), 0);
+
+      const { DispatchEligibilityService } =
+        require('../src/modules/dispatch/dispatch.service') as typeof import('../src/modules/dispatch/dispatch.service');
+      await DispatchEligibilityService.recordOffers(rideId, [
+        first.driverUserId,
+        second.driverUserId,
+      ]);
+      assert.equal(
+        await prisma.rideOffer.count({ where: { rideId } }),
+        2,
+        'a cancelled ride cannot receive new offers',
+      );
+
+      assert.ok(notified.some((entry) => entry.userId === first.driverUserId));
+      assert.ok(notified.some((entry) => entry.userId === second.driverUserId));
+
+      await cleanupRide(rideId);
+      await cleanupDriverFixture(first);
+      await cleanupDriverFixture(second);
+      await cleanupCustomer(customer.user.id);
+    });
+
     await test('13G refuses cancellation after completion and duplicate effects', async () => {
       const customer = await makeCustomer();
       const driver = await makeDriverFixture();
@@ -1431,7 +1954,13 @@ const main = async (): Promise<void> => {
         source: 'DISPATCH',
       });
       for (const path of ['arriving', 'arrived', 'start']) {
-        expectStatus(await call('POST', `/driver/rides/${rideId}/${path}`, driverToken), 200);
+        expectStatus(
+          await call('POST', `/driver/rides/${rideId}/${path}`, driverToken, {
+            lat: AIRPORT.lat,
+            lng: AIRPORT.lng,
+          }),
+          200,
+        );
       }
       expectStatus(
         await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
@@ -1618,13 +2147,102 @@ const main = async (): Promise<void> => {
         assert.notEqual(failed.status, 'PUBLISHED');
         assert.ok(failed.lastError?.includes('event transport unavailable'));
 
-        setRideEventTransport(null);
+        setRideEventTransport(() => undefined);
+        await prisma.rideEventOutbox.update({
+          where: { id: failed.id },
+          data: { availableAt: new Date(Date.now() - 1_000) },
+        });
         await flushPendingRideEvents();
         const published = await prisma.rideEventOutbox.findUniqueOrThrow({
           where: { id: failed.id },
         });
         assert.equal(published.status, 'PUBLISHED');
         assert.ok(published.publishedAt);
+
+        await cleanupRide(rideId);
+      } finally {
+        setRideEventTransport(null);
+      }
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13H never publishes without a transport and delivers once one is configured', async () => {
+      const { setRideEventTransport, flushPendingRideEvents, RIDE_EVENT_TRANSPORT_MISSING } =
+        require('../src/modules/ride/ride.events') as typeof import('../src/modules/ride/ride.events');
+      const customer = await makeCustomer();
+      const delivered = new Set<string>();
+
+      setRideEventTransport(null);
+      const created = await call('POST', '/rides', customer.token, requestBody());
+      expectStatus(created, 201);
+      const rideId = created.body.data.ride.id;
+      rememberRide(rideId);
+
+      const before = await prisma.rideEventOutbox.findMany({ where: { rideId } });
+      assert.ok(before.length > 0);
+      assert.ok(before.every((event) => event.status !== 'PUBLISHED'));
+      assert.ok(before.every((event) => event.lastError === RIDE_EVENT_TRANSPORT_MISSING));
+
+      setRideEventTransport((event) => {
+        delivered.add(event.idempotencyKey);
+      });
+      try {
+        await flushPendingRideEvents();
+        const after = await prisma.rideEventOutbox.findMany({ where: { rideId } });
+        assert.ok(after.every((event) => event.status === 'PUBLISHED'));
+        assert.equal(delivered.size, after.length, 'each event is delivered once');
+
+        await flushPendingRideEvents();
+        assert.equal(delivered.size, after.length, 'a re-flush must not redeliver PUBLISHED rows');
+      } finally {
+        setRideEventTransport(null);
+        await cleanupRide(rideId);
+      }
+      await cleanupCustomer(customer.user.id);
+    });
+
+    await test('13H recovers an event that reached FAILED after the retry limit', async () => {
+      const { setRideEventTransport, flushPendingRideEvents, requeueFailedRideEvents } =
+        require('../src/modules/ride/ride.events') as typeof import('../src/modules/ride/ride.events');
+      const customer = await makeCustomer();
+
+      setRideEventTransport(() => {
+        throw new Error('event transport unavailable');
+      });
+      try {
+        const created = await call('POST', '/rides', customer.token, requestBody());
+        expectStatus(created, 201);
+        const rideId = created.body.data.ride.id;
+        rememberRide(rideId);
+
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          await prisma.rideEventOutbox.updateMany({
+            where: { rideId, status: { in: ['PENDING', 'FAILED'] } },
+            data: { availableAt: new Date(Date.now() - 1_000) },
+          });
+          await flushPendingRideEvents();
+        }
+
+        const failed = await prisma.rideEventOutbox.findFirstOrThrow({
+          where: { rideId, eventType: 'RIDE_REQUESTED' },
+        });
+        assert.equal(failed.status, 'FAILED');
+        assert.equal(failed.attempts, 3);
+
+        await prisma.rideEventOutbox.update({
+          where: { id: failed.id },
+          data: { availableAt: new Date(Date.now() - 1_000) },
+        });
+        const requeued = await requeueFailedRideEvents();
+        assert.ok(requeued >= 1);
+
+        setRideEventTransport(() => undefined);
+        await flushPendingRideEvents();
+        const recovered = await prisma.rideEventOutbox.findUniqueOrThrow({
+          where: { id: failed.id },
+        });
+        assert.equal(recovered.status, 'PUBLISHED');
+        assert.ok(recovered.publishedAt);
 
         await cleanupRide(rideId);
       } finally {
@@ -1884,6 +2502,7 @@ const main = async (): Promise<void> => {
 
       const maintenance = await runRideMaintenance();
       assert.equal(typeof maintenance.outboxRideIdsRetried, 'number');
+      assert.equal(typeof maintenance.outboxRequeued, 'number');
       const metrics = RideMetrics.snapshot();
       for (const key of [
         'averageAssignmentTimeMs',
@@ -1943,7 +2562,13 @@ const main = async (): Promise<void> => {
         source: 'DISPATCH',
       });
       for (const path of ['arriving', 'arrived', 'start']) {
-        expectStatus(await call('POST', `/driver/rides/${rideId}/${path}`, driverToken), 200);
+        expectStatus(
+          await call('POST', `/driver/rides/${rideId}/${path}`, driverToken, {
+            lat: AIRPORT.lat,
+            lng: AIRPORT.lng,
+          }),
+          200,
+        );
       }
 
       const originalDispatch = NotificationService.dispatch;
@@ -1996,7 +2621,13 @@ const main = async (): Promise<void> => {
         source: 'DISPATCH',
       });
       for (const path of ['arriving', 'arrived', 'start']) {
-        expectStatus(await call('POST', `/driver/rides/${rideId}/${path}`, driverToken), 200);
+        expectStatus(
+          await call('POST', `/driver/rides/${rideId}/${path}`, driverToken, {
+            lat: AIRPORT.lat,
+            lng: AIRPORT.lng,
+          }),
+          200,
+        );
       }
 
       const before = RideMetrics.snapshot().downstreamFailures;
@@ -2018,9 +2649,13 @@ const main = async (): Promise<void> => {
         });
         assert.notEqual(event.status, 'PUBLISHED');
       } finally {
-        setRideEventTransport(null);
+        setRideEventTransport(() => undefined);
       }
 
+      await prisma.rideEventOutbox.updateMany({
+        where: { rideId, eventType: 'RIDE_COMPLETED' },
+        data: { availableAt: new Date(Date.now() - 1_000) },
+      });
       await flushPendingRideEvents();
       const recovered = await prisma.rideEventOutbox.findFirstOrThrow({
         where: { rideId, eventType: 'RIDE_COMPLETED' },
@@ -2030,6 +2665,7 @@ const main = async (): Promise<void> => {
         (await prisma.ride.findUniqueOrThrow({ where: { id: rideId } })).status,
         'COMPLETED',
       );
+      setRideEventTransport(null);
 
       await cleanupRide(rideId);
       await cleanupDriverFixture(driver);
