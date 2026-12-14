@@ -74,6 +74,8 @@ export const config = {
     allowCustomerCancelInProgress: env.RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS ?? false,
     requirePaymentMethod: env.RIDE_REQUIRE_PAYMENT_METHOD ?? false,
     dispatchExpiryMinutes: env.RIDE_DISPATCH_EXPIRY_MINUTES,
+    driverArrivalRadiusKm: env.RIDE_DRIVER_ARRIVAL_RADIUS_KM,
+    requireArrivalLocation: env.RIDE_REQUIRE_ARRIVAL_LOCATION,
   },
 
   scheduledRides: {

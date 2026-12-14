@@ -1,5 +1,11 @@
 import { Prisma, type RideEventType } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
+import {
+  RIDE_OUTBOX_FAILED_REQUEUE_MS,
+  RIDE_OUTBOX_MAX_ATTEMPTS,
+  RIDE_OUTBOX_RETRY_BASE_MS,
+  RIDE_OUTBOX_RETRY_MAX_MS,
+} from './ride.constant';
 import { RideMetrics, logRide } from './ride.observability';
 
 /**
@@ -53,6 +59,7 @@ export interface RideOutboxRow {
   idempotencyKey: string;
   payload: Prisma.JsonValue;
   attempts: number;
+  lastError?: string | null;
 }
 
 /**
@@ -68,16 +75,31 @@ export const setRideEventTransport = (next: RideEventTransport | null): void => 
   transport = next;
 };
 
-const MAX_INLINE_ATTEMPTS = 3;
+export const RIDE_EVENT_TRANSPORT_MISSING = 'RIDE_EVENT_TRANSPORT_NOT_CONFIGURED';
+
+/** Exponential backoff, capped so a long outage does not push recovery hours away. */
+const retryDelayMs = (attempts: number): number =>
+  Math.min(RIDE_OUTBOX_RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1), RIDE_OUTBOX_RETRY_MAX_MS);
 
 /**
- * Publishes every PENDING event for a Ride. Never throws: the Ride state is already committed and
- * a delivery failure must not undo it. Failed rows remain FAILED with attempts/lastError for a
- * scheduled retry (see flushPendingRideEvents).
+ * Publishes every retryable event for a Ride. Never throws: the Ride state is already committed and
+ * a delivery failure must not undo it.
+ *
+ * A missing transport is NOT a successful delivery: the row stays PENDING with an explanatory
+ * lastError. Transport failures are retried with backoff and become FAILED after the attempt limit;
+ * `requeueFailedRideEvents` recovers them after the cooldown.
  */
 export const flushRideEvents = async (rideId: string): Promise<void> => {
+  const now = new Date();
   const events = await prisma.rideEventOutbox.findMany({
-    where: { rideId, status: 'PENDING', availableAt: { lte: new Date() } },
+    where: {
+      rideId,
+      availableAt: { lte: now },
+      OR: [
+        { status: 'PENDING' },
+        { status: 'FAILED', attempts: { lt: RIDE_OUTBOX_MAX_ATTEMPTS } },
+      ],
+    },
     orderBy: { createdAt: 'asc' },
     select: {
       id: true,
@@ -86,12 +108,32 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
       idempotencyKey: true,
       payload: true,
       attempts: true,
+      lastError: true,
     },
   });
 
   for (const event of events) {
+    if (!transport) {
+      if (event.lastError !== RIDE_EVENT_TRANSPORT_MISSING) {
+        await prisma.rideEventOutbox
+          .update({
+            where: { id: event.id },
+            data: { lastError: RIDE_EVENT_TRANSPORT_MISSING },
+          })
+          .catch(() => undefined);
+        logRide('warn', {
+          operation: 'publish_event',
+          rideId,
+          eventId: event.id,
+          code: RIDE_EVENT_TRANSPORT_MISSING,
+          metadata: { eventType: event.eventType },
+        });
+      }
+      continue;
+    }
+
     try {
-      if (transport) await transport(event);
+      await transport(event);
       await prisma.rideEventOutbox.update({
         where: { id: event.id },
         data: { status: 'PUBLISHED', publishedAt: new Date(), attempts: { increment: 1 } },
@@ -106,12 +148,16 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
       RideMetrics.increment('outboxPublishingFailures');
       RideMetrics.increment('downstreamFailures');
       const attempts = event.attempts + 1;
+      const failed = attempts >= RIDE_OUTBOX_MAX_ATTEMPTS;
       await prisma.rideEventOutbox
         .update({
           where: { id: event.id },
           data: {
-            status: attempts >= MAX_INLINE_ATTEMPTS ? 'FAILED' : 'PENDING',
+            status: failed ? 'FAILED' : 'PENDING',
             attempts,
+            availableAt: new Date(
+              Date.now() + (failed ? RIDE_OUTBOX_FAILED_REQUEUE_MS : retryDelayMs(attempts)),
+            ),
             lastError: err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500),
           },
         })
@@ -121,19 +167,21 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
         rideId,
         eventId: event.id,
         code: 'OUTBOX_PUBLISH_FAILED',
-        metadata: { eventType: event.eventType },
+        metadata: { eventType: event.eventType, attempts, failed },
       });
     }
   }
 };
 
-/** Retry hook for a worker/cron. Returns how many rows were attempted. */
+/** Retry hook for a worker/cron. Returns how many Rides had retryable rows attempted. */
 export const flushPendingRideEvents = async (limit = 100): Promise<number> => {
   const rows = await prisma.rideEventOutbox.findMany({
     where: {
-      status: { in: ['PENDING', 'FAILED'] },
       availableAt: { lte: new Date() },
-      attempts: { lt: MAX_INLINE_ATTEMPTS },
+      OR: [
+        { status: 'PENDING' },
+        { status: 'FAILED', attempts: { lt: RIDE_OUTBOX_MAX_ATTEMPTS } },
+      ],
     },
     orderBy: { createdAt: 'asc' },
     take: limit,
@@ -142,6 +190,35 @@ export const flushPendingRideEvents = async (limit = 100): Promise<number> => {
   const rideIds = [...new Set(rows.map((row) => row.rideId))];
   for (const rideId of rideIds) await flushRideEvents(rideId);
   return rideIds.length;
+};
+
+/**
+ * Recovery after the retry limit: a FAILED row whose cooldown has elapsed becomes PENDING again
+ * with a fresh attempt budget, so an event is not permanently stranded after an outage.
+ */
+export const requeueFailedRideEvents = async (
+  limit = 100,
+  options: { now?: Date } = {},
+): Promise<number> => {
+  const now = options.now ?? new Date();
+  const rows = await prisma.rideEventOutbox.findMany({
+    where: { status: 'FAILED', availableAt: { lte: now } },
+    orderBy: { availableAt: 'asc' },
+    take: limit,
+    select: { id: true },
+  });
+  if (rows.length === 0) return 0;
+
+  const result = await prisma.rideEventOutbox.updateMany({
+    where: { id: { in: rows.map((row) => row.id) } },
+    data: { status: 'PENDING', attempts: 0, availableAt: now },
+  });
+  logRide('warn', {
+    operation: 'outbox:requeue',
+    code: 'OUTBOX_REQUEUED',
+    metadata: { count: result.count },
+  });
+  return result.count;
 };
 
 export const getRideEvents = async (rideId: string) =>
