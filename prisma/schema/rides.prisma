@@ -202,6 +202,8 @@ model Ride {
   assignments       RideAssignment[]
   idempotencyRecord RideIdempotencyRecord?
   outboxEvents      RideEventOutbox[]
+  dispatchSessions  DispatchSession[]
+  dispatchAttempts  DispatchAttempt[]
 
   @@index([customerId, status])
   @@index([driverProfileId, status])
@@ -331,6 +333,7 @@ model RideEventOutbox {
   status      RideEventStatus @default(PENDING)
   attempts    Int             @default(0)
   availableAt DateTime        @default(now())
+  lockedUntil DateTime?
   publishedAt DateTime?
   lastError   String?         @db.Text
 
@@ -342,15 +345,31 @@ model RideEventOutbox {
   @@map("ride_event_outbox")
 }
 
+/// Part 14 canonical offer lifecycle. PENDING is persisted-before-delivery; SENT is a durable
+/// deliverable/acceptable offer; terminal outcomes are ACCEPTED/REJECTED/TIMED_OUT/WITHDRAWN/FAILED.
 enum RideOfferStatus {
-  ACTIVE
+  PENDING
+  SENT
   ACCEPTED
+  REJECTED
+  TIMED_OUT
   WITHDRAWN
+  FAILED
 }
 
-/// A Driver dispatch actually sent this ride to. Only a Driver with an ACTIVE offer may accept the
-/// ride. An assignment accepts the winner's offer and withdraws the rest; a cancellation withdraws
-/// every outstanding offer so it can never be accepted afterwards.
+/// Delivery tracking is deliberately separate from the offer decision state so a transport failure
+/// never loses or silently changes a persisted offer.
+enum OfferDeliveryStatus {
+  PERSISTED
+  DELIVERY_ATTEMPTED
+  DELIVERED
+  ACKNOWLEDGED
+  DELIVERY_FAILED
+}
+
+/// A Driver a Ride was actually offered to by Part 14 dispatch. Only an unexpired SENT offer may
+/// be accepted. An assignment accepts the winner's offer and withdraws the rest; a cancellation
+/// withdraws every outstanding offer so it can never be accepted afterwards.
 model RideOffer {
   id String @id @default(uuid())
 
@@ -360,13 +379,31 @@ model RideOffer {
   driverProfileId String
   driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
 
-  status      RideOfferStatus @default(ACTIVE)
-  offeredAt   DateTime        @default(now())
-  withdrawnAt DateTime?
+  dispatchSessionId String?
+  dispatchSession   DispatchSession? @relation(fields: [dispatchSessionId], references: [id], onDelete: SetNull)
+
+  status         RideOfferStatus      @default(PENDING)
+  deliveryStatus OfferDeliveryStatus  @default(PERSISTED)
+
+  offeredAt           DateTime  @default(now())
+  sentAt              DateTime?
+  expiresAt           DateTime?
+  respondedAt         DateTime?
+  withdrawnAt         DateTime?
+  rejectionReason     String?   @db.Text
+  deliveryAttemptedAt DateTime?
+  deliveredAt         DateTime?
+  acknowledgedAt      DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  attempts DispatchAttempt[]
 
   @@unique([rideId, driverProfileId])
   @@index([rideId, status])
-  @@index([driverProfileId])
+  @@index([driverProfileId, status, expiresAt])
+  @@index([status, expiresAt])
+  @@index([dispatchSessionId])
   @@map("ride_offers")
 }
 

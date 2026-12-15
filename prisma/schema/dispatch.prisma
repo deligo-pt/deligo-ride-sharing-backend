@@ -1,0 +1,197 @@
+/// Part 14 — Ride Matching & Dispatch System.
+///
+/// Part 13 remains the owner of Ride status/history and final RideAssignment. Part 14 records its
+/// own dispatch session/attempt lifecycle and reuses the existing RideOffer table as the single
+/// persistent offer/reservation record.
+
+enum DispatchSessionStatus {
+  PENDING
+  SEARCHING
+  OFFER_SENT
+  WAITING_FOR_RESPONSE
+  ASSIGNED
+  REASSIGNING
+  NO_DRIVER_FOUND
+  CANCELLED
+  FAILED
+}
+
+enum DispatchAttemptStatus {
+  PENDING
+  SENT
+  ACCEPTED
+  REJECTED
+  TIMED_OUT
+  WITHDRAWN
+  FAILED
+}
+
+enum DispatchEventStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+enum DispatchEventType {
+  DISPATCH_STARTED
+  DRIVER_OFFER_CREATED
+  DRIVER_OFFER_SENT
+  DRIVER_OFFER_ACCEPTED
+  DRIVER_OFFER_REJECTED
+  DRIVER_OFFER_EXPIRED
+  DRIVER_OFFER_WITHDRAWN
+  DISPATCH_FAILED
+  DISPATCH_RESTARTED
+  DRIVER_ELIGIBILITY_CHANGED
+  DRIVER_AVAILABILITY_CHANGED
+}
+
+/// One dispatch epoch for a Ride. A partial unique index in the migration allows at most one
+/// non-terminal session per Ride; history is preserved by closing the old session and creating a
+/// new one for retries/reassignments.
+model DispatchSession {
+  id     String @id @default(uuid())
+  rideId String
+  ride   Ride   @relation(fields: [rideId], references: [id], onDelete: Cascade)
+
+  status           DispatchSessionStatus @default(PENDING)
+  searchRound      Int                   @default(0)
+  currentRadiusKm  Float                 @default(0)
+  startedAt        DateTime?
+  completedAt      DateTime?
+  failureReason    String?               @db.Text
+  lastActionAt     DateTime              @default(now())
+  nextActionAt     DateTime?
+  leaseExpiresAt   DateTime?
+  correlationId    String?
+  restartedFromSessionId String?
+  metadata         Json?
+
+  /// Reassignment rounds may exclude the Driver whose assignment was released.
+  previousDriverProfileId String?
+  previousDriverProfile   DriverProfile? @relation("PreviousDispatchDriver", fields: [previousDriverProfileId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attempts DispatchAttempt[]
+  offers   RideOffer[]
+  history  DispatchHistory[]
+
+  @@index([rideId, status])
+  @@index([status, nextActionAt])
+  @@index([status, updatedAt])
+  @@map("dispatch_sessions")
+}
+
+/// Per-session/per-driver attempt history. The offer itself (state + timestamps + acceptance
+/// authority) lives in the existing RideOffer table; this row preserves the dispatch-round context
+/// and outcome metadata without duplicating the offer table.
+model DispatchAttempt {
+  id String @id @default(uuid())
+
+  dispatchSessionId String
+  dispatchSession   DispatchSession @relation(fields: [dispatchSessionId], references: [id], onDelete: Cascade)
+
+  rideId String
+  ride   Ride   @relation(fields: [rideId], references: [id], onDelete: Cascade)
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+
+  offerId String?
+  offer   RideOffer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
+
+  status          DispatchAttemptStatus @default(PENDING)
+  searchRound     Int                   @default(1)
+  distanceKm      Float?
+  sentAt          DateTime?
+  respondedAt     DateTime?
+  expiresAt       DateTime?
+  rejectionReason String?               @db.Text
+  metadata        Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([dispatchSessionId, driverProfileId])
+  @@index([offerId])
+  @@index([rideId, createdAt])
+  @@index([driverProfileId, status])
+  @@index([status, expiresAt])
+  @@map("dispatch_attempts")
+}
+
+/// Durable append-only history of dispatch state changes (session/attempt/offer lifecycle). Written
+/// in the same transaction as the state change that it describes.
+model DispatchHistory {
+  id String @id @default(uuid())
+
+  dispatchSessionId String
+  dispatchSession   DispatchSession @relation(fields: [dispatchSessionId], references: [id], onDelete: Cascade)
+
+  rideId      String
+  attemptId   String?
+  offerId     String?
+  action      String
+  fromStatus  String?
+  toStatus    String?
+  actorId     String?
+  actorRole   String?
+  reason      String? @db.Text
+  metadata    Json?
+  correlationId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([dispatchSessionId, createdAt])
+  @@index([rideId, createdAt])
+  @@index([offerId])
+  @@map("dispatch_history")
+}
+
+/// Transactional outbox for Part 14 dispatch domain events. A row is marked PUBLISHED only after
+/// the configured transport confirms delivery; duplicate consumers are handled idempotently.
+model DispatchEventOutbox {
+  id String @id @default(uuid())
+
+  eventId    String @unique @default(uuid())
+  eventType  DispatchEventType
+  version    Int    @default(1)
+  rideId     String?
+  sessionId  String?
+  offerId    String?
+  driverProfileId String?
+
+  idempotencyKey String @unique
+  payload        Json
+  correlationId  String?
+
+  status      DispatchEventStatus @default(PENDING)
+  attempts    Int                 @default(0)
+  availableAt DateTime            @default(now())
+  lockedUntil DateTime?
+  publishedAt DateTime?
+  lastError   String?             @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, availableAt])
+  @@index([rideId, eventType])
+  @@index([sessionId])
+  @@index([driverProfileId])
+  @@map("dispatch_event_outbox")
+}
+
+/// Generic duplicate-delivery guard for domain event consumers.
+model DomainEventInbox {
+  id          String   @id @default(uuid())
+  eventId     String
+  consumer    String
+  processedAt DateTime @default(now())
+
+  @@unique([eventId, consumer])
+  @@index([processedAt])
+  @@map("domain_event_inbox")
+}
