@@ -553,6 +553,9 @@ async function main(): Promise<void> {
     await test('6. requestRide never delivers to an ineligible Driver with stale Redis', async () => {
       const eligible = await makeDriver('deliver-eligible');
       const ineligible = await makeDriver('deliver-ineligible');
+      // Isolate the GEO discovery set from the previously-online Driver created in test 5 so the
+      // sequential default Part 14 offer deterministically targets the new eligible Driver.
+      await redis.del('active_drivers');
       await goOnline(eligible.userId);
       await prisma.driverVehicleAssignment.update({
         where: { id: ineligible.assignmentId },

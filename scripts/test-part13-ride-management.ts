@@ -195,6 +195,14 @@ const rememberRide = (rideId: string): void => {
   rideIds.push(rideId);
 };
 
+const sentOfferFields = () => ({
+  status: 'SENT' as const,
+  sentAt: new Date(),
+  expiresAt: new Date(Date.now() + 120_000),
+  deliveryStatus: 'DELIVERED' as const,
+  deliveredAt: new Date(),
+});
+
 const makeDirectRide = async (
   customerProfileId: string,
   status:
@@ -1054,7 +1062,7 @@ const main = async (): Promise<void> => {
       const ride = await makeDirectRide(customer.profile.id, 'REQUESTED');
       for (const driver of drivers) {
         await prisma.rideOffer.create({
-          data: { rideId: ride.id, driverProfileId: driver.driverProfileId },
+          data: { rideId: ride.id, driverProfileId: driver.driverProfileId, ...sentOfferFields() },
         });
       }
 
@@ -1156,8 +1164,8 @@ const main = async (): Promise<void> => {
 
       await prisma.rideOffer.createMany({
         data: [
-          { rideId, driverProfileId: first.driverProfileId },
-          { rideId, driverProfileId: second.driverProfileId },
+          { rideId, driverProfileId: first.driverProfileId, ...sentOfferFields() },
+          { rideId, driverProfileId: second.driverProfileId, ...sentOfferFields() },
         ],
       });
       await assignDriver({
@@ -1870,8 +1878,8 @@ const main = async (): Promise<void> => {
 
       await prisma.rideOffer.createMany({
         data: [
-          { rideId, driverProfileId: first.driverProfileId },
-          { rideId, driverProfileId: second.driverProfileId },
+          { rideId, driverProfileId: first.driverProfileId, ...sentOfferFields() },
+          { rideId, driverProfileId: second.driverProfileId, ...sentOfferFields() },
         ],
       });
 
@@ -2305,7 +2313,11 @@ const main = async (): Promise<void> => {
         requestedAt: old,
       });
       await prisma.rideOffer.create({
-        data: { rideId: offeredRide.id, driverProfileId: driver.driverProfileId },
+        data: {
+          rideId: offeredRide.id,
+          driverProfileId: driver.driverProfileId,
+          ...sentOfferFields(),
+        },
       });
 
       const result = await sweepStaleSearches({ now: new Date() });
@@ -2367,10 +2379,15 @@ const main = async (): Promise<void> => {
       );
       assert.equal(activation, 'DISPATCHED');
       const activated = await prisma.ride.findUniqueOrThrow({ where: { id: activationRide.id } });
-      assert.equal(activated.status, 'REQUESTED');
+      assert.equal(activated.status, 'SEARCHING');
       assert.ok(
         await prisma.rideStatusHistory.findFirst({
           where: { rideId: activationRide.id, action: 'ACTIVATE' },
+        }),
+      );
+      assert.ok(
+        await prisma.rideStatusHistory.findFirst({
+          where: { rideId: activationRide.id, action: 'START_SEARCH' },
         }),
       );
 
