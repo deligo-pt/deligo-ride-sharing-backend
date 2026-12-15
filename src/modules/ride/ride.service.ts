@@ -21,6 +21,11 @@ import {
   startRide,
 } from './ride.operation.service';
 import { assignDriver } from './ride.assignment.service';
+import { acceptDispatchOffer } from '../dispatch/dispatch.offer.service';
+import { dispatchRuntimeConfig } from '../dispatch/dispatch.config';
+import { reassignRideWithNewDispatch } from '../dispatch/dispatch.reassignment.service';
+import { DispatchMetrics } from '../dispatch/dispatch.observability';
+import { getDispatchEventBacklog } from '../dispatch/dispatch.events';
 import { getRideHistory, transitionRide } from './ride.lifecycle.service';
 import { cancelRide as cancelRideCoordinated } from './ride.cancellation.service';
 import { operatorRideScope, resolveRideOperator } from './ride.access';
@@ -173,19 +178,12 @@ const assertRideTransition = (from: RideStatus, to: RideStatus): void => {
 };
 
 /**
- * Dispatch offer acceptance. Part 14 owns the offer; accepting it is a Driver assignment, so the
- * central assignment service validates eligibility, offer ownership, availability and concurrency.
+ * Dispatch offer acceptance compatibility adapter. Part 14 owns the offer lifecycle; this route
+ * delegates to the single Part 14 accept flow (which in turn calls Part 13's authoritative atomic
+ * assignment operation). There is no second acceptance implementation.
  */
 const acceptRide = async (driverUserId: string, rideId: string) => {
-  const result = await assignDriver({
-    rideId,
-    driverUserId,
-    actor: { id: driverUserId, role: 'DRIVER' },
-    source: 'DISPATCH',
-    requireOffer: true,
-    requireAvailable: true,
-    reason: 'Driver accepted the dispatch offer',
-  });
+  const result = await acceptDispatchOffer({ driverUserId, rideId });
   return result.ride;
 };
 
@@ -244,6 +242,52 @@ const cancelRide = async (
     : user?.role === 'DRIVER'
       ? 'DRIVER'
       : 'CUSTOMER';
+
+  // Part 14 §9 — configurable automatic reassignment on Driver cancellation before pickup. Default
+  // policy (empty DISPATCH_AUTO_REASSIGN_CASES) keeps the Part 13 cancellation workflow unchanged.
+  if (
+    actorType === 'DRIVER' &&
+    dispatchRuntimeConfig.autoReassignCases.includes('DRIVER_CANCELLATION')
+  ) {
+    const current = await prisma.ride.findFirst({
+      where: { id: rideId, isDeleted: false },
+      select: { status: true },
+    });
+    if (
+      current &&
+      ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(current.status)
+    ) {
+      await reassignRideWithNewDispatch({
+        rideId,
+        actor: { id: userId, role: 'DRIVER' },
+        reason: `Driver cancellation: ${dto.reason}`,
+      });
+      // The cancelling Driver is no longer the assignee; return the safe public Ride projection
+      // showing that the search restarted instead of a driver-only assigned-ride query (404).
+      return prisma.ride.findUniqueOrThrow({
+        where: { id: rideId },
+        select: {
+          id: true,
+          rideReference: true,
+          status: true,
+          vehicleType: true,
+          vehicleClass: true,
+          pickupAddress: true,
+          pickupLatitude: true,
+          pickupLongitude: true,
+          dropoffAddress: true,
+          dropoffLatitude: true,
+          dropoffLongitude: true,
+          estimatedFare: true,
+          currency: true,
+          requestedAt: true,
+          searchStartedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    }
+  }
 
   await cancelRideCoordinated({
     rideId,
@@ -842,7 +886,7 @@ const reassignRideByAdmin = async (
 };
 
 const getRideMetrics = async () => {
-  const [searchingNow, activeNow] = await Promise.all([
+  const [searchingNow, activeNow, dispatchOutboxBacklog] = await Promise.all([
     prisma.ride.count({ where: { status: 'SEARCHING', isDeleted: false } }),
     prisma.ride.count({
       where: {
@@ -850,8 +894,14 @@ const getRideMetrics = async () => {
         status: { in: ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'IN_PROGRESS'] },
       },
     }),
+    getDispatchEventBacklog(),
   ]);
-  return { ...RideMetrics.snapshot(), searchingNow, activeNow };
+  return {
+    ...RideMetrics.snapshot(),
+    searchingNow,
+    activeNow,
+    dispatch: DispatchMetrics.snapshot(dispatchOutboxBacklog),
+  };
 };
 
 export const RideService = {

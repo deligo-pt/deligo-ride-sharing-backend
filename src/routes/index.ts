@@ -19,6 +19,8 @@ import {
 import { rideRouter } from '../modules/ride/ride.route';
 import { driverRideRouter } from '../modules/ride/driver-ride.route';
 import { adminRideRouter } from '../modules/ride/admin-ride.route';
+import { driverDispatchRouter } from '../modules/dispatch/driver-dispatch.route';
+import { adminDispatchRouter } from '../modules/dispatch/admin-dispatch.route';
 import { operatorRideRouter } from '../modules/ride/operator-ride.route';
 import { fleetManagerRideRouter } from '../modules/ride/fleet-manager-ride.route';
 import { promotionRouter } from '../modules/promotion/promotion.route';
@@ -70,7 +72,9 @@ const moduleRoutes: ModuleRoute[] = [
   { path: '/fleet', route: legacyFleetRouter },
   { path: '/kyc', route: kycRouter },
   { path: '/vehicles', route: vehicleRouter },
+  { path: '/driver/dispatch', route: driverDispatchRouter },
   { path: '/driver/rides', route: driverRideRouter },
+  { path: '/admin/dispatch', route: adminDispatchRouter },
   { path: '/admin/rides', route: adminRideRouter },
   { path: '/operator/rides', route: operatorRideRouter },
   { path: '/fleet-manager/rides', route: fleetManagerRideRouter },

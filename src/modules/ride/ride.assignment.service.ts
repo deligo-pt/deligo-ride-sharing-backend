@@ -341,12 +341,15 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
           where: {
             rideId: ride.id,
             driverProfileId: context.driverProfileId,
-            status: 'ACTIVE',
+            status: 'SENT',
           },
-          select: { id: true },
+          select: { id: true, expiresAt: true },
         });
         if (!offer) {
           throw RideErrors.accessDenied('This ride was not offered to you.');
+        }
+        if (offer.expiresAt === null || offer.expiresAt.getTime() <= Date.now()) {
+          throw RideErrors.conflict('This dispatch offer has expired.');
         }
       }
 
@@ -423,13 +426,17 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
       if (reassigned && previousDriverProfileId) {
         const previous = await tx.driverProfile.findUnique({
           where: { id: previousDriverProfileId },
-          select: { userId: true, resumeOnlineAfterRide: true },
+          select: { userId: true },
         });
-        await tx.driverProfile.updateMany({
-          where: { id: previousDriverProfileId },
-          data: { isAvailable: false, resumeOnlineAfterRide: false },
-        });
+        // Part 14 §3/§9: reconcile the previous Driver's availability through the centralized
+        // eligibility lifecycle instead of forcing a permanent offline state. The active-ride flag
+        // was set with resumeOnlineAfterRide=true when they accepted this ride.
         if (previous) {
+          await EligibilityService.resumeAvailabilityAfterRide(
+            tx,
+            previous.userId,
+            previousDriverProfileId,
+          );
           void NotificationService.dispatch({
             userId: previous.userId,
             type: 'RIDE_UPDATE',
@@ -460,14 +467,27 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
 
       // The winning offer becomes ACCEPTED; every other outstanding offer is withdrawn. This is
       // what makes a stale offer unusable even if a client still displays it.
-      await tx.rideOffer.updateMany({
-        where: { rideId: ride.id, driverProfileId: context.driverProfileId },
-        data: { status: 'ACCEPTED', withdrawnAt: null },
+      const acceptedOffer = await tx.rideOffer.updateMany({
+        where: {
+          rideId: ride.id,
+          driverProfileId: context.driverProfileId,
+          ...(input.requireOffer ? { status: 'SENT' } : {}),
+        },
+        data: {
+          status: 'ACCEPTED',
+          withdrawnAt: null,
+          respondedAt: new Date(),
+          deliveryStatus: 'ACKNOWLEDGED',
+          acknowledgedAt: new Date(),
+        },
       });
+      if (input.requireOffer && acceptedOffer.count === 0) {
+        throw RideErrors.conflict('This dispatch offer is no longer acceptable.');
+      }
       await tx.rideOffer.updateMany({
         where: {
           rideId: ride.id,
-          status: { in: ['ACTIVE', 'ACCEPTED'] },
+          status: { in: ['PENDING', 'SENT'] },
           driverProfileId: { not: context.driverProfileId },
         },
         data: { status: 'WITHDRAWN', withdrawnAt: new Date() },
@@ -509,6 +529,9 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
           operatorId: context.operatorId,
           assignedAt: new Date(),
           acceptedAt: new Date(),
+          // Part 14 §3/§9: a reassignment must not inherit stale arrival state from the previous
+          // Driver. Clearing these fields here keeps the new assignment's lifecycle clean.
+          ...(reassigned ? { driverArrivingAt: null, arrivedAt: null } : {}),
         },
       });
 
@@ -643,6 +666,147 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
     reassigned: result.reassigned,
     previousDriverProfileId: result.previousDriverProfileId,
   };
+};
+
+export interface ReleaseRideAssignmentInput {
+  rideId: string;
+  actor: RideTransitionActor;
+  reason: string;
+  correlationId?: string;
+}
+
+export interface ReleaseRideAssignmentResult {
+  ride: Ride;
+  previousDriverProfileId: string;
+  previousDriverUserId: string | null;
+}
+
+/**
+ * Part 14 §9 — authorized reassignment release. Only an Admin/Dispatch/System actor may release a
+ * pre-pickup assignment and return the Ride to SEARCHING for a new dispatch round. IN_PROGRESS and
+ * terminal Rides are never released; the previous assignment history is preserved.
+ */
+export const releaseRideAssignmentForReassignment = async (
+  input: ReleaseRideAssignmentInput,
+): Promise<ReleaseRideAssignmentResult> => {
+  const authorised =
+    isAdminRole(input.actor.role) ||
+    input.actor.role === 'DISPATCH' ||
+    input.actor.role === 'SYSTEM' ||
+    input.actor.role === 'DRIVER';
+  if (!authorised) {
+    throw RideErrors.accessDenied(
+      'Only an authorized Admin/Dispatch/Driver cancellation actor can release an assignment.',
+    );
+  }
+
+  const ride = await prisma.ride.findUnique({ where: { id: input.rideId } });
+  if (!ride || ride.isDeleted) throw RideErrors.notFound(input.rideId);
+  const status = ride.status;
+  if (
+    !['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(status)
+  ) {
+    if (status === 'IN_PROGRESS' || status === 'COMPLETED') {
+      throw RideErrors.invalidStatus(status, 'reassign');
+    }
+    throw RideErrors.invalidStatus(status, 'release the assigned driver');
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const liveAssignment = await tx.rideAssignment.findFirst({
+      where: { rideId: ride.id, status: { in: ['OFFERED', 'ACCEPTED', 'ACTIVE'] } },
+      select: activeAssignmentSelect,
+    });
+    const previousDriverProfileId = liveAssignment?.driverProfileId ?? ride.driverProfileId;
+    if (!previousDriverProfileId) {
+      throw RideErrors.invalidStatus(status, 'release the assigned driver');
+    }
+
+    const previousProfile = await tx.driverProfile.findUnique({
+      where: { id: previousDriverProfileId },
+      select: { userId: true },
+    });
+
+    if (liveAssignment) {
+      await tx.rideAssignment.update({
+        where: { id: liveAssignment.id },
+        data: {
+          status: 'REASSIGNED',
+          endedAt: new Date(),
+          endReason: input.reason,
+        },
+      });
+    }
+
+    await tx.rideOffer.updateMany({
+      where: { rideId: ride.id, status: { in: ['PENDING', 'SENT', 'ACCEPTED'] } },
+      data: { status: 'WITHDRAWN', withdrawnAt: new Date(), respondedAt: new Date() },
+    });
+
+    const transitioned = await transitionRide({
+      tx,
+      ride,
+      action: 'RELEASE_DRIVER',
+      actor: input.actor,
+      source:
+        input.actor.role === 'SYSTEM' || input.actor.role === 'DISPATCH'
+          ? 'DISPATCH'
+          : input.actor.role === 'DRIVER'
+            ? 'DRIVER_APP'
+            : 'ADMIN_API',
+      reason: input.reason,
+      correlationId: input.correlationId,
+      metadata: { previousDriverProfileId },
+      data: {
+        driverProfileId: null,
+        vehicleId: null,
+        operatorId: null,
+        assignedAt: null,
+        acceptedAt: null,
+        driverArrivingAt: null,
+        arrivedAt: null,
+      },
+    });
+
+    if (previousProfile) {
+      // Reconcile the released Driver's availability through the authoritative eligibility flow.
+      await EligibilityService.resumeAvailabilityAfterRide(
+        tx,
+        previousProfile.userId,
+        previousDriverProfileId,
+      );
+    }
+
+    await recordRideAudit(tx, {
+      actorId: input.actor.id,
+      actorRole:
+        input.actor.role === 'SYSTEM' || input.actor.role === 'DISPATCH'
+          ? null
+          : input.actor.role,
+      action: 'RIDE_ASSIGNMENT_RELEASED',
+      resourceId: ride.id,
+      rideId: ride.id,
+      description: input.reason,
+      before: { status: ride.status, driverProfileId: previousDriverProfileId },
+      after: { status: 'SEARCHING', driverProfileId: null },
+      metadata: { previousDriverProfileId, reason: input.reason },
+    });
+
+    return {
+      ride: transitioned.ride,
+      previousDriverProfileId,
+      previousDriverUserId: previousProfile?.userId ?? null,
+    };
+  });
+
+  NotificationService.emitRideStatus({
+    rideId: ride.id,
+    status: 'SEARCHING',
+    updatedBy: 'SYSTEM',
+    reason: input.reason,
+  });
+
+  return result;
 };
 
 /** Part 13 §5.4 / §6.3: the search ended with no eligible Driver. */

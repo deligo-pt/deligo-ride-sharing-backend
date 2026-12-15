@@ -36,20 +36,20 @@ export const rideEventKey = (eventType: RideEventType, rideId: string, suffix?: 
 /** Returns true when a new row was inserted, false when the event already existed. */
 export const enqueueRideEvent = async (db: Db, input: RideEventInput): Promise<boolean> => {
   const idempotencyKey = input.idempotencyKey ?? rideEventKey(input.eventType, input.rideId);
-  try {
-    await db.rideEventOutbox.create({
-      data: {
+  // createMany + skipDuplicates keeps the surrounding PostgreSQL transaction healthy when the
+  // same event key already exists (for example a re-arrival after an authorized reassignment).
+  const result = await db.rideEventOutbox.createMany({
+    data: [
+      {
         rideId: input.rideId,
         eventType: input.eventType,
         idempotencyKey,
         payload: input.payload,
       },
-    });
-    return true;
-  } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return false;
-    throw err;
-  }
+    ],
+    skipDuplicates: true,
+  });
+  return result.count > 0;
 };
 
 export interface RideOutboxRow {
@@ -99,6 +99,7 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
         { status: 'PENDING' },
         { status: 'FAILED', attempts: { lt: RIDE_OUTBOX_MAX_ATTEMPTS } },
       ],
+      AND: [{ OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] }],
     },
     orderBy: { createdAt: 'asc' },
     select: {
@@ -113,12 +114,28 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
   });
 
   for (const event of events) {
+    // Claim the row with a short lease so two workers do not publish the same event concurrently.
+    const lease = new Date(now.getTime() + 30_000);
+    const claimed = await prisma.rideEventOutbox.updateMany({
+      where: {
+        id: event.id,
+        availableAt: { lte: now },
+        OR: [
+          { status: 'PENDING' },
+          { status: 'FAILED', attempts: { lt: RIDE_OUTBOX_MAX_ATTEMPTS } },
+        ],
+        AND: [{ OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] }],
+      },
+      data: { lockedUntil: lease },
+    });
+    if (claimed.count === 0) continue;
+
     if (!transport) {
       if (event.lastError !== RIDE_EVENT_TRANSPORT_MISSING) {
         await prisma.rideEventOutbox
           .update({
             where: { id: event.id },
-            data: { lastError: RIDE_EVENT_TRANSPORT_MISSING },
+            data: { lastError: RIDE_EVENT_TRANSPORT_MISSING, lockedUntil: null },
           })
           .catch(() => undefined);
         logRide('warn', {
@@ -128,6 +145,10 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
           code: RIDE_EVENT_TRANSPORT_MISSING,
           metadata: { eventType: event.eventType },
         });
+      } else {
+        await prisma.rideEventOutbox
+          .update({ where: { id: event.id }, data: { lockedUntil: null } })
+          .catch(() => undefined);
       }
       continue;
     }
@@ -136,7 +157,12 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
       await transport(event);
       await prisma.rideEventOutbox.update({
         where: { id: event.id },
-        data: { status: 'PUBLISHED', publishedAt: new Date(), attempts: { increment: 1 } },
+        data: {
+          status: 'PUBLISHED',
+          publishedAt: new Date(),
+          attempts: { increment: 1 },
+          lockedUntil: null,
+        },
       });
       logRide('info', {
         operation: 'publish_event',
@@ -158,6 +184,7 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
             availableAt: new Date(
               Date.now() + (failed ? RIDE_OUTBOX_FAILED_REQUEUE_MS : retryDelayMs(attempts)),
             ),
+            lockedUntil: null,
             lastError: err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500),
           },
         })
@@ -175,13 +202,15 @@ export const flushRideEvents = async (rideId: string): Promise<void> => {
 
 /** Retry hook for a worker/cron. Returns how many Rides had retryable rows attempted. */
 export const flushPendingRideEvents = async (limit = 100): Promise<number> => {
+  const now = new Date();
   const rows = await prisma.rideEventOutbox.findMany({
     where: {
-      availableAt: { lte: new Date() },
+      availableAt: { lte: now },
       OR: [
         { status: 'PENDING' },
         { status: 'FAILED', attempts: { lt: RIDE_OUTBOX_MAX_ATTEMPTS } },
       ],
+      AND: [{ OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] }],
     },
     orderBy: { createdAt: 'asc' },
     take: limit,

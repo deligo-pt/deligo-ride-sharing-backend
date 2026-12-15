@@ -5,6 +5,32 @@ export interface SocketUser {
   role: string;
   email?: string;
   sessionId: string;
+  driverProfileId?: string;
+}
+
+export interface DriverOfferSocketPayload {
+  offerId: string;
+  rideId: string;
+  status: string;
+  deliveryStatus: string;
+  offeredAt: string;
+  sentAt: string | null;
+  expiresAt: string | null;
+  respondedAt: string | null;
+  rejectionReason: string | null;
+  ride: {
+    rideReference: string;
+    pickup: { address: string; lat: number; lng: number };
+    dropoff: { address: string; lat: number; lng: number };
+    vehicleType: string;
+    vehicleClass: string;
+    passengerCount: number;
+    estimatedDistance: number | null;
+    estimatedDuration: number | null;
+    estimatedFare: number;
+    currency: string;
+    [key: string]: unknown;
+  };
 }
 
 export interface SocketData {
@@ -29,6 +55,11 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
+  driver_offer: (
+    payload: DriverOfferSocketPayload,
+    ack?: (response: { acknowledged: boolean; offerId?: string }) => void,
+  ) => void;
+
   live_location: (payload: LiveLocationPayload) => void;
 
   new_chat_message: (payload: ChatMessagePayload) => void;
