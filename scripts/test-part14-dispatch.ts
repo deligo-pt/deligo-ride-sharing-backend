@@ -1326,7 +1326,11 @@ async function main(): Promise<void> {
       setDispatchEventTransport(async () => {
         delivered += 1;
       });
-      await requeueFailedDispatchEvents(100, { now: new Date(Date.now() + 10) });
+      await requeueFailedDispatchEvents(100, { now: new Date(Date.now() + 1_000) });
+      await prisma.dispatchEventOutbox.updateMany({
+        where: { rideId: ride.id },
+        data: { availableAt: new Date(0) },
+      });
       await flushDispatchEvents({ rideId: ride.id, limit: 100 });
       rows = await prisma.dispatchEventOutbox.findMany({ where: { rideId: ride.id } });
       assert.ok(rows.every((row) => row.status === 'PUBLISHED' && row.publishedAt !== null));
