@@ -23324,6 +23324,1898 @@
           }
         }
       ]
+    },
+    {
+      "name": "14 - Part 14 Ride Matching & Dispatch",
+      "description": "Part 14 Ride Matching & Dispatch end-to-end: Driver availability/offers/accept/reject, Admin sessions/attempts/retry/stop, takeovers and RBAC. Run via npm run test:postman:part14 (creates isolated fixtures/tokens).",
+      "item": [
+        {
+          "name": "00 - Driver sets dispatch availability online",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Driver is available', () => { pm.expect(json.data.status.isAvailable).to.eql(true); });",
+                  "pm.test('Driver profile matches fixture', () => { pm.expect(json.data.status.driverProfileId).to.eql(pm.environment.get('part14DriverProfileId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "availability"
+              ]
+            },
+            "description": "Driver toggles own availability online through Part 14. **Who:** DRIVER `{{part14DriverToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "01 - Second Driver goes offline",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Second Driver is offline', () => { pm.expect(json.data.status.isAvailable).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isAvailable\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "availability"
+              ]
+            },
+            "description": "Keeps the second Driver out of the first offer so the first Ride deterministically targets the first Driver. **Who:** DRIVER `{{part14SecondDriverToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "02 - Driver sends fresh location near pickup",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 38.7742,\n  \"lng\": -9.1342\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rides/location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "location"
+              ]
+            },
+            "description": "Updates the Driver geo/heartbeat/location used by Part 14 GEO discovery. **Who:** DRIVER `{{part14DriverToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "03 - Driver reads own dispatch status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Driver is online with fresh location', () => { pm.expect(json.data.status.isAvailable).to.eql(true); pm.expect(json.data.status.hasFreshLocation).to.eql(true); });",
+                  "pm.test('Driver is eligible for dispatch', () => { pm.expect(json.data.status.driverProfileId).to.eql(pm.environment.get('part14DriverProfileId')); pm.expect(json.data.status.eligibleForDispatch).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "status"
+              ]
+            },
+            "description": "Returns the authenticated Driver availability, eligibility, freshness and active state. **Who:** DRIVER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "04 - Customer creates a ride for dispatch",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(201); });",
+                  "if (pm.response.code === 201) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(201); }); }",
+                  "pm.test('Ride created in SEARCHING', () => { pm.expect(json.data.ride.status).to.eql('SEARCHING'); pm.environment.set('part14RideId', json.data.ride.id); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickup\": {\n    \"address\": \"Aeroporto de Lisboa\",\n    \"lat\": 38.7742,\n    \"lng\": -9.1342\n  },\n  \"destination\": {\n    \"address\": \"Gare do Oriente\",\n    \"lat\": 38.7678,\n    \"lng\": -9.099\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"paymentMethod\": \"CASH\",\n  \"idempotencyKey\": \"part14-{{runId}}-accept-ride\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rides",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides"
+              ]
+            },
+            "description": "Part 13 commits the Ride in SEARCHING and hands off to Part 14 durable dispatch. Saves `part14RideId`. **Who:** CUSTOMER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05 - Driver lists own active dispatch offers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "const offers = json.data.offers; pm.test('Own offer exists for the ride', () => { pm.expect(offers).to.be.an('array').and.not.be.empty; const offer = offers.find((entry) => entry.rideId === pm.environment.get('part14RideId')); pm.expect(offer, 'offer for created ride').to.not.be.undefined; pm.environment.set('part14OfferId', offer.offerId); pm.expect(offer.status).to.be.oneOf(['PENDING', 'SENT']); pm.expect(offer.ride.pickup.address).to.eql('Aeroporto de Lisboa'); pm.expect(offer.ride.customerInstructions).to.be.undefined; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers"
+              ]
+            },
+            "description": "Driver reads own minimal active offers and captures `part14OfferId`. **Who:** DRIVER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "06 - Second Driver does not see first Driver offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Another Driver offer is not returned', () => { pm.expect(json.data.offers.some((offer) => offer.offerId === pm.environment.get('part14OfferId'))).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers"
+              ]
+            },
+            "description": "Own-offer isolation: the second Driver cannot list another Driver offer. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "07 - Second Driver cannot accept another Driver offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 403', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(403); });",
+                  "pm.test('Error code is OFFER_NOT_OWNED', () => { pm.expect(json.code).to.eql('OFFER_NOT_OWNED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers/{{part14OfferId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers",
+                "{{part14OfferId}}",
+                "accept"
+              ]
+            },
+            "description": "Own-offer authorization boundary. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "08 - Driver accepts own dispatch offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Ride is assigned and offer accepted', () => { pm.expect(json.data.ride.status).to.eql('DRIVER_ASSIGNED'); pm.expect(json.data.ride.driverProfileId).to.eql(pm.environment.get('part14DriverProfileId')); pm.expect(json.data.offer.status).to.eql('ACCEPTED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers/{{part14OfferId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers",
+                "{{part14OfferId}}",
+                "accept"
+              ]
+            },
+            "description": "Accepts the Driver own unexpired offer; Part 14 invokes Part 13 atomic assignment. **Who:** DRIVER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "09 - Duplicate accept is idempotent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Repeated accept is idempotent', () => { pm.expect(json.data.alreadyAccepted).to.eql(true); pm.expect(json.data.ride.driverProfileId).to.eql(pm.environment.get('part14DriverProfileId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers/{{part14OfferId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers",
+                "{{part14OfferId}}",
+                "accept"
+              ]
+            },
+            "description": "Duplicate offer acceptance returns the same Ride without duplicate assignment/effects. **Who:** DRIVER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10 - Second Driver cannot take over assigned ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 409', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(409); });",
+                  "pm.test('Error code is RIDE_ALREADY_ASSIGNED', () => { pm.expect(json.code).to.eql('RIDE_ALREADY_ASSIGNED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part14RideId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part14RideId}}",
+                "accept"
+              ]
+            },
+            "description": "Compatibility accept adapter rejects takeover of an assigned Ride. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "11 - Driver reads dispatch status while assigned",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Driver shows active Ride', () => { pm.expect(json.data.status.activeRideId).to.eql(pm.environment.get('part14RideId')); pm.expect(json.data.status.activeOfferCount).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "status"
+              ]
+            },
+            "description": "Driver status reflects the active assigned Ride and no open offer. **Who:** DRIVER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "12 - Admin lists dispatch sessions for the ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Session list contains the ride session', () => { const session = json.data.sessions.find((entry) => entry.rideId === pm.environment.get('part14RideId')); pm.expect(session).to.not.be.undefined; pm.environment.set('part14SessionId', session.id); pm.expect(session.status).to.eql('ASSIGNED'); pm.expect(json.meta.page).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/dispatch/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dispatch",
+                "sessions"
+              ],
+              "query": [
+                {
+                  "key": "rideId",
+                  "value": "{{part14RideId}}"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Admin lists dispatch sessions filtered by Ride and captures `part14SessionId`. **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "13 - Admin reads dispatch session details",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Session details include attempts and history', () => { const session = json.data.session; pm.expect(session.status).to.eql('ASSIGNED'); pm.expect(session.attempts).to.be.an('array').and.not.be.empty; pm.expect(session.attempts.some((attempt) => attempt.status === 'ACCEPTED')).to.eql(true); pm.expect(session.history).to.be.an('array').and.not.be.empty; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/dispatch/sessions/{{part14SessionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dispatch",
+                "sessions",
+                "{{part14SessionId}}"
+              ]
+            },
+            "description": "Admin reads session details including attempts/offers/history without contact PII. **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "14 - Admin reads ride dispatch attempts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Ride attempt history is present', () => { pm.expect(json.data.ride.id).to.eql(pm.environment.get('part14RideId')); pm.expect(json.data.attempts.some((attempt) => attempt.status === 'ACCEPTED')).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/dispatch/rides/{{part14RideId}}/attempts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dispatch",
+                "rides",
+                "{{part14RideId}}",
+                "attempts"
+              ]
+            },
+            "description": "Admin reads the Ride dispatch attempt history. **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "14b - Customer cancels the assigned ride after dispatch verification",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "pm.test('Ride cancelled', () => { pm.expect(json.success).to.eql(true); pm.expect(json.data.ride.status).to.eql('CANCELLED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Part 14 dispatch verification finished\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part14RideId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part14RideId}}",
+                "cancel"
+              ]
+            },
+            "description": "Part 13 cancellation + Part 14 sync withdraw/close, also frees the Customer for the remaining Part 14 scenarios. **Who:** CUSTOMER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "14c - First Driver goes offline after ride cancellation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "pm.test('First Driver offline', () => { pm.expect(json.success).to.eql(true); pm.expect(json.data.status.isAvailable).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isAvailable\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "availability"
+              ]
+            },
+            "description": "Keeps the first Driver out of the remaining scenarios so the second Driver deterministically receives the next offers. **Who:** DRIVER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "15 - Driver cannot call Admin dispatch APIs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 403', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(403); });",
+                  "pm.test('Error code is FORBIDDEN', () => { pm.expect(json.code).to.eql('FORBIDDEN'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/dispatch/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dispatch",
+                "sessions"
+              ]
+            },
+            "description": "RBAC: Driver token is rejected from Admin dispatch APIs. **Who:** DRIVER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "16 - Second Driver sets availability online",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Second Driver is online', () => { pm.expect(json.data.status.isAvailable).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "availability"
+              ]
+            },
+            "description": "Brings the second Driver online for the rejection and retry scenarios. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "17 - Second Driver sends fresh location near pickup",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 38.7742,\n  \"lng\": -9.1342\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rides/location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "location"
+              ]
+            },
+            "description": "Makes the second Driver discoverable with a fresh location. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "18 - Customer creates a ride for rejection scenario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(201); });",
+                  "if (pm.response.code === 201) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(201); }); }",
+                  "pm.test('Reject-scenario ride created', () => { pm.environment.set('part14RejectRideId', json.data.ride.id); pm.expect(json.data.ride.status).to.eql('SEARCHING'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickup\": {\n    \"address\": \"Aeroporto de Lisboa\",\n    \"lat\": 38.7742,\n    \"lng\": -9.1342\n  },\n  \"destination\": {\n    \"address\": \"Gare do Oriente\",\n    \"lat\": 38.7678,\n    \"lng\": -9.099\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"paymentMethod\": \"CASH\",\n  \"idempotencyKey\": \"part14-{{runId}}-reject-ride\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rides",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides"
+              ]
+            },
+            "description": "Second Ride used to exercise reject, duplicate reject and rejected-offer accept. Saves `part14RejectRideId`. **Who:** CUSTOMER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "19 - Second Driver lists offers to capture reject offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Second Driver receives the reject-scenario offer', () => { const offer = json.data.offers.find((entry) => entry.rideId === pm.environment.get('part14RejectRideId')); pm.expect(offer).to.not.be.undefined; pm.environment.set('part14RejectOfferId', offer.offerId); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers"
+              ]
+            },
+            "description": "Captures `part14RejectOfferId` for the reject flow. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "20 - Second Driver rejects own offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Offer persisted as REJECTED with reason', () => { pm.expect(json.data.offer.status).to.eql('REJECTED'); pm.expect(json.data.offer.rejectionReason).to.eql('Too far from pickup'); pm.expect(json.data.alreadyRejected).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rejectionReason\": \"Too far from pickup\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers/{{part14RejectOfferId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers",
+                "{{part14RejectOfferId}}",
+                "reject"
+              ]
+            },
+            "description": "Persists rejection, releases reservation and continues dispatch. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "21 - Duplicate reject is idempotent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Duplicate reject is idempotent', () => { pm.expect(json.data.alreadyRejected).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers/{{part14RejectOfferId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers",
+                "{{part14RejectOfferId}}",
+                "reject"
+              ]
+            },
+            "description": "Duplicate reject returns the same rejected outcome. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "22 - Driver cannot accept a rejected offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 409', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(409); });",
+                  "pm.test('Error code is OFFER_NOT_ACCEPTABLE', () => { pm.expect(json.code).to.eql('OFFER_NOT_ACCEPTABLE'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers/{{part14RejectOfferId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers",
+                "{{part14RejectOfferId}}",
+                "accept"
+              ]
+            },
+            "description": "Rejected offer is no longer acceptable and cannot change the Ride. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "23 - Customer cancels the rejection-scenario ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Ride cancelled', () => { pm.expect(json.data.ride.status).to.eql('CANCELLED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Part 14 rejection scenario finished\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part14RejectRideId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part14RejectRideId}}",
+                "cancel"
+              ]
+            },
+            "description": "Cleans up the rejection-scenario Ride through Part 13 cancellation + Part 14 sync. **Who:** CUSTOMER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "24 - Customer creates a ride for Admin stop and retry",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(201); });",
+                  "if (pm.response.code === 201) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(201); }); }",
+                  "pm.test('Stop/retry Ride created', () => { pm.environment.set('part14StopRideId', json.data.ride.id); pm.expect(json.data.ride.status).to.eql('SEARCHING'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickup\": {\n    \"address\": \"Aeroporto de Lisboa\",\n    \"lat\": 38.7742,\n    \"lng\": -9.1342\n  },\n  \"destination\": {\n    \"address\": \"Gare do Oriente\",\n    \"lat\": 38.7678,\n    \"lng\": -9.099\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"paymentMethod\": \"CASH\",\n  \"idempotencyKey\": \"part14-{{runId}}-stop-ride\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rides",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides"
+              ]
+            },
+            "description": "Third Ride for Admin stop-dispatch, retry-active and terminal-retry flows. Saves `part14StopRideId`. **Who:** CUSTOMER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "25 - Admin stops dispatch for active searching ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Dispatch stopped without cancelling Ride', () => { const session = json.data.session; pm.expect(session.status).to.eql('CANCELLED'); pm.expect(session.ride.status).to.eql('SEARCHING'); pm.environment.set('part14StopSessionId', session.id); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Pause dispatch for investigation\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/dispatch/rides/{{part14StopRideId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dispatch",
+                "rides",
+                "{{part14StopRideId}}",
+                "cancel"
+              ]
+            },
+            "description": "Stops dispatch only; Ride stays SEARCHING and session is CANCELLED. **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "26 - Admin retries dispatch for active searching ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('New dispatch session epoch starts', () => { const session = json.data.session; pm.expect(session.status).to.be.oneOf(['OFFER_SENT', 'WAITING_FOR_RESPONSE']); pm.expect(session.id).to.not.eql(pm.environment.get('part14StopSessionId')); pm.expect(session.rideId).to.eql(pm.environment.get('part14StopRideId')); pm.environment.set('part14RetriedSessionId', session.id); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Resume search after investigation\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/dispatch/rides/{{part14StopRideId}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dispatch",
+                "rides",
+                "{{part14StopRideId}}",
+                "retry"
+              ]
+            },
+            "description": "Authorized retry for an active SEARCHING Ride after dispatch was stopped. **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "27 - Admin retry fails while dispatch session is active",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 409', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(409); });",
+                  "pm.test('Error code is DISPATCH_ALREADY_ACTIVE', () => { pm.expect(json.code).to.eql('DISPATCH_ALREADY_ACTIVE'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Duplicate retry while active\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/dispatch/rides/{{part14StopRideId}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dispatch",
+                "rides",
+                "{{part14StopRideId}}",
+                "retry"
+              ]
+            },
+            "description": "Active session already exists for this SEARCHING Ride. **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "28 - Customer cancels the retried ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Ride cancelled', () => { pm.expect(json.data.ride.status).to.eql('CANCELLED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Part 14 stop/retry scenario finished\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part14StopRideId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part14StopRideId}}",
+                "cancel"
+              ]
+            },
+            "description": "Makes the Ride terminal to test strict Admin retry rejection. **Who:** CUSTOMER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "29 - Admin retry is rejected for terminal ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 409', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(409); });",
+                  "pm.test('Error code is DISPATCH_NOT_RETRYABLE', () => { pm.expect(json.code).to.eql('DISPATCH_NOT_RETRYABLE'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Terminal ride must not reopen\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/dispatch/rides/{{part14StopRideId}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dispatch",
+                "rides",
+                "{{part14StopRideId}}",
+                "retry"
+              ]
+            },
+            "description": "Terminal CANCELLED (like NO_DRIVER_FOUND/EXPIRED) Ride is never reopened by retry. **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "30 - Unknown offer reject returns OFFER_NOT_FOUND",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 404', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(404); });",
+                  "pm.test('Error code is OFFER_NOT_FOUND', () => { pm.expect(json.code).to.eql('OFFER_NOT_FOUND'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rejectionReason\": \"Unknown offer test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/offers/{{part14UnknownOfferId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "offers",
+                "{{part14UnknownOfferId}}",
+                "reject"
+              ]
+            },
+            "description": "Unknown offer id returns standardized not-found error. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "31 - Second Driver sets dispatch availability offline",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(200); });",
+                  "if (pm.response.code === 200) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(200); }); }",
+                  "pm.test('Second Driver offline', () => { pm.expect(json.data.status.isAvailable).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isAvailable\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/dispatch/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "dispatch",
+                "availability"
+              ]
+            },
+            "description": "Cleans up Driver availability after the Part 14 Postman flow. **Who:** DRIVER second token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
     }
   ],
   "auth": {
