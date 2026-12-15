@@ -1,6 +1,6 @@
 import prisma from '../../config/db';
 import { rideRuntimeConfig } from './ride.config';
-import { flushPendingRideEvents } from './ride.events';
+import { flushPendingRideEvents, requeueFailedRideEvents } from './ride.events';
 import { markExpired, markNoDriverFound } from './ride.assignment.service';
 import { logRide } from './ride.observability';
 
@@ -25,6 +25,7 @@ export interface StaleSearchSweepResult {
 
 export interface RideMaintenanceResult extends StaleSearchSweepResult {
   outboxRideIdsRetried: number;
+  outboxRequeued: number;
 }
 
 export const sweepStaleSearches = async (
@@ -104,7 +105,9 @@ export const sweepStaleSearches = async (
 export const runRideMaintenance = async (options: { now?: Date; limit?: number } = {}) => {
   const sweep = await sweepStaleSearches(options);
   let outboxRideIdsRetried = 0;
+  let outboxRequeued = 0;
   try {
+    outboxRequeued = await requeueFailedRideEvents(undefined, { now: options.now });
     outboxRideIdsRetried = await flushPendingRideEvents();
   } catch (err) {
     logRide('error', {
@@ -113,5 +116,9 @@ export const runRideMaintenance = async (options: { now?: Date; limit?: number }
       metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
     });
   }
-  return { ...sweep, outboxRideIdsRetried } satisfies RideMaintenanceResult;
+  return {
+    ...sweep,
+    outboxRideIdsRetried,
+    outboxRequeued,
+  } satisfies RideMaintenanceResult;
 };

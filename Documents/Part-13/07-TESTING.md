@@ -4,12 +4,12 @@
 
 | Command | Coverage |
 |---|---|
-| `npm run test:part13` | 32 Part 13 service/HTTP checks (creation, idempotency, lifecycle, assignment, arrive/start/complete, cancellation, RBAC, outbox, maintenance sweep, scheduled/safety history, metadata, metrics, document expiry, notification failure, completion downstream failure). |
+| `npm run test:part13` | 42 Part 13 service/HTTP checks (creation, idempotency including expired fare-cache replay, lifecycle, takeover protection, arrival radius, fare telemetry bounds, assignment/offer withdrawal, cancellation privacy and atomic audit, RBAC, outbox retry/backoff/requeue, maintenance sweep, scheduled/safety history, metadata, metrics, document expiry, notification failure, completion downstream failure). |
 | `npm run test:ride` | Pre-Part-13 ride billing end-to-end, kept green. |
 | `npm run test:driver-eligibility` | 55 eligibility/scheduled/acceptance/concurrency checks. |
 | `npm run test:dispatch-integration` | 22 Part 10 dispatch checks. |
 | `npm run test:parts6-10-hardening` | 17 audit-hardening checks. |
-| `npm run test:postman:part13` | Newman run of the Part 13 Postman folder (43 requests, 44 assertions). |
+| `npm run test:postman:part13` | Newman run of the Part 13 Postman folder (46 requests, 49 assertions). |
 | `npm run postman:verify:part13` | Duplicate audit and required-endpoint check. |
 | `npm run test:postman:full` | Full unified Postman regression. |
 
@@ -21,9 +21,13 @@
 | Lifecycle (valid/invalid/terminal) | `test:part13` 13C checks |
 | Driver assignment (eligible/ineligible/concurrent/reassignment/no-driver/expired) | `test:part13` 13D checks |
 | Arrival/start/completion (duplicate start/completion, payment decoupling) | `test:part13` 13E/F checks |
+| Arrival radius (inside/outside/missing, last-known fallback) | `test:part13` 13E checks |
+| Final telemetry bounds (negative, hard cap, estimate deviation, normal fare) | `test:part13` 13F check |
 | Cancellation (Customer/Driver/Admin/exceptional/duplicate) | `test:part13` 13G checks |
+| Cancellation privacy projection and atomic Admin audit | `test:part13` 13G checks |
+| Offer withdrawal on cancellation and offered-Driver handoff | `test:part13` 13G check |
 | Authorization (IDOR, Operator, Fleet permission/membership, Admin) | `test:part13` 13H checks |
-| Reliability (outbox failure/retry, duplicate events, downstream failure) | `test:part13` outbox + maintenance checks; completion check |
+| Reliability (no transport, outbox failure/backoff, retry, requeue after limit, duplicate events, downstream failure) | `test:part13` outbox + maintenance checks; completion check |
 | Maintenance sweep (no-driver vs expired) | `test:part13` 13I sweep check |
 | Scheduled and SOS lifecycle history | `test:part13` 13I scheduled/safety checks |
 | Mid-search Operator/Vehicle invalidation | `test:part13` 13I check |
@@ -68,8 +72,10 @@ deleted with the ride. The seeded Driver's availability is restored after the Po
 | `npx tsc -p tsconfig.scripts.json --noEmit` | passes |
 | `npm run lint` | passes (warnings only, matching the repository baseline) |
 | `npx prisma validate` | passes |
-| Migration on an empty throwaway database | passes |
+| Migration on an empty throwaway database | passes, including `part13_offer_withdrawal` |
+| `npm run test:part13` | 42 checks, 0 failures |
 | `npm run test:safe` | passes |
 | `npm run test:integration` | passes |
-| `npm run test:postman:part13` | 43 requests, 44 assertions, 0 failures |
-| `npm run postman:verify:part13` | no duplicates |
+| `npm run test:postman:part13` | 46 requests, 49 assertions, 0 failures |
+| `npm run test:postman:full` | 279 requests, 697 assertions, 0 failures |
+| `npm run postman:verify:part13` | 46 requests, no duplicates |

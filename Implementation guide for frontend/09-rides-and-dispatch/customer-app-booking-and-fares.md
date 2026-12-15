@@ -166,7 +166,8 @@ Immediate rides move `REQUESTED -> SEARCHING`. The response includes
 ```
 
 A replay of the same key + payload returns the same ride with `Idempotent-Replay: true` and
-`replayed: true`. Reusing the key for a different payload is `409 DUPLICATE_RIDE_REQUEST`.
+`replayed: true`. Reusing the key for a different payload is `409 DUPLICATE_RIDE_REQUEST`. The replay
+is decided before a new quote is resolved, so it still works after the fare-estimate cache expires.
 
 Scheduled ride: `scheduled: true`, `ride.status: "SCHEDULED"`, `dispatchedDriverIds: []`, and the
 message names the pickup time. Driver search begins 30 minutes before pickup.
@@ -240,7 +241,9 @@ cancelled ride without overwriting the reason. The promo is released, the assign
 the other party is notified.
 
 `200` returns `data.ride` with `status: "CANCELLED"`, `cancelledByRole`, `cancellationReason`,
-`cancelledAt` and the optional `cancellationFeeReference`.
+`cancelledAt` and the optional `cancellationFeeReference`. Internal `cancelledById` and
+`cancellationNote` are deliberately absent from Customer/Driver responses; never expect or display
+them. Outstanding offers are withdrawn and offered Drivers are notified.
 
 ## 5. Share a ride
 

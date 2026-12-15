@@ -13,10 +13,16 @@ export const startRideMaintenanceWorker = async (): Promise<{ close: () => Promi
     RIDE_MAINTENANCE_QUEUE_NAME,
     async () => {
       const result = await runRideMaintenance();
-      if (result.expired > 0 || result.noDriverFound > 0 || result.outboxRideIdsRetried > 0) {
+      if (
+        result.expired > 0 ||
+        result.noDriverFound > 0 ||
+        result.outboxRideIdsRetried > 0 ||
+        result.outboxRequeued > 0
+      ) {
         console.info(
           `[RideMaintenance] expired ${result.expired}, no-driver ${result.noDriverFound}, ` +
-            `skipped ${result.skipped}, outbox rides retried ${result.outboxRideIdsRetried}.`,
+            `skipped ${result.skipped}, outbox rides retried ${result.outboxRideIdsRetried}, ` +
+            `outbox requeued ${result.outboxRequeued}.`,
         );
       }
     },

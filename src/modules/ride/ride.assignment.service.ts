@@ -4,6 +4,7 @@ import { EligibilityService } from '../driver/eligibility.service';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { DriverNotEligibleError } from '../driver/eligibility.service';
 import { AppError, NotFoundError } from '../../utils/errors';
+import { isAdminRole } from '../../utils/roles';
 import type { RideTransitionActor } from './ride.lifecycle.service';
 import { transitionRide } from './ride.lifecycle.service';
 import { RideErrors } from './ride.errors';
@@ -39,6 +40,19 @@ export interface AssignDriverResult {
   reassigned: boolean;
   previousDriverProfileId: string | null;
 }
+
+/**
+ * Part 13 §6.4: reassigning a Ride that already has an active Driver is an explicitly authorised
+ * operational action. Offer acceptance must never reassign, so `requireOffer` always excludes it.
+ */
+const isAuthorizedReassignment = (input: AssignDriverInput): boolean => {
+  if (input.requireOffer) return false;
+  if (input.source === 'ADMIN_API') return isAdminRole(input.actor.role);
+  if (input.source === 'DISPATCH') {
+    return input.actor.role === 'DISPATCH' || input.actor.role === 'SYSTEM';
+  }
+  return input.source === 'SYSTEM' && input.actor.role === 'SYSTEM';
+};
 
 /** Closes the Ride's live assignment row when the Ride reaches a terminal state. */
 export const closeActiveRideAssignment = async (
@@ -274,6 +288,23 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
         }
       }
 
+      // Part 13 §6.4 / §15.2 — a Ride has at most one final active Driver. Offer acceptance must
+      // never replace that assignment; only the authorised Admin/Dispatch reassignment flows may.
+      // This runs before eligibility and before any availability write, so a rejected takeover has
+      // no side effects at all.
+      const liveAssignment = await tx.rideAssignment.findFirst({
+        where: { rideId: ride.id, status: { in: ['OFFERED', 'ACCEPTED', 'ACTIVE'] } },
+        select: activeAssignmentSelect,
+      });
+      const currentDriverProfileId = liveAssignment?.driverProfileId ?? ride.driverProfileId;
+      if (
+        currentDriverProfileId !== null &&
+        currentDriverProfileId !== existingProfile.id &&
+        !isAuthorizedReassignment(input)
+      ) {
+        throw RideErrors.alreadyAssigned();
+      }
+
       // Round 1: authoritative eligibility (fail closed, reads the database) for this ride.
       try {
         await EligibilityService.assertEligible(tx, input.driverUserId, {
@@ -306,12 +337,11 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
       }
 
       if (input.requireOffer) {
-        const offer = await tx.rideOffer.findUnique({
+        const offer = await tx.rideOffer.findFirst({
           where: {
-            rideId_driverProfileId: {
-              rideId: ride.id,
-              driverProfileId: context.driverProfileId,
-            },
+            rideId: ride.id,
+            driverProfileId: context.driverProfileId,
+            status: 'ACTIVE',
           },
           select: { id: true },
         });
@@ -341,11 +371,6 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
       if (conflictingRide) {
         throw RideErrors.driverNotAvailable('The driver already has an active ride.');
       }
-
-      const liveAssignment = await tx.rideAssignment.findFirst({
-        where: { rideId: ride.id, status: { in: ['OFFERED', 'ACCEPTED', 'ACTIVE'] } },
-        select: activeAssignmentSelect,
-      });
 
       const previousDriverProfileId = liveAssignment?.driverProfileId ?? ride.driverProfileId;
       const reassigned =
@@ -431,6 +456,21 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
             correlationId: input.correlationId ?? null,
           },
         },
+      });
+
+      // The winning offer becomes ACCEPTED; every other outstanding offer is withdrawn. This is
+      // what makes a stale offer unusable even if a client still displays it.
+      await tx.rideOffer.updateMany({
+        where: { rideId: ride.id, driverProfileId: context.driverProfileId },
+        data: { status: 'ACCEPTED', withdrawnAt: null },
+      });
+      await tx.rideOffer.updateMany({
+        where: {
+          rideId: ride.id,
+          status: { in: ['ACTIVE', 'ACCEPTED'] },
+          driverProfileId: { not: context.driverProfileId },
+        },
+        data: { status: 'WITHDRAWN', withdrawnAt: new Date() },
       });
 
       // A scheduled ride activated without a search step is moved through SEARCHING first, so the

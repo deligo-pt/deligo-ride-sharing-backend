@@ -342,7 +342,15 @@ model RideEventOutbox {
   @@map("ride_event_outbox")
 }
 
-/// A Driver dispatch actually sent this ride to. Only a Driver with an offer may accept the ride.
+enum RideOfferStatus {
+  ACTIVE
+  ACCEPTED
+  WITHDRAWN
+}
+
+/// A Driver dispatch actually sent this ride to. Only a Driver with an ACTIVE offer may accept the
+/// ride. An assignment accepts the winner's offer and withdraws the rest; a cancellation withdraws
+/// every outstanding offer so it can never be accepted afterwards.
 model RideOffer {
   id String @id @default(uuid())
 
@@ -352,9 +360,12 @@ model RideOffer {
   driverProfileId String
   driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
 
-  offeredAt DateTime @default(now())
+  status      RideOfferStatus @default(ACTIVE)
+  offeredAt   DateTime        @default(now())
+  withdrawnAt DateTime?
 
   @@unique([rideId, driverProfileId])
+  @@index([rideId, status])
   @@index([driverProfileId])
   @@map("ride_offers")
 }

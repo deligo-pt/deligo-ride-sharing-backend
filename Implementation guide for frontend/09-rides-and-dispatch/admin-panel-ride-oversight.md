@@ -112,11 +112,15 @@ Rules:
 - `reason` 5-500 chars.
 - Not allowed for `COMPLETED` (`409 RIDE_ALREADY_COMPLETED`) or `CANCELLED` (idempotent return).
 - `IN_PROGRESS` requires `exceptional: true` **and** `exceptionalApprovalReference`.
-- Stores `cancelledById`, `cancelledByRole: "ADMIN"`, reason/note/fee reference.
-- Closes the active assignment, releases promo, resumes the Driver if eligible.
-- Emits `RIDE_CANCELLED` with `refundRequested` and `stoppedDispatch`.
-- Writes an `AuditLog` row (`RIDE_CANCELLED`).
-- Notifies customer and Driver.
+- Stores `cancelledById`, `cancelledByRole: "ADMIN"`, reason/note/fee reference. The note and actor id
+  stay Admin-only and are not present in Customer/Driver ride projections.
+- Closes the active assignment, releases promo, withdraws every outstanding offer, resumes the Driver
+  if eligible.
+- Emits `RIDE_CANCELLED` with `refundRequested`, `stoppedDispatch`, `withdrawnOfferCount` and
+  `withdrawnOfferDriverProfileIds`.
+- Writes the `AuditLog` row (`RIDE_CANCELLED`) in the same transaction as the cancellation; if the
+  audit insert fails the cancellation rolls back.
+- Notifies the customer, assigned Driver and Drivers who still had an offer.
 - The legacy `PATCH /api/v1/rides/:id/admin-cancel` is still accepted.
 
 ## 5. Reassign

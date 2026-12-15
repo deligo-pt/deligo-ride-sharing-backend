@@ -74,6 +74,19 @@ Partial unique indexes:
 - `ride_assignments_active_ride_key` - one live row (`OFFERED`/`ACCEPTED`/`ACTIVE`) per ride.
 - `ride_assignments_active_driver_key` - one `ACTIVE` row per Driver.
 
+## 4.1 `RideOffer`
+
+Records which Drivers Dispatch actually offered a Ride to. Only an `ACTIVE` offer may be accepted.
+
+| Column | Meaning |
+|---|---|
+| `rideId`, `driverProfileId` | Unique pair; a Driver appears at most once per Ride. |
+| `status` | `ACTIVE`, `ACCEPTED` (winner) or `WITHDRAWN` (other offers / cancellation). |
+| `offeredAt`, `withdrawnAt` | Offer lifecycle timestamps. |
+
+Assignment accepts the winner's offer and withdraws the rest in the same transaction. Cancellation
+withdraws every outstanding offer, so an old offer cannot assign a cancelled Ride.
+
 ## 5. `RideIdempotencyRecord`
 
 | Column | Meaning |
@@ -93,8 +106,10 @@ Transactional outbox for ride events: `RIDE_REQUESTED`, `RIDE_SEARCH_STARTED`,
 `RIDE_STARTED`, `RIDE_COMPLETED`, `RIDE_CANCELLED`, `RIDE_NO_DRIVER_FOUND`, `RIDE_EXPIRED`.
 
 `idempotencyKey` is unique (`<EVENT>:<rideId>` or `<EVENT>:<rideId>:<assignmentId>`), so a retried
-transition cannot create a second event. Rows move `PENDING -> PUBLISHED`, or `FAILED` after three
-inline attempts, and `flushPendingRideEvents()` retries them.
+transition cannot create a second event. A row becomes `PUBLISHED` only after a configured transport
+succeeds. A missing transport leaves it `PENDING` with an explanatory `lastError`. Transport failures
+use exponential backoff and become `FAILED` after three attempts; the maintenance sweep requeues a
+cooled-down `FAILED` row to `PENDING` so it is not permanently stranded.
 
 ## 7. `AuditLog`
 

@@ -10,6 +10,20 @@ export const FLOAT_COMPARISON_EPSILON = 1e-9;
 /** Two points closer than this are treated as the same place for a Ride request. */
 export const MIN_TRIP_DISTANCE_METERS = 50;
 
+/**
+ * Part 13 §8.1 final-telemetry protection. A Driver cannot inflate the fare by submitting an
+ * arbitrary distance/duration: values must be finite, positive, inside the hard caps and within a
+ * bounded deviation from the estimate the Customer accepted.
+ */
+export const MAX_FINAL_DISTANCE_KM = 1_000;
+export const MAX_FINAL_DURATION_MINUTES = 24 * 60;
+export const MAX_FINAL_DISTANCE_DEVIATION_FACTOR = 3;
+export const MAX_FINAL_DURATION_DEVIATION_FACTOR = 3;
+export const FINAL_DISTANCE_DEVIATION_GRACE_KM = 10;
+export const FINAL_DURATION_DEVIATION_GRACE_MINUTES = 30;
+export const MAX_FINAL_TOLLS = 200;
+export const MAX_FINAL_WAITING_MINUTES = 180;
+
 /** Part 13 §4.3: passenger capacity per requested vehicle category. */
 export const VEHICLE_PASSENGER_CAPACITY = {
   Motorcycle: 1,
@@ -29,6 +43,18 @@ export const RIDE_IDEMPOTENCY_RETENTION_HOURS = 24;
 
 /** How long a driver location is considered fresh for the customer tracking endpoint. */
 export const RIDE_TRACKING_STALE_SECONDS = 120;
+
+/**
+ * Part 13 §17.4 outbox delivery policy.
+ *
+ * A recoverable transport failure is retried with exponential backoff. After the attempt limit the
+ * row becomes FAILED; the maintenance sweep requeues it after the cooldown, so an event can still be
+ * delivered once the transport recovers. No transport is never treated as a successful delivery.
+ */
+export const RIDE_OUTBOX_MAX_ATTEMPTS = 3;
+export const RIDE_OUTBOX_RETRY_BASE_MS = 30_000;
+export const RIDE_OUTBOX_RETRY_MAX_MS = 15 * 60_000;
+export const RIDE_OUTBOX_FAILED_REQUEUE_MS = 30 * 60_000;
 
 /**
  * Part 13 §5.4 transition matrix. `ACCEPTED`, `EMERGENCY` and `SCHEDULED` are the legacy/support

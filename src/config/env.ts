@@ -106,6 +106,16 @@ const envObject = z.object({
   RIDE_SUPPORTED_SERVICE_AREAS: z.string().optional(),
   RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS: boolOptIn,
   RIDE_REQUIRE_PAYMENT_METHOD: boolOptIn,
+  RIDE_DRIVER_ARRIVAL_RADIUS_KM: z.coerce.number().min(0.01).max(50).default(0.2),
+  RIDE_REQUIRE_ARRIVAL_LOCATION: z
+    .preprocess(
+      (val) =>
+        val === undefined
+          ? true
+          : !(val === false || (typeof val === 'string' && val.toLowerCase() === 'false')),
+      z.boolean(),
+    )
+    .default(true),
   RIDE_DISPATCH_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(120).default(5),
   SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
   SCHEDULED_RIDE_BUSY_RETRY_SECONDS: z.coerce.number().int().min(1).max(3600).default(120),

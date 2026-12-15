@@ -22,6 +22,8 @@
 ## 2. Idempotency
 
 - Key length `8..128` when supplied.
+- The record is checked before any quote/estimate is resolved, so replay does not depend on the Redis
+  fare cache.
 - Same key + same payload -> replay the existing ride.
 - Same key + different payload -> `409 DUPLICATE_RIDE_REQUEST`.
 - Expired record -> ignored/swept and the request proceeds.
@@ -42,7 +44,9 @@
 - `ACTIVE` Operator association; Operator `APPROVED` with licence and unexpired licence.
 - `ACTIVE` vehicle assignment; Vehicle `APPROVED`, same Operator, matching type and sufficient capacity.
 - Driver online for accept/reassignment and not on another live ride.
-- Dispatch offered the ride for an offer acceptance.
+- Dispatch offered the ride and the `RideOffer.status` is `ACTIVE` for an offer acceptance.
+- A different Driver's accept is rejected with `409 RIDE_ALREADY_ASSIGNED`; only an authorised
+  Admin/Dispatch reassignment can replace an active assignment.
 - At most one live assignment per ride and one `ACTIVE` assignment per Driver.
 
 ## 5. Driver operations
@@ -52,7 +56,12 @@
 - `arrived`: `DRIVER_ASSIGNED`/`ACCEPTED`/`DRIVER_ARRIVING` (duplicate arrived is a no-op).
 - `start`: `DRIVER_ARRIVED` only; repeated start -> `RIDE_ALREADY_STARTED`.
 - `complete`: `IN_PROGRESS` only; repeated completion is idempotent.
-- Location body: both `lat` and `lng` or neither.
+- Location body: both `lat` and `lng` or neither. For `arrived`, the point (or last recorded location)
+  must be within `RIDE_DRIVER_ARRIVAL_RADIUS_KM`; missing/unverifiable -> `RIDE_ARRIVAL_LOCATION_REQUIRED`,
+  invalid -> `RIDE_ARRIVAL_LOCATION_INVALID`, outside radius -> `RIDE_DRIVER_NOT_AT_PICKUP`.
+- `complete` final values: finite, positive, distance <= 1,000 km, duration <= 1,440 min, not above
+  `max(3x estimate, estimate + 10 km / 30 min)`, tolls <= EUR 200, waiting <= 180 min; otherwise
+  `RIDE_FINAL_TELEMETRY_INVALID` and no completion is written.
 
 ## 6. Cancellation
 
@@ -62,6 +71,10 @@
   non-empty `exceptionalApprovalReference`.
 - A completed ride cannot be cancelled.
 - A repeated cancellation returns the existing cancelled ride without overwriting the record.
+- All `ACTIVE` offers are withdrawn in the cancellation transaction; an offer from a cancelled ride
+  cannot be accepted.
+- Admin cancellation writes its `AuditLog` in the same transaction; an audit failure rolls it back.
+- Customer/Driver responses omit `cancelledById` and `cancellationNote`; Admin responses keep them.
 
 ## 7. Read access
 

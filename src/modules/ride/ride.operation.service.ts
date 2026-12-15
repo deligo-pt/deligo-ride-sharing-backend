@@ -10,7 +10,18 @@ import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
 import { transitionRide } from './ride.lifecycle.service';
 import { closeActiveRideAssignment } from './ride.assignment.service';
-import { canonicalRideStatus } from './ride.constant';
+import {
+  FINAL_DISTANCE_DEVIATION_GRACE_KM,
+  FINAL_DURATION_DEVIATION_GRACE_MINUTES,
+  MAX_FINAL_DISTANCE_DEVIATION_FACTOR,
+  MAX_FINAL_DISTANCE_KM,
+  MAX_FINAL_DURATION_DEVIATION_FACTOR,
+  MAX_FINAL_DURATION_MINUTES,
+  MAX_FINAL_TOLLS,
+  MAX_FINAL_WAITING_MINUTES,
+  canonicalRideStatus,
+} from './ride.constant';
+import { rideRuntimeConfig } from './ride.config';
 import { RideMetrics, logRide } from './ride.observability';
 
 /**
@@ -37,13 +48,23 @@ const assignedRide = async (
 ): Promise<{
   ride: Ride & {
     customerProfile: { id: string; userId: string };
-    driverProfile: { id: string; userId: string } | null;
+    driverProfile: {
+      id: string;
+      userId: string;
+      currentLatitude: number | null;
+      currentLongitude: number | null;
+    } | null;
   };
   driverProfileId: string;
 }> => {
   const driverProfile = await prisma.driverProfile.findUnique({
     where: { userId: driverUserId },
-    select: { id: true, user: { select: { status: true, isDeleted: true } } },
+    select: {
+      id: true,
+      currentLatitude: true,
+      currentLongitude: true,
+      user: { select: { status: true, isDeleted: true } },
+    },
   });
   if (!driverProfile) {
     throw RideErrors.driverNotAssigned();
@@ -59,7 +80,9 @@ const assignedRide = async (
     where: { id: rideId },
     include: {
       customerProfile: { select: { id: true, userId: true } },
-      driverProfile: { select: { id: true, userId: true } },
+      driverProfile: {
+        select: { id: true, userId: true, currentLatitude: true, currentLongitude: true },
+      },
     },
   });
 
@@ -101,6 +124,69 @@ const emitRideStatus = (ride: Ride, updatedBy: 'DRIVER' | 'CUSTOMER' | 'ADMIN' |
 
 const requireStatus = (ride: Ride, allowed: readonly Ride['status'][], operation: string): void => {
   if (!allowed.includes(ride.status)) throw RideErrors.invalidStatus(ride.status, operation);
+};
+
+interface ArrivalRide extends Ride {
+  driverProfile: {
+    currentLatitude: number | null;
+    currentLongitude: number | null;
+  } | null;
+}
+
+/**
+ * Part 13 §7.1 — arrival must be verifiable. The submitted coordinates are used when present;
+ * otherwise the Driver's last recorded location (updated by the location endpoint) is the fallback
+ * for legacy clients. If neither exists, the business policy decides whether to reject.
+ */
+const resolveArrivalLocation = (
+  ride: ArrivalRide,
+  location?: DriverLocation,
+): { lat: number; lng: number } | null => {
+  const submitted =
+    location?.lat !== undefined && location?.lng !== undefined
+      ? { lat: location.lat, lng: location.lng }
+      : null;
+  const stored =
+    ride.driverProfile?.currentLatitude !== null &&
+    ride.driverProfile?.currentLatitude !== undefined &&
+    ride.driverProfile?.currentLongitude !== null &&
+    ride.driverProfile?.currentLongitude !== undefined
+      ? {
+          lat: ride.driverProfile.currentLatitude,
+          lng: ride.driverProfile.currentLongitude,
+        }
+      : null;
+  const point = submitted ?? stored;
+
+  if (!point) {
+    if (rideRuntimeConfig.requireArrivalLocation) throw RideErrors.arrivalLocationRequired();
+    return null;
+  }
+
+  if (
+    !Number.isFinite(point.lat) ||
+    !Number.isFinite(point.lng) ||
+    point.lat < -90 ||
+    point.lat > 90 ||
+    point.lng < -180 ||
+    point.lng > 180
+  ) {
+    throw RideErrors.arrivalLocationInvalid();
+  }
+
+  return point;
+};
+
+const assertArrivalRadius = (ride: Ride, point: { lat: number; lng: number }): void => {
+  const distanceKm = PricingService.haversineKm(
+    point.lat,
+    point.lng,
+    ride.pickupLatitude,
+    ride.pickupLongitude,
+  );
+  if (distanceKm > rideRuntimeConfig.driverArrivalRadiusKm) {
+    throw RideErrors.driverNotAtPickup(distanceKm, rideRuntimeConfig.driverArrivalRadiusKm);
+  }
 };
 
 export const markDriverArriving = async (input: {
@@ -180,6 +266,11 @@ export const markDriverArrived = async (input: {
     requireStatus(ride, ['DRIVER_ASSIGNED', 'ACCEPTED', 'DRIVER_ARRIVING'], 'confirm arrival');
   }
 
+  // Validate before the transaction: a far-away or unverifiable arrival must not write history,
+  // change the status, publish an event or notify the Customer.
+  const arrivalLocation = resolveArrivalLocation(ride, input.location);
+  if (arrivalLocation) assertArrivalRadius(ride, arrivalLocation);
+
   const result = await prisma.$transaction(async (tx) => {
     const transition = await transitionRide({
       tx,
@@ -188,8 +279,8 @@ export const markDriverArrived = async (input: {
       actor: { id: input.driverUserId, role: 'DRIVER' },
       source: 'DRIVER_APP',
       reason: 'Driver confirmed arrival at the pickup location',
-      metadata: input.location
-        ? { location: { lat: input.location.lat ?? null, lng: input.location.lng ?? null } }
+      metadata: arrivalLocation
+        ? { location: { lat: arrivalLocation.lat, lng: arrivalLocation.lng } }
         : undefined,
       correlationId: input.correlationId,
     });
@@ -202,8 +293,8 @@ export const markDriverArrived = async (input: {
           rideId: ride.id,
           rideReference: ride.rideReference,
           arrivedAt: transition.ride.arrivedAt?.toISOString() ?? new Date().toISOString(),
-          ...(input.location
-            ? { location: { lat: input.location.lat ?? null, lng: input.location.lng ?? null } }
+          ...(arrivalLocation
+            ? { location: { lat: arrivalLocation.lat, lng: arrivalLocation.lng } }
             : {}),
         },
       });
@@ -312,6 +403,141 @@ export interface CompleteRideResult {
 const jsonValue = (value: unknown): Prisma.InputJsonValue =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 
+const finalTelemetryInvalid = (message: string, details?: unknown): never => {
+  throw RideErrors.finalTelemetryInvalid(message, details);
+};
+
+/**
+ * Part 13 §8.1 — validates the final distance/duration before any fare is calculated or written.
+ *
+ * Client values are bounded, compared with the estimate the Customer accepted, and never allowed to
+ * exceed the hard caps. Only when a client value is absent do we fall back to the values the backend
+ * already stored (estimate); for legacy rides without an estimate the straight-line route is used.
+ */
+const resolveFinalTelemetry = (
+  ride: Ride,
+  input: Pick<
+    CompleteRideInput,
+    | 'actualDistanceKm'
+    | 'finalDistanceKm'
+    | 'actualDurationMinutes'
+    | 'finalDurationMinutes'
+    | 'tolls'
+    | 'waitingTimeMinutes'
+  >,
+): { distanceKm: number; durationMinutes: number } => {
+  const submittedDistance = input.actualDistanceKm ?? input.finalDistanceKm;
+  const submittedDuration = input.actualDurationMinutes ?? input.finalDurationMinutes;
+
+  if (submittedDistance !== undefined) {
+    if (!Number.isFinite(submittedDistance) || submittedDistance <= 0) {
+      finalTelemetryInvalid('The final distance must be a positive number.');
+    }
+    if (submittedDistance > MAX_FINAL_DISTANCE_KM) {
+      finalTelemetryInvalid(
+        `The final distance cannot exceed ${MAX_FINAL_DISTANCE_KM} km for a single ride.`,
+        { distanceKm: submittedDistance, maxDistanceKm: MAX_FINAL_DISTANCE_KM },
+      );
+    }
+  }
+
+  if (submittedDuration !== undefined) {
+    if (!Number.isFinite(submittedDuration) || submittedDuration <= 0) {
+      finalTelemetryInvalid('The final duration must be a positive number.');
+    }
+    if (submittedDuration > MAX_FINAL_DURATION_MINUTES) {
+      finalTelemetryInvalid(
+        `The final duration cannot exceed ${MAX_FINAL_DURATION_MINUTES} minutes for a single ride.`,
+        { durationMinutes: submittedDuration, maxDurationMinutes: MAX_FINAL_DURATION_MINUTES },
+      );
+    }
+  }
+
+  if (input.tolls !== undefined) {
+    if (!Number.isFinite(input.tolls) || input.tolls < 0 || input.tolls > MAX_FINAL_TOLLS) {
+      finalTelemetryInvalid(`Tolls must be between 0 and ${MAX_FINAL_TOLLS}.`);
+    }
+  }
+  if (input.waitingTimeMinutes !== undefined) {
+    if (
+      !Number.isFinite(input.waitingTimeMinutes) ||
+      input.waitingTimeMinutes < 0 ||
+      input.waitingTimeMinutes > MAX_FINAL_WAITING_MINUTES
+    ) {
+      finalTelemetryInvalid(
+        `Waiting time must be between 0 and ${MAX_FINAL_WAITING_MINUTES} minutes.`,
+      );
+    }
+  }
+
+  const distanceKm =
+    submittedDistance ??
+    ride.distanceKm ??
+    ride.estimatedDistance ??
+    PricingService.haversineKm(
+      ride.pickupLatitude,
+      ride.pickupLongitude,
+      ride.dropoffLatitude,
+      ride.dropoffLongitude,
+    );
+  const durationMinutes = submittedDuration ?? ride.durationMinutes ?? ride.estimatedDuration ?? 0;
+
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
+    finalTelemetryInvalid('The final distance could not be verified.');
+  }
+  if (distanceKm > MAX_FINAL_DISTANCE_KM) {
+    finalTelemetryInvalid(
+      `The final distance cannot exceed ${MAX_FINAL_DISTANCE_KM} km for a single ride.`,
+      { distanceKm, maxDistanceKm: MAX_FINAL_DISTANCE_KM },
+    );
+  }
+  if (!Number.isFinite(durationMinutes) || durationMinutes < 0) {
+    finalTelemetryInvalid('The final duration could not be verified.');
+  }
+  if (durationMinutes > MAX_FINAL_DURATION_MINUTES) {
+    finalTelemetryInvalid(
+      `The final duration cannot exceed ${MAX_FINAL_DURATION_MINUTES} minutes for a single ride.`,
+      { durationMinutes, maxDurationMinutes: MAX_FINAL_DURATION_MINUTES },
+    );
+  }
+
+  if (ride.estimatedDistance !== null && ride.estimatedDistance > 0) {
+    const maxDistance = Math.max(
+      ride.estimatedDistance * MAX_FINAL_DISTANCE_DEVIATION_FACTOR,
+      ride.estimatedDistance + FINAL_DISTANCE_DEVIATION_GRACE_KM,
+    );
+    if (distanceKm > maxDistance) {
+      finalTelemetryInvalid(
+        'The final distance deviates unreasonably from the estimated route and was rejected.',
+        {
+          distanceKm,
+          estimatedDistanceKm: ride.estimatedDistance,
+          maxDistanceKm: Math.round(maxDistance * 100) / 100,
+        },
+      );
+    }
+  }
+
+  if (ride.estimatedDuration !== null && ride.estimatedDuration > 0) {
+    const maxDuration = Math.max(
+      ride.estimatedDuration * MAX_FINAL_DURATION_DEVIATION_FACTOR,
+      ride.estimatedDuration + FINAL_DURATION_DEVIATION_GRACE_MINUTES,
+    );
+    if (durationMinutes > maxDuration) {
+      finalTelemetryInvalid(
+        'The final duration deviates unreasonably from the estimated route and was rejected.',
+        {
+          durationMinutes,
+          estimatedDurationMinutes: ride.estimatedDuration,
+          maxDurationMinutes: maxDuration,
+        },
+      );
+    }
+  }
+
+  return { distanceKm, durationMinutes };
+};
+
 export const completeRide = async (input: CompleteRideInput): Promise<CompleteRideResult> => {
   // An already-running ride must be completable even if the Driver's account was suspended in the
   // meantime: the platform finishes the trip and closes it, it does not strand the customer.
@@ -329,18 +555,7 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
     throw RideErrors.invalidStatus(ride.status, 'complete');
   }
 
-  const distanceKm =
-    input.actualDistanceKm ??
-    input.finalDistanceKm ??
-    ride.distanceKm ??
-    ride.estimatedDistance ??
-    0;
-  const durationMinutes =
-    input.actualDurationMinutes ??
-    input.finalDurationMinutes ??
-    ride.durationMinutes ??
-    ride.estimatedDuration ??
-    0;
+  const { distanceKm, durationMinutes } = resolveFinalTelemetry(ride, input);
 
   const fareBreakdown = await PricingService.calculateFinalFare(
     ride.vehicleType,

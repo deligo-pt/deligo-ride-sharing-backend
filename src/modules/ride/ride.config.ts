@@ -14,6 +14,8 @@ export const rideRuntimeConfig = {
   allowCustomerCancelInProgress: config.ride.allowCustomerCancelInProgress,
   requirePaymentMethod: config.ride.requirePaymentMethod,
   dispatchExpiryMinutes: config.ride.dispatchExpiryMinutes,
+  driverArrivalRadiusKm: config.ride.driverArrivalRadiusKm,
+  requireArrivalLocation: config.ride.requireArrivalLocation,
 };
 
 export type RideRuntimeConfig = typeof rideRuntimeConfig;

@@ -170,8 +170,47 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
       },
     });
 
+    // Part 13 §9.3 — write the Admin audit row immediately after the guarded transition, before
+    // any availability/Redis side effect. A failure rolls the whole cancellation back.
+    if (input.actorType === 'ADMIN') {
+      await recordRideAudit(tx, {
+        actorId: input.actor.id,
+        actorRole: input.actor.role as UserRole,
+        action: 'RIDE_CANCELLED',
+        resourceId: ride.id,
+        rideId: ride.id,
+        description: input.reason,
+        before: { status: ride.status },
+        after: { status: 'CANCELLED' },
+        metadata: {
+          note: input.note ?? null,
+          exceptional: input.exceptional === true,
+          exceptionalApprovalReference: input.exceptionalApprovalReference ?? null,
+          cancellationFeeReference: input.cancellationFeeReference ?? null,
+        },
+        ipAddress: input.ipAddress ?? null,
+        userAgent: input.userAgent ?? null,
+      });
+    }
+
     await closeActiveRideAssignment(tx, ride.id, `Ride cancelled: ${input.reason}`);
     await PromotionService.releaseRidePromo(tx, ride.id);
+
+    // Part 13 §9.4 — stop dispatch completely: every outstanding offer is withdrawn in the same
+    // transaction as the cancellation. A stale client cannot accept it afterwards.
+    const outstandingOffers = await tx.rideOffer.findMany({
+      where: { rideId: ride.id, status: 'ACTIVE' },
+      select: {
+        driverProfileId: true,
+        driverProfile: { select: { userId: true } },
+      },
+    });
+    if (outstandingOffers.length > 0) {
+      await tx.rideOffer.updateMany({
+        where: { rideId: ride.id, status: 'ACTIVE' },
+        data: { status: 'WITHDRAWN', withdrawnAt: new Date() },
+      });
+    }
 
     let standing: Awaited<ReturnType<typeof EligibilityService.resumeAvailabilityAfterRide>> | null =
       null;
@@ -199,35 +238,16 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
         // Cancellation & Refund owns the calculation; this is the contract trigger.
         refundRequested: true,
         stoppedDispatch: true,
+        withdrawnOfferDriverProfileIds: outstandingOffers.map((offer) => offer.driverProfileId),
+        withdrawnOfferCount: outstandingOffers.length,
       },
     });
 
-    return { ride: transition.ride, standing };
+    return { ride: transition.ride, standing, offeredDrivers: outstandingOffers };
   });
 
   if (result.standing) {
     await EligibilityService.observe([result.standing], 'RIDE_CLOSED');
-  }
-
-  if (input.actorType === 'ADMIN') {
-    await recordRideAudit(prisma, {
-      actorId: input.actor.id,
-      actorRole: input.actor.role as UserRole,
-      action: 'RIDE_CANCELLED',
-      resourceId: ride.id,
-      rideId: ride.id,
-      description: input.reason,
-      before: { status: ride.status },
-      after: { status: 'CANCELLED' },
-      metadata: {
-        note: input.note ?? null,
-        exceptional: input.exceptional === true,
-        exceptionalApprovalReference: input.exceptionalApprovalReference ?? null,
-        cancellationFeeReference: input.cancellationFeeReference ?? null,
-      },
-      ipAddress: input.ipAddress ?? null,
-      userAgent: input.userAgent ?? null,
-    });
   }
 
   NotificationService.emitRideStatus({
@@ -240,9 +260,11 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
 
   // Notify everyone except the actor. Operators/Fleet Managers see the event through the normal
   // ride-read APIs, not as a personal notification.
-  const recipients: string[] = [];
-  if (input.actorType !== 'CUSTOMER') recipients.push(ride.customerProfile.userId);
-  if (ride.driverProfile && input.actorType !== 'DRIVER') recipients.push(ride.driverProfile.userId);
+  const recipients = new Set<string>();
+  if (input.actorType !== 'CUSTOMER') recipients.add(ride.customerProfile.userId);
+  if (ride.driverProfile && input.actorType !== 'DRIVER') {
+    recipients.add(ride.driverProfile.userId);
+  }
   for (const userId of recipients) {
     void NotificationService.dispatch({
       userId,
@@ -254,6 +276,21 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
           : `The ride was cancelled. Reason: ${input.reason}`,
       data: { rideId: ride.id, status: 'CANCELLED' },
     }).catch(logNotificationFailure('ride-cancelled'));
+  }
+
+  // Drivers who still had an outstanding offer are told that it is no longer available. This is the
+  // Part 14 dispatch/notification handoff; the reliable contract is the RIDE_CANCELLED outbox row.
+  for (const offer of result.offeredDrivers) {
+    const userId = offer.driverProfile.userId;
+    if (userId === input.actor.id || recipients.has(userId)) continue;
+    recipients.add(userId);
+    void NotificationService.dispatch({
+      userId,
+      type: 'RIDE_CANCELLED',
+      title: 'Ride no longer available',
+      message: 'This ride was cancelled before you accepted it.',
+      data: { rideId: ride.id, status: 'CANCELLED' },
+    }).catch(logNotificationFailure('ride-offer-withdrawn'));
   }
 
   await flushRideEvents(ride.id);

@@ -31,6 +31,10 @@ export const RideErrorCodes = {
   PAYMENT_NOT_READY: 'PAYMENT_NOT_READY',
   RIDE_DRIVER_NOT_ASSIGNED: 'RIDE_DRIVER_NOT_ASSIGNED',
   RIDE_IDEMPOTENCY_KEY_REQUIRED: 'RIDE_IDEMPOTENCY_KEY_REQUIRED',
+  RIDE_FINAL_TELEMETRY_INVALID: 'RIDE_FINAL_TELEMETRY_INVALID',
+  RIDE_ARRIVAL_LOCATION_REQUIRED: 'RIDE_ARRIVAL_LOCATION_REQUIRED',
+  RIDE_ARRIVAL_LOCATION_INVALID: 'RIDE_ARRIVAL_LOCATION_INVALID',
+  RIDE_DRIVER_NOT_AT_PICKUP: 'RIDE_DRIVER_NOT_AT_PICKUP',
 } as const;
 
 export type RideErrorCode = (typeof RideErrorCodes)[keyof typeof RideErrorCodes];
@@ -145,6 +149,31 @@ export const RideErrors = {
       RideErrorCodes.RIDE_IDEMPOTENCY_KEY_REQUIRED,
       'An Idempotency-Key header or idempotencyKey body field is required.',
       400,
+    ),
+
+  finalTelemetryInvalid: (message: string, details?: unknown): AppError =>
+    rideError(RideErrorCodes.RIDE_FINAL_TELEMETRY_INVALID, message, 400, details),
+
+  arrivalLocationRequired: (): AppError =>
+    rideError(
+      RideErrorCodes.RIDE_ARRIVAL_LOCATION_REQUIRED,
+      'A verified location is required to confirm arrival at the pickup location. Send lat/lng or update your location first.',
+      400,
+    ),
+
+  arrivalLocationInvalid: (): AppError =>
+    rideError(
+      RideErrorCodes.RIDE_ARRIVAL_LOCATION_INVALID,
+      'The arrival location is invalid.',
+      400,
+    ),
+
+  driverNotAtPickup: (distanceKm: number, radiusKm: number): AppError =>
+    rideError(
+      RideErrorCodes.RIDE_DRIVER_NOT_AT_PICKUP,
+      `You are ${distanceKm.toFixed(2)} km from the pickup location; arrival is only allowed within ${radiusKm} km.`,
+      400,
+      { distanceKm: Math.round(distanceKm * 100) / 100, radiusKm },
     ),
 };
 

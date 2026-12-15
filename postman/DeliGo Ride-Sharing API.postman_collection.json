@@ -21189,6 +21189,54 @@
           }
         },
         {
+          "name": "06b - Second Driver cannot take over the active ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('takeover rejected', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().code).to.eql('RIDE_ALREADY_ASSIGNED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part13RideId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part13RideId}}",
+                "accept"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part13SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "07 - Driver is arriving",
           "event": [
             {
@@ -21232,6 +21280,64 @@
                 "rides",
                 "{{part13RideId}}",
                 "arriving"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part13DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "07b - Arrival far from pickup is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('far arrival rejected', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.eql('RIDE_DRIVER_NOT_AT_PICKUP');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 41.1579,\n  \"lng\": -8.6291\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/rides/{{part13RideId}}/arrived",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "rides",
+                "{{part13RideId}}",
+                "arrived"
               ]
             },
             "auth": {
@@ -21348,6 +21454,64 @@
                 "rides",
                 "{{part13RideId}}",
                 "start"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part13DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "09b - Completion rejects untrusted distance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('telemetry outlier rejected', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.eql('RIDE_FINAL_TELEMETRY_INVALID');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actualDistanceKm\": 9999,\n  \"actualDurationMinutes\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/driver/rides/{{part13RideId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "rides",
+                "{{part13RideId}}",
+                "complete"
               ]
             },
             "auth": {
@@ -22005,6 +22169,11 @@
                   "  pm.expect(ride.status).to.eql('CANCELLED');",
                   "  pm.expect(ride.cancelledByRole).to.eql('CUSTOMER');",
                   "  pm.expect(ride.cancellationReason).to.eql('Postman Part 13 cancellation');",
+                  "});",
+                  "pm.test('internal cancellation fields are hidden', function () {",
+                  "  const ride = pm.response.json().data.ride;",
+                  "  pm.expect(ride).to.not.have.property('cancelledById');",
+                  "  pm.expect(ride).to.not.have.property('cancellationNote');",
                   "});"
                 ]
               }
@@ -22936,6 +23105,11 @@
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(pm.response.json().data.ride.status).to.eql('CANCELLED');",
                   "  pm.expect(pm.response.json().data.ride.cancelledByRole).to.eql('ADMIN');",
+                  "});",
+                  "pm.test('admin sees internal cancellation fields', function () {",
+                  "  const ride = pm.response.json().data.ride;",
+                  "  pm.expect(ride.cancellationNote).to.eql('Approved by operations');",
+                  "  pm.expect(ride).to.have.property('cancelledById');",
                   "});"
                 ]
               }

@@ -129,13 +129,34 @@ const reconcileRedis = async (
  */
 const recordOffers = async (rideId: string, driverUserIds: readonly string[]): Promise<void> => {
   if (driverUserIds.length === 0) return;
+
+  // Never create an offer for a ride that has already been assigned or cancelled. The acceptance
+  // path re-checks the status, but this keeps the offer table itself truthful.
+  const ride = await prisma.ride.findUnique({
+    where: { id: rideId },
+    select: { status: true, isDeleted: true },
+  });
+  if (
+    !ride ||
+    ride.isDeleted ||
+    !['REQUESTED', 'SEARCHING'].includes(ride.status)
+  ) {
+    return;
+  }
+
   const profiles = await prisma.driverProfile.findMany({
     where: { userId: { in: [...driverUserIds] } },
     select: { id: true },
   });
+  const driverProfileIds = profiles.map((profile) => profile.id);
   await prisma.rideOffer.createMany({
-    data: profiles.map((profile) => ({ rideId, driverProfileId: profile.id })),
+    data: driverProfileIds.map((driverProfileId) => ({ rideId, driverProfileId })),
     skipDuplicates: true,
+  });
+  // A re-dispatch after a recoverable withdrawal must make the offer acceptable again.
+  await prisma.rideOffer.updateMany({
+    where: { rideId, driverProfileId: { in: driverProfileIds }, status: 'WITHDRAWN' },
+    data: { status: 'ACTIVE', withdrawnAt: null },
   });
 };
 

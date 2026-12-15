@@ -245,7 +245,7 @@ const cancelRide = async (
       ? 'DRIVER'
       : 'CUSTOMER';
 
-  const result = await cancelRideCoordinated({
+  await cancelRideCoordinated({
     rideId,
     actor: { id: userId, role: user?.role ?? 'CUSTOMER' },
     actorType,
@@ -255,7 +255,10 @@ const cancelRide = async (
     ipAddress: request?.ipAddress,
     userAgent: request?.userAgent,
   });
-  return result.ride;
+
+  // Read the response back through the role projection instead of returning the raw Ride model:
+  // the raw row contains the Admin cancellation note and actor id, which must stay Admin-only.
+  return getRide({ id: userId, role: user?.role ?? 'CUSTOMER' }, rideId);
 };
 
 const assertCanRaiseEmergency = async (
@@ -359,7 +362,12 @@ const shareRide = async (
 
 //
 
-const rideBaseSelect = {
+/**
+ * Customer / Driver / Operator projection. Internal cancellation metadata (the Admin actor id and
+ * the free-text Admin note) is deliberately not selected: it is only available through the Admin
+ * projection below, so it cannot leak through a read, a list or a serializer.
+ */
+const ridePublicSelect = {
   id: true,
   status: true,
   vehicleClass: true,
@@ -398,9 +406,7 @@ const rideBaseSelect = {
   driverArrivingAt: true,
   noDriverFoundAt: true,
   expiredAt: true,
-  cancelledById: true,
   cancelledByRole: true,
-  cancellationNote: true,
   cancellationFeeReference: true,
   ratingEligible: true,
   version: true,
@@ -414,7 +420,7 @@ const adminUserSelect = {
 } as const;
 
 const operatorRideSelect = {
-  ...rideBaseSelect,
+  ...ridePublicSelect,
   customerProfile: { select: { user: participantUserSelect } },
   driverProfile: {
     select: {
@@ -441,8 +447,11 @@ const operatorRideSelect = {
 const rideSelectFor = (role: string) => {
   if (isAdminRole(role)) {
     return {
-      ...rideBaseSelect,
+      ...ridePublicSelect,
       paymentMethodReference: true,
+      // Admin-only cancellation/audit details.
+      cancelledById: true,
+      cancellationNote: true,
       customerProfile: { select: { id: true, user: adminUserSelect } },
       driverProfile: { select: { id: true, user: adminUserSelect } },
     } satisfies Prisma.RideSelect;
@@ -452,12 +461,12 @@ const rideSelectFor = (role: string) => {
   }
   if (role === 'DRIVER') {
     return {
-      ...rideBaseSelect,
+      ...ridePublicSelect,
       customerProfile: { select: { averageRating: true, user: participantUserSelect } },
     } satisfies Prisma.RideSelect;
   }
   return {
-    ...rideBaseSelect,
+    ...ridePublicSelect,
     driverProfile: {
       select: {
         averageRating: true,

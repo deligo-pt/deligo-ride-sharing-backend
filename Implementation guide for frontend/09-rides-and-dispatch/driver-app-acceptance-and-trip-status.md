@@ -68,9 +68,12 @@ The server:
 - re-runs the authoritative eligibility check against the database;
 - validates the active Operator association, Operator licence, approved Vehicle and active
   Driver-Vehicle assignment;
-- requires that Dispatch actually offered this ride to the Driver;
+- requires that Dispatch actually offered this ride to the Driver and the offer is still `ACTIVE`;
+- refuses to replace another Driver's active assignment (`409 RIDE_ALREADY_ASSIGNED`); only an Admin
+  or internal Dispatch reassignment can do that;
 - marks the Driver unavailable (`isAvailable: false`, `resumeOnlineAfterRide: true`);
 - claims the ride with a status + version guard and writes `RideStatusHistory`;
+- marks the winning offer `ACCEPTED` and withdraws every other outstanding offer;
 - records a `RideAssignment` and publishes `RIDE_DRIVER_ASSIGNED`;
 - notifies the customer.
 
@@ -81,7 +84,7 @@ Errors:
 | `403` | `DRIVER_NOT_ELIGIBLE` | Eligibility/association/vehicle/licence refused (reasons in `errorSources`). |
 | `403` | `RIDE_ACCESS_DENIED` | Ride not offered to this Driver. |
 | `404` | `RIDE_NOT_FOUND` / driver-profile 404 | Ride/Driver profile missing. |
-| `409` | `DRIVER_NOT_AVAILABLE` / `RIDE_ALREADY_ASSIGNED` | Offline/busy or another Driver won. |
+| `409` | `DRIVER_NOT_AVAILABLE` / `RIDE_ALREADY_ASSIGNED` | Offline/busy or the ride already has an active assignment. |
 | `409` | `RIDE_OPERATION_CONFLICT` | Concurrent state change; refresh. |
 
 ## 5. Trip actions
@@ -100,6 +103,11 @@ Location bodies are optional; if sent, include both `lat` and `lng`:
 ```json
 { "lat": 38.7223, "lng": -9.1393 }
 ```
+
+For `arrived`, the point must be within `RIDE_DRIVER_ARRIVAL_RADIUS_KM` (default 200 m) of the ride
+pickup. If you omit it, the server uses your last location sent to `PATCH /rides/location`. If neither
+exists the call is `400 RIDE_ARRIVAL_LOCATION_REQUIRED`; outside the radius is
+`400 RIDE_DRIVER_NOT_AT_PICKUP`. The same check applies to the legacy `PATCH /rides/:id/status`.
 
 Completion body:
 
@@ -123,7 +131,11 @@ Rules:
 - Only the assigned Driver can act; another Driver gets `403 RIDE_DRIVER_NOT_ASSIGNED`.
 - A duplicate start is `409 RIDE_ALREADY_STARTED`; a duplicate arrival is a no-op.
 - A duplicate completion returns `200` with `alreadyCompleted: true` and writes nothing new.
-- Completion calculates the final fare, marks the ride rating-eligible, releases/updates promo
+- Completion first rejects untrusted values: distance must be > 0 and <= 1,000 km, duration > 0 and
+  <= 1,440 minutes, and neither may exceed `max(3x estimate, estimate + 10 km / 30 min)`. Tolls are
+  capped at EUR 200 and waiting time at 180 minutes. A violation is
+  `400 RIDE_FINAL_TELEMETRY_INVALID` and the ride stays `IN_PROGRESS`.
+- Completion then calculates the final fare, marks the ride rating-eligible, releases/updates promo
   usage, increments ride counts, closes the assignment and may switch the Driver back online.
 - Payment is separate. A pending/failed payment never changes `COMPLETED`.
 
@@ -159,7 +171,8 @@ See [shared-dispatch-integration.md](../08-driver-eligibility-management/shared-
 Allowed from `DRIVER_ASSIGNED`, `DRIVER_ARRIVING` and `DRIVER_ARRIVED` (and legacy `ACCEPTED`). A
 trip already `IN_PROGRESS` is not driver-cancellable; an Admin can use the exceptional workflow.
 The legacy `POST /api/v1/rides/:id/cancel` also accepts a Driver participant. The response is the
-cancelled ride with `cancelledByRole: "DRIVER"` and `cancellationReason`.
+cancelled ride with `cancelledByRole: "DRIVER"` and `cancellationReason`; internal `cancelledById`
+and `cancellationNote` are not returned to Driver or Customer responses.
 
 Assigned Driver can cancel before completion. The ride becomes `CANCELLED`; promo released; Driver
 returns online if eligible; customer notified.

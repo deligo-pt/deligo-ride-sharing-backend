@@ -362,15 +362,11 @@ export const createRide = async (
   const startedAt = Date.now();
   const { customerProfileId } = await resolveActiveCustomer(customerUserId);
   const idempotencyKey = options.idempotencyKey ?? dto.idempotencyKey;
-
-  assertDistinctLocations(dto);
-  await assertServiceArea(dto);
-
-  const { estimate, promo } = await resolveQuote(customerUserId, dto);
-  await assertPaymentReady(customerUserId, dto, estimate.grandTotal);
-
   const payloadHash = payloadHashFor(customerProfileId, dto);
 
+  // Part 13 §4.5: replay is decided before any quote is resolved. A duplicate must not depend on
+  // the Redis fare-estimate cache still being present, and key reuse must be rejected even after it
+  // expired. The transaction below repeats both checks as the race-condition safeguard.
   if (idempotencyKey) {
     const existing = await prisma.rideIdempotencyRecord.findUnique({
       where: {
@@ -401,6 +397,12 @@ export const createRide = async (
       }
     }
   }
+
+  assertDistinctLocations(dto);
+  await assertServiceArea(dto);
+
+  const { estimate, promo } = await resolveQuote(customerUserId, dto);
+  await assertPaymentReady(customerUserId, dto, estimate.grandTotal);
 
   const intermediateStops = dto.stops ?? [];
   const coordinates = [

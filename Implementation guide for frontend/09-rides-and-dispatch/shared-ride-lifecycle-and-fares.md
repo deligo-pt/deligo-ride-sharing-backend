@@ -59,6 +59,8 @@ Send `Idempotency-Key` (8-128 chars) and keep the exact JSON body:
 
 - Same key + same payload: `201` with the original ride and `Idempotent-Replay: true`.
 - Same key + different payload: `409 DUPLICATE_RIDE_REQUEST`.
+- Replay is checked before the quote is resolved, so it works even after the five-minute fare-estimate
+  cache expires.
 - Records are retained 24 h (`RIDE_IDEMPOTENCY_RETENTION_HOURS`).
 
 ### Completion
@@ -105,6 +107,11 @@ transition.
   "alreadyCompleted": false
 }
 ```
+
+Before calculating the fare, the server rejects unreasonable final telemetry: distance must be > 0
+and <= 1,000 km, duration > 0 and <= 1,440 minutes, and neither may exceed
+`max(3x estimate, estimate + 10 km / 30 min)`. Tolls are capped at EUR 200 and waiting time at
+180 minutes. A violation is `400 RIDE_FINAL_TELEMETRY_INVALID` and the ride stays `IN_PROGRESS`.
 
 Currency is `EUR` unless the ride says otherwise. `finalFare` may be serialized as a decimal string;
 parse with a decimal library or `Number()` for display only.
