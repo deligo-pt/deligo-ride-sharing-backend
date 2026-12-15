@@ -9,6 +9,8 @@ import { vehicleExpiryWorker } from './queues/vehicle-expiry.worker';
 import { startReferralSweepWorker } from './queues/referral-sweep.worker';
 import { startEligibilitySweepWorker } from './queues/eligibility-sweep.worker';
 import { startRideMaintenanceWorker } from './queues/ride-maintenance.worker';
+import { startDispatchMaintenanceWorker } from './queues/dispatch-maintenance.worker';
+import { registerDomainEventTransports } from './modules/dispatch/dispatch.outbox.runtime';
 
 async function bootstrapWorker(): Promise<void> {
   console.info('🛠️  Starting Deligo Dedicated BullMQ Worker Service...');
@@ -46,10 +48,13 @@ async function bootstrapWorker(): Promise<void> {
 
   console.info('🚀 BullMQ Worker Service is active and listening for scheduled jobs');
 
+  registerDomainEventTransports();
+
   const expiryReminders = await startExpiryReminderWorkers();
   const referralSweep = await startReferralSweepWorker();
   const eligibilitySweep = await startEligibilitySweepWorker();
   const rideMaintenance = await startRideMaintenanceWorker();
+  const dispatchMaintenance = await startDispatchMaintenanceWorker();
 
   // ── 3. Graceful Shutdown ───────────────────────────────────────────────────
   const shutdown = async (signal: string): Promise<void> => {
@@ -61,6 +66,7 @@ async function bootstrapWorker(): Promise<void> {
       await referralSweep.close();
       await eligibilitySweep.close();
       await rideMaintenance.close();
+      await dispatchMaintenance.close();
       await vehicleExpiryWorker.close();
       console.info('   BullMQ worker closed');
       await prisma.$disconnect();
