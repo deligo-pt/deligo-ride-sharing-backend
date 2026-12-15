@@ -13,6 +13,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | [Customer app: booking and fares](customer-app-booking-and-fares.md) | Estimate, create (idempotent), track, cancel, share |
 | [Customer app: recurring rides](customer-app-recurring-rides.md) | Recurring profiles |
 | [Driver app: acceptance and trip status](driver-app-acceptance-and-trip-status.md) | Accept, arriving, arrived, start, complete, cancel |
+| [Part 14: matching and dispatch](14-part-14-matching-and-dispatch.md) | Driver offers/availability, Admin dispatch sessions/retry/stop, Socket.IO `driver_offer`, errors |
 | [Operator and Fleet Manager: ride monitoring](operator-and-fleet-manager-ride-monitoring.md) | Scoped, PII-masked ride lists and details |
 | [Admin panel: ride oversight](admin-panel-ride-oversight.md) | Search, detail, history, cancel, reassign, metrics |
 | [Shared: ride lifecycle and fares](shared-ride-lifecycle-and-fares.md) | Statuses, transitions, fares, idempotency |
@@ -28,7 +29,17 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | PATCH | `/api/v1/rides/location` | Driver |
 | POST | `/api/v1/rides/search` | Customer |
 | POST | `/api/v1/rides/estimate` | Customer |
-| PATCH | `/api/v1/rides/:id/accept` | Driver (Dispatch offer) |
+| PATCH | `/api/v1/rides/:id/accept` | Driver (compatibility adapter to Part 14 offer accept) |
+| GET | `/api/v1/driver/dispatch/offers` | Driver - own active offers |
+| POST | `/api/v1/driver/dispatch/offers/:offerId/accept` | Driver - accept own offer |
+| POST | `/api/v1/driver/dispatch/offers/:offerId/reject` | Driver - reject own offer |
+| GET | `/api/v1/driver/dispatch/status` | Driver - own availability/status |
+| PATCH | `/api/v1/driver/dispatch/availability` | Driver - update availability |
+| GET | `/api/v1/admin/dispatch/sessions` | Admin / Super Admin |
+| GET | `/api/v1/admin/dispatch/sessions/:sessionId` | Admin / Super Admin |
+| GET | `/api/v1/admin/dispatch/rides/:rideId/attempts` | Admin / Super Admin |
+| POST | `/api/v1/admin/dispatch/rides/:rideId/retry` | Admin / Super Admin (active SEARCHING only) |
+| POST | `/api/v1/admin/dispatch/rides/:rideId/cancel` | Admin / Super Admin (stop dispatch only) |
 | PATCH | `/api/v1/rides/:id/status` | Driver - legacy alias |
 | POST | `/api/v1/rides/:id/cancel` | Customer, Driver |
 | PATCH | `/api/v1/rides/:id/admin-cancel` | Admin - legacy alias |

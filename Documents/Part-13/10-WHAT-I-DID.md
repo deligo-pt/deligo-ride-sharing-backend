@@ -28,8 +28,9 @@
 - **Observability:** structured JSON logs, in-memory metrics + Admin metrics endpoint
   (`averageAssignmentTimeMs`, `dispatchIntegrationFailures`, `outboxPublishingFailures`,
   `completionFailures`, `downstreamFailures`) and a scheduled outbox retry.
-- **Maintenance sweep:** a minute-level BullMQ worker closes stale `SEARCHING` rides as
-  `NO_DRIVER_FOUND`/`EXPIRED` and retries the ride outbox.
+- **Maintenance sweep:** Part 13's minute-level BullMQ worker retries the ride outbox and delegates
+  stale `SEARCHING` finalization to Part 14's single dispatch exhaustion authority (which invokes
+  Part 13 `markNoDriverFound` / `markExpired`); Part 14 has its own dispatch-maintenance worker.
 - **Full lifecycle coverage:** scheduled activation/expiry and SOS escalation now go through
   `RideLifecycleService` and write immutable history; recurring creation records `CREATE`.
 - **Location metadata:** `pickupPlaceReference`, `pickupMetadata`, `dropoffPlaceReference` and

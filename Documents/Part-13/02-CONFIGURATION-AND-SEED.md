@@ -22,11 +22,13 @@ not require a restart.
 `src/queues/ride-maintenance.worker.ts` runs every minute (BullMQ scheduler id
 `ride-maintenance-schedule`). It:
 
-1. closes stale `SEARCHING` rides older than `RIDE_DISPATCH_EXPIRY_MINUTES` — zero offers becomes
-   `NO_DRIVER_FOUND`, offers-but-no-acceptance becomes `EXPIRED`, both through the centralized
-   lifecycle with history, outbox and notification;
+1. delegates stale `SEARCHING` finalization to the single Part 14 dispatch exhaustion authority
+   (`finalizeStaleDispatchSearches`): zero offers becomes `NO_DRIVER_FOUND`, offers-but-no-acceptance
+   becomes `EXPIRED`, both through Part 13's centralized `markNoDriverFound` / `markExpired` with
+   history, outbox and notification;
 2. calls `requeueFailedRideEvents()` to return cooled-down `FAILED` outbox rows to `PENDING` after
-   the retry limit, then `flushPendingRideEvents()` to retry retryable `PENDING`/`FAILED` events.
+   the retry limit, then `flushPendingRideEvents()` to retry retryable `PENDING`/`FAILED` events with
+   multi-worker claim leases (see Part 14 docs for `dispatch-maintenance` jobs).
 
 ## 2. Fixed policy values
 

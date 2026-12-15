@@ -73,8 +73,8 @@ sequenceDiagram
     P-->>API: estimate + zones + promo
     API->>DB: transaction (advisory lock, Ride, history, idempotency, outbox)
     DB-->>API: REQUESTED -> SEARCHING
-    API->>D: discovery, gate, offers
-    D-->>API: eligible Driver ids
+    API->>D: durable Part 14 dispatch start (session + offers)
+    D-->>API: offered Driver ids
     API-->>C: 201 ride + dispatchedDriverIds
 ```
 
@@ -215,15 +215,19 @@ backoff, and exhausted `FAILED` rows are requeued after a cooldown.
 
 ## 8.1 Background maintenance
 
-- `ride-maintenance` runs every minute.
-- `SEARCHING` rides older than `RIDE_DISPATCH_EXPIRY_MINUTES`:
-  - no offers -> `NO_DRIVER_FOUND`
-  - offers but no acceptance -> `EXPIRED`
-- Both paths write history, outbox and customer notification through the centralized services.
+- `ride-maintenance` runs every minute for Part 13 outbox maintenance and compatibility.
+- Stale-search exhaustion (`SEARCHING` beyond `RIDE_DISPATCH_EXPIRY_MINUTES`) is delegated to the
+  Part 14 dispatch exhaustion authority (`finalizeStaleDispatchSearches`): Part 14 decides
+  `NO_DRIVER_FOUND` (no offers) vs `EXPIRED` (offers existed) and calls Part 13's authorized
+  `markNoDriverFound` / `markExpired`, which write history, outbox and customer notification through
+  centralized services. There is no competing terminal decision.
 - Cooled-down `FAILED` outbox events are requeued, then retryable `PENDING`/`FAILED` events are
-  retried automatically.
-- Scheduled activation/expiry and SOS escalation also go through the lifecycle service, so they
-  write `ACTIVATE` / `CANCEL` / `ESCALATE_EMERGENCY` history rows.
+  retried automatically with multi-worker claim leases.
+- Scheduled activation commits `SCHEDULED -> REQUESTED -> SEARCHING` and hands off to durable Part 14
+  dispatch start; scheduled expiry and SOS escalation go through the lifecycle service and write
+  `ACTIVATE` / `START_SEARCH` / `CANCEL` / `ESCALATE_EMERGENCY` history rows.
+- Part 14 maintenance (`dispatch-maintenance`) owns offer expiry, durable dispatch-start recovery,
+  stuck-session recovery, eligibility-change reconciliation and dispatch outbox retry.
 
 ## 9. Observability
 
@@ -242,4 +246,5 @@ backoff, and exhausted `FAILED` rows are requeued after a cooldown.
 - [Part 11 - Notifications & Expiry monitoring](./11-part-11-notifications-and-expiry-monitoring-workflow.md)
 - [Master backend workflow](./00-master-backend-workflow.md)
 - [Part 13 backend documentation](../Part-13/README.md)
+- [Part 14 - Ride Matching & Dispatch](./14-part-14-ride-matching-dispatch-workflow.md)
 - [Frontend implementation guide](../../Implementation%20guide%20for%20frontend/09-rides-and-dispatch/README.md)

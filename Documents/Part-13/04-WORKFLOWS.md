@@ -111,7 +111,8 @@ Authorised Admin reassign (or internal Dispatch/System reassignment)
   -> validate the new Driver
   -> close the live RideAssignment as REASSIGNED
   -> create a new ACTIVE RideAssignment with previousAssignmentId
-  -> mark the new Driver's offer ACCEPTED and withdraw every other ACTIVE offer
+  -> mark the new Driver's offer ACCEPTED and withdraw every other PENDING/SENT offer
+  -> clear stale driverArrivingAt/arrivedAt and reconcile previous Driver availability
   -> update the Ride snapshot (driverProfileId, vehicleId, operatorId, assignedAt)
   -> history ASSIGN_DRIVER (previous status preserved)
   -> RIDE_DRIVER_REASSIGNED event
@@ -163,8 +164,9 @@ same ride and does not duplicate history, the event, a payment or earnings.
 | Admin/Super Admin | every non-terminal stage | `IN_PROGRESS` requires `exceptional` + an approval reference; audited. |
 
 Processing: validate permission and stage -> transition `CANCELLED` with actor/reason/note/fee
-reference -> close the assignment -> release the promo -> withdraw every `ACTIVE` offer -> resume the
-Driver if still eligible -> `RIDE_CANCELLED` event with `refundRequested`, `stoppedDispatch`,
+reference -> close the assignment -> release the promo -> Part 14 cancellation sync withdraws every
+`PENDING`/`SENT` offer and matching attempt and cancels active DispatchSessions -> resume the Driver
+if still eligible -> `RIDE_CANCELLED` event with `refundRequested`, `stoppedDispatch`,
 `withdrawnOfferCount` and `withdrawnOfferDriverProfileIds`. For an Admin cancellation the `AuditLog`
 row is inserted in the **same transaction**, so an audit failure rolls the cancellation back. After
 commit the other parties and offered Drivers are notified. Double cancellation returns the existing
@@ -177,27 +179,33 @@ Ride Management owns orchestration, authorization, status, reason/actor history 
 stop event. Cancellation & Refund / Payment own fee calculation, refund eligibility, reversal and
 financial adjustment records. Only `cancellationFeeReference` is stored on the ride.
 
-## 11.1 Maintenance sweep
+## 11.1 Maintenance sweep and Part 14 ownership
 
-The minute-level `ride-maintenance` worker:
+The minute-level `ride-maintenance` worker delegates stale `SEARCHING` finalization to Part 14's
+`finalizeStaleDispatchSearches` (the single exhaustion authority):
 
-- reads `SEARCHING` rides whose `searchStartedAt` (or `requestedAt`) is older than
-  `RIDE_DISPATCH_EXPIRY_MINUTES`;
-- transitions a ride with no offers to `NO_DRIVER_FOUND` and a ride with offers but no acceptance
-  to `EXPIRED`, using `markNoDriverFound` / `markExpired`;
+- reads `SEARCHING` rides whose `searchStartedAt` (or `requestedAt`) is older than the Part 14 max
+  dispatch duration (configured by `DISPATCH_MAX_DURATION_SECONDS`, defaulting to
+  `RIDE_DISPATCH_EXPIRY_MINUTES * 60`);
+- lets Part 14 decide `NO_DRIVER_FOUND` (no offers) vs `EXPIRED` (offers existed) and invoke Part 13's
+  authorized `markNoDriverFound` / `markExpired`;
 - writes `RideStatusHistory`, the `RIDE_NO_DRIVER_FOUND` / `RIDE_EXPIRED` outbox event and the
   customer notification;
-- requeues cooled-down `FAILED` outbox events after the retry limit and retries retryable
-  `PENDING`/`FAILED` rows with exponential backoff. A missing transport never marks an event
-  `PUBLISHED`.
+- Part 14's `dispatch-maintenance` worker separately handles offer expiry, pending offer delivery
+  recovery, stuck-session recovery, unstarted dispatch recovery, eligibility-change reconciliation,
+  stale presence cleanup and dispatch outbox retry;
+- `ride-maintenance` requeues cooled-down `FAILED` ride outbox events after the retry limit and
+  retries retryable `PENDING`/`FAILED` rows with exponential backoff and claim leases. A missing
+  transport never marks an event `PUBLISHED`.
 
 The sweep is safe on several instances: every transition is guarded by status + version, so a
 concurrent accept/cancel simply makes one worker skip the ride.
 
 ## 11.2 Scheduled and safety states
 
-- Scheduled activation (`SCHEDULED → REQUESTED`) and expiry (`SCHEDULED → CANCELLED`) go through
-  `RideLifecycleService` with `source: SCHEDULER`, writing `ACTIVATE` / `CANCEL` history and a
+- Scheduled activation (`SCHEDULED → REQUESTED → SEARCHING`) hands off to durable Part 14 dispatch;
+  expiry (`SCHEDULED → CANCELLED`) goes through `RideLifecycleService` with `source: SCHEDULER`,
+  writing `ACTIVATE` / `START_SEARCH` / `CANCEL` history and a
   cancellation outbox event.
 - Recurring ride creation records the initial `CREATE` history row.
 - SOS escalation (`→ EMERGENCY`) goes through the lifecycle service and writes
