@@ -746,7 +746,7 @@ async function main(): Promise<void> {
       const offer = await findOfferForRide(ride.id, first.driverProfileId);
       assert.ok(offer);
       const future = new Date(Date.now() + 10_000);
-      const expired = await expireDueDispatchOffers({ now: future });
+      const expired = await expireDueDispatchOffers({ now: future, limit: 5_000 });
       assert.ok(expired.expiredOfferIds.includes(offer.id));
       const timedOut = await prisma.rideOffer.findUniqueOrThrow({ where: { id: offer.id } });
       assert.equal(timedOut.status, 'TIMED_OUT');
@@ -778,8 +778,14 @@ async function main(): Promise<void> {
       const ride = await createRideViaApi(customer);
       const offer = await findOfferForRide(ride.id, driver.driverProfileId);
       assert.ok(offer);
-      const first = await expireDueDispatchOffers({ now: new Date(Date.now() + 10_000) });
-      const second = await expireDueDispatchOffers({ now: new Date(Date.now() + 10_000) });
+      const first = await expireDueDispatchOffers({
+        now: new Date(Date.now() + 10_000),
+        limit: 5_000,
+      });
+      const second = await expireDueDispatchOffers({
+        now: new Date(Date.now() + 10_000),
+        limit: 5_000,
+      });
       assert.ok(first.expiredOfferIds.includes(offer.id));
       assert.equal(second.expiredOfferIds.includes(offer.id), false);
     });
@@ -918,7 +924,7 @@ async function main(): Promise<void> {
       assert.equal(stillSearching.driverProfileId, null);
       assert.equal(await prisma.rideAssignment.count({ where: { rideId: ride.id } }), 0);
 
-      const reconciled = await reconcileEligibilityForActiveOffers();
+      const reconciled = await reconcileEligibilityForActiveOffers({ limit: 5_000 });
       assert.ok(reconciled.withdrawn >= 1);
       const withdrawn = await prisma.rideOffer.findUniqueOrThrow({ where: { id: offer.id } });
       assert.equal(withdrawn.status, 'WITHDRAWN');
@@ -941,7 +947,7 @@ async function main(): Promise<void> {
       await prisma.driverEligibilityOverride.create({
         data: { driverProfileId: nextDriver.driverProfileId, kind: 'BLOCK', reason: 'Part14 ongoing ride check' },
       });
-      await reconcileEligibilityForActiveOffers();
+      await reconcileEligibilityForActiveOffers({ limit: 5_000 });
       const ongoing = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
       assert.equal(ongoing.status, 'IN_PROGRESS');
       assert.equal(ongoing.driverProfileId, nextDriver.driverProfileId);
@@ -1199,7 +1205,7 @@ async function main(): Promise<void> {
       });
       rideIds.push(ride.id);
       assert.equal(await prisma.dispatchSession.count({ where: { rideId: ride.id } }), 0);
-      const recovered = await recoverUnstartedDispatchRides();
+      const recovered = await recoverUnstartedDispatchRides({ limit: 5_000 });
       assert.ok(recovered.started >= 1, JSON.stringify(recovered));
       const sessions = await prisma.dispatchSession.findMany({ where: { rideId: ride.id } });
       assert.equal(sessions.length, 1);
