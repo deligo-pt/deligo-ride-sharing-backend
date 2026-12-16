@@ -153,6 +153,9 @@ async function main(): Promise<void> {
       nationality: 'PT',
       nif: nif(),
       imtDriverRegistrationNumber: 'IMT-12345',
+      licenseNumber: `LIC-${crypto.randomBytes(5).toString('hex')}`.toUpperCase(),
+      licenseCategory: 'B',
+      licenseIssueDate: '2015-01-01',
       address: ADDRESS,
     });
     registrationId = view.registration.id;

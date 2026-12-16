@@ -25,6 +25,7 @@ import {
   validDocuments,
   type DriverFixture,
 } from './helpers/kyc-fixtures';
+import { legacyKycSubmit } from './helpers/legacy-kyc-submit';
 
 /**
  * Document versions written by the old URL-based KYC flow and by private submission and review,
@@ -115,8 +116,11 @@ const legacyRow = (d: DriverFixture) =>
 
 // ---- the old URL-based flow ----------------------------------------------------------------------
 
-const submitOld = (d: Driver, documents = validDocuments(d.profileId)) =>
-  ok('POST', '/kyc/documents', d.token, { documents });
+const submitOld = async (d: Driver, documents = validDocuments(d.profileId)) => {
+  const res = await legacyKycSubmit(d.user.id, documents);
+  assert.equal(res.status, 201, res.text);
+  return res.body.data;
+};
 const withUrl = (d: Driver, kycType: string, tag: string, extra: Record<string, string> = {}) =>
   validDocuments(d.profileId).map((doc) =>
     doc.documentType === kycType
@@ -545,9 +549,7 @@ async function main(): Promise<void> {
   await test('concurrent old-style submissions never repeat a version', async () => {
     const d = await driver();
     const results = await Promise.all(
-      ['a', 'b', 'c'].map((tag) =>
-        call('POST', '/kyc/documents', d.token, { documents: withUrl(d, 'TAX_ID', tag) }),
-      ),
+      ['a', 'b', 'c'].map((tag) => legacyKycSubmit(d.user.id, withUrl(d, 'TAX_ID', tag))),
     );
     assert.deepEqual(
       results.map((r) => r.status),

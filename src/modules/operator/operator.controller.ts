@@ -5,10 +5,43 @@ import {
   DocumentsInput,
   LicenceDatesInput,
   LocationDetailsInput,
+  OperatorUploadInput,
   SubmitOnboardingInput,
 } from './operator.validation';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
+import { BadRequestError } from '../../utils/errors';
+
+const uploadDocumentFile = catchAsync(async (req, res) => {
+  if (!req.file) {
+    throw new BadRequestError('No file uploaded. Please attach a file under the "file" field.');
+  }
+  const result = await OperatorService.uploadDocumentFile(
+    req.user!.id,
+    req.file,
+    req.body as OperatorUploadInput,
+  );
+  sendResponse(res, {
+    statusCode: 201,
+    success: true,
+    message: 'Document file uploaded successfully',
+    data: result,
+  });
+});
+
+const getDocumentDownloadUrl = catchAsync(async (req, res) => {
+  const result = await OperatorService.createDocumentDownloadUrl(
+    req.user!.id,
+    req.params.documentId as string,
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Download link issued',
+    data: result,
+  });
+});
 
 const getOnboardingStatus = catchAsync(async (req, res) => {
   const result = await OperatorService.getOnboardingStatus(req.user!.id);
@@ -103,6 +136,8 @@ const submitOnboarding = catchAsync(async (req, res) => {
 });
 
 export const OperatorController = {
+  uploadDocumentFile,
+  getDocumentDownloadUrl,
   getOnboardingStatus,
   updateBusinessDetails,
   updateLicenceDates,

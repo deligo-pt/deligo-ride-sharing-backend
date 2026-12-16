@@ -10,8 +10,14 @@ import {
   DocumentsInput,
   LicenceDatesInput,
   LocationDetailsInput,
+  OperatorUploadInput,
   SubmitOnboardingInput,
 } from './operator.validation';
+import {
+  assertPrivateFiles,
+  signStoredFile,
+  storePrivateFile,
+} from '../../utils/private-file.util';
 import {
   EDITABLE_OPERATOR_STATUSES,
   ONBOARDING_DOCUMENT_EXPIRY_FIELDS,
@@ -156,7 +162,47 @@ const updateBusinessDetails = async (userId: string, input: BusinessDetailsInput
  * changes until an Admin approves the request: eligibility keeps reading the dates on the Operator
  * row. A newer request replaces one that is still pending.
  */
+const requireOperatorId = async (userId: string): Promise<string> => {
+  const operator = await prisma.tvdeOperator.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  if (!operator) throw operatorNotFound();
+  return operator.id;
+};
+
+const uploadDocumentFile = async (
+  userId: string,
+  file: { buffer: Buffer; mimetype: string },
+  { documentType }: OperatorUploadInput,
+) => {
+  const operatorId = await requireOperatorId(userId);
+  const stored = await storePrivateFile({
+    scope: 'operator-documents',
+    ownerId: operatorId,
+    category: documentType,
+    userId,
+    file,
+  });
+  return { ...stored, documentType };
+};
+
+const createDocumentDownloadUrl = async (userId: string, documentId: string) => {
+  const document = await prisma.tvdeOperatorDocument.findFirst({
+    where: { id: documentId, operator: { userId } },
+    select: { operatorId: true, fileUrl: true },
+  });
+  if (!document) throw new NotFoundError('Document file');
+  return signStoredFile('operator-documents', document.operatorId, document.fileUrl);
+};
+
 const updateLicenceDates = async (userId: string, input: LicenceDatesInput) => {
+  if (input.documentKey !== undefined) {
+    await assertPrivateFiles('operator-documents', await requireOperatorId(userId), {
+      documentKey: input.documentKey,
+    });
+  }
+
   return await prisma.$transaction(async (tx) => {
     // The same lock suspension takes, so the status read below cannot change before the commit.
     await AuthService.lockUserSessions(tx, userId);
@@ -199,7 +245,7 @@ const updateLicenceDates = async (userId: string, input: LicenceDatesInput) => {
         tvdeOperatorId: operator.id,
         licenceIssuedAt: issuedAt,
         licenceExpiresAt: expiresAt,
-        documentUrl: input.documentUrl ?? null,
+        documentUrl: input.documentKey ?? null,
         submittedById: userId,
       },
     });
@@ -213,7 +259,7 @@ const updateLicenceDates = async (userId: string, input: LicenceDatesInput) => {
         requestedIssuedAt: issuedAt?.toISOString() ?? null,
         requestedExpiresAt: expiresAt.toISOString(),
         currentExpiresAt: operator.licenceExpiresAt?.toISOString() ?? null,
-        hasDocument: Boolean(input.documentUrl),
+        hasDocument: Boolean(input.documentKey),
       },
     });
 
@@ -262,6 +308,11 @@ const updateBankDetails = async (userId: string, input: BankDetailsInput) => {
  */
 const updateDocuments = async (userId: string, input: DocumentsInput) => {
   const operator = await getEditableOperator(userId);
+  await assertPrivateFiles(
+    'operator-documents',
+    operator.id,
+    Object.fromEntries(ONBOARDING_DOCUMENT_FIELD_NAMES.map((field) => [field, input[field]])),
+  );
 
   return await prisma.$transaction(async (tx) => {
     // The status above was read without a lock. Take the lock suspension and the KYC decisions take
@@ -287,9 +338,9 @@ const updateDocuments = async (userId: string, input: DocumentsInput) => {
         field in ONBOARDING_DOCUMENT_EXPIRY_FIELDS
           ? ONBOARDING_DOCUMENT_EXPIRY_FIELDS[field as keyof typeof ONBOARDING_DOCUMENT_EXPIRY_FIELDS]
           : undefined;
-      const suppliedUrl = input[field];
+      const suppliedKey = input[field];
       const suppliedExpiry = expiryField ? input[expiryField] : undefined;
-      if (suppliedUrl === undefined && suppliedExpiry === undefined) continue;
+      if (suppliedKey === undefined && suppliedExpiry === undefined) continue;
 
       const latest = await tx.tvdeOperatorDocument.findFirst({
         where: { operatorId: operator.id, type },
@@ -298,14 +349,15 @@ const updateDocuments = async (userId: string, input: DocumentsInput) => {
       });
       const current = latest?.isCurrent ? latest : null;
 
-      if (suppliedUrl === undefined && !current) {
+      if (suppliedKey === undefined && !current) {
         throw new BadRequestError(
           `Cannot set ${expiryField}: no ${field} document is on file yet. Upload the document first.`,
           { field },
         );
       }
 
-      const fileUrl = suppliedUrl ?? (current as NonNullable<typeof current>).fileUrl;
+      // The column holds a storage key (a URL only in rows written before private storage).
+      const fileUrl = suppliedKey ?? (current as NonNullable<typeof current>).fileUrl;
       const fileChanged = !current || current.fileUrl !== fileUrl;
       const requestedExpiry = suppliedExpiry === undefined ? undefined : new Date(suppliedExpiry);
       const expiresAt = requestedExpiry ?? (fileChanged ? null : (current?.expiresAt ?? null));
@@ -383,6 +435,9 @@ const submitOnboarding = async (userId: string, input: SubmitOnboardingInput) =>
     throw new BadRequestError('The IMT licence expiry date must be after its issue date.');
   }
 
+  await assertPrivateFiles('operator-documents', operator.id, {
+    signatureKey: input.signatureKey,
+  });
   const isRepresentative = input.signerType === 'AUTHORIZED_REPRESENTATIVE';
 
   return await prisma.$transaction(async (tx) => {
@@ -407,7 +462,7 @@ const submitOnboarding = async (userId: string, input: SubmitOnboardingInput) =>
         signerType: input.signerType,
         representativeName: isRepresentative ? input.representativeName || null : null,
         representativeIdNumber: isRepresentative ? input.representativeIdNumber || null : null,
-        signatureUrl: input.signatureUrl,
+        signatureUrl: input.signatureKey,
         termsAcceptedAt: now,
         privacyAcceptedAt: now,
         submittedAt: now,
@@ -428,4 +483,6 @@ export const OperatorService = {
   updateBankDetails,
   updateDocuments,
   submitOnboarding,
+  uploadDocumentFile,
+  createDocumentDownloadUrl,
 };

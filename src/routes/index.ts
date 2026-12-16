@@ -12,6 +12,15 @@ import {
   operatorAssociationRouter,
 } from '../modules/association/association.route';
 import { operatorRouter } from '../modules/operator/operator.route';
+import {
+  adminFleetManagerRouter,
+  fleetManagerInvitationRouter,
+  operatorMemberRouter,
+} from '../modules/operator-member/operator-member.route';
+import {
+  driverInvitationRouter,
+  operatorDriverInvitationRouter,
+} from '../modules/driver-invitation/driver-invitation.route';
 import { legacyFleetRouter } from '../modules/operator/operator.legacy';
 import { kycRouter } from '../modules/kyc/kyc.route';
 import { operatorVehicleRouter, vehicleRouter } from '../modules/vehicle/vehicle.route';
@@ -76,6 +85,8 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/operator/vehicles', route: operatorVehicleRouter },
   { path: '/operator/assignments', route: operatorAssignmentRouter },
   { path: '/operator/driver-eligibility', route: operatorEligibilityRouter },
+  { path: '/operator', route: operatorMemberRouter },
+  { path: '/operator', route: operatorDriverInvitationRouter },
   { path: '/operator', route: operatorAssociationRouter },
   { path: '/operator', route: operatorRouter },
   { path: '/admin/assignments', route: adminAssignmentRouter },
@@ -83,6 +94,9 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/admin/users', route: adminUserReferralRouter },
   { path: '/admin/driver-eligibility', route: adminEligibilityRouter },
   { path: '/associations', route: adminAssociationRouter },
+  { path: '/admin/fleet-managers', route: adminFleetManagerRouter },
+  { path: '/fleet-manager-invitations', route: fleetManagerInvitationRouter },
+  { path: '/driver-invitations', route: driverInvitationRouter },
   // Deprecated alias of /operator (old name of the Operator onboarding routes).
   { path: '/fleet', route: legacyFleetRouter },
   { path: '/kyc', route: kycRouter },

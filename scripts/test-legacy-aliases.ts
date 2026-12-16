@@ -13,6 +13,7 @@
  * Run with `pnpm run test:aliases`. It removes the users it creates.
  */
 import { network } from './helpers/local-only-env';
+import { operatorFileKey } from './helpers/private-files';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -309,7 +310,12 @@ async function run(): Promise<void> {
     );
   });
 
-  // Document URLs must point into our own file storage: an arbitrary URL is refused.
+  // The photo is public and must point into our own file storage. Documents are private keys in the
+  // Operator's own folder, so those bodies are built once the Operator is known.
+  const operatorIdOf = async (email: string): Promise<string> =>
+    (await prisma.tvdeOperator.findFirstOrThrow({ where: { user: { email } } })).id;
+  const bodyFor = async (body: unknown, email: string): Promise<unknown> =>
+    typeof body === 'function' ? body(await operatorIdOf(email)) : body;
   const URL_BASE = `${(config.rustfs.publicUrl ?? `${config.rustfs.endpoint}/${config.rustfs.bucket}`).replace(/\/+$/, '')}/fleet-documents`;
   const NEW_STEPS: [string, string, unknown][] = [
     [
@@ -337,27 +343,27 @@ async function run(): Promise<void> {
     [
       'PATCH',
       '/operator/onboarding/documents',
-      {
+      (id: string) => ({
         photoUrl: `${URL_BASE}/p`,
-        imtLicenceCertificateUrl: `${URL_BASE}/imt`,
-        representativeIdFrontUrl: `${URL_BASE}/f`,
-        representativeIdBackUrl: `${URL_BASE}/b`,
-        proofOfRegisteredAddressUrl: `${URL_BASE}/a`,
-        companyRegistrationCertificateUrl: `${URL_BASE}/c`,
-        ibanProofUrl: `${URL_BASE}/i`,
-      },
+        imtLicenceCertificateKey: operatorFileKey(id, 'imt'),
+        representativeIdFrontKey: operatorFileKey(id, 'f'),
+        representativeIdBackKey: operatorFileKey(id, 'b'),
+        proofOfRegisteredAddressKey: operatorFileKey(id, 'a'),
+        companyRegistrationCertificateKey: operatorFileKey(id, 'c'),
+        ibanProofKey: operatorFileKey(id, 'i'),
+      }),
     ],
     [
       'POST',
       '/operator/onboarding/submit',
-      {
+      (id: string) => ({
         signerType: 'AUTHORIZED_REPRESENTATIVE',
         representativeName: 'Rep',
         representativeIdNumber: 'ID-1',
-        signatureUrl: `${URL_BASE}/sig`,
+        signatureKey: operatorFileKey(id, 'sig'),
         termsAccepted: true,
         privacyAccepted: true,
-      },
+      }),
     ],
   ];
   // The same data, with the field names the old API used.
@@ -387,36 +393,43 @@ async function run(): Promise<void> {
     [
       'PATCH',
       '/fleet/onboarding/documents',
-      {
+      (id: string) => ({
         photoUrl: `${URL_BASE}/p`,
-        businessLicenseUrl: `${URL_BASE}/imt`,
-        idProofFrontUrl: `${URL_BASE}/f`,
-        idProofBackUrl: `${URL_BASE}/b`,
-        addressProofUrl: `${URL_BASE}/a`,
-        activityDocumentUrl: `${URL_BASE}/c`,
-        ibanProofUrl: `${URL_BASE}/i`,
-      },
+        businessLicenseKey: operatorFileKey(id, 'imt'),
+        idProofFrontKey: operatorFileKey(id, 'f'),
+        idProofBackKey: operatorFileKey(id, 'b'),
+        addressProofKey: operatorFileKey(id, 'a'),
+        activityDocumentKey: operatorFileKey(id, 'c'),
+        ibanProofKey: operatorFileKey(id, 'i'),
+      }),
     ],
     [
       'POST',
       '/fleet/onboarding/submit',
-      {
+      (id: string) => ({
         signerType: 'AUTHORIZED_REPRESENTATIVE',
         representativeName: 'Rep',
         representativeId: 'ID-1',
-        signatureUrl: `${URL_BASE}/sig`,
+        signatureKey: operatorFileKey(id, 'sig'),
         termsAccepted: true,
         privacyAccepted: true,
-      },
+      }),
     ],
   ];
 
   await test('onboarding through the old routes (old field names) ends in the same database state as the new routes', async () => {
-    for (const [method, path, body] of NEW_STEPS)
-      ok(await call(method, path, created.new.token, body), path);
+    for (const [method, path, body] of NEW_STEPS) {
+      const sent = await bodyFor(body, created.new.email);
+      ok(await call(method, path, created.new.token, sent), path);
+    }
     const oldResponses: Res[] = [];
     for (const [method, path, body] of OLD_STEPS) {
-      const res = await call(method, path, created.old.token, body);
+      const res = await call(
+        method,
+        path,
+        created.old.token,
+        await bodyFor(body, created.old.email),
+      );
       ok(res, path);
       assert.ok(isDeprecated(res), `${path} is flagged`);
       oldResponses.push(res);
@@ -443,9 +456,15 @@ async function run(): Promise<void> {
       signerType: x.signerType,
       representativeName: x.representativeName,
       representativeIdNumber: x.representativeIdNumber,
-      signatureUrl: x.signatureUrl,
+      // Each Operator's keys are in its own folder; apart from that the two must match.
+      signatureUrl: x.signatureUrl?.replace(x.id, '*'),
       status: x.status,
-      documents: x.documents.map((d) => [d.type, d.fileUrl, d.isCurrent, d.version]),
+      documents: x.documents.map((d) => [
+        d.type,
+        d.fileUrl.replace(x.id, '*'),
+        d.isCurrent,
+        d.version,
+      ]),
     });
     assert.deepEqual(pick(o), pick(n));
     assert.equal(n.status, 'SUBMITTED');
@@ -456,7 +475,7 @@ async function run(): Promise<void> {
     assert.equal(profile.businessName, 'Trade');
     assert.equal(profile.licenseNumber, `LIC-O-${RUN}`);
     assert.equal(profile.nifNumber, `NIF-O-${RUN}`);
-    assert.equal(profile.businessLicenseUrl, `${URL_BASE}/imt`);
+    assert.equal(profile.businessLicenseUrl, operatorFileKey(o.id, 'imt'));
     assert.equal(profile.representativeId, 'ID-1');
     assert.equal(profile.verificationStatus, 'UNDER_REVIEW');
     assert.equal('tradingName' in profile, false);

@@ -27,9 +27,11 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 import type { FleetManagerPermission } from '@prisma/client';
+import { vehicleFileKey } from './helpers/private-files';
 import { installFakeRedis } from './helpers/fake-redis';
 import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { withoutAuditedUsers } from './helpers/audited-users';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -344,7 +346,7 @@ async function main(): Promise<void> {
         ownerToken,
         {
           category: 'OTHER',
-          fileUrl: DOC('other'),
+          storageKey: vehicleFileKey(operatorA.operator.id, 'other'),
           expiresAt: FUTURE,
         },
       );
@@ -356,7 +358,7 @@ async function main(): Promise<void> {
         await call('POST', `/operator/vehicles/${vehicleId}/documents`, ownerToken, {
           category,
           documentNumber: `DOC-${name}-${RUN}`,
-          fileUrl: DOC(name),
+          storageKey: vehicleFileKey(operatorA.operator.id, name),
           issuedAt: new Date().toISOString(),
           expiresAt: FUTURE,
         }),
@@ -439,7 +441,7 @@ async function main(): Promise<void> {
         await call('POST', `/operator/vehicles/${vehicleId}/documents`, fmFullToken, {
           category: 'INSURANCE_CERTIFICATE',
           documentNumber: `POL2-${RUN}`,
-          fileUrl: DOC('insurance-v2'),
+          storageKey: vehicleFileKey(operatorA.operator.id, 'insurance-v2'),
           issuedAt: new Date().toISOString(),
           expiresAt: FUTURE,
         }),
@@ -622,7 +624,7 @@ async function main(): Promise<void> {
         await call('POST', `/operator/vehicles/${vehicleId}/documents`, ownerToken, {
           category: 'INSURANCE_CERTIFICATE',
           documentNumber: `POL3-${RUN}`,
-          fileUrl: DOC('insurance-v3'),
+          storageKey: vehicleFileKey(operatorA.operator.id, 'insurance-v3'),
           issuedAt: new Date().toISOString(),
           expiresAt: FUTURE,
         }),
@@ -732,7 +734,8 @@ async function main(): Promise<void> {
     }
     if (userIds.length > 0) {
       await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
-      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+      const removable = await withoutAuditedUsers(prisma, userIds);
+      await prisma.user.deleteMany({ where: { id: { in: removable } } });
     }
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await prisma.$disconnect();

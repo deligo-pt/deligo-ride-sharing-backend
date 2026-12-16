@@ -23,6 +23,7 @@ import {
   sleep,
   validDocuments,
 } from './helpers/kyc-fixtures';
+import { REQUIRED_ONBOARDING_DOCUMENT_TYPES } from '../src/modules/operator/operator.constant';
 import { asAdmin } from './helpers/admin-actor';
 
 /**
@@ -467,6 +468,21 @@ async function main(): Promise<void> {
 
   await test('accept-user approves an Operator exactly as before', async () => {
     const op = await mkOperator('SUBMITTED');
+    // Approval needs an unexpired licence and every required document.
+    await prisma.tvdeOperator.update({
+      where: { id: op.operatorId },
+      data: {
+        imtLicenceNumber: `KT-${op.operatorId}`,
+        licenceExpiresAt: new Date(Date.now() + 365 * 86_400_000),
+        documents: {
+          create: REQUIRED_ONBOARDING_DOCUMENT_TYPES.map((type) => ({
+            type,
+            fileUrl: `operator-documents/${op.operatorId}/${type}`,
+            uploadedById: op.user.id,
+          })),
+        },
+      },
+    });
     const result = await KycService.acceptUser(asAdmin(admin.id), op.user.id, { reason: 'Test review' });
     assert.deepEqual(result, {
       message: 'Operator KYC approved successfully',

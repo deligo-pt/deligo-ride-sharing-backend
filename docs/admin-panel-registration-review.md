@@ -158,17 +158,30 @@ Hide *Reject* for an approved Driver. Approval does not make the Driver eligible
 Operators are reviewed as a whole, not document by document.
 
 1. `GET /kyc/pending?role=TVDE_OPERATOR`: Operators in `SUBMITTED` or `UNDER_REVIEW`. `data.items[].tvdeOperatorProfile` has `tradingName`, `legalCompanyName`, `imtLicenceNumber`, `licenceExpiresAt`, `nif`, `contactEmail`, `contactPhone`, `status`, `submittedAt`, `photoUrl` and `documents[]` (`type`, `fileUrl`, `version`, `status`, `expiresAt`).
-2. Check the IMT licence certificate and record its expiry (below).
-3. `PATCH /kyc/:userId/accept-user`, or `PATCH /kyc/:userId/reject-user` with `{ "rejectionReason" }`.
+2. Open each document with `GET /kyc/operators/documents/:documentId/download-url` (the signature: `GET /kyc/operators/:userId/signature/download-url`). `fileUrl` is a private key, not a link; every link issued is audited.
+3. Check the IMT licence certificate and record its expiry (below). Approval needs it.
+4. `PATCH /kyc/:userId/accept-user`, or `PATCH /kyc/:userId/reject-user` with `{ "rejectionReason" }`.
 
 | Decision | Operator | Account | Documents |
 |---|---|---|---|
 | Accept | `APPROVED` | `ACTIVE` | Current ones `VERIFIED` |
 | Reject | `REJECTED` | `PENDING_VERIFICATION` | Submitted ones `REJECTED` |
 
-`400` if the Operator has not submitted (`DRAFT`); `409` if the account is suspended or deactivated.
+`400` if the Operator has not submitted (`DRAFT`); `409` if the account is suspended or deactivated. Approval also answers `409` with `OPERATOR_NOT_AWAITING_REVIEW` (status is not `SUBMITTED` or `UNDER_REVIEW`), `OPERATOR_LICENCE_INVALID` (no licence number or unexpired expiry date) or `OPERATOR_DOCUMENTS_INCOMPLETE` (a required document is missing, rejected or expired; see `errorSources`).
 
-The API gives the Admin no view of an Operator's address, bank details or signature, and no list of approved Operators: keep the queue item while reviewing.
+The API gives the Admin no view of an Operator's address or bank details, and no list of approved Operators: keep the queue item while reviewing.
+
+### Vehicles, associations and Fleet Managers
+
+| Action | Request | Permission |
+|---|---|---|
+| Open a vehicle document | `GET /vehicles/:id/documents/:documentId/download-url?reason=...` | `admin:vehicle-document:download` |
+| Suspend an association | `PATCH /associations/:id/suspend` `{ "reason" }` | `admin:association:suspend` (new) |
+| Terminate an association | `PATCH /associations/:id/terminate` `{ "reason" }` | `admin:association:terminate` (new) |
+| List Fleet Managers | `GET /admin/fleet-managers` | `admin:fleet-manager:view` |
+| Suspend or reactivate one | `PATCH /admin/fleet-managers/:memberId/suspend`, `/reactivate` | `admin:fleet-manager:suspend`, `:reactivate` |
+
+The two association codes are new: grant them to the administrators who need them. Vehicle reviews and status changes, and these actions, are written to the audit log.
 
 ### IMT licence expiry (Admin only)
 

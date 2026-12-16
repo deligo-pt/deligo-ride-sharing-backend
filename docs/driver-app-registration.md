@@ -95,7 +95,8 @@ All need a Driver access token.
   "personalInfo": {
     "firstName": null, "lastName": null, "email": "ana@example.com", "phone": null,
     "profilePicture": null, "dateOfBirth": null, "nationality": null, "nif": null,
-    "imtDriverRegistrationNumber": null
+    "imtDriverRegistrationNumber": null,
+    "licenseNumber": null, "licenseCategory": null, "licenseIssueDate": null
   },
   "address": null,
   "checklist": {
@@ -141,6 +142,9 @@ Creates the draft or updates it. Every field is optional and omitted fields are 
   "nationality": "PT",
   "nif": "123456789",
   "imtDriverRegistrationNumber": "IMT-12345",
+  "licenseNumber": "L-1234567",
+  "licenseCategory": "B",
+  "licenseIssueDate": "2015-03-04",
   "address": {
     "streetName": "Rua Augusta",
     "buildingNumber": "12A",
@@ -164,6 +168,9 @@ Creates the draft or updates it. Every field is optional and omitted fields are 
 | `nationality` | Two-letter country code | Yes |
 | `nif` | 9 digits, not starting with `0`, valid check digit, unique | Yes |
 | `imtDriverRegistrationNumber` | 1 to 50 characters | Yes |
+| `licenseNumber` | 4 to 32 letters, digits, spaces, dots, slashes or hyphens; unique | Yes |
+| `licenseCategory` | `AM`, `A1`, `A2`, `A`, `B1`, `B`, `BE`, `C1`, `C1E`, `C`, `CE`, `D1`, `D1E`, `D` or `DE` | Yes |
+| `licenseIssueDate` | `YYYY-MM-DD`, not in the future | Yes |
 | `address.streetName` | 1 to 255 | Yes |
 | `address.buildingNumber` | 1 to 32 | Yes |
 | `address.addressLine2` | Up to 255, may be `null` | No |
@@ -192,7 +199,24 @@ No body. Works from `DRAFT` and `SUBMITTED`; `outcome` as above. A `COMPLETED` r
 | `SUBMITTED` | `409`. Cancel first |
 | `COMPLETED` | `409`, except a new address for an approved Driver |
 | `SUBMITTED` or `COMPLETED` after KYC or a required document was rejected | Allowed. It returns to `DRAFT`: submit again |
-| `method: "OPERATOR_INVITED"` | `409`. Not handled by these endpoints |
+| `method: "OPERATOR_INVITED"` | Same rules as above, after accepting the invitation |
+
+A registration submitted before the licence fields existed can still receive them while they are empty.
+
+### Invited Drivers
+
+An Operator or Fleet Manager can invite a Driver by e-mail. The link opens `<INVITATION_BASE_URL>/driver-invitations/accept?token=...`. The page calls, without signing in:
+
+`POST /driver-invitations/accept` `{ "token", "password", "firstName"?, "lastName"?, "phone"? }`
+
+Then sign in with `POST /auth/driver/login` and continue from section 3. For an address that already has a Driver account, `password` is that account's password. Accepting does not create the Operator association: the Operator still invites the Driver to one.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 404 | `INVITATION_NOT_FOUND` | Unknown or replaced link |
+| 409 | `INVITATION_NOT_PENDING` | Already used or revoked |
+| 410 | `INVITATION_EXPIRED` | Older than 7 days: ask for a new one |
+| 409 | `INVITATION_EMAIL_IN_USE` | The address belongs to another kind of account |
 
 ## 5. Documents
 
@@ -266,7 +290,7 @@ Older endpoints (`GET /kyc/status`, `GET /kyc/documents/me`, `GET /drivers/me`) 
 
 ### The older `POST /kyc/documents`
 
-It takes all five documents at once as public `POST /upload` URLs. Do not build new screens on it. Calling it for an approved Driver takes the account back out of service until re-approval.
+Retired: it answers `410 ENDPOINT_RETIRED`. Use the two steps above. Documents already submitted through it can still be read and reviewed.
 
 ## 6. After submitting: review, rejection, resubmission
 
@@ -285,7 +309,7 @@ There is no separate "reject registration" action: a rejected document or a KYC 
 
 When `identityLocked` is `true`:
 
-- `firstName`, `lastName`, `profilePicture`, `dateOfBirth`, `nationality`, `nif` and `imtDriverRegistrationNumber` that already have a value cannot be changed: `409 IDENTITY_LOCKED_AFTER_KYC_APPROVAL`, one `errorSources` entry per field, nothing saved.
+- `firstName`, `lastName`, `profilePicture`, `dateOfBirth`, `nationality`, `nif`, `imtDriverRegistrationNumber`, `licenseNumber`, `licenseCategory` and `licenseIssueDate` that already have a value cannot be changed: `409 IDENTITY_LOCKED_AFTER_KYC_APPROVAL`, one `errorSources` entry per field, nothing saved.
 - An empty one can be filled in once. Sending the stored value again is accepted.
 - The address can still be changed while `DRAFT`, `CANCELLED` or `COMPLETED`, not while `SUBMITTED`.
 
@@ -304,7 +328,7 @@ Going online also needs a phone number. Sign-up is by e-mail, so add one once, w
 
 Drivers can add only a phone here (`type: "EMAIL"` is `403`), and a verified number cannot be replaced. A number already verified on another account, including a customer account, is refused (`409`).
 
-An approved Driver also needs an active Operator association and an approved, assigned vehicle. No API creates the association yet, so a newly registered Driver stays at `OPERATOR_ASSOCIATION_MISSING`.
+An approved Driver also needs an active Operator association and an approved, assigned vehicle. The Operator creates both; the Driver accepts the association with `PATCH /drivers/me/associations/:id/accept`.
 
 | Area | Reason codes |
 |---|---|
@@ -321,6 +345,7 @@ An approved Driver also needs an active Operator association and an approved, as
 | 404 | `REGISTRATION_NOT_FOUND` | submit, cancel | Save first with `PUT /me` |
 | 422 | `REGISTRATION_INCOMPLETE` | submit | See `errorSources` |
 | 409 | `NIF_ALREADY_IN_USE` | `PUT /me` | Nothing was saved |
+| 409 | `LICENCE_NUMBER_ALREADY_IN_USE` | `PUT /me` | Nothing was saved |
 | 409 | `IDENTITY_LOCKED_AFTER_KYC_APPROVAL` | `PUT /me` | Nothing was saved |
 | 409 | `CONFLICT` | registration, documents | State does not allow it (submitted, completed, account suspended, file already submitted) |
 | 400 | `NO_FILE`, `INVALID_FILE_TYPE`, `INVALID_FILE_CONTENT` | upload | Missing, disallowed or mislabelled file |

@@ -7,7 +7,6 @@ import {
   SetOperatorLicenceExpiryInput,
   LicenceRenewalListQuery,
   ReviewLicenceRenewalInput,
-  SubmitKycDocumentsInput,
   AccountActionInput,
   BlockUserInput,
 } from './kyc.validation';
@@ -32,22 +31,6 @@ const getKycStatus = catchAsync(async (req, res) => {
     success: true,
     message: 'KYC status retrieved successfully',
     data: status,
-  });
-});
-
-const submitDocuments = catchAsync(async (req, res) => {
-  const { documents } = req.body as SubmitKycDocumentsInput;
-
-  const savedDocuments = await KycService.submitAllDocuments(req.user!.id, documents);
-
-  sendResponse(res, {
-    statusCode: 201,
-    success: true,
-    message: 'KYC documents submitted successfully',
-    data: {
-      message: 'All 7 KYC documents submitted successfully. Your application is now under review.',
-      document: savedDocuments,
-    },
   });
 });
 
@@ -236,7 +219,6 @@ export const KycController = {
   reviewProfile,
   getKycRequirements,
   getKycStatus,
-  submitDocuments,
   getMyDocuments,
   getPendingDocuments,
   getAllDocuments,

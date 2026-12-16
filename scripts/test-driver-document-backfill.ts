@@ -27,6 +27,7 @@ import {
   tokenFor,
   type Driver,
 } from './helpers/private-document-flow';
+import { legacyKycSubmit } from './helpers/legacy-kyc-submit';
 
 /** The legacy document backfill against the real database and its constraints. */
 
@@ -301,7 +302,7 @@ async function main(): Promise<void> {
   section('Drivers who already have versions');
   await test('URL-flow submissions are recognised as already recorded', async () => {
     const d = await legacyDriver({ documentStatus: 'PENDING' });
-    await ok('POST', '/kyc/documents', d.token, { documents: validDocuments(d.profileId) });
+    assert.equal((await legacyKycSubmit(d.user.id, validDocuments(d.profileId))).status, 201);
     const before = await records(d);
     const result = await backfillDriverDocuments({ apply: true });
     assert.equal(result.recordsCreated, 0);

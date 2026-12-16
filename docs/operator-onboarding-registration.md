@@ -81,19 +81,23 @@ Each save replaces that step: **an optional field you leave out is cleared.**
 
 ### Documents
 
-First upload each file with `POST /upload` (folder `fleet-documents`), then send the returned URLs. These files are **public to anyone with the URL**.
+Documents go to **private** storage. Upload each file with `POST /operator/documents/uploads` (`multipart/form-data` with `documentType` and `file`; JPEG, PNG, WEBP or PDF), then send the returned `storageKey`. Only the Operator photo uses `POST /upload` and a URL.
+
+`documentType`: `IMT_LICENCE_CERTIFICATE`, `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `PROOF_OF_REGISTERED_ADDRESS`, `COMPANY_REGISTRATION_CERTIFICATE`, `IBAN_PROOF` or `SIGNATURE`.
 
 `PATCH /operator/onboarding/documents` takes any subset, at least one field:
 
-| URL field | Expiry field (optional) |
+| Field | Expiry field (optional) |
 |---|---|
-| `photoUrl` (Operator photo) | none |
-| `imtLicenceCertificateUrl` | none: the Admin records it. Sending one is `422` |
-| `representativeIdFrontUrl` | `representativeIdFrontExpiresAt` |
-| `representativeIdBackUrl` | `representativeIdBackExpiresAt` |
-| `proofOfRegisteredAddressUrl` | `proofOfRegisteredAddressExpiresAt` |
-| `companyRegistrationCertificateUrl` | `companyRegistrationCertificateExpiresAt` |
-| `ibanProofUrl` | `ibanProofExpiresAt` |
+| `photoUrl` (public URL) | none |
+| `imtLicenceCertificateKey` | none: the Admin records it. Sending one is `422` |
+| `representativeIdFrontKey` | `representativeIdFrontExpiresAt` |
+| `representativeIdBackKey` | `representativeIdBackExpiresAt` |
+| `proofOfRegisteredAddressKey` | `proofOfRegisteredAddressExpiresAt` |
+| `companyRegistrationCertificateKey` | `companyRegistrationCertificateExpiresAt` |
+| `ibanProofKey` | `ibanProofExpiresAt` |
+
+The old `...Url` document fields are `422`. A key that is not from your own upload is `400 PRIVATE_FILE_REQUIRED` or `PRIVATE_FILE_NOT_FOUND`. In `documents[]`, `fileUrl` now holds the key, not a link: open a file with `GET /operator/documents/:documentId/download-url`. Documents stored before this change keep their URL and answer `409 LEGACY_FILE`.
 
 - Expiry values are ISO UTC datetimes (`2030-12-31T00:00:00Z`).
 - A new file creates a new version. Send its expiry again, or it is empty.
@@ -107,7 +111,7 @@ First upload each file with `POST /upload` (folder `fleet-documents`), then send
   "signerType": "AUTHORIZED_REPRESENTATIVE",
   "representativeName": "Maria Costa",
   "representativeIdNumber": "12345678",
-  "signatureUrl": "<url from POST /upload>",
+  "signatureKey": "<storageKey from POST /operator/documents/uploads, documentType SIGNATURE>",
   "termsAccepted": true,
   "privacyAccepted": true
 }
@@ -128,8 +132,29 @@ First upload each file with `POST /upload` (folder `fleet-documents`), then send
 | Rejected | Notification "KYC Rejected"; `status: "REJECTED"`, `rejectionReason`. The Operator stays signed in: edit, then submit again |
 | Blocked | All sessions end; sign-in is `403` |
 
-## 5. Not available yet
+## 5. Fleet Managers and Driver invitations
 
-- **Fleet Managers:** no API creates one. An existing one signs in with `X-Auth-Portal: operator` and needs an active membership, otherwise `403`. They cannot use the onboarding routes.
-- No API invites Drivers, associates a Driver with an Operator, assigns vehicles to Drivers, or lists an Operator's Drivers.
-- The old `/fleet/onboarding/*` routes are deprecated aliases with different field names. Use `/operator/onboarding/*`.
+Available once the Operator is `APPROVED`. Invitation links open `<INVITATION_BASE_URL>/...` and last 7 days.
+
+### Fleet Managers (Operator owner only)
+
+| Request | Body |
+|---|---|
+| `POST /operator/members/invitations` | `{ "email", "permissions": [] }` |
+| `POST /operator/members/:memberId/resend-invitation` | none |
+| `PATCH /operator/members/:memberId/suspend` | `{ "reason" }` (5 to 500 characters) |
+| `PATCH /operator/members/:memberId/reactivate` | none |
+| `PATCH /operator/members/:memberId/deactivate`, `/remove` | `{ "reason"? }` |
+| `GET /operator/members` | |
+
+Statuses: `INVITED`, `ACTIVE`, `SUSPENDED`, `DEACTIVATED`, `REMOVED` (final). `PENDING_VERIFICATION` is reserved and not used. A suspension made by an administrator can be lifted only by an administrator (`403 MEMBER_SUSPENDED_BY_ADMIN`).
+
+The invited person, without signing in: `POST /fleet-manager-invitations/accept` `{ "token", "password", "firstName"?, "lastName"?, "phone"? }` or `POST /fleet-manager-invitations/reject` `{ "token" }`. An address that already belongs to another kind of account cannot accept.
+
+### Drivers (owner, or Fleet Manager with `DRIVER_INVITE`)
+
+`POST /operator/driver-invitations` `{ "email" }`, `GET /operator/driver-invitations`, `POST /operator/driver-invitations/:invitationId/resend`, `PATCH /operator/driver-invitations/:invitationId/revoke`.
+
+A create or resend answers with `emailDelivery: "SENT" | "FAILED"`. Accepting an invitation creates the Driver's account only: associate them afterwards with `POST /operator/associations`, which needs the Driver's account to be `ACTIVE`.
+
+- The old `/fleet/onboarding/*` routes are deprecated aliases with different field names (document fields are now `businessLicenseKey`, `idProofFrontKey`, `idProofBackKey`, `addressProofKey`, `activityDocumentKey`, `ibanProofKey` and `signatureKey`). Use `/operator/onboarding/*`.

@@ -1813,7 +1813,7 @@ async function rbacTests(): Promise<void> {
     const manager = await mkUser('FLEET_MANAGER', { membership: false });
     const actor = { id: manager.id, role: 'FLEET_MANAGER' };
     const member = await prisma.operatorMember.create({
-      data: { userId: manager.id, tvdeOperatorId: a.operator.id, status: 'PENDING' },
+      data: { userId: manager.id, tvdeOperatorId: a.operator.id, status: 'INVITED' },
     });
 
     await assert.rejects(

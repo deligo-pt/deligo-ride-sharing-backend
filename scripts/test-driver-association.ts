@@ -23,6 +23,7 @@
  */
 import './helpers/without-step-up';
 import 'dotenv/config';
+import { operatorFileKey } from './helpers/private-files';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -38,6 +39,7 @@ import {
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { withoutAuditedUsers } from './helpers/audited-users';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -110,7 +112,7 @@ const FUTURE = new Date(Date.now() + 365 * 86_400_000);
 const PAST = new Date(Date.now() - 86_400_000);
 const DOC = 'http://localhost:9001/deligo-ride-sharing/fleet-documents/test.pdf';
 const CONTRACT_DOC =
-  'http://localhost:9001/deligo-ride-sharing/association-contracts/test-contract.pdf';
+  'http://rustfs.test:9000/public-bucket/association-contracts/test-contract.pdf';
 const ISO = (date: Date): string => date.toISOString();
 const signedContract = (reference: string) =>
   ({
@@ -304,6 +306,8 @@ async function main(): Promise<void> {
         licenseNumber: `AI-${RUN}-${tag}`,
         licenseExpiresAt: FUTURE,
         imtDriverRegistrationNumber: `IMT-${RUN}-${tag}`,
+        // Invitations and reinstatements require an ACTIVE Driver account.
+        accountStatus: 'ACTIVE',
         ...(options.eligible ? verifiedCompliance() : {}),
       },
     });
@@ -1054,7 +1058,7 @@ async function main(): Promise<void> {
       const submit = () =>
         OperatorService.submitOnboarding(onboardingUser.id, {
           signerType: 'MYSELF',
-          signatureUrl: DOC,
+          signatureKey: operatorFileKey(onboardingOperator.id, 'signature'),
           termsAccepted: true,
           privacyAccepted: true,
         });
@@ -1271,7 +1275,8 @@ async function main(): Promise<void> {
         where: { tvdeOperatorId: { in: operatorIds } },
       });
       await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
-      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+      const removable = await withoutAuditedUsers(prisma, userIds);
+      await prisma.user.deleteMany({ where: { id: { in: removable } } });
     } finally {
       server.close();
       await prisma.$disconnect();

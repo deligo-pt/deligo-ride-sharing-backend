@@ -10,6 +10,7 @@
 import './helpers/isolated-redis-db';
 import './helpers/without-step-up';
 import './helpers/local-only-env';
+import { vehicleFileKey } from './helpers/private-files';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -604,7 +605,7 @@ async function run(): Promise<void> {
         {
           category: 'INSURANCE_CERTIFICATE',
           documentNumber: next('POL'),
-          fileUrl: FILE,
+          storageKey: vehicleFileKey(operator.id, 'insurance-v2'),
           issuedAt: PAST.toISOString(),
           expiresAt: FUTURE.toISOString(),
         },

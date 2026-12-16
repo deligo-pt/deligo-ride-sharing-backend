@@ -8,6 +8,7 @@ import {
   VehicleType,
 } from '@prisma/client';
 import { storedFileUrlSchema } from '../upload/upload.validation';
+import { privateStorageKeySchema } from '../../utils/private-file.util';
 import { MAX_VEHICLE_PHOTOS } from './vehicle.constant';
 
 const uuid = (field: string): z.ZodString => z.string().uuid(`${field} must be a valid UUID`);
@@ -46,6 +47,14 @@ const optionalReason = z
   .max(1000, 'The reason cannot exceed 1000 characters')
   .optional();
 
+/** A removed URL field: an error, not silently dropped, so nothing looks saved when it was not. */
+const replacedByKey = (keyField: string): z.ZodOptional<z.ZodNever> =>
+  z
+    .never({
+      error: `Public URLs are no longer accepted. Upload with POST /operator/vehicles/documents/uploads and send ${keyField}.`,
+    })
+    .optional();
+
 const vehicleBodySchema = z.object({
   vehicleClass: z.nativeEnum(VehicleClass, {
     error: `vehicleClass must be one of: ${Object.values(VehicleClass).join(', ')}`,
@@ -68,13 +77,15 @@ const vehicleBodySchema = z.object({
   registrationNumber: z.string().trim().max(80).optional(),
   registrationAuthority: z.string().trim().max(120).optional(),
   registrationDate: optionalIsoDate('registrationDate'),
-  registrationDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
+  registrationDocumentKey: privateStorageKeySchema().optional(),
+  registrationDocumentUrl: replacedByKey('registrationDocumentKey'),
   registrationExpiryDate: optionalIsoDate('registrationExpiryDate'),
 
   insuranceProvider: z.string().trim().max(120).optional(),
   insurancePolicyNumber: z.string().trim().max(120).optional(),
   insuranceStartDate: optionalIsoDate('insuranceStartDate'),
-  insuranceDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
+  insuranceDocumentKey: privateStorageKeySchema().optional(),
+  insuranceDocumentUrl: replacedByKey('insuranceDocumentKey'),
   insuranceExpiryDate: optionalIsoDate('insuranceExpiryDate'),
 
   inspectionType: z
@@ -84,14 +95,16 @@ const vehicleBodySchema = z.object({
     .optional(),
   inspectionDate: optionalIsoDate('inspectionDate'),
   inspectionExpiryDate: optionalIsoDate('inspectionExpiryDate'),
-  inspectionDocumentUrl: storedFileUrlSchema('vehicle-documents').optional(),
+  inspectionDocumentKey: privateStorageKeySchema().optional(),
+  inspectionDocumentUrl: replacedByKey('inspectionDocumentKey'),
 
   imtRegistrationNumber: z.string().trim().max(80).optional(),
   imtRegistrationDate: optionalIsoDate('imtRegistrationDate'),
   tvdeRegistrationNumber: z.string().trim().max(80).optional(),
   tvdeRegistrationDate: optionalIsoDate('tvdeRegistrationDate'),
   tvdeRegistrationExpiryDate: optionalIsoDate('tvdeRegistrationExpiryDate'),
-  tvdeRegistrationEvidenceUrl: storedFileUrlSchema('vehicle-documents').optional(),
+  tvdeRegistrationEvidenceKey: privateStorageKeySchema().optional(),
+  tvdeRegistrationEvidenceUrl: replacedByKey('tvdeRegistrationEvidenceKey'),
 });
 
 const assertDateOrder = (
@@ -212,7 +225,8 @@ const vehicleDocumentBodySchema = z
     }),
     label: z.string().trim().max(120).optional(),
     documentNumber: z.string().trim().max(120).optional(),
-    fileUrl: storedFileUrlSchema('vehicle-documents'),
+    storageKey: privateStorageKeySchema(),
+    fileUrl: replacedByKey('storageKey'),
     issuedAt: optionalIsoDate('issuedAt'),
     expiresAt: optionalIsoDate('expiresAt'),
   })
@@ -272,7 +286,16 @@ const documentParamsSchema = z.object({
   documentId: uuid('documentId'),
 });
 
+const documentDownloadQuerySchema = z.object({
+  reason: z
+    .string({ error: 'A reason is required' })
+    .trim()
+    .min(3, 'The reason must be at least 3 characters')
+    .max(500, 'The reason cannot exceed 500 characters'),
+});
+
 export const VehicleValidation = {
+  adminDocumentDownload: { params: documentParamsSchema, query: documentDownloadQuerySchema },
   create: { body: createVehicleSchema },
   update: { params: memberParamsSchema, body: updateVehicleSchema },
   addPhotos: { params: memberParamsSchema, body: addVehiclePhotosSchema },

@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { authenticateOnboarding, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
+import {
+  driverDocumentDownloadRateLimiter,
+  driverDocumentUploadRateLimiter,
+} from '../../middlewares/rateLimiter';
+import { privateDocumentUploadMiddleware } from '../../middlewares/uploadMiddleware';
 import { OperatorController } from './operator.controller';
 import { OperatorValidation } from './operator.validation';
 
@@ -11,6 +16,26 @@ router.get(
   authenticateOnboarding,
   authorize('TVDE_OPERATOR'),
   OperatorController.getOnboardingStatus,
+);
+
+// Documents are uploaded to private storage first; the requests below then name the storageKey.
+router.post(
+  '/documents/uploads',
+  authenticateOnboarding,
+  authorize('TVDE_OPERATOR'),
+  driverDocumentUploadRateLimiter,
+  privateDocumentUploadMiddleware.single('file'),
+  validateRequest(OperatorValidation.upload),
+  OperatorController.uploadDocumentFile,
+);
+
+router.get(
+  '/documents/:documentId/download-url',
+  authenticateOnboarding,
+  authorize('TVDE_OPERATOR'),
+  driverDocumentDownloadRateLimiter,
+  validateRequest(OperatorValidation.documentDownload),
+  OperatorController.getDocumentDownloadUrl,
 );
 
 router.patch(

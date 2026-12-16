@@ -55,6 +55,9 @@ import type {
 } from './association.validation';
 import { driverUser, driverUserId } from '../driver/driver.identity';
 import { DriverAccountReader } from '../driver/driver-account.reader';
+import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor';
+import { registerAuditProjection } from '../admin/admin-audit.projection';
+import { AdminAuditService } from '../admin/admin-audit.service';
 
 type Db = TransactionClient;
 
@@ -135,7 +138,9 @@ const invalidState = (status: DriverOperatorAssociationStatus, action: string): 
 const notEligible = (message: string, code = 'OPERATOR_NOT_ELIGIBLE'): AppError =>
   new AppError(message, 409, code);
 
-const getOperatorRow = async (
+registerAuditProjection('DRIVER_OPERATOR_ASSOCIATION', [{ path: 'status', masking: 'NONE' }]);
+
+export const getOperatorRow = async (
   db: Db | typeof prisma,
   operatorId: string,
 ): Promise<OperatorLicenceRow> => {
@@ -147,7 +152,7 @@ const getOperatorRow = async (
   return operator;
 };
 
-const assertOperatorCanInvite = (operator: OperatorLicenceRow, now = new Date()): void => {
+export const assertOperatorCanInvite = (operator: OperatorLicenceRow, now = new Date()): void => {
   if (operator.status !== 'APPROVED') {
     throw notEligible('Only an approved Operator can invite or request Driver associations.');
   }
@@ -475,6 +480,8 @@ const createInvitation = async (actor: AssociationActor, input: CreateInvitation
   assertContractDates(contract);
 
   const association = await prisma.$transaction(async (tx) => {
+    await DriverAccountReader.assertActive(driver.id, tx, { lock: true });
+
     const created = await tx.driverOperatorAssociation.create({
       data: {
         driverProfileId: driver.id,
@@ -574,6 +581,8 @@ const requestAssociation = async (actor: AssociationActor, input: DriverRequestI
   }
 
   const association = await prisma.$transaction(async (tx) => {
+    await DriverAccountReader.assertActive(driver.id, tx, { lock: true });
+
     const created = await tx.driverOperatorAssociation.create({
       data: {
         driverProfileId: driver.id,
@@ -632,7 +641,7 @@ const acceptInvitation = async (actor: AssociationActor, id: string) => {
     if (!allowed.includes(row.status)) {
       throw invalidState(row.status, 'accept');
     }
-    await DriverAccountReader.assertCapability(driver.id, 'ACCEPT_ASSOCIATION_INVITATION', tx);
+    await DriverAccountReader.assertActive(driver.id, tx, { lock: true });
 
     const operator = await getOperatorRow(tx, row.tvdeOperatorId);
     assertOperatorReadyForActivation(operator);
@@ -737,6 +746,7 @@ const confirmAssociation = async (
   const result = await prisma.$transaction(async (tx) => {
     const row = await findForOperator(ctx, id, tx);
     if (row.status !== 'PENDING_REVIEW') throw invalidState(row.status, 'confirm');
+    await DriverAccountReader.assertActive(row.driverProfileId, tx, { lock: true });
 
     const operator = await getOperatorRow(tx, ctx.operatorId);
     assertOperatorReadyForActivation(operator);
@@ -949,6 +959,7 @@ const reinstateAssociation = async (
   const row = await prisma.$transaction(async (tx) => {
     const current = await findForOperator(ctx, id, tx);
     if (current.status !== 'SUSPENDED') throw invalidState(current.status, 'reinstate');
+    await DriverAccountReader.assertActive(current.driverProfileId, tx, { lock: true });
 
     const operator = await getOperatorRow(tx, ctx.operatorId);
     assertOperatorReadyForActivation(operator);
@@ -1462,10 +1473,34 @@ const adminGetAssociation = async (actor: AssociationActor, id: string) => {
   return detailById(id);
 };
 
+/** In the transaction that makes the change: no audit entry, no change. */
+const auditAdminAssociation = (
+  tx: TransactionClient,
+  admin: AdminActionContext,
+  kind: 'suspend' | 'terminate',
+  association: { id: string; status: string; driverProfile: { user: { id: string } | null } },
+  reason: string,
+) =>
+  AdminAuditService.record(tx, {
+    ...adminAuditContext(admin),
+    module: 'association',
+    eventType: kind === 'suspend' ? 'association.suspended' : 'association.terminated',
+    action: 'STATUS_CHANGE',
+    resourceType: 'DRIVER_OPERATOR_ASSOCIATION',
+    resourceId: association.id,
+    targetUserId: association.driverProfile.user?.id ?? null,
+    permissionCode:
+      kind === 'suspend' ? 'admin:association:suspend' : 'admin:association:terminate',
+    reason,
+    before: { status: association.status },
+    after: { status: kind === 'suspend' ? 'SUSPENDED' : 'TERMINATED' },
+  });
+
 const adminSuspendAssociation = async (
   actor: AssociationActor,
   id: string,
   input: SuspendAssociationInput,
+  admin: AdminActionContext,
 ) => {
   AssociationAccess.assertAdmin(actor);
 
@@ -1495,6 +1530,7 @@ const adminSuspendAssociation = async (
       reason: input.reason,
       metadata: { forcedBy: 'ADMIN' },
     });
+    await auditAdminAssociation(tx, admin, 'suspend', current, input.reason);
 
     return current;
   });
@@ -1513,6 +1549,7 @@ const adminTerminateAssociation = async (
   actor: AssociationActor,
   id: string,
   input: TerminationRequestInput,
+  admin: AdminActionContext,
 ) => {
   AssociationAccess.assertAdmin(actor);
 
@@ -1544,6 +1581,7 @@ const adminTerminateAssociation = async (
       reason: input.reason,
       metadata: { forcedBy: 'ADMIN' },
     });
+    await auditAdminAssociation(tx, admin, 'terminate', current, input.reason);
 
     return current;
   });
@@ -1688,6 +1726,7 @@ const listOperatorDrivers = async (actor: AssociationActor, query: OperatorDrive
         id: true,
         licenseNumber: true,
         kycStatus: true,
+        accountStatus: true,
         isAvailable: true,
         user: { select: { ...userSummarySelect, status: true } },
         operatorAssociations: {
@@ -1732,7 +1771,7 @@ const listOperatorDrivers = async (actor: AssociationActor, query: OperatorDrive
             updatedAt: latestForOperator.updatedAt,
           }
         : null,
-      availableForInvitation: !hasLive && !hasOpenWithOperator,
+      availableForInvitation: row.accountStatus === 'ACTIVE' && !hasLive && !hasOpenWithOperator,
     };
   });
 
@@ -1830,7 +1869,11 @@ const listMembers = async (actor: AssociationActor) => {
       id: true,
       status: true,
       permissions: true,
+      invitedEmail: true,
       invitedAt: true,
+      invitationExpiresAt: true,
+      suspendedByAdmin: true,
+      deactivatedAt: true,
       activatedAt: true,
       suspendedAt: true,
       suspensionReason: true,

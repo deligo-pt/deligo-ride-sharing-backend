@@ -3,8 +3,8 @@
  * DRAFT -> SUBMITTED -> COMPLETED, with CANCELLED.
  *
  * Every write takes the user-row lock that the KYC and document writes take. Nothing here approves
- * KYC, activates an account or changes availability. Operator-invited registrations can be listed
- * and read, never changed.
+ * KYC, activates an account or changes availability. An Operator-invited registration is completed
+ * by the Driver the same way, once the invitation is accepted.
  */
 import { Prisma, type DriverRegistration, type DriverRegistrationStatus } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
@@ -18,6 +18,7 @@ import { EligibilityService } from '../driver/eligibility.service';
 import { AppError, ConflictError, NotFoundError } from '../../utils/errors';
 import {
   assessRegistration,
+  LICENCE_FIELDS,
   lockedIdentityChanges,
   type MissingItem,
 } from './driver-registration.policy';
@@ -127,12 +128,6 @@ const assertMayRegister = async (tx: TransactionClient, driverId: string): Promi
   await DriverAccountReader.assertCapability(driverId, 'SUBMIT_REGISTRATION', tx);
 };
 
-const assertSelf = (registration: DriverRegistration | null): void => {
-  if (registration && registration.method !== 'SELF') {
-    throw new ConflictError('This registration came from an Operator invitation.');
-  }
-};
-
 const requireRegistration = (registration: DriverRegistration | null): DriverRegistration => {
   if (!registration) {
     throw new NotFoundError('Registration', {
@@ -140,17 +135,22 @@ const requireRegistration = (registration: DriverRegistration | null): DriverReg
       code: 'REGISTRATION_NOT_FOUND',
     });
   }
-  assertSelf(registration);
   return registration;
 };
 
 const incomplete = (message: string, missingItems: MissingItem[]): AppError =>
   new AppError(message, 422, 'REGISTRATION_INCOMPLETE', missingItems);
 
+const licenceInUse = (): AppError =>
+  new AppError(
+    'This driving licence number is already registered to another driver.',
+    409,
+    'LICENCE_NUMBER_ALREADY_IN_USE',
+  );
+
 const isEditable = ({ profile, assessment }: Driver): boolean => {
   const registration = profile.registration;
   if (!registration) return true;
-  if (registration.method !== 'SELF') return false;
   return (
     registration.status === 'DRAFT' || registration.status === 'CANCELLED' || assessment.returned
   );
@@ -185,6 +185,9 @@ const presentDriver = (driver: Driver) => {
       nationality: profile.nationality,
       nif: profile.nif,
       imtDriverRegistrationNumber: profile.imtDriverRegistrationNumber,
+      licenseNumber: profile.licenseNumber,
+      licenseCategory: profile.licenseCategory,
+      licenseIssueDate: profile.licenseIssueDate?.toISOString().slice(0, 10) ?? null,
     },
     address: address
       ? {
@@ -209,7 +212,6 @@ const saveMine = async (userId: string, input: SaveRegistrationInput) => {
   const result = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'edit the registration');
     const { id: driverProfileId, registration } = driver.profile;
-    assertSelf(registration);
     await DriverAccountReader.assertCapability(driverProfileId, 'EDIT_PROFILE', tx);
 
     const approved = driver.profile.kycStatus === 'APPROVED';
@@ -230,13 +232,34 @@ const saveMine = async (userId: string, input: SaveRegistrationInput) => {
     // An approved driver who moves house may say so without reopening a completed registration.
     const editable = isEditable(driver);
     const newAddressOnly = approved && registration?.status === 'COMPLETED' && !!input.address;
-    if (!editable && !newAddressOnly) {
+    const stored: Record<string, unknown> = presentDriver(driver).personalInfo;
+    const sent = Object.entries(input).filter(([, value]) => value !== undefined);
+    const fillsBlankLicence =
+      (registration?.status === 'SUBMITTED' || registration?.status === 'COMPLETED') &&
+      sent.length > 0 &&
+      sent.every(([field]) => LICENCE_FIELDS.includes(field) && !stored[field]);
+    if (!editable && !newAddressOnly && !fillsBlankLicence) {
       throw new ConflictError(
         `The registration is ${registration!.status.toLowerCase()} and cannot be edited.`,
       );
     }
 
-    const { firstName, lastName, profilePicture, address, dateOfBirth, ...details } = input;
+    const {
+      firstName,
+      lastName,
+      profilePicture,
+      address,
+      dateOfBirth,
+      licenseIssueDate,
+      ...details
+    } = input;
+    if (details.licenseNumber) {
+      const taken = await tx.driverProfile.findFirst({
+        where: { licenseNumber: details.licenseNumber, id: { not: driverProfileId } },
+        select: { id: true },
+      });
+      if (taken) throw licenceInUse();
+    }
     await tx.user.update({
       where: { id: userId },
       data: { firstName, lastName, profilePicture },
@@ -252,11 +275,15 @@ const saveMine = async (userId: string, input: SaveRegistrationInput) => {
           ...details,
           ...(imtNumberChanged ? { imtRegistrationExpiresAt: null } : {}),
           dateOfBirth: dateOfBirth ? new Date(`${dateOfBirth}T00:00:00Z`) : undefined,
+          licenseIssueDate: licenseIssueDate
+            ? new Date(`${licenseIssueDate}T00:00:00Z`)
+            : undefined,
         },
       });
     } catch (err) {
-      // `nif` is the only unique column written here.
+      // `nif` and `licenseNumber` are the unique columns written here.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        if (JSON.stringify(err.meta ?? {}).includes('licenseNumber')) throw licenceInUse();
         throw new AppError(
           'This NIF is already registered to another driver.',
           409,

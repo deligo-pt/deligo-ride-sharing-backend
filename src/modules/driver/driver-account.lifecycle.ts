@@ -423,6 +423,8 @@ const anonymize = async (
         nationality: null,
         nif: null,
         licenseNumber: null,
+        licenseCategory: null,
+        licenseIssueDate: null,
         licenseExpiresAt: null,
         imtDriverRegistrationNumber: null,
         imtRegistrationExpiresAt: null,

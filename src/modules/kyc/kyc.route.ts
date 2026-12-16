@@ -6,6 +6,11 @@ import { KycValidation } from './kyc.validation';
 import { adminRoute } from '../../middlewares/protect';
 import { requireAdminPermissionBy } from '../../middlewares/adminPermission';
 import { KycPermissions } from './kyc.permissions';
+import {
+  OperatorDocumentAdminController,
+  OperatorDocumentAdminValidation,
+} from '../operator/operator.documents.admin';
+import { AppError } from '../../utils/errors';
 
 const router: Router = Router();
 
@@ -13,13 +18,14 @@ router.get('/requirements', KycController.getKycRequirements);
 
 router.get('/status', authenticateOnboarding, authorize('DRIVER'), KycController.getKycStatus);
 
-router.post(
-  '/documents',
-  authenticateOnboarding,
-  authorize('DRIVER'),
-  validateRequest(KycValidation.submitDocuments),
-  KycController.submitDocuments,
-);
+// Retired: it took public URLs. Driver documents go through /driver-documents (private storage).
+router.post('/documents', () => {
+  throw new AppError(
+    'This endpoint was retired. Upload with POST /driver-documents/uploads, then POST /driver-documents.',
+    410,
+    'ENDPOINT_RETIRED',
+  );
+});
 
 router.get('/documents/me', authenticateOnboarding, authorize('DRIVER'), KycController.getMyDocuments);
 
@@ -118,6 +124,27 @@ router.patch(
   ...adminRoute('admin:operator:approve'),
   validateRequest(KycValidation.setOperatorLicenceExpiry),
   KycController.setOperatorLicenceExpiry,
+);
+
+router.get(
+  '/operators/documents/:documentId/download-url',
+  ...adminRoute('admin:operator:review'),
+  validateRequest(OperatorDocumentAdminValidation.document),
+  OperatorDocumentAdminController.document,
+);
+
+router.get(
+  '/operators/licence-renewals/:requestId/download-url',
+  ...adminRoute('admin:operator:review'),
+  validateRequest(OperatorDocumentAdminValidation.renewal),
+  OperatorDocumentAdminController.renewal,
+);
+
+router.get(
+  '/operators/:id/signature/download-url',
+  ...adminRoute('admin:operator:review'),
+  validateRequest(OperatorDocumentAdminValidation.signature),
+  OperatorDocumentAdminController.signature,
 );
 
 export const kycRouter = router;

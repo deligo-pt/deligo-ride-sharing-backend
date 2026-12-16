@@ -1,7 +1,13 @@
+/// Part 3 membership lifecycle. REMOVED rows are history: the person no longer belongs to the
+/// Operator (removed, or the invitation was rejected or withdrawn).
 enum OperatorMemberStatus {
-  PENDING
+  INVITED
+  /// Reserved for a contact-verification step after acceptance. Accepting through the e-mailed
+  /// token verifies the e-mail address, so the current flow goes straight to ACTIVE.
+  PENDING_VERIFICATION
   ACTIVE
   SUSPENDED
+  DEACTIVATED
   REMOVED
 }
 
@@ -53,13 +59,19 @@ enum OperatorMemberPermission {
 model OperatorMember {
   id String @id @default(uuid())
 
-  userId String
-  user   User   @relation("OperatorMemberUser", fields: [userId], references: [id], onDelete: Restrict)
+  /// Null until an invitation is accepted.
+  userId String?
+  user   User?   @relation("OperatorMemberUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  /// The address the invitation was sent to. Null on rows created before invitations existed.
+  invitedEmail        String?   @db.VarChar(320)
+  invitationTokenHash String?   @unique
+  invitationExpiresAt DateTime?
 
   tvdeOperatorId String
   tvdeOperator   TvdeOperator @relation(fields: [tvdeOperatorId], references: [id], onDelete: Restrict)
 
-  status         OperatorMemberStatus     @default(PENDING)
+  status         OperatorMemberStatus     @default(INVITED)
   previousStatus OperatorMemberStatus?
   /// Actions this member may perform for the Operator. Granted and revoked by the owner.
   permissions    FleetManagerPermission[] @default([])
@@ -71,6 +83,9 @@ model OperatorMember {
   activatedAt      DateTime?
   suspendedAt      DateTime?
   suspensionReason String?
+  /// Set when an administrator suspended the membership: only an administrator may lift it.
+  suspendedByAdmin Boolean   @default(false)
+  deactivatedAt    DateTime?
   removedAt        DateTime?
   removedById      String?
   removedBy        User?     @relation("OperatorMemberRemover", fields: [removedById], references: [id], onDelete: SetNull)

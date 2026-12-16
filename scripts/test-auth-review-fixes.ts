@@ -388,7 +388,7 @@ async function membershipTests(): Promise<void> {
 
   for (const [label, status] of [
     ['no membership at all', null],
-    ['PENDING', 'PENDING'],
+    ['INVITED', 'INVITED'],
     ['SUSPENDED', 'SUSPENDED'],
     ['REMOVED', 'REMOVED'],
   ] as const) {

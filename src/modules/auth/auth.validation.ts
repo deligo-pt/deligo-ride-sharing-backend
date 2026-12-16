@@ -3,7 +3,7 @@ import { REFERRAL_CODE_MAX_LENGTH } from './auth.constant';
 import type { StepUpScopeName } from '../admin/admin-permission-catalogue';
 import { normalizePortuguesePhone, PORTUGUESE_PHONE_MESSAGE } from '../../utils/phone';
 
-const passwordSchema = z
+export const passwordSchema = z
   .string()
   .min(8, 'Password must be at least 8 characters')
   .max(72, 'Password must be at most 72 characters')

@@ -223,14 +223,14 @@ adminAssociationRouter.get(
 
 adminAssociationRouter.patch(
   '/:id/suspend',
-  ...adminRoute('admin:driver:suspend'),
+  ...adminRoute('admin:association:suspend'),
   validateRequest(AssociationValidation.suspend),
   AssociationController.adminSuspendAssociation,
 );
 
 adminAssociationRouter.patch(
   '/:id/terminate',
-  ...adminRoute('admin:driver:suspend'),
+  ...adminRoute('admin:association:terminate'),
   validateRequest(AssociationValidation.terminationRequest),
   AssociationController.adminTerminateAssociation,
 );

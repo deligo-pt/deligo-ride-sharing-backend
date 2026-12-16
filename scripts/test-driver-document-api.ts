@@ -26,6 +26,7 @@ import {
   tokenFor,
   type Driver,
 } from './helpers/private-document-flow';
+import { legacyKycSubmit } from './helpers/legacy-kyc-submit';
 
 /** The per-document read and reconciliation endpoints, over HTTP with the real database. */
 
@@ -313,7 +314,7 @@ async function main(): Promise<void> {
   await test('a licence accepted in KYC review becomes the verified current version', async () => {
     const d = await legacyDriver(APPROVED);
     await backfill();
-    await ok('POST', '/kyc/documents', d.token, { documents: validDocuments(d.profileId) });
+    assert.equal((await legacyKycSubmit(d.user.id, validDocuments(d.profileId))).status, 201);
     mustBe(200, await call('PATCH', `/kyc/${d.user.id}/accept-user`, adminToken));
     d.token = await tokenFor(d.user);
     assert.equal(await history(d, 'DRIVING_LICENCE'), '1:VERIFIED,2:SUBMITTED');
@@ -338,7 +339,7 @@ async function main(): Promise<void> {
   await test('a superseded or rejected document keeps its status', async () => {
     const d = await legacyDriver({ documentStatus: 'PENDING' });
     await backfill();
-    await ok('POST', '/kyc/documents', d.token, { documents: validDocuments(d.profileId) });
+    assert.equal((await legacyKycSubmit(d.user.id, validDocuments(d.profileId))).status, 201);
     const superseded = await version(d, 'DRIVING_LICENCE');
     assert.equal(superseded.status, 'SUPERSEDED');
     mustBe(200, await reconcile(superseded.id));

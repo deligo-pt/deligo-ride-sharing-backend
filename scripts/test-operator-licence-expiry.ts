@@ -30,6 +30,7 @@
  * Run: `pnpm run test:operator-licence-expiry`.
  */
 import './helpers/local-only-env';
+import { operatorFileKey } from './helpers/private-files';
 import './helpers/without-step-up';
 import { isolatedRedisDb } from './helpers/isolated-redis-db';
 import assert from 'node:assert/strict';
@@ -38,7 +39,7 @@ import http from 'node:http';
 import bcrypt from 'bcrypt';
 import type { OperatorStatus, UserRole } from '@prisma/client';
 import { createApp } from '../src/app';
-import { config } from '../src/config';
+import { REQUIRED_ONBOARDING_DOCUMENT_TYPES } from '../src/modules/operator/operator.constant';
 import prisma from '../src/config/db';
 import { withoutAuditedUsers } from './helpers/audited-users';
 import { redis } from '../src/utils/redis';
@@ -51,10 +52,9 @@ const FUTURE = '2031-06-30T00:00:00.000Z';
 const FUTURE_2 = '2033-01-15T00:00:00.000Z';
 const PAST = '2020-01-01T00:00:00.000Z';
 
-const storageBase = (
-  config.rustfs.publicUrl ?? `${config.rustfs.endpoint.replace(/\/+$/, '')}/${config.rustfs.bucket}`
-).replace(/\/+$/, '');
-const fileUrl = (name: string): string => `${storageBase}/operator-documents/${RUN}-${name}.pdf`;
+/** The private key of `name`, in that Operator's own folder. */
+const fileKey = (owner: { operatorId: string }, name: string): string =>
+  operatorFileKey(owner.operatorId, `${RUN}-${name}`);
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -253,7 +253,7 @@ async function run(): Promise<void> {
     data: {
       operatorId: approved.operatorId,
       type: 'IMT_LICENCE_CERTIFICATE',
-      fileUrl: fileUrl('imt'),
+      fileUrl: fileKey(approved, 'imt'),
       uploadedById: approved.userId,
     },
   });
@@ -611,7 +611,7 @@ async function run(): Promise<void> {
     assert.equal(business.body.data.licenceExpiresAt, FUTURE, 'the response still shows the old date');
 
     const documents = await call('PATCH', '/operator/onboarding/documents', token, {
-      imtLicenceCertificateUrl: fileUrl('edit-imt'),
+      imtLicenceCertificateKey: fileKey(editable, 'edit-imt'),
       licenceExpiresAt: '2099-01-01T00:00:00Z',
     });
     assert.equal(documents.status, 200);
@@ -628,37 +628,49 @@ async function run(): Promise<void> {
     assert.equal(document.expiresAt, null, 'TvdeOperatorDocument.expiresAt stays unused');
   });
 
-  await test('accept-user still approves an Operator with no body and no expiry required', async () => {
-    const pending = await createOperator('acc', 'SUBMITTED', { userStatus: 'PENDING_VERIFICATION' });
-    await prisma.tvdeOperatorDocument.create({
-      data: {
-        operatorId: pending.operatorId,
-        type: 'IMT_LICENCE_CERTIFICATE',
-        fileUrl: fileUrl('acc-imt'),
-        uploadedById: pending.userId,
-      },
+  /** Every document approval needs, so that the licence date is what these tests vary. */
+  const completeDocuments = async (owner: { operatorId: string; userId: string }): Promise<void> => {
+    await prisma.tvdeOperatorDocument.createMany({
+      data: REQUIRED_ONBOARDING_DOCUMENT_TYPES.map((type) => ({
+        operatorId: owner.operatorId,
+        type,
+        fileUrl: fileKey(owner, `doc-${type}`),
+        uploadedById: owner.userId,
+      })),
     });
-    const response = await call('PATCH', `/kyc/${pending.userId}/accept-user`, adminToken, { reason: 'Test approval' });
+  };
+  const acceptOperator = (userId: string) =>
+    call('PATCH', `/kyc/${userId}/accept-user`, adminToken, { reason: 'Test approval' });
+
+  await test('accept-user needs an unexpired licence date, and keeps the review fields after', async () => {
+    const pending = await createOperator('acc', 'SUBMITTED', { userStatus: 'PENDING_VERIFICATION' });
+    await completeDocuments(pending);
+
+    const early = await acceptOperator(pending.userId);
+    assert.equal(early.status, 409);
+    assert.equal((await operatorRow(pending.operatorId)).status, 'SUBMITTED');
+
+    assert.equal((await setExpiry(adminToken, pending.userId, { licenceExpiresAt: FUTURE })).status, 200);
+    const response = await acceptOperator(pending.userId);
     assert.equal(response.status, 200);
     assert.equal(response.body.data.status, 'ACTIVE');
     const operator = await operatorRow(pending.operatorId);
     assert.equal(operator.status, 'APPROVED');
     assert.equal(operator.reviewedById, admin.id);
-    assert.equal(operator.licenceExpiresAt, null, 'approval neither needs nor invents a date');
-    const document = await prisma.tvdeOperatorDocument.findFirstOrThrow({
+    assert.equal(operator.licenceExpiresAt?.toISOString(), FUTURE, 'approval does not change the date');
+    const documents = await prisma.tvdeOperatorDocument.findMany({
       where: { operatorId: pending.operatorId },
     });
-    assert.equal(document.status, 'VERIFIED', 'verification still comes from the review workflow');
+    assert.ok(documents.every((d) => d.status === 'VERIFIED'));
 
-    // After approval the Admin enters the date; the approval fields stay as the review set them.
+    // A later Admin entry changes the date only; the approval fields stay as the review set them.
     const reviewFields = {
       status: operator.status,
       reviewedAt: operator.reviewedAt,
       reviewedById: operator.reviewedById,
       lastVerifiedAt: operator.lastVerifiedAt,
     };
-    const set = await setExpiry(adminToken, pending.userId, { licenceExpiresAt: FUTURE });
-    assert.equal(set.status, 200);
+    assert.equal((await setExpiry(adminToken, pending.userId, { licenceExpiresAt: FUTURE_2 })).status, 200);
     const after = await operatorRow(pending.operatorId);
     assert.deepEqual(
       {
@@ -669,18 +681,7 @@ async function run(): Promise<void> {
       },
       reviewFields,
     );
-    assert.equal(after.licenceExpiresAt?.toISOString(), FUTURE);
-  });
-
-  await test('accept-user does not erase a date the Admin entered before approving', async () => {
-    const pending = await createOperator('pre', 'UNDER_REVIEW', {
-      userStatus: 'PENDING_VERIFICATION',
-    });
-    assert.equal((await setExpiry(adminToken, pending.userId, { licenceExpiresAt: FUTURE })).status, 200);
-    assert.equal((await call('PATCH', `/kyc/${pending.userId}/accept-user`, adminToken, { reason: 'Test approval' })).status, 200);
-    const operator = await operatorRow(pending.operatorId);
-    assert.equal(operator.status, 'APPROVED');
-    assert.equal(operator.licenceExpiresAt?.toISOString(), FUTURE);
+    assert.equal(after.licenceExpiresAt?.toISOString(), FUTURE_2);
   });
 
   await test('GET /kyc/pending exposes licenceExpiresAt on the Operator profile', async () => {

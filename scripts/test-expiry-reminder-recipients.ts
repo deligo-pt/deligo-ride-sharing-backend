@@ -290,7 +290,7 @@ const main = async (): Promise<void> => {
   });
   await makeManager(opA.operatorId, 'A-fm-pending-user', { status: 'PENDING_VERIFICATION' });
   await makeManager(opA.operatorId, 'A-fm-membership-suspended', { membership: 'SUSPENDED' });
-  await makeManager(opA.operatorId, 'A-fm-membership-pending', { membership: 'PENDING' });
+  await makeManager(opA.operatorId, 'A-fm-membership-pending', { membership: 'INVITED' });
   await makeManager(opA.operatorId, 'A-fm-membership-removed', { membership: 'REMOVED' });
   await makeManager(opA.operatorId, 'A-not-a-fm-driver', { role: 'DRIVER' });
   await makeManager(opA.operatorId, 'A-not-a-fm-customer', { role: 'CUSTOMER' });

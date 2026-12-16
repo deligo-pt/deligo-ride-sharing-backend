@@ -36,6 +36,7 @@ import {
   tokenFor,
   type Driver,
 } from './helpers/private-document-flow';
+import { legacyKycSubmit } from './helpers/legacy-kyc-submit';
 
 /**
  * Private documents through to an eligible driver: the projection onto the legacy row, the KYC
@@ -331,7 +332,7 @@ async function main(): Promise<void> {
   section('Mixed with the URL-based flow');
   await test('a URL-based applicant who replaces one document privately can still be approved', async () => {
     const d = await newDriver();
-    await ok('POST', '/kyc/documents', d.token, { documents: validDocuments(d.profileId) });
+    mustBe(201, await legacyKycSubmit(d.user.id, validDocuments(d.profileId)));
     const { record } = await submit(d, 'TAX_ID');
     assert.match((await row(d)).taxIdUrl!, /^private-document:/);
     mustBe(409, await accept(d));
@@ -353,13 +354,14 @@ async function main(): Promise<void> {
     const documents = validDocuments(d.profileId);
     mustBe(
       422,
-      await call('POST', '/kyc/documents', d.token, {
-        documents: documents.map((doc) =>
+      await legacyKycSubmit(
+        d.user.id,
+        documents.map((doc) =>
           doc.documentType === 'TAX_ID' ? { ...doc, documentUrl: stored.taxIdUrl! } : doc,
         ),
-      }),
+      ),
     );
-    await ok('POST', '/kyc/documents', d.token, { documents });
+    mustBe(201, await legacyKycSubmit(d.user.id, documents));
     assert.equal((await row(d)).nationalIdExpiresAt, null);
     // Back on URLs entirely, the set is approvable through KYC review as it always was.
     mustBe(200, await accept(d));

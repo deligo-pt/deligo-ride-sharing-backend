@@ -184,6 +184,8 @@ const envObject = z.object({
   APPLE_CLIENT_ID: z.string().optional().default(''),
   APPLE_BUNDLE_ID: z.string().optional().default(''),
   ADMIN_FRONTEND_URL: z.string().optional().default('http://localhost:3000/admin'),
+  /** Web base URL of the Driver and Fleet Manager invitation pages. */
+  INVITATION_BASE_URL: z.string().optional().default('http://localhost:3000'),
 });
 
 const envSchema = envObject.superRefine((data, ctx) => {

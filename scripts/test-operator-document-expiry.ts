@@ -26,6 +26,7 @@
  * Run: `pnpm run test:operator-document-expiry`.
  */
 import './helpers/local-only-env';
+import { operatorFileKey } from './helpers/private-files';
 import './helpers/without-step-up';
 import { isolatedRedisDb } from './helpers/isolated-redis-db';
 import assert from 'node:assert/strict';
@@ -52,25 +53,29 @@ const PAST = '2020-01-01T00:00:00.000Z';
 const storageBase = (
   config.rustfs.publicUrl ?? `${config.rustfs.endpoint.replace(/\/+$/, '')}/${config.rustfs.bucket}`
 ).replace(/\/+$/, '');
-const fileUrl = (name: string): string => `${storageBase}/operator-documents/${RUN}-${name}.pdf`;
+/** The private key of `name`, in that Operator's own folder. */
+const fileKey = (owner: { operatorId: string }, name: string): string =>
+  operatorFileKey(owner.operatorId, `${RUN}-${name}`);
+/** Only the photo is still a public URL. */
+const publicUrl = (name: string): string => `${storageBase}/avatars/${RUN}-${name}.jpg`;
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** The five document types that may carry an expiry: URL field, expiry field, stored type. */
 const SUPPORTED: Array<[string, string, OperatorDocumentType]> = [
-  ['representativeIdFrontUrl', 'representativeIdFrontExpiresAt', 'REPRESENTATIVE_ID_FRONT'],
-  ['representativeIdBackUrl', 'representativeIdBackExpiresAt', 'REPRESENTATIVE_ID_BACK'],
+  ['representativeIdFrontKey', 'representativeIdFrontExpiresAt', 'REPRESENTATIVE_ID_FRONT'],
+  ['representativeIdBackKey', 'representativeIdBackExpiresAt', 'REPRESENTATIVE_ID_BACK'],
   [
-    'proofOfRegisteredAddressUrl',
+    'proofOfRegisteredAddressKey',
     'proofOfRegisteredAddressExpiresAt',
     'PROOF_OF_REGISTERED_ADDRESS',
   ],
   [
-    'companyRegistrationCertificateUrl',
+    'companyRegistrationCertificateKey',
     'companyRegistrationCertificateExpiresAt',
     'COMPANY_REGISTRATION_CERTIFICATE',
   ],
-  ['ibanProofUrl', 'ibanProofExpiresAt', 'IBAN_PROOF'],
+  ['ibanProofKey', 'ibanProofExpiresAt', 'IBAN_PROOF'],
 ];
 
 let passed = 0;
@@ -262,10 +267,10 @@ async function run(): Promise<void> {
   const main = await operatorWithToken('main', 'DRAFT');
 
   await test('supported documents are stored with their expiry; IMT is stored with none', async () => {
-    const body: Json = { imtLicenceCertificateUrl: fileUrl('imt') };
+    const body: Json = { imtLicenceCertificateKey: fileKey(main, 'imt') };
     const expected = [E1, E2, E3, PAST, E1];
     SUPPORTED.forEach(([urlField, expiryField], index) => {
-      body[urlField] = fileUrl(urlField);
+      body[urlField] = fileKey(main, urlField);
       body[expiryField] = expected[index];
     });
     const response = await docs(main.token, body);
@@ -277,7 +282,7 @@ async function run(): Promise<void> {
       assert.equal(rows[0].version, 1);
       assert.equal(rows[0].status, 'SUBMITTED');
       assert.equal(rows[0].isCurrent, true);
-      assert.equal(rows[0].fileUrl, fileUrl(urlField));
+      assert.equal(rows[0].fileUrl, fileKey(main, urlField));
       assert.equal(rows[0].expiresAt?.toISOString(), expected[index], `${type} expiry (a past date is accepted)`);
     }
     const imt = await currentOf(main.operatorId, 'IMT_LICENCE_CERTIFICATE');
@@ -287,8 +292,8 @@ async function run(): Promise<void> {
 
   await test('a document sent without an expiry is stored with a null expiry', async () => {
     const plain = await operatorWithToken('plain', 'DRAFT');
-    const body: Json = { imtLicenceCertificateUrl: fileUrl('plain-imt') };
-    for (const [urlField] of SUPPORTED) body[urlField] = fileUrl(`plain-${urlField}`);
+    const body: Json = { imtLicenceCertificateKey: fileKey(plain, 'plain-imt') };
+    for (const [urlField] of SUPPORTED) body[urlField] = fileKey(plain, `plain-${urlField}`);
     assert.equal((await docs(plain.token, body)).status, 200);
     for (const [, , type] of SUPPORTED) {
       assert.equal((await currentOf(plain.operatorId, type)).expiresAt, null, type);
@@ -302,7 +307,7 @@ async function run(): Promise<void> {
 
   await test('changing only the expiry creates a new version that reuses the file on record', async () => {
     assert.equal(
-      (await docs(iban.token, { ibanProofUrl: fileUrl('iban-a'), ibanProofExpiresAt: E1 })).status,
+      (await docs(iban.token, { ibanProofKey: fileKey(iban, 'iban-a'), ibanProofExpiresAt: E1 })).status,
       200,
     );
     const response = await docs(iban.token, { ibanProofExpiresAt: E2 });
@@ -315,16 +320,16 @@ async function run(): Promise<void> {
     assert.equal(rows[1].version, 2);
     assert.equal(rows[1].status, 'SUBMITTED');
     assert.equal(rows[1].isCurrent, true);
-    assert.equal(rows[1].fileUrl, fileUrl('iban-a'), 'the file on record is reused');
+    assert.equal(rows[1].fileUrl, fileKey(iban, 'iban-a'), 'the file on record is reused');
     assert.equal(rows[1].expiresAt?.toISOString(), E2);
   });
 
   await test('changing only the URL creates a new version with a null expiry (never inherited)', async () => {
-    const response = await docs(iban.token, { ibanProofUrl: fileUrl('iban-b') });
+    const response = await docs(iban.token, { ibanProofKey: fileKey(iban, 'iban-b') });
     assert.equal(response.status, 200);
     const rows = await versions(iban.operatorId, IBAN);
     assert.equal(rows.length, 3);
-    assert.equal(rows[2].fileUrl, fileUrl('iban-b'));
+    assert.equal(rows[2].fileUrl, fileKey(iban, 'iban-b'));
     assert.equal(rows[2].expiresAt, null, 'the old file\'s expiry does not carry over');
     assert.equal(rows[1].status, 'SUPERSEDED');
     assert.equal(rows[1].expiresAt?.toISOString(), E2, 'and the old version still has it');
@@ -332,7 +337,7 @@ async function run(): Promise<void> {
 
   await test('a new URL together with an expiry stores the supplied expiry', async () => {
     const response = await docs(iban.token, {
-      ibanProofUrl: fileUrl('iban-c'),
+      ibanProofKey: fileKey(iban, 'iban-c'),
       ibanProofExpiresAt: E3,
     });
     assert.equal(response.status, 200);
@@ -344,9 +349,9 @@ async function run(): Promise<void> {
   await test('the same URL with the same expiry creates no new version', async () => {
     const before = await countDocs(iban.operatorId);
     for (const body of [
-      { ibanProofUrl: fileUrl('iban-c'), ibanProofExpiresAt: E3 },
+      { ibanProofKey: fileKey(iban, 'iban-c'), ibanProofExpiresAt: E3 },
       // the same instant written differently still counts as the same expiry
-      { ibanProofUrl: fileUrl('iban-c'), ibanProofExpiresAt: '2032-09-05T00:00:00Z' },
+      { ibanProofKey: fileKey(iban, 'iban-c'), ibanProofExpiresAt: '2032-09-05T00:00:00Z' },
       { ibanProofExpiresAt: E3 },
     ]) {
       const response = await docs(iban.token, body);
@@ -358,7 +363,7 @@ async function run(): Promise<void> {
 
   await test('the same URL with an omitted expiry keeps the existing expiry and creates nothing', async () => {
     const before = await countDocs(iban.operatorId);
-    const response = await docs(iban.token, { ibanProofUrl: fileUrl('iban-c') });
+    const response = await docs(iban.token, { ibanProofKey: fileKey(iban, 'iban-c') });
     assert.equal(response.status, 200);
     assert.equal(await countDocs(iban.operatorId), before);
     assert.equal((await currentOf(iban.operatorId, IBAN)).expiresAt?.toISOString(), E3);
@@ -373,7 +378,7 @@ async function run(): Promise<void> {
 
     // The whole request is one transaction: the valid IBAN upload before it is rolled back too.
     const mixed = await docs(fresh.token, {
-      ibanProofUrl: fileUrl('nodoc-iban'),
+      ibanProofKey: fileKey(fresh, 'nodoc-iban'),
       representativeIdBackExpiresAt: E1,
     });
     assert.equal(mixed.status, 400);
@@ -391,7 +396,7 @@ async function run(): Promise<void> {
     );
     assert.deepEqual(
       rows.map((r) => r.fileUrl),
-      [fileUrl('iban-a'), fileUrl('iban-a'), fileUrl('iban-b'), fileUrl('iban-c')],
+      [fileKey(iban, 'iban-a'), fileKey(iban, 'iban-a'), fileKey(iban, 'iban-b'), fileKey(iban, 'iban-c')],
     );
     // Across every Operator this run created: never more than one current row per (operator, type).
     const grouped = await prisma.tvdeOperatorDocument.groupBy({
@@ -409,9 +414,9 @@ async function run(): Promise<void> {
     const imtBefore = await currentOf(main.operatorId, 'IMT_LICENCE_CERTIFICATE');
     for (const body of [
       { imtLicenceCertificateExpiresAt: E1 },
-      { imtLicenceCertificateExpiresAt: E1, imtLicenceCertificateUrl: fileUrl('imt-new') },
+      { imtLicenceCertificateExpiresAt: E1, imtLicenceCertificateKey: fileKey(main, 'imt-new') },
       { imtLicenceCertificateExpiresAt: null },
-      { ibanProofUrl: fileUrl('x'), imtLicenceCertificateExpiresAt: E1 },
+      { ibanProofKey: fileKey(main, 'x'), imtLicenceCertificateExpiresAt: E1 },
     ]) {
       const response = await docs(main.token, body);
       assert.equal(response.status, 422, JSON.stringify(body));
@@ -425,7 +430,7 @@ async function run(): Promise<void> {
   });
 
   await test('IMT certificate versioning still works, and a new IMT version has no expiry', async () => {
-    const response = await docs(main.token, { imtLicenceCertificateUrl: fileUrl('imt-v2') });
+    const response = await docs(main.token, { imtLicenceCertificateKey: fileKey(main, 'imt-v2') });
     assert.equal(response.status, 200);
     const rows = await versions(main.operatorId, 'IMT_LICENCE_CERTIFICATE');
     assert.deepEqual(rows.map((r) => [r.version, r.isCurrent, r.status]), [
@@ -439,7 +444,7 @@ async function run(): Promise<void> {
   await test('a stray licenceExpiresAt (Step 3) is still ignored and the request still succeeds', async () => {
     const before = await countDocs(main.operatorId);
     const response = await docs(main.token, {
-      ibanProofUrl: fileUrl('ibanProofUrl'),
+      ibanProofKey: fileKey(main, 'ibanProofKey'),
       licenceExpiresAt: '2099-01-01T00:00:00Z',
       licenceIssuedAt: '2000-01-01T00:00:00Z',
     });
@@ -469,14 +474,14 @@ async function run(): Promise<void> {
     ];
     for (const [urlField, expiryField] of SUPPORTED) {
       for (const [label, value] of invalid) {
-        const response = await docs(main.token, { [urlField]: fileUrl('inv'), [expiryField]: value });
+        const response = await docs(main.token, { [urlField]: fileKey(main, 'inv'), [expiryField]: value });
         assert.equal(response.status, 422, `${expiryField}: ${label}`);
         assert.equal(response.body.success, false);
       }
     }
     assert.equal((await docs(main.token, {})).status, 422, 'an empty body');
     assert.equal(
-      (await docs(main.token, { ibanProofUrl: fileUrl('bad'), ibanProofExpiresAt: E1, photoUrl: 'nope' })).status,
+      (await docs(main.token, { ibanProofKey: fileKey(main, 'bad'), ibanProofExpiresAt: E1, photoUrl: 'nope' })).status,
       422,
       'URL validation still applies next to a valid expiry',
     );
@@ -509,7 +514,7 @@ async function run(): Promise<void> {
         data: {
           operatorId: target.operatorId,
           type: IBAN,
-          fileUrl: fileUrl(`ro-${status}`),
+          fileUrl: fileKey(target, `ro-${status}`),
           expiresAt: new Date(E1),
           uploadedById: target.userId,
         },
@@ -517,8 +522,8 @@ async function run(): Promise<void> {
       const before = await versions(target.operatorId, IBAN);
       for (const body of [
         { ibanProofExpiresAt: E2 },
-        { ibanProofUrl: fileUrl('new'), ibanProofExpiresAt: E2 },
-        { ibanProofUrl: fileUrl('new') },
+        { ibanProofKey: fileKey(target, 'new'), ibanProofExpiresAt: E2 },
+        { ibanProofKey: fileKey(target, 'new') },
       ]) {
         const response = await docs(target.token, body);
         assert.equal(response.status, 403, `${status} ${JSON.stringify(body)}`);
@@ -534,7 +539,7 @@ async function run(): Promise<void> {
       data: {
         operatorId: rejected.operatorId,
         type: 'REPRESENTATIVE_ID_FRONT',
-        fileUrl: fileUrl('rej-front'),
+        fileUrl: fileKey(rejected, 'rej-front'),
         expiresAt: new Date(E1),
         status: 'VERIFIED',
         reviewedAt,
@@ -546,7 +551,7 @@ async function run(): Promise<void> {
       data: {
         operatorId: rejected.operatorId,
         type: 'IBAN_PROOF',
-        fileUrl: fileUrl('rej-iban'),
+        fileUrl: fileKey(rejected, 'rej-iban'),
         expiresAt: new Date(E1),
         status: 'REJECTED',
         reviewedAt,
@@ -590,10 +595,10 @@ async function run(): Promise<void> {
   await test('the documents, status and admin pending responses expose the stored expiry', async () => {
     const viewer = await operatorWithToken('view', 'DRAFT');
     const patch = await docs(viewer.token, {
-      ibanProofUrl: fileUrl('view-iban'),
+      ibanProofKey: fileKey(viewer, 'view-iban'),
       ibanProofExpiresAt: E2,
-      representativeIdFrontUrl: fileUrl('view-front'),
-      imtLicenceCertificateUrl: fileUrl('view-imt'),
+      representativeIdFrontKey: fileKey(viewer, 'view-front'),
+      imtLicenceCertificateKey: fileKey(viewer, 'view-imt'),
     });
     assert.equal(patch.status, 200);
     const fromPatch = (patch.body.data.documents as Json[]).find((d) => d.type === IBAN);
@@ -633,9 +638,9 @@ async function run(): Promise<void> {
   await test('the legacy /fleet route accepts the new fields and keeps its old response shape', async () => {
     const legacy = await operatorWithToken('legacy', 'DRAFT');
     const response = await call('PATCH', '/fleet/onboarding/documents', legacy.token, {
-      idProofFrontUrl: fileUrl('legacy-front'),
+      idProofFrontKey: fileKey(legacy, 'legacy-front'),
       representativeIdFrontExpiresAt: E1,
-      ibanProofUrl: fileUrl('legacy-iban'),
+      ibanProofKey: fileKey(legacy, 'legacy-iban'),
       ibanProofExpiresAt: E2,
     });
     assert.equal(response.status, 200);
@@ -643,8 +648,8 @@ async function run(): Promise<void> {
     assert.equal((await currentOf(legacy.operatorId, IBAN)).expiresAt?.toISOString(), E2);
 
     const data = response.body.data as Json;
-    assert.equal(data.idProofFrontUrl, fileUrl('legacy-front'), 'the old field names are kept');
-    assert.equal(data.ibanProofUrl, fileUrl('legacy-iban'));
+    assert.equal(data.idProofFrontUrl, fileKey(legacy, 'legacy-front'), 'the old field names are kept');
+    assert.equal(data.ibanProofUrl, fileKey(legacy, 'legacy-iban'));
     assert.equal('documents' in data, false);
     assert.equal(JSON.stringify(data).includes('ExpiresAt'), false, 'no expiry field appears in the old shape');
     assert.equal(JSON.stringify(data).includes('expiresAt'), false);
@@ -664,7 +669,7 @@ async function run(): Promise<void> {
       data: {
         operatorId: racer.operatorId,
         type: IBAN,
-        fileUrl: fileUrl('race-iban'),
+        fileUrl: fileKey(racer, 'race-iban'),
         expiresAt: new Date(E1),
         uploadedById: racer.userId,
       },
@@ -676,7 +681,7 @@ async function run(): Promise<void> {
     const holder = await holdAccountLock(racer.userId, async (tx) => {
       await tx.tvdeOperator.update({ where: { id: racer.operatorId }, data: { status: 'SUBMITTED' } });
     });
-    const request = docs(racer.token, { ibanProofExpiresAt: E2, photoUrl: fileUrl('race-photo') });
+    const request = docs(racer.token, { ibanProofExpiresAt: E2, photoUrl: publicUrl('race-photo') });
     await waitForLockWaiters(1);
     assert.ok(await isPending(request), 'the update is blocked while the lock is held');
     assert.deepEqual(await versions(racer.operatorId, IBAN), before, 'nothing written yet');
@@ -698,7 +703,7 @@ async function run(): Promise<void> {
       data: {
         operatorId: racer.operatorId,
         type: IBAN,
-        fileUrl: fileUrl('race2-iban'),
+        fileUrl: fileKey(racer, 'race2-iban'),
         expiresAt: new Date(E1),
         uploadedById: racer.userId,
       },

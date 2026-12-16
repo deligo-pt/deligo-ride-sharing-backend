@@ -1,3 +1,4 @@
+import type { Request, Response } from 'express';
 import { VehicleService } from './vehicle.service';
 import {
   AddVehicleDocumentInput,
@@ -11,6 +12,61 @@ import {
 } from './vehicle.validation';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
+import { BadRequestError } from '../../utils/errors';
+import { isAdminRole } from '../../utils/roles';
+import { adminActionContext } from '../admin/admin-actor';
+
+/** The actor of an action an administrator or an Operator may take. */
+const actorWithAudit = (req: Request) => ({
+  id: req.user!.id,
+  role: req.user!.role,
+  operatorId: req.operatorId,
+  admin: isAdminRole(req.user!.role) ? adminActionContext(req) : undefined,
+});
+
+const sendDownloadLink = (res: Response, data: { url: string; expiresAt: Date }): void => {
+  res.setHeader('Cache-Control', 'no-store');
+  sendResponse(res, { statusCode: 200, success: true, message: 'Download link issued', data });
+};
+
+const uploadDocumentFile = catchAsync(async (req, res) => {
+  if (!req.file) {
+    throw new BadRequestError('No file uploaded. Please attach a file under the "file" field.');
+  }
+  const result = await VehicleService.uploadDocumentFile(
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
+    req.file,
+  );
+  sendResponse(res, {
+    statusCode: 201,
+    success: true,
+    message: 'Document file uploaded successfully',
+    data: result,
+  });
+});
+
+const getDocumentDownloadUrl = catchAsync(async (req, res) => {
+  sendDownloadLink(
+    res,
+    await VehicleService.createDocumentDownloadUrl(
+      { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
+      req.params.id as string,
+      req.params.documentId as string,
+    ),
+  );
+});
+
+const getAdminDocumentDownloadUrl = catchAsync(async (req, res) => {
+  sendDownloadLink(
+    res,
+    await VehicleService.createAdminDocumentDownloadUrl(
+      adminActionContext(req),
+      req.params.id as string,
+      req.params.documentId as string,
+      req.query.reason as string,
+    ),
+  );
+});
 
 const createVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.createVehicle(
@@ -122,7 +178,7 @@ const listVehicleDocuments = catchAsync(async (req, res) => {
 
 const reviewVehicleDocument = catchAsync(async (req, res) => {
   const result = await VehicleService.reviewVehicleDocument(
-    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
+    actorWithAudit(req),
     req.params.id as string,
     req.params.documentId as string,
     req.body as ReviewVehicleDocumentInput,
@@ -137,7 +193,7 @@ const reviewVehicleDocument = catchAsync(async (req, res) => {
 
 const suspendVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.suspendVehicle(
-    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
+    actorWithAudit(req),
     req.params.id as string,
     (req.body as { reason: string }).reason,
   );
@@ -151,7 +207,7 @@ const suspendVehicle = catchAsync(async (req, res) => {
 
 const deactivateVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.deactivateVehicle(
-    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
+    actorWithAudit(req),
     req.params.id as string,
     (req.body as { reason: string }).reason,
   );
@@ -165,7 +221,7 @@ const deactivateVehicle = catchAsync(async (req, res) => {
 
 const reinstateVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.reinstateVehicle(
-    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
+    actorWithAudit(req),
     req.params.id as string,
     (req.body as { note?: string }).note,
   );
@@ -179,7 +235,7 @@ const reinstateVehicle = catchAsync(async (req, res) => {
 
 const reactivateVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.reactivateVehicle(
-    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
+    actorWithAudit(req),
     req.params.id as string,
     (req.body as { note?: string }).note,
   );
@@ -230,7 +286,7 @@ const getVehicleById = catchAsync(async (req, res) => {
 
 const reviewVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.reviewVehicle(
-    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
+    actorWithAudit(req),
     req.params.id as string,
     req.body as ReviewVehicleInput,
   );
@@ -243,6 +299,9 @@ const reviewVehicle = catchAsync(async (req, res) => {
 });
 
 export const VehicleController = {
+  uploadDocumentFile,
+  getDocumentDownloadUrl,
+  getAdminDocumentDownloadUrl,
   createVehicle,
   listOperatorVehicles,
   getOperatorVehicle,

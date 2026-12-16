@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { storedFileUrlSchema } from '../upload/upload.validation';
 import { isoUtcDatetimeSchema } from '../kyc/kyc.validation';
+import { privateStorageKeySchema } from '../../utils/private-file.util';
+import { REQUIRED_ONBOARDING_DOCUMENT_TYPES } from './operator.constant';
 
 const isoDate = (field: string): z.ZodString =>
   z
@@ -45,6 +47,14 @@ const addLicenceDateIssues = (
   }
 };
 
+/** A removed `...Url` field: an error, not silently dropped, so nothing looks saved when it was not. */
+const replacedByKey = (keyField: string): z.ZodOptional<z.ZodNever> =>
+  z
+    .never({
+      error: `Public URLs are no longer accepted. Upload with POST /operator/documents/uploads and send ${keyField}.`,
+    })
+    .optional();
+
 const businessDetailsSchema = z.object({
   tradingName: z.string().trim().min(1, 'Trading name is required'),
   legalCompanyName: z.string().trim().optional(),
@@ -60,8 +70,9 @@ const licenceDatesSchema = z
   .object({
     licenceIssuedAt: isoDate('licenceIssuedAt').optional(),
     licenceExpiresAt: isoDate('licenceExpiresAt'),
-    /** Evidence for the Admin who reviews the request. */
-    documentUrl: storedFileUrlSchema().optional(),
+    /** Evidence for the Admin who reviews the request: a private storage key. */
+    documentKey: privateStorageKeySchema().optional(),
+    documentUrl: replacedByKey('documentKey'),
   })
   .superRefine(addLicenceDateIssues);
 
@@ -101,13 +112,20 @@ export type BankDetailsInput = z.infer<typeof bankDetailsSchema>;
 
 const documentsSchema = z
   .object({
+    // The photo is public. Every document is a private storage key.
     photoUrl: storedFileUrlSchema().optional(),
-    imtLicenceCertificateUrl: storedFileUrlSchema().optional(),
-    representativeIdFrontUrl: storedFileUrlSchema().optional(),
-    representativeIdBackUrl: storedFileUrlSchema().optional(),
-    proofOfRegisteredAddressUrl: storedFileUrlSchema().optional(),
-    companyRegistrationCertificateUrl: storedFileUrlSchema().optional(),
-    ibanProofUrl: storedFileUrlSchema().optional(),
+    imtLicenceCertificateKey: privateStorageKeySchema().optional(),
+    representativeIdFrontKey: privateStorageKeySchema().optional(),
+    representativeIdBackKey: privateStorageKeySchema().optional(),
+    proofOfRegisteredAddressKey: privateStorageKeySchema().optional(),
+    companyRegistrationCertificateKey: privateStorageKeySchema().optional(),
+    ibanProofKey: privateStorageKeySchema().optional(),
+    imtLicenceCertificateUrl: replacedByKey('imtLicenceCertificateKey'),
+    representativeIdFrontUrl: replacedByKey('representativeIdFrontKey'),
+    representativeIdBackUrl: replacedByKey('representativeIdBackKey'),
+    proofOfRegisteredAddressUrl: replacedByKey('proofOfRegisteredAddressKey'),
+    companyRegistrationCertificateUrl: replacedByKey('companyRegistrationCertificateKey'),
+    ibanProofUrl: replacedByKey('ibanProofKey'),
     // Optional expiry of each document, as an ISO 8601 UTC datetime. Omitted means "not supplied";
     // null and the other malformed values are rejected, so an expiry can be replaced but not cleared.
     representativeIdFrontExpiresAt: isoUtcDatetimeSchema.optional(),
@@ -125,7 +143,7 @@ const documentsSchema = z
       .optional(),
   })
   .refine((data) => Object.values(data).some((val) => val !== undefined && val !== ''), {
-    message: 'At least one document URL or expiry date must be provided',
+    message: 'At least one document key or expiry date must be provided',
   });
 
 export type DocumentsInput = z.infer<typeof documentsSchema>;
@@ -135,7 +153,7 @@ const submitOnboardingSchema = z
     signerType: z.enum(['MYSELF', 'AUTHORIZED_REPRESENTATIVE']),
     representativeName: z.string().trim().optional(),
     representativeIdNumber: z.string().trim().optional(),
-    signatureUrl: storedFileUrlSchema(),
+    signatureKey: privateStorageKeySchema(),
     termsAccepted: z.literal(true, {
       message: 'You must accept the terms and conditions',
     }),
@@ -158,7 +176,21 @@ const submitOnboardingSchema = z
 
 export type SubmitOnboardingInput = z.infer<typeof submitOnboardingSchema>;
 
+export const OPERATOR_UPLOAD_TYPES = [...REQUIRED_ONBOARDING_DOCUMENT_TYPES, 'SIGNATURE'] as const;
+
+const uploadSchema = z.strictObject({
+  documentType: z.enum(OPERATOR_UPLOAD_TYPES as unknown as [string, ...string[]], {
+    error: `documentType must be one of: ${OPERATOR_UPLOAD_TYPES.join(', ')}`,
+  }),
+});
+
+export type OperatorUploadInput = z.infer<typeof uploadSchema>;
+
+const documentIdParams = z.object({ documentId: z.string().uuid('documentId must be a UUID') });
+
 export const OperatorValidation = {
+  upload: { body: uploadSchema },
+  documentDownload: { params: documentIdParams },
   businessDetails: { body: businessDetailsSchema },
   licenceDates: { body: licenceDatesSchema },
   locationDetails: { body: locationDetailsSchema },

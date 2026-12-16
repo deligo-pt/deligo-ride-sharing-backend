@@ -219,6 +219,7 @@ export const config = {
 
   frontend: {
     adminUrl: env.ADMIN_FRONTEND_URL,
+    invitationUrl: env.INVITATION_BASE_URL,
   },
 } as const;
 

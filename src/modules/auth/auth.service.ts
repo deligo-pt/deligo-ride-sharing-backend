@@ -339,7 +339,7 @@ const isReferralCodeCollision = (err: unknown): boolean => {
   return JSON.stringify(err.meta ?? {}).includes('referralCode');
 };
 
-const createWithUniqueReferralCode = async <T>(
+export const createWithUniqueReferralCode = async <T>(
   create: (referralCode: string) => Promise<T>,
 ): Promise<T> => {
   for (let attempt = 0; attempt < REFERRAL_CODE_GENERATION_ATTEMPTS; attempt++) {

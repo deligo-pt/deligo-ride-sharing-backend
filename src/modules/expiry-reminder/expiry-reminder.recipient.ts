@@ -92,7 +92,7 @@ export interface ExpiryRecipientDb {
       select: { tvdeOperatorId: true; userId: true };
       orderBy: Prisma.OperatorMemberOrderByWithRelationInput[];
     },
-    { tvdeOperatorId: string; userId: string }
+    { tvdeOperatorId: string; userId: string | null }
   >;
   user: FindMany<
     {
@@ -220,6 +220,8 @@ const loadChunk = async (
 
   const managers = new Map<string, string[]>();
   for (const row of memberRows) {
+    // An invitation nobody has accepted has no user. An ACTIVE member always has one.
+    if (!row.userId) continue;
     const list = managers.get(row.tvdeOperatorId) ?? [];
     list.push(row.userId);
     managers.set(row.tvdeOperatorId, list);

@@ -26,6 +26,7 @@ export const driverAssessmentSelect = {
   kycStatus: true,
   isDeleted: true,
   isAvailable: true,
+  accountStatus: true,
   licenseNumber: true,
   licenseExpiresAt: true,
   imtDriverRegistrationNumber: true,
@@ -116,6 +117,7 @@ export const ASSIGNMENT_REASONS = {
   USER_DELETED: 'The Driver account is deleted',
   DRIVER_PROFILE_MISSING: 'The Driver profile does not exist',
   DRIVER_PROFILE_DELETED: 'The Driver profile is deleted',
+  DRIVER_ACCOUNT_NOT_ACTIVE: 'The Driver account status is not ACTIVE',
   DRIVER_SUSPENDED: 'The Driver is suspended',
   KYC_NOT_APPROVED: 'The Driver KYC verification is not approved',
   DRIVER_LICENCE_NUMBER_MISSING:
@@ -362,6 +364,9 @@ export const assessDriverForAssignment = (
   if (driverUser(driver).status === 'SUSPENDED') reasons.push(reason('USER_SUSPENDED'));
   else if (driverUser(driver).status !== 'ACTIVE') reasons.push(reason('USER_NOT_ACTIVE'));
   if (driver.isDeleted) reasons.push(reason('DRIVER_PROFILE_DELETED'));
+  if (driver.accountStatus !== 'ACTIVE') {
+    reasons.push(reason('DRIVER_ACCOUNT_NOT_ACTIVE', driver.accountStatus));
+  }
   if (driver.kycStatus === 'SUSPENDED') reasons.push(reason('DRIVER_SUSPENDED'));
   else if (driver.kycStatus !== 'APPROVED') reasons.push(reason('KYC_NOT_APPROVED'));
 

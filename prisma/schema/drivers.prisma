@@ -25,6 +25,25 @@ enum DocumentStatus {
   TEMPORARILY_BLOCKED
 }
 
+/// EU driving licence categories.
+enum DrivingLicenceCategory {
+  AM
+  A1
+  A2
+  A
+  B1
+  B
+  BE
+  C1
+  C1E
+  C
+  CE
+  D1
+  D1E
+  D
+  DE
+}
+
 /// Where a market requires a criminal-record or equivalent compliance check.
 enum ComplianceCheckStatus {
   NOT_REQUIRED
@@ -59,7 +78,9 @@ model DriverProfile {
   anonymizedAt           DateTime?
   version                Int                     @default(0)
 
-  licenseNumber         String?    @unique
+  licenseNumber         String?                 @unique
+  licenseCategory       DrivingLicenceCategory?
+  licenseIssueDate      DateTime?               @db.Date
   licenseExpiresAt      DateTime?
   totalRides            Int        @default(0)
   totalReviews          Int        @default(0)

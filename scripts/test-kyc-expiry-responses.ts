@@ -28,6 +28,7 @@ import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { withAdminMfa } from './helpers/admin-mfa';
+import { legacyKycSubmit } from './helpers/legacy-kyc-submit';
 
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
@@ -179,9 +180,10 @@ async function run(): Promise<void> {
   });
 
   await test('POST /kyc/documents without a licence expiry is still rejected (Step 1 intact)', async () => {
-    const rejected = await call('POST', '/kyc/documents', driverToken, {
-      documents: DOCUMENTS.map(({ expiryDate: _omit, ...rest }) => rest),
-    });
+    const rejected = await legacyKycSubmit(
+      profile.userId!,
+      DOCUMENTS.map(({ expiryDate: _omit, ...rest }) => rest),
+    );
     // Request-schema failures are 422 VALIDATION_ERROR (the service-level guard behind it is 400).
     assert.equal(rejected.status, 422);
     assert.ok(
@@ -192,7 +194,9 @@ async function run(): Promise<void> {
   });
 
   await test('POST /kyc/documents response carries the licence expiry', async () => {
-    const submitted = await call('POST', '/kyc/documents', driverToken, { documents: DOCUMENTS });
+    const retired = await call('POST', '/kyc/documents', driverToken, { documents: DOCUMENTS });
+    assert.equal(retired.status, 410);
+    const submitted = await legacyKycSubmit(profile.userId!, DOCUMENTS);
     assert.equal(submitted.status, 201);
     const document = submitted.body.data.document as Json;
     assert.equal(document.drivingLicenseExpiresAt, LICENCE_EXPIRY);

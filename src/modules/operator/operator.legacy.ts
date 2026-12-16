@@ -38,6 +38,12 @@ const BUSINESS_FIELDS = {
 } as const;
 
 const DOCUMENT_FIELDS = {
+  businessLicenseKey: 'imtLicenceCertificateKey',
+  idProofFrontKey: 'representativeIdFrontKey',
+  idProofBackKey: 'representativeIdBackKey',
+  addressProofKey: 'proofOfRegisteredAddressKey',
+  activityDocumentKey: 'companyRegistrationCertificateKey',
+  // Old URL names still map to the removed fields, which answer with what to send instead.
   businessLicenseUrl: 'imtLicenceCertificateUrl',
   idProofFrontUrl: 'representativeIdFrontUrl',
   idProofBackUrl: 'representativeIdBackUrl',

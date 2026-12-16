@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
+import {
+  driverDocumentDownloadRateLimiter,
+  driverDocumentUploadRateLimiter,
+} from '../../middlewares/rateLimiter';
+import { privateDocumentUploadMiddleware } from '../../middlewares/uploadMiddleware';
 import { VehicleController } from './vehicle.controller';
 import { VehicleValidation } from './vehicle.validation';
 import { adminRoute } from '../../middlewares/protect';
@@ -28,6 +33,27 @@ operatorVehicleRouter.post(
   scopeFleetManager,
   validateRequest(VehicleValidation.create),
   VehicleController.createVehicle,
+);
+
+// Documents are uploaded to private storage first; the requests then name the storageKey.
+operatorVehicleRouter.post(
+  '/documents/uploads',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
+  driverDocumentUploadRateLimiter,
+  privateDocumentUploadMiddleware.single('file'),
+  VehicleController.uploadDocumentFile,
+);
+
+operatorVehicleRouter.get(
+  '/:id/documents/:documentId/download-url',
+  authenticate,
+  authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
+  driverDocumentDownloadRateLimiter,
+  validateRequest(VehicleValidation.documentId),
+  VehicleController.getDocumentDownloadUrl,
 );
 
 operatorVehicleRouter.get(
@@ -124,6 +150,14 @@ vehicleRouter.get(
   ...adminRoute('admin:vehicle:view'),
   validateRequest(VehicleValidation.id),
   VehicleController.getVehicleById,
+);
+
+vehicleRouter.get(
+  '/:id/documents/:documentId/download-url',
+  ...adminRoute('admin:vehicle-document:download'),
+  driverDocumentDownloadRateLimiter,
+  validateRequest(VehicleValidation.adminDocumentDownload),
+  VehicleController.getAdminDocumentDownloadUrl,
 );
 
 vehicleRouter.patch(

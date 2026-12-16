@@ -174,6 +174,12 @@ const OPEN_TO_UNGRANTED_ADMIN = new Set<string>([
   // Every administrator sets up their own authenticator, whatever they are permitted to do.
   'POST /security/mfa/setup',
   'POST /security/mfa/verify',
+  // Public: the single-use invitation token in the body is the credential.
+  'POST /driver-invitations/accept',
+  'POST /fleet-manager-invitations/accept',
+  'POST /fleet-manager-invitations/reject',
+  // Retired: answers 410 to everyone and does nothing.
+  'POST /kyc/documents',
 ]);
 
 async function main(): Promise<void> {

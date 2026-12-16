@@ -183,6 +183,25 @@ const assertCapability = async (
   return state;
 };
 
+/**
+ * Throws unless the account is ACTIVE. Linking a Driver to an Operator or a Vehicle needs this;
+ * it is deliberately stricter than the §4A.5 matrix, which lets a pending Driver accept an invitation.
+ */
+const assertActive = async (
+  driverId: string,
+  db: TransactionClient = prisma,
+  options: { lock?: boolean } = {},
+): Promise<DriverAccountState> => {
+  if (options.lock) await lockDriverAccount(db, driverId);
+  const state = await getAccountState(driverId, db);
+  if (!state) throw driverAccountError('DRIVER_NOT_FOUND', 'Driver not found.');
+  if (state.accountStatus !== 'ACTIVE') {
+    const [code, reason] = REFUSALS[state.accountStatus];
+    throw driverAccountError(code, `The Driver account ${reason}.`);
+  }
+  return state;
+};
+
 /** Serializes ride assignment and ride start with account status changes (§4A.8). */
 export const lockDriverAccount = async (tx: TransactionClient, driverId: string): Promise<void> => {
   await tx.$queryRaw`SELECT 1 FROM "driver_profiles" WHERE "id" = ${driverId} FOR NO KEY UPDATE`;
@@ -193,4 +212,5 @@ export const DriverAccountReader = {
   getAccountState,
   getAccountStates,
   assertCapability,
+  assertActive,
 };

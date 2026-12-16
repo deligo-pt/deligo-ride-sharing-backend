@@ -4,7 +4,13 @@
  *
  * Registration is not KYC and not dispatch eligibility: nothing here approves a driver.
  */
-import type { DriverAddress, DriverDocument, DriverDocumentType, KycStatus } from '@prisma/client';
+import type {
+  DriverAddress,
+  DriverDocument,
+  DriverDocumentType,
+  DrivingLicenceCategory,
+  KycStatus,
+} from '@prisma/client';
 import { getLisbonToday, parseLisbonDate } from '../expiry-reminder/expiry-reminder.date';
 import { SUSPENDED_DOCUMENT_STATUSES } from '../kyc/kyc.policy';
 import {
@@ -45,6 +51,16 @@ export const dateOfBirthProblem = (value: string, now: Date): DateOfBirthProblem
   if (value < '1900-01-01' || value > today) return 'INVALID';
   const latest = `${Number(today.slice(0, 4)) - MINIMUM_DRIVER_AGE}${today.slice(4)}`;
   return value > latest ? 'UNDERAGE' : null;
+};
+
+/** `YYYY-MM-DD`, not after today in Europe/Lisbon. */
+export const licenceIssueDateProblem = (value: string, now: Date): 'INVALID' | null => {
+  try {
+    parseLisbonDate(value);
+  } catch {
+    return 'INVALID';
+  }
+  return value < '1900-01-01' || value > getLisbonToday(now) ? 'INVALID' : null;
 };
 
 // ---- documents -----------------------------------------------------------------------------------
@@ -148,6 +164,9 @@ export interface RegistrationFacts extends DocumentSources {
   nationality: string | null;
   nif: string | null;
   imtDriverRegistrationNumber: string | null;
+  licenseNumber: string | null;
+  licenseCategory: DrivingLicenceCategory | null;
+  licenseIssueDate: Date | null;
   address: DriverAddress | null;
   kycStatus: KycStatus;
 }
@@ -160,9 +179,22 @@ const PERSONAL_FIELDS = [
   'nationality',
   'nif',
   'imtDriverRegistrationNumber',
+  'licenseNumber',
+  'licenseCategory',
+  'licenseIssueDate',
 ] as const;
 
 type PersonalField = (typeof PERSONAL_FIELDS)[number];
+
+/**
+ * A Driver whose registration can no longer be edited may still supply these while they are blank:
+ * registrations submitted before the licence was collected would otherwise never complete.
+ */
+export const LICENCE_FIELDS: readonly string[] = [
+  'licenseNumber',
+  'licenseCategory',
+  'licenseIssueDate',
+];
 
 /**
  * The identity fields an approved driver is trying to change. A value on file is locked; a blank one

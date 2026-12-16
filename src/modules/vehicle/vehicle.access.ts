@@ -3,12 +3,15 @@ import prisma from '../../config/db';
 import { ForbiddenError, NotFoundError } from '../../utils/errors';
 import { isAdminRole } from '../../utils/roles';
 import { findActiveMembership } from '../operator/operator-membership';
+import type { AdminActionContext } from '../admin/admin-actor';
 
 export interface VehicleActor {
   id: string;
   role: string;
   /** The Operator the request is scoped to (layer 3). */
   operatorId?: string;
+  /** Set on administrator routes, so the audit entry carries the session and step-up. */
+  admin?: AdminActionContext;
 }
 
 export interface OperatorVehicleContext {

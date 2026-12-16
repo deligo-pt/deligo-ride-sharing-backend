@@ -20,6 +20,7 @@ import {
 } from './association.validation';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
+import { adminActionContext } from '../admin/admin-actor';
 
 const actorFromRequest = (req: Request) => ({
   id: req.user!.id,
@@ -421,6 +422,7 @@ const adminSuspendAssociation = catchAsync(async (req, res) => {
     actorFromRequest(req),
     req.params.id as string,
     req.body as SuspendAssociationInput,
+    adminActionContext(req),
   );
 
   sendResponse(res, {
@@ -436,6 +438,7 @@ const adminTerminateAssociation = catchAsync(async (req, res) => {
     actorFromRequest(req),
     req.params.id as string,
     req.body as TerminationRequestInput,
+    adminActionContext(req),
   );
 
   sendResponse(res, {

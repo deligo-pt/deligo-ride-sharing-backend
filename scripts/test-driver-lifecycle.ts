@@ -143,6 +143,9 @@ const registrationBody = () => ({
   nationality: 'PT',
   nif: nif(),
   imtDriverRegistrationNumber: 'IMT-12345',
+  licenseNumber: `LIC-${crypto.randomBytes(5).toString('hex')}`.toUpperCase(),
+  licenseCategory: 'B',
+  licenseIssueDate: '2015-01-01',
   address: {
     streetName: 'Rua Augusta',
     buildingNumber: '12A',

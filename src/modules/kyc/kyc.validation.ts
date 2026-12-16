@@ -35,6 +35,8 @@ const kycDocumentSchema = z
     }
   });
 
+// No route takes this any more (POST /kyc/documents is retired). It and `submitAllDocuments` only
+// describe how the URL-based rows that still exist were written; remove them with those columns.
 const submitKycDocumentsSchema = z
   .object({
     documents: z.array(kycDocumentSchema, { error: 'documents must be an array' }),

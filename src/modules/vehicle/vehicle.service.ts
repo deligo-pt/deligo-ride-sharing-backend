@@ -8,6 +8,14 @@ import { VehicleExpiryService } from './vehicle.expiry.service';
 import { notifyVehicleParties } from './vehicle.notification';
 import { EligibilityService } from '../driver/eligibility.service';
 import {
+  assertPrivateFiles,
+  signStoredFile,
+  storePrivateFile,
+} from '../../utils/private-file.util';
+import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor';
+import { registerAuditProjection } from '../admin/admin-audit.projection';
+import { AdminAuditService, validateAuditReason } from '../admin/admin-audit.service';
+import {
   type AddVehicleDocumentInput,
   type AddVehiclePhotosInput,
   type AdminListVehiclesQuery,
@@ -77,8 +85,26 @@ const addHistory = async (
 const toDate = (value: string | undefined): Date | undefined =>
   value ? new Date(value) : undefined;
 
-const vehicleData = (input: CreateVehicleInput | UpdateVehicleInput) => ({
+/** The request names private storage keys; the columns keep their older `...Url` names. */
+const documentKeys = (input: CreateVehicleInput | UpdateVehicleInput) => ({
+  registrationDocumentKey: input.registrationDocumentKey,
+  insuranceDocumentKey: input.insuranceDocumentKey,
+  inspectionDocumentKey: input.inspectionDocumentKey,
+  tvdeRegistrationEvidenceKey: input.tvdeRegistrationEvidenceKey,
+});
+
+const vehicleData = ({
+  registrationDocumentKey,
+  insuranceDocumentKey,
+  inspectionDocumentKey,
+  tvdeRegistrationEvidenceKey,
+  ...input
+}: CreateVehicleInput | UpdateVehicleInput) => ({
   ...input,
+  registrationDocumentUrl: registrationDocumentKey,
+  insuranceDocumentUrl: insuranceDocumentKey,
+  inspectionDocumentUrl: inspectionDocumentKey,
+  tvdeRegistrationEvidenceUrl: tvdeRegistrationEvidenceKey,
   registrationDate: toDate(input.registrationDate),
   registrationExpiryDate: toDate(input.registrationExpiryDate),
   insuranceStartDate: toDate(input.insuranceStartDate),
@@ -123,6 +149,41 @@ const toVehicleConflict = (err: unknown): never => {
     throw new ConflictError(`A vehicle with this ${target} already exists.`);
   }
   throw err;
+};
+
+registerAuditProjection('VEHICLE', [{ path: 'status', masking: 'NONE' }]);
+registerAuditProjection('VEHICLE_DOCUMENT', [{ path: 'status', masking: 'NONE' }]);
+
+/**
+ * The AdminAuditLog entry for an administrator's Vehicle action, in the same transaction as the
+ * change. Does nothing for an Operator or Fleet Manager: their actions are in the Vehicle history.
+ */
+const auditAdminVehicleAction = async (
+  tx: TransactionClient,
+  actor: VehicleActor,
+  entry: {
+    eventType: string;
+    action: 'APPROVE' | 'REJECT' | 'STATUS_CHANGE' | 'VERIFY';
+    resourceType: 'VEHICLE' | 'VEHICLE_DOCUMENT';
+    resourceId: string;
+    from: string;
+    to: string;
+    reason?: string | null;
+  },
+): Promise<void> => {
+  if (!isAdminRole(actor.role)) return;
+  const admin = actor.admin ?? { userId: actor.id, role: actor.role };
+  const { from, to, reason, ...rest } = entry;
+  await AdminAuditService.record(tx, {
+    ...adminAuditContext(admin),
+    ...rest,
+    module: 'vehicle',
+    permissionCode: 'admin:vehicle-document:verify',
+    // The full reason stays in the Vehicle history; the audit log refuses personal data.
+    reason: reason && validateAuditReason(reason) === null ? reason : null,
+    before: { status: from },
+    after: { status: to },
+  });
 };
 
 const assertEditable = (status: string): void => {
@@ -266,22 +327,22 @@ const documentSyncData = (
   switch (category) {
     case 'VEHICLE_REGISTRATION_CERTIFICATE':
       return {
-        registrationDocumentUrl: input.fileUrl,
+        registrationDocumentUrl: input.storageKey,
         ...(expiresAt && { registrationExpiryDate: expiresAt }),
       };
     case 'INSURANCE_CERTIFICATE':
       return {
-        insuranceDocumentUrl: input.fileUrl,
+        insuranceDocumentUrl: input.storageKey,
         ...(expiresAt && { insuranceExpiryDate: expiresAt }),
       };
     case 'PERIODIC_INSPECTION_CERTIFICATE':
       return {
-        inspectionDocumentUrl: input.fileUrl,
+        inspectionDocumentUrl: input.storageKey,
         ...(expiresAt && { inspectionExpiryDate: expiresAt }),
       };
     case 'TVDE_REGISTRATION_EVIDENCE':
       return {
-        tvdeRegistrationEvidenceUrl: input.fileUrl,
+        tvdeRegistrationEvidenceUrl: input.storageKey,
         ...(expiresAt && { tvdeRegistrationExpiryDate: expiresAt }),
       };
     default:
@@ -374,6 +435,7 @@ const vehicleSearchWhere = (search?: string): Prisma.VehicleWhereInput =>
 
 const createVehicle = async (actor: VehicleActor, input: CreateVehicleInput) => {
   const context = await getOperatorContext(actor, 'VEHICLE_CREATE');
+  await assertPrivateFiles('vehicle-documents', context.operatorId, documentKeys(input));
   await assertPlateIsFree(input.licensePlate);
   await assertVinIsFree(input.vin);
 
@@ -470,6 +532,7 @@ const updateOperatorVehicle = async (
 
   if (!existing) throw new NotFoundError('Vehicle');
   assertEditable(existing.approvalStatus);
+  await assertPrivateFiles('vehicle-documents', context.operatorId, documentKeys(input));
   if (input.licensePlate && input.licensePlate !== existing.licensePlate) {
     await assertPlateIsFree(input.licensePlate, existing.id);
   }
@@ -640,13 +703,16 @@ const addVehicleDocument = async (
   vehicleId: string,
   input: AddVehicleDocumentInput,
 ) => {
-  const { vehicle } = await findVehicleForOperatorAction(
+  const { vehicle, operatorId } = await findVehicleForOperatorAction(
     actor,
     vehicleId,
     'VEHICLE_DOCUMENT_MANAGE',
   );
 
   assertEditable(vehicle.approvalStatus);
+  await assertPrivateFiles('vehicle-documents', operatorId, {
+    storageKey: input.storageKey,
+  });
 
   const now = new Date();
   const expiresAt = toDate(input.expiresAt);
@@ -703,7 +769,8 @@ const addVehicleDocument = async (
           category: input.category,
           label: input.label,
           documentNumber: input.documentNumber,
-          fileUrl: input.fileUrl,
+          // A private storage key (a URL only in rows written before private storage).
+          fileUrl: input.storageKey,
           issuedAt,
           expiresAt,
           version: (latest?.version ?? 0) + 1,
@@ -771,6 +838,69 @@ const addVehicleDocument = async (
   } catch (err) {
     return toVehicleConflict(err);
   }
+};
+
+const uploadDocumentFile = async (
+  actor: VehicleActor,
+  file: { buffer: Buffer; mimetype: string },
+) => {
+  const context = await getOperatorContext(actor, 'VEHICLE_DOCUMENT_MANAGE');
+  return storePrivateFile({
+    scope: 'vehicle-documents',
+    ownerId: context.operatorId,
+    userId: actor.id,
+    file,
+  });
+};
+
+const findDocumentFile = async (vehicleId: string, documentId: string) => {
+  const document = await prisma.vehicleDocument.findFirst({
+    where: { id: documentId, vehicleId },
+    select: {
+      id: true,
+      fileUrl: true,
+      vehicle: { select: { tvdeOperatorId: true, tvdeOperator: { select: { userId: true } } } },
+    },
+  });
+  if (!document) throw new NotFoundError('Vehicle document');
+  return document;
+};
+
+const createDocumentDownloadUrl = async (
+  actor: VehicleActor,
+  vehicleId: string,
+  documentId: string,
+) => {
+  const { operatorId } = await findVehicleForOperatorAction(actor, vehicleId, 'VEHICLE_VIEW');
+  const document = await findDocumentFile(vehicleId, documentId);
+  return signStoredFile('vehicle-documents', operatorId, document.fileUrl);
+};
+
+/** The audit entry is written before the link is handed out. */
+const createAdminDocumentDownloadUrl = async (
+  actor: AdminActionContext,
+  vehicleId: string,
+  documentId: string,
+  reason: string,
+) => {
+  const document = await findDocumentFile(vehicleId, documentId);
+  const { tvdeOperatorId, tvdeOperator } = document.vehicle;
+  if (!tvdeOperatorId) throw new NotFoundError('Document file');
+  const link = await signStoredFile('vehicle-documents', tvdeOperatorId, document.fileUrl);
+  await prisma.$transaction((tx) =>
+    AdminAuditService.record(tx, {
+      ...adminAuditContext(actor),
+      module: 'vehicle',
+      eventType: 'vehicle.document.download_link_issued',
+      action: 'EXPORT',
+      resourceType: 'VEHICLE_DOCUMENT',
+      resourceId: document.id,
+      targetUserId: tvdeOperator?.userId ?? null,
+      permissionCode: 'admin:vehicle-document:download',
+      reason,
+    }),
+  );
+  return link;
 };
 
 const listVehicleDocuments = async (actor: VehicleActor, vehicleId: string) => {
@@ -863,6 +993,20 @@ const reviewVehicleDocument = async (
       toDocumentStatus: input.status,
       reason: input.reason ?? null,
       metadata: { category: document.category, version: document.version },
+    });
+    await auditAdminVehicleAction(tx, actor, {
+      eventType: 'vehicle.document.reviewed',
+      action:
+        input.status === 'VERIFIED'
+          ? 'VERIFY'
+          : input.status === 'UNDER_REVIEW'
+            ? 'STATUS_CHANGE'
+            : 'REJECT',
+      resourceType: 'VEHICLE_DOCUMENT',
+      resourceId: document.id,
+      from: document.status,
+      to: input.status,
+      reason: input.reason,
     });
 
     return row;
@@ -1033,6 +1177,14 @@ const reviewVehicle = async (
         fromStatus: vehicle.approvalStatus,
         toStatus: 'APPROVED',
       });
+      await auditAdminVehicleAction(tx, actor, {
+        eventType: 'vehicle.approved',
+        action: 'APPROVE',
+        resourceType: 'VEHICLE',
+        resourceId: vehicle.id,
+        from: vehicle.approvalStatus,
+        to: 'APPROVED',
+      });
 
       return tx.vehicle.findUniqueOrThrow({
         where: { id: vehicle.id },
@@ -1074,6 +1226,15 @@ const reviewVehicle = async (
       action: 'REJECTED',
       fromStatus: vehicle.approvalStatus,
       toStatus: 'REJECTED',
+      reason,
+    });
+    await auditAdminVehicleAction(tx, actor, {
+      eventType: 'vehicle.rejected',
+      action: 'REJECT',
+      resourceType: 'VEHICLE',
+      resourceId: vehicle.id,
+      from: vehicle.approvalStatus,
+      to: 'REJECTED',
       reason,
     });
 
@@ -1121,6 +1282,15 @@ const suspendVehicle = async (actor: VehicleActor, vehicleId: string, reason: st
       action: 'SUSPENDED',
       fromStatus: 'APPROVED',
       toStatus: 'SUSPENDED',
+      reason,
+    });
+    await auditAdminVehicleAction(tx, actor, {
+      eventType: 'vehicle.suspended',
+      action: 'STATUS_CHANGE',
+      resourceType: 'VEHICLE',
+      resourceId: vehicle.id,
+      from: 'APPROVED',
+      to: 'SUSPENDED',
       reason,
     });
 
@@ -1177,6 +1347,15 @@ const deactivateVehicle = async (actor: VehicleActor, vehicleId: string, reason:
       action: 'DEACTIVATED',
       fromStatus: vehicle.approvalStatus,
       toStatus: 'DEACTIVATED',
+      reason,
+    });
+    await auditAdminVehicleAction(tx, actor, {
+      eventType: 'vehicle.deactivated',
+      action: 'STATUS_CHANGE',
+      resourceType: 'VEHICLE',
+      resourceId: vehicle.id,
+      from: vehicle.approvalStatus,
+      to: 'DEACTIVATED',
       reason,
     });
 
@@ -1244,6 +1423,15 @@ const reinstateVehicle = async (actor: VehicleActor, vehicleId: string, note?: s
       toStatus: 'APPROVED',
       reason: note ?? null,
     });
+    await auditAdminVehicleAction(tx, actor, {
+      eventType: 'vehicle.reinstated',
+      action: 'STATUS_CHANGE',
+      resourceType: 'VEHICLE',
+      resourceId: vehicle.id,
+      from: 'SUSPENDED',
+      to: 'APPROVED',
+      reason: note,
+    });
 
     return tx.vehicle.findUniqueOrThrow({
       where: { id: vehicle.id },
@@ -1298,6 +1486,15 @@ const reactivateVehicle = async (actor: VehicleActor, vehicleId: string, note?: 
       toStatus: 'PENDING_REVIEW',
       reason: note ?? null,
     });
+    await auditAdminVehicleAction(tx, actor, {
+      eventType: 'vehicle.reactivated',
+      action: 'STATUS_CHANGE',
+      resourceType: 'VEHICLE',
+      resourceId: vehicle.id,
+      from: 'DEACTIVATED',
+      to: 'PENDING_REVIEW',
+      reason: note,
+    });
 
     return tx.vehicle.findUniqueOrThrow({
       where: { id: vehicle.id },
@@ -1317,6 +1514,9 @@ const reactivateVehicle = async (actor: VehicleActor, vehicleId: string, note?: 
 };
 
 export const VehicleService = {
+  uploadDocumentFile,
+  createDocumentDownloadUrl,
+  createAdminDocumentDownloadUrl,
   createVehicle,
   listOperatorVehicles,
   getOperatorVehicle,

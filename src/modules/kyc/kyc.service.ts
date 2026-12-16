@@ -1,4 +1,11 @@
-import type { DriverDocument, KycStatus, OperatorStatus, Prisma, UserStatus } from '@prisma/client';
+import type {
+  DocumentVerificationStatus,
+  DriverDocument,
+  KycStatus,
+  OperatorStatus,
+  Prisma,
+  UserStatus,
+} from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { AuthService } from '../auth/auth.service';
@@ -20,7 +27,13 @@ import { KycPermissions } from './kyc.permissions';
 import type { AdminActionContext } from '../admin/admin-actor';
 import { writeOperatorAudit } from '../operator/operator.audit';
 import { buildPaginationMeta } from '../../types/api.types';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import {
+  AppError,
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from '../../utils/errors';
 import type {
   ApplyKycDecisionParams,
   FlattenedKycDocuments,
@@ -38,6 +51,7 @@ import {
 } from './kyc.constant';
 import { activeAssignmentArgs, withCurrentVehicle } from '../vehicle/vehicle.util';
 import { currentDocumentsInclude } from '../operator/operator.service';
+import { REQUIRED_ONBOARDING_DOCUMENT_TYPES } from '../operator/operator.constant';
 import type { DriverKycAction } from './kyc.policy';
 import {
   transitionDriverKyc,
@@ -716,6 +730,76 @@ const driverAccountAudit =
       { from: change.before.userStatus, to: change.result.user.status, reason },
     );
 
+const APPROVABLE_OPERATOR_STATUSES: readonly OperatorStatus[] = ['SUBMITTED', 'UNDER_REVIEW'];
+const APPROVABLE_DOCUMENT_STATUSES: DocumentVerificationStatus[] = [
+  'SUBMITTED',
+  'UNDER_REVIEW',
+  'VERIFIED',
+];
+
+/**
+ * Part 2: an Operator is approved only from a review status, with an unexpired TVDE licence and every
+ * required document on file and usable. Call under the account lock.
+ */
+const assertOperatorApprovable = async (
+  tx: TransactionClient,
+  operatorId: string,
+  now: Date,
+): Promise<void> => {
+  const operator = await tx.tvdeOperator.findUniqueOrThrow({
+    where: { id: operatorId },
+    select: {
+      status: true,
+      imtLicenceNumber: true,
+      licenceExpiresAt: true,
+      documents: {
+        where: { isCurrent: true },
+        select: { type: true, status: true, expiresAt: true },
+      },
+    },
+  });
+
+  if (operator.status === 'DRAFT') {
+    throw new BadRequestError('Operator has not submitted onboarding yet.');
+  }
+  if (!APPROVABLE_OPERATOR_STATUSES.includes(operator.status)) {
+    throw new AppError(
+      `The Operator cannot be approved while it is ${operator.status}.`,
+      409,
+      'OPERATOR_NOT_AWAITING_REVIEW',
+    );
+  }
+  if (
+    !operator.imtLicenceNumber ||
+    !operator.licenceExpiresAt ||
+    operator.licenceExpiresAt <= now
+  ) {
+    throw new AppError(
+      'The Operator needs a TVDE licence number and an unexpired licence expiry date before approval.',
+      409,
+      'OPERATOR_LICENCE_INVALID',
+    );
+  }
+
+  const unusable = REQUIRED_ONBOARDING_DOCUMENT_TYPES.flatMap((type) => {
+    const document = operator.documents.find((row) => row.type === type);
+    if (!document) return [{ type, problem: 'MISSING' }];
+    if (!APPROVABLE_DOCUMENT_STATUSES.includes(document.status)) {
+      return [{ type, problem: document.status }];
+    }
+    if (document.expiresAt && document.expiresAt <= now) return [{ type, problem: 'EXPIRED' }];
+    return [];
+  });
+  if (unusable.length > 0) {
+    throw new AppError(
+      'Required Operator documents are missing, rejected or expired.',
+      409,
+      'OPERATOR_DOCUMENTS_INCOMPLETE',
+      { documents: unusable },
+    );
+  }
+};
+
 const acceptUser = async (
   actor: AdminActionContext,
   userId: string,
@@ -753,20 +837,18 @@ const acceptUser = async (
     const { status } = await lockAccountStatus(tx, userId);
     assertKycMayChangeStatus(status, 'approve this account');
 
+    const operator = user.tvdeOperatorProfile;
+    if (!operator) {
+      throw new BadRequestError('Operator profile not found.');
+    }
+    const reviewedAt = new Date();
+    await assertOperatorApprovable(tx, operator.id, reviewedAt);
+
     await tx.user.update({
       where: { id: userId },
       data: { status: 'ACTIVE', previousStatus: null },
     });
 
-    const operator = user.tvdeOperatorProfile;
-    if (!operator) {
-      throw new BadRequestError('Operator profile not found.');
-    }
-    if (operator.status === 'DRAFT') {
-      throw new BadRequestError('Operator has not submitted onboarding yet.');
-    }
-
-    const reviewedAt = new Date();
     await tx.tvdeOperator.update({
       where: { id: operator.id },
       data: {
@@ -788,8 +870,14 @@ const acceptUser = async (
       { from: status, to: 'ACTIVE', reason: input.reason },
     );
 
+    // Only documents awaiting review are verified. A rejected one stays rejected.
     await tx.tvdeOperatorDocument.updateMany({
-      where: { operatorId: operator.id, isCurrent: true, status: { not: 'EXPIRED' } },
+      where: {
+        operatorId: operator.id,
+        isCurrent: true,
+        status: { in: ['SUBMITTED', 'UNDER_REVIEW'] },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: reviewedAt } }],
+      },
       data: {
         status: 'VERIFIED',
         rejectionReason: null,

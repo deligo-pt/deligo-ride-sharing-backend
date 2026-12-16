@@ -247,6 +247,7 @@ const INTEGRATION = new Set([
   'test-ride-alignment',
   'test-maker-checker',
   'test-batch1-p0',
+  'test-batch2-p0',
   'test-driver-document-activation',
   'test-driver-document-cleanup',
   'test-driver-document-backfill',
@@ -309,6 +310,7 @@ const OPT_IN_URL = new Set([
 
 /** Not tests: operator tooling that is not part of any test command. */
 const TOOLING = new Set([
+  'backfill-dev-driver-licences',
   'backfill-driver-documents',
   'cleanup-driver-document-uploads',
   'preview-fleet-manager-mapping',

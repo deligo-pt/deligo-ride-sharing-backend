@@ -1,3 +1,4 @@
+import { DrivingLicenceCategory } from '@prisma/client';
 import { z } from 'zod';
 import { isSupportedCountry, type CountryCode } from 'libphonenumber-js';
 import { storedFileUrlSchema } from '../upload/upload.validation';
@@ -6,6 +7,7 @@ import {
   PORTUGUESE_POSTAL_CODE,
   dateOfBirthProblem,
   isValidNif,
+  licenceIssueDateProblem,
 } from './driver-registration.policy';
 
 const text = (field: string, max: number) =>
@@ -23,6 +25,9 @@ const optionalText = (field: string, max: number) =>
     .max(max, `${field} must be at most ${max} characters`)
     .nullish()
     .transform((value) => value || null);
+
+/** National formats differ, so only the shape is checked. */
+export const LICENCE_NUMBER_PATTERN = /^[A-Z0-9][A-Z0-9 ./-]{3,31}$/;
 
 /** Replaces the stored address as a whole. */
 const addressSchema = z.strictObject({
@@ -75,6 +80,32 @@ const save = z.strictObject({
     .refine(isValidNif, 'nif must be a valid Portuguese NIF (9 digits with a valid check digit)')
     .optional(),
   imtDriverRegistrationNumber: text('imtDriverRegistrationNumber', 50).optional(),
+  licenseNumber: z
+    .string({ error: 'licenseNumber must be a string' })
+    .trim()
+    .toUpperCase()
+    .regex(
+      LICENCE_NUMBER_PATTERN,
+      'licenseNumber must be 4 to 32 letters, digits, spaces, dots, slashes or hyphens',
+    )
+    .optional(),
+  licenseCategory: z
+    .string({ error: 'licenseCategory must be a string' })
+    .trim()
+    .toUpperCase()
+    .pipe(
+      z.enum(DrivingLicenceCategory, {
+        error: `licenseCategory must be one of: ${Object.values(DrivingLicenceCategory).join(', ')}`,
+      }),
+    )
+    .optional(),
+  licenseIssueDate: z
+    .string({ error: 'licenseIssueDate must be a date (YYYY-MM-DD)' })
+    .refine(
+      (value) => !licenceIssueDateProblem(value, new Date()),
+      'licenseIssueDate must be a real date (YYYY-MM-DD) that is not in the future',
+    )
+    .optional(),
   address: addressSchema.optional(),
 });
 

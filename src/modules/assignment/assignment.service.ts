@@ -6,6 +6,7 @@ import { VehicleExpiryService } from '../vehicle/vehicle.expiry.service';
 import { EligibilityService } from '../driver/eligibility.service';
 import { AssignmentAccess, type AssignmentActor } from './assignment.access';
 import { lockDriverAssociation } from './assignment.closure';
+import { lockDriverAccount } from '../driver/driver-account.reader';
 import { LIVE_ASSIGNMENT_STATUSES, REPLACEABLE_ASSIGNMENT_STATUSES } from './assignment.constant';
 import {
   assessDriverForAssignment,
@@ -501,6 +502,7 @@ const createAssignment = async (actor: AssignmentActor, input: CreateAssignmentI
 
   try {
     const created = await prisma.$transaction(async (tx) => {
+      await lockDriverAccount(tx, input.driverProfileId);
       await lockDriverAssociation(tx, input.driverProfileId, context.operatorId);
       const parties = await loadParties(
         tx,
@@ -561,6 +563,7 @@ const changeAssignment = async (
       }
 
       const nextDriverProfileId = input.driverProfileId ?? current.driverProfileId;
+      await lockDriverAccount(tx, nextDriverProfileId);
       await lockDriverAssociation(tx, nextDriverProfileId, context.operatorId);
       const nextVehicleId = input.vehicleId ?? current.vehicleId;
       if (nextDriverProfileId === current.driverProfileId && nextVehicleId === current.vehicleId) {
@@ -700,6 +703,7 @@ const reactivateAssignment = async (
     const reactivated = await prisma.$transaction(async (tx) => {
       const current = await findAssignmentDetail(tx, id, context.operatorId);
       if (current.status !== 'SUSPENDED') throw invalidState(current.status, 'reactivate');
+      await lockDriverAccount(tx, current.driverProfileId);
       await lockDriverAssociation(tx, current.driverProfileId, context.operatorId);
 
       const parties = await loadParties(

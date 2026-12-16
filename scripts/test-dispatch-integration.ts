@@ -49,6 +49,7 @@ import {
   addVehicleDocuments,
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
+import { withoutAuditedUsers } from './helpers/audited-users';
 import { PricingService } from '../src/modules/ride/pricing.service';
 import type { FareBreakdown } from '../src/modules/ride/pricing.interface';
 import {
@@ -400,7 +401,8 @@ const cleanup = async (): Promise<void> => {
   await prisma.driverProfile.deleteMany({ where: { id: { in: profileIds } } });
   await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
-  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  const removable = await withoutAuditedUsers(prisma, userIds);
+  await prisma.user.deleteMany({ where: { id: { in: removable } } });
 
   if (userIds.length > 0 && profileIds.length > 0) {
     await redis.zrem(ACTIVE_DRIVERS_GEO_KEY, ...profileIds);

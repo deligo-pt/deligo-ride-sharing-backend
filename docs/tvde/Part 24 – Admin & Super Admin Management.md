@@ -454,6 +454,8 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 | `admin:driver:deactivate` | Deactivate a Driver account (D10). Refused while the Driver has an active ride | T2 | `ASC` | NEW. Part 4 addendum §4A.4 (ADR-009) |
 | `admin:driver:profile-correct` | Decide a correction request for a locked Driver profile field (Part 4 addendum §4A.7) | T2 | `SPU` | NEW. Part 4 addendum §4A.7 (ADR-009) |
 | `admin:driver:registration-review` | Approve or reject a submitted Driver registration. Approval moves `REGISTRATION_SUBMITTED` to `REGISTRATION_COMPLETED` | T2 | `SPU` | NEW. ADR-008. Tier and scope follow `admin:operator:approve` and are a proposal |
+| `admin:association:suspend` | Force-suspend a Driver and Operator association | T2 | `ASC` | NEW. Part 6 |
+| `admin:association:terminate` | Force-terminate a Driver and Operator association | T2 | `ASC` | NEW. Part 6 |
 | `admin:driver-eligibility:view` | Read eligibility and blocking reasons (Part 10) | T1 | | NEW. There is **no** eligibility override code, by design (Part 9) |
 | `admin:driver-document:view` | Read document metadata and verification status | T1 | | NEW. Part 5 |
 | `admin:driver-document:download` | Open the private document file | T2 | SDA, DAL | NEW. Part 27 (Security & GDPR) §18, §21 "Document download" |

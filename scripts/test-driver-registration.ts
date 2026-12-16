@@ -74,6 +74,9 @@ const profileBody = () => ({
   nationality: 'pt',
   nif: nif(),
   imtDriverRegistrationNumber: 'IMT-12345',
+  licenseNumber: `LIC-${crypto.randomBytes(5).toString('hex')}`.toUpperCase(),
+  licenseCategory: 'B',
+  licenseIssueDate: '2015-01-01',
   address: ADDRESS,
 });
 
@@ -254,6 +257,9 @@ async function main(): Promise<void> {
       'personalInfo.nationality',
       'personalInfo.nif',
       'personalInfo.imtDriverRegistrationNumber',
+      'personalInfo.licenseNumber',
+      'personalInfo.licenseCategory',
+      'personalInfo.licenseIssueDate',
       'address',
     ]) {
       assert.ok(missing.includes(path), path);
@@ -387,7 +393,7 @@ async function main(): Promise<void> {
     assert.deepEqual([row.id, row.status, row.submittedAt], [first, 'DRAFT', null]);
   });
 
-  await test('an Operator-invited registration is not changed here', async () => {
+  await test('an Operator-invited registration is edited by its Driver like any other', async () => {
     const invited = await track(newDriver());
     const row = await prisma.driverRegistration.create({
       data: {
@@ -396,12 +402,20 @@ async function main(): Promise<void> {
         initiatedByUserId: admin.id,
       },
     });
-    mustBe(409, await save(invited));
-    mustBe(409, await send(invited));
-    mustBe(409, await cancel(invited));
+    assert.equal((await mine(invited)).editable, true);
     mustBe(409, await complete(row.id));
-    assert.equal((await mine(invited)).editable, false);
-    assert.equal((await mine(invited)).personalInfo.nif, null);
+
+    const body = profileBody();
+    mustBe(200, await save(invited, body));
+    const view = await mine(invited);
+    assert.equal(view.registration.method, 'OPERATOR_INVITED', 'saving keeps how it began');
+    assert.equal(view.personalInfo.nif, body.nif);
+
+    const early = await send(invited);
+    mustBe(422, early);
+    assert.deepEqual(paths(early), ALL_TYPES.map((type) => `documents.${type}`).sort());
+    mustBe(200, await cancel(invited));
+    assert.equal((await stored(invited))!.status, 'CANCELLED');
   });
 
   section('Identity lock after KYC approval');
