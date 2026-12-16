@@ -1,12 +1,12 @@
 import type { Server } from 'socket.io';
 import { canAccessRideRoom } from '../modules/ride/ride.access';
+import { attachLocationSocketFeatures } from '../modules/location/location.socket';
 import { driverDispatchRoom, sessionRoom, userRoom } from './socket.control';
 import { isAdminRole } from '../utils/roles';
 import { holdsAdminPermission } from '../middlewares/adminPermission';
 import type {
   AuthenticatedSocket,
   ClientToServerEvents,
-  LocationPayload,
   ServerToClientEvents,
   SocketData,
 } from './socket.types';
@@ -42,6 +42,9 @@ export function registerSocketHandlers(io: IoServer): void {
         })
         .catch((err) => console.error('[SOCKET] Failed to check admin permission:', err));
     }
+
+    // Part 15: Driver/Customer tracking rooms, status and the authenticated location handlers.
+    attachLocationSocketFeatures(io, socket);
 
     socket.on('notification_subscribe', async () => {
       const room = `user_${userId}`;
@@ -83,32 +86,6 @@ export function registerSocketHandlers(io: IoServer): void {
         console.error('[SOCKET] Failed to join room:', err);
         socket.emit('error', { message: 'Server error joining ride room.' });
       }
-    });
-
-    socket.on('driver_location_update', (payload: LocationPayload) => {
-      // ADR-002: a Driver is named by DriverProfile.id, which the handshake resolved.
-      if (role !== 'DRIVER' || !driverProfileId) {
-        socket.emit('error', { message: 'Only drivers may emit driver_location_update.' });
-        return;
-      }
-
-      if (typeof payload?.lat !== 'number' || typeof payload?.lng !== 'number') {
-        socket.emit('error', { message: 'driver_location_update requires numeric lat and lng.' });
-        return;
-      }
-
-      socket.rooms.forEach((room) => {
-        if (room.startsWith('ride_')) {
-          socket.to(room).emit('live_location', {
-            driverId: driverProfileId,
-            lat: payload.lat,
-            lng: payload.lng,
-            heading: payload.heading,
-            speed: payload.speed,
-            timestamp: new Date().toISOString(),
-          });
-        }
-      });
     });
 
     socket.on('message', (rawPayload: unknown) => {
