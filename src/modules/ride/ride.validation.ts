@@ -383,11 +383,18 @@ const AdminCancelRideSchema = z.object({
   reason: z.string().min(5).max(500),
   note: z.string().max(1000).optional(),
   cancellationFeeReference: z.string().max(200).optional(),
-  /** Required to cancel an IN_PROGRESS ride; the service also requires an approval reference. */
-  exceptional: z.boolean().optional(),
-  exceptionalApprovalReference: z.string().max(200).optional(),
 });
 export type AdminCancelRideInput = z.infer<typeof AdminCancelRideSchema>;
+
+const TerminateRideSchema = z
+  .object({
+    outcome: z.enum(['CANCELLED', 'COMPLETED']),
+    reason: z.string().trim().min(5).max(500),
+    finalDistanceKm: z.number().positive().optional(),
+    finalDurationMinutes: z.number().positive().optional(),
+  })
+  .strict();
+export type TerminateRideInput = z.infer<typeof TerminateRideSchema>;
 
 const AdminReassignRideSchema = z.object({
   driverId: z.string().uuid('driverId must be a valid Driver user id'),
@@ -417,6 +424,7 @@ export const RideValidation = {
     body: AdminCancelRideSchema,
   },
   adminReassignRide: { params: AdminRideIdParamSchema, body: AdminReassignRideSchema },
+  terminateRide: { params: AdminRideIdParamSchema, body: TerminateRideSchema },
   cancelRide: { body: CancelRideSchema },
   createRecurringProfile: { body: RecurringProfileSchema },
 };

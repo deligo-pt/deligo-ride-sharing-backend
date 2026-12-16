@@ -26,6 +26,12 @@ router.post(
   RideController.adminCancelRideByRideId,
 );
 router.post(
+  '/:rideId/terminate',
+  requireAdminPermission('admin:ride:terminate'),
+  validateRequest(RideValidation.terminateRide),
+  RideController.adminTerminateRide,
+);
+router.post(
   '/:rideId/reassign',
   requireAdminPermission('admin:dispatch:reassign'),
   validateRequest(RideValidation.adminReassignRide),

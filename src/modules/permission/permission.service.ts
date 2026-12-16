@@ -13,6 +13,11 @@ import {
 } from '../admin/admin-audit.service';
 import { ADMIN_PERMISSION_SET_RESOURCE } from '../admin/admin-audit.projection';
 import type { AdminPermissionDefinition } from '../admin/admin-permission-catalogue';
+import { approvalError } from '../approvals/approval.errors';
+import { ApprovalGate } from '../approvals/approval.gate';
+import { registerApprovalExecutor } from '../approvals/approval.registry';
+import type { ApprovalExecutor, SubmittedApproval } from '../approvals/approval.types';
+import { MakerCheckerService } from '../approvals/maker-checker.service';
 
 /**
  * PermissionService (Authentication spec 6.6, 6.7, 11.3; Admin spec 4.5).
@@ -45,6 +50,7 @@ export interface SetAdminPermissionsInput {
   sessionId?: string | null;
   correlationId?: string;
   requestId?: string | null;
+  idempotencyKey?: string | null;
 }
 
 export interface SetAdminPermissionsResult {
@@ -55,13 +61,9 @@ export interface SetAdminPermissionsResult {
   /** The enforced set after the call, sorted. */
   permissionCodes: string[];
   auditEntryId: string | null;
+  /** Set when a Tier 3 code was added: nothing is enforced until a second SUPER_ADMIN approves. */
+  pendingApproval?: SubmittedApproval;
 }
-
-type Db = Pick<
-  TransactionClient,
-  'user' | 'permission' | 'userPermission' | 'adminProfile' | 'adminAuditLog'
-> &
-  Pick<TransactionClient, '$executeRaw'>;
 
 const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort();
 
@@ -135,9 +137,18 @@ const validateCodes = (codes: readonly string[]): string[] => {
   return unique;
 };
 
+const versionConflict = (): PermissionError =>
+  new PermissionError(
+    'The administrator was changed by someone else. Reload and try again.',
+    409,
+    'ADMIN_ACCOUNT_VERSION_CONFLICT',
+  );
+
 const setAdminPermissionsIn = async (
-  tx: Db,
+  tx: TransactionClient,
   input: SetAdminPermissionsInput,
+  /** Present only while the approval engine carries out an approved request. */
+  approval?: { id: string; decidedByUserId: string },
 ): Promise<SetAdminPermissionsResult> => {
   const reason = assertValidAuditReason(input.reason);
 
@@ -233,16 +244,46 @@ const setAdminPermissionsIn = async (
     };
   }
 
-  // G5: widening with a Tier 3 code is dual-controlled. The approval gate (MakerCheckerService) is a
-  // later milestone and the rule is "no gate, no go": it never falls back to a single approver.
-  const tier3 = toGrant.filter((code) => getEffectivePermissionRisk(code).tier === 'T3');
-  if (tier3.length > 0) {
-    throw new PermissionError(
-      'Granting a Tier 3 permission needs an approved request, which is not available yet.',
-      409,
-      'ADMIN_APPROVAL_REQUIRED',
-      { codes: tier3 },
-    );
+  // G5: widening with a Tier 3 code is dual-controlled, with no single-approver fallback.
+  const gate = ApprovalGate.evaluate({
+    actionType: 'ADMIN_PERMISSION_CHANGE_HIGH_PRIVILEGE',
+    addedCodes: toGrant,
+  });
+  if (gate.requiresApproval && !approval) {
+    const profile = await tx.adminProfile.findUnique({
+      where: { userId: input.userId },
+      select: { version: true },
+    });
+    if (input.expectedVersion !== undefined && profile?.version !== input.expectedVersion) {
+      throw versionConflict();
+    }
+    const pendingApproval = await MakerCheckerService.submit(tx, {
+      actionType: 'ADMIN_PERMISSION_CHANGE_HIGH_PRIVILEGE',
+      subjectType: 'AdminPermissionSet',
+      subjectId: input.userId,
+      subjectUserId: input.userId,
+      subjectVersion: String(profile?.version ?? 'none'),
+      payload: { userId: input.userId, permissionCodes: codes },
+      gate,
+      reason,
+      requestedBy: {
+        userId: input.actorUserId,
+        source: 'ADMIN',
+        sessionId: input.sessionId,
+        stepUp: input.stepUp,
+      },
+      idempotencyKey: input.idempotencyKey,
+      requestId: input.requestId,
+      correlationId: input.correlationId,
+    });
+    return {
+      changed: false,
+      granted: [],
+      revoked: [],
+      permissionCodes: liveCodes,
+      auditEntryId: null,
+      pendingApproval,
+    };
   }
 
   if (input.expectedVersion !== undefined) {
@@ -251,11 +292,7 @@ const setAdminPermissionsIn = async (
       data: { version: { increment: 1 } },
     });
     if (locked.count === 0) {
-      throw new PermissionError(
-        'The administrator was changed by someone else. Reload and try again.',
-        409,
-        'ADMIN_ACCOUNT_VERSION_CONFLICT',
-      );
+      throw versionConflict();
     }
   } else {
     await tx.adminProfile.updateMany({
@@ -321,6 +358,7 @@ const setAdminPermissionsIn = async (
     permissionCode: SET_ADMIN_PERMISSIONS_CODE,
     stepUp: input.stepUp,
     reason,
+    makerCheckerRequestId: approval?.id,
     changedFields: ['permissionCodes'],
     before: { permissionCodes: liveCodes, count: liveCodes.length },
     after: { permissionCodes: after, count: after.length },
@@ -347,8 +385,55 @@ const setAdminPermissions = async (
   tx?: TransactionClient,
 ): Promise<SetAdminPermissionsResult> => {
   if (tx) return setAdminPermissionsIn(tx, input);
-  return prisma.$transaction((inner) => setAdminPermissionsIn(inner as unknown as Db, input));
+  return prisma.$transaction((inner) => setAdminPermissionsIn(inner, input));
 };
+
+interface PermissionChangePayload {
+  userId: string;
+  permissionCodes: string[];
+}
+
+/** Spec 4.5 G5: the request holds the whole resulting set and is applied as the maker's change. */
+const permissionChangeExecutor: ApprovalExecutor = {
+  actionType: 'ADMIN_PERMISSION_CHANGE_HIGH_PRIVILEGE',
+  checkerRule: 'SUPER_ADMIN',
+  makerPermissionCode: SET_ADMIN_PERMISSIONS_CODE,
+  stepUpScopes: ['ADMIN_PERMISSION_CHANGE'],
+
+  async checkStillValid(tx, request) {
+    const { userId } = request.payload as unknown as PermissionChangePayload;
+    const profile = await tx.adminProfile.findUnique({
+      where: { userId },
+      select: { version: true },
+    });
+    const target = await tx.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isDeleted: true },
+    });
+    const unchanged =
+      String(profile?.version ?? 'none') === request.subjectVersion &&
+      target?.role === 'ADMIN' &&
+      !target.isDeleted;
+    if (!unchanged) throw approvalError('ADMIN_APPROVAL_STALE');
+  },
+
+  async onApproved(tx, request, decider) {
+    const { userId, permissionCodes } = request.payload as unknown as PermissionChangePayload;
+    const applied = await setAdminPermissionsIn(
+      tx,
+      {
+        userId,
+        permissionCodes,
+        reason: request.requestReason,
+        actorUserId: request.requestedByUserId!,
+        correlationId: request.correlationId,
+      },
+      { id: request.id, decidedByUserId: decider.userId },
+    );
+    return { executionRef: { userId, auditEntryId: applied.auditEntryId } };
+  },
+};
+registerApprovalExecutor(permissionChangeExecutor);
 
 export const PermissionService = {
   registerPermissions,

@@ -45,10 +45,21 @@ const replaceForUser = catchAsync(async (req, res) => {
     actorUserId: auth.userId,
     sessionId: auth.sessionId,
     requestId: auth.requestId,
+    idempotencyKey: req.get('idempotency-key') ?? null,
     stepUp: auth.stepUp
       ? { scope: auth.stepUp.scope, verifiedAt: auth.stepUp.verifiedAt }
       : null,
   });
+  if (result.pendingApproval) {
+    const { approvalId, status, expiresAt, payloadHash } = result.pendingApproval;
+    sendResponse(res, {
+      statusCode: 202,
+      success: true,
+      message: 'The change is awaiting approval by a second SUPER_ADMIN',
+      data: { approvalId, status, expiresAt, payloadHash },
+    });
+    return;
+  }
   sendResponse(res, {
     statusCode: 200,
     success: true,

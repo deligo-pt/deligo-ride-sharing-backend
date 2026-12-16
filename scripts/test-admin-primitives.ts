@@ -404,10 +404,14 @@ async function permissionServiceTests(): Promise<void> {
 
   await test('the grant rules are enforced', async () => {
     await rejectsWithCode(set(['admin:account:update']), 'RBAC_PERMISSION_NOT_GRANTABLE'); // SA-only (G2)
-    await rejectsWithCode(
-      set(['admin:user:view', 'admin:refund:approve']),
-      'ADMIN_APPROVAL_REQUIRED',
-    ); // T3 (G5)
+    await mkAdmin('SUPER_ADMIN'); // somebody must be able to approve
+    const waiting = await set(['admin:user:view', 'admin:refund:approve']); // T3 (G5)
+    assert.equal(waiting.changed, false);
+    assert.ok(waiting.pendingApproval, 'a Tier 3 code waits for a second SUPER_ADMIN');
+    assert.equal(
+      await PermissionService.hasAdminPermission(admin.user.id, 'admin:refund:approve'),
+      false,
+    );
     await rejectsWithCode(set(['admin:*:view']), 'RBAC_PERMISSION_INVALID'); // no wildcard (G8)
     await rejectsWithCode(set(['admin:user:nonexistent']), 'ADMIN_PERMISSION_UNCLASSIFIED');
     await prisma.permission.update({

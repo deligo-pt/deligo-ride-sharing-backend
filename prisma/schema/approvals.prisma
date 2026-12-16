@@ -1,0 +1,112 @@
+/// Maker-checker (Admin & Super Admin spec 5 and 8.6, ADR-006): the only approval record.
+
+enum MakerCheckerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum MakerCheckerCloseReason {
+  NONE
+  CHECKER_REJECTED
+  EXECUTION_STALE
+  TIMEOUT
+  MAKER_WITHDREW
+  MAKER_DEACTIVATED
+  SUBJECT_CHANGED
+  POLICY_CHANGED
+  ADMIN_CANCELLED
+}
+
+enum MakerCheckerRequestSource {
+  ADMIN
+  END_USER
+  SYSTEM
+}
+
+/// Closed list. A value without a registered executor is refused.
+enum MakerCheckerActionType {
+  ADMIN_SUPER_ADMIN_CREATE
+  ADMIN_TIER_CHANGE
+  ADMIN_PERMISSION_CHANGE_HIGH_PRIVILEGE
+  ADMIN_SUPER_ADMIN_DEACTIVATE
+  ADMIN_SUPER_ADMIN_REACTIVATE
+  ADMIN_MFA_RESET
+  ADMIN_ROLE_TEMPLATE_CHANGE
+  ADMIN_IP_ALLOWLIST_CHANGE
+  WALLET_MANUAL_ADJUSTMENT
+  EARNING_MANUAL_ADJUSTMENT
+  OPERATOR_FINANCIAL_ADJUSTMENT
+  REFUND_APPROVAL
+  PAYOUT_APPROVAL
+  PAYOUT_OVERRIDE
+  FINANCIAL_HOLD_RELEASE
+  SETTLEMENT_APPROVAL
+  SETTING_CHANGE
+  FEATURE_FLAG_RELEASE
+  PRICING_CONFIG_ACTIVATION
+  PRIVACY_ERASURE_APPROVAL
+  SENSITIVE_DATA_EXPORT
+  RIDE_EXCEPTIONAL_TERMINATION
+}
+
+/// A partial unique index allows one PENDING request per (actionType, subjectType, subjectId).
+/// CHECK constraints and a trigger forbid self-approval and any change to a closed request.
+model MakerCheckerRequest {
+  id            String                    @id @default(uuid())
+  actionType    MakerCheckerActionType
+  status        MakerCheckerStatus        @default(PENDING)
+  closeReason   MakerCheckerCloseReason   @default(NONE)
+  requestSource MakerCheckerRequestSource
+  subjectType   String
+  subjectId     String
+  /// The account that benefits from or is changed by the action. It may not decide.
+  subjectUserId String?
+  subjectUser   User?                     @relation("ApprovalSubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+  /// The version of the subject the maker saw.
+  subjectVersion    String?
+  requestedByUserId String?
+  requestedByUser   User?   @relation("ApprovalRequester", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  requestedAt       DateTime @default(now())
+  requestReason     String
+  gateMode          String
+  policySnapshot    Json
+  amount            Decimal? @db.Decimal(14, 2)
+  currency          String?
+  /// An `admin:*` code, or `SUPER_ADMIN`.
+  checkerRule       String
+  /// Canonical snapshot of what was asked. Ids and codes; no personal data.
+  payload           Json
+  payloadSecure     Bytes?
+  payloadHash       String
+  expiresAt         DateTime
+  requesterStepUpScope      String?
+  requesterStepUpVerifiedAt DateTime?
+  decidedByUserId           String?
+  decidedByUser             User?     @relation("ApprovalDecider", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+  decidedAt                 DateTime?
+  decisionNote              String?
+  deciderStepUpScope        String?
+  deciderStepUpVerifiedAt   DateTime?
+  closedAt                  DateTime?
+  executedAt                DateTime?
+  executionRef              Json?
+  idempotencyKey            String?
+  requestId                 String
+  correlationId             String
+  version                   Int       @default(0)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  settingChanges SettingChangeHistory[]
+  auditEntries   AdminAuditLog[]
+
+  @@unique([requestedByUserId, idempotencyKey])
+  @@index([status, actionType, requestedAt(sort: Desc)])
+  @@index([requestedByUserId, status])
+  @@index([subjectType, subjectId])
+  @@index([decidedByUserId])
+  @@map("maker_checker_requests")
+}

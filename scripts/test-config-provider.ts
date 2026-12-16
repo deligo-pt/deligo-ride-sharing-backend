@@ -79,7 +79,13 @@ async function main(): Promise<void> {
       const def = settingDefinition(key);
       assert.equal(settingValueProblem(def, def.defaultValue), null, key);
     }
-    assert.ok(!SETTING_KEYS.some((key) => key.includes('in_progress')), 'retired by ADR-015');
+    // ADR-015: the customer/driver switch is gone; only the governed admin path has a flag.
+    assert.deepEqual(
+      SETTING_KEYS.filter((key) => key.includes('in_progress')),
+      ['rides.in_progress_cancellation.enabled'],
+    );
+    const termination = settingDefinition('rides.in_progress_cancellation.enabled');
+    assert.deepEqual([termination.defaultValue, termination.requiresApproval], [false, true]);
   });
 
   await test('the seed is idempotent, concurrent-safe and never overwrites a stored value', async () => {

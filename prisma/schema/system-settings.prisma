@@ -75,6 +75,7 @@ model SettingChangeHistory {
   approvedByUserId      String?
   /// The Admin MakerCheckerRequest that governs this change (ADR-006).
   makerCheckerRequestId String?
+  makerCheckerRequest   MakerCheckerRequest? @relation(fields: [makerCheckerRequestId], references: [id], onDelete: Restrict)
   sourceModule          String?
   requestId             String?
   correlationId         String?

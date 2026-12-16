@@ -385,11 +385,19 @@ async function main(): Promise<void> {
         'RBAC_PERMISSION_DENIED',
         'user:view was replaced',
       );
-      expectDenied(
-        await put(root.token, ['admin:pricing-config:manage']),
-        409,
-        'ADMIN_APPROVAL_REQUIRED',
-        'tier 3',
+      // A Tier 3 code waits for a second SUPER_ADMIN.
+      await account('SUPER_ADMIN');
+      assert.equal((await put(root.token, ['admin:pricing-config:manage'])).status, 202, 'tier 3');
+      assert.equal(
+        await prisma.userPermission.count({
+          where: {
+            userId: admin.user.id,
+            revokedAt: null,
+            permission: { code: 'admin:pricing-config:manage' },
+          },
+        }),
+        0,
+        'nothing is granted before the approval',
       );
       assert.equal((await call('GET', path, { token: root.token })).status, 200);
       const catalogue = await call('GET', '/users/permissions/catalogue', { token: root.token });

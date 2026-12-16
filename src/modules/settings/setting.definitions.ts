@@ -189,6 +189,17 @@ export const SETTING_DEFINITIONS = {
     meters(config.ride.driverArrivalRadiusKm), 10, 50_000,
   ),
 
+  // ── Approvals (Admin spec 5) and the exceptional ride path (ADR-015)
+  'admin.approval.expiry_hours': int(
+    'admin', 'Hours a request may wait for its second administrator.', 72, 1, 720,
+  ),
+  'rides.in_progress_cancellation.enabled': bool(
+    'ride',
+    'Administrators may request the exceptional termination of a ride in progress.',
+    false,
+    { requiresApproval: true },
+  ),
+
   // ── Driver-Operator association (Part 6)
   'associations.driver_initiation.enabled': bool(
     'association', 'Drivers may request an association.', config.association.allowDriverInitiated,

@@ -50,6 +50,9 @@ import {
 import { customerRouter } from '../modules/customer/customer.route';
 import { adminCustomerRouter } from '../modules/customer/admin-customer.route';
 
+import { approvalRouter } from '../modules/approvals/approval.route';
+import { adminSettingRouter } from '../modules/settings/setting.admin.route';
+
 interface ModuleRoute {
   path: string;
   route: Router;
@@ -86,6 +89,8 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/driver/rides', route: driverRideRouter },
   { path: '/admin/dispatch', route: adminDispatchRouter },
   { path: '/admin/rides', route: adminRideRouter },
+  { path: '/admin/approvals', route: approvalRouter },
+  { path: '/admin/settings', route: adminSettingRouter },
   { path: '/operator/rides', route: operatorRideRouter },
   { path: '/fleet-manager/rides', route: fleetManagerRideRouter },
   { path: '/rides', route: rideRouter },

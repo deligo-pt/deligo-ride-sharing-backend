@@ -23,6 +23,7 @@ import {
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { ConfigProvider } from '../src/modules/settings/config.provider';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- the app must load after the test env */
 const { createApp } = require('../src/app') as typeof import('../src/app');
@@ -1646,7 +1647,7 @@ const main = async (): Promise<void> => {
         'the driver returns online after a cancellation if still eligible',
       );
 
-      // Admin cancels an active ride through the explicit exceptional workflow.
+      // A ride in progress ends only when one administrator asks and a second approves (ADR-015).
       const admin = await makeAdminUser();
       const adminCustomer = await makeCustomer();
       const adminDriver = await makeDriverFixture();
@@ -1686,15 +1687,38 @@ const main = async (): Promise<void> => {
       expectStatus(noException, 403);
       expectCode(noException, 'RIDE_CANCELLATION_NOT_ALLOWED');
 
-      const exceptional = await call('POST', `/admin/rides/${adminRideId}/cancel`, admin.token, {
+      // The former single-administrator switch is gone, whatever the request says.
+      const oneAdmin = await call('POST', `/admin/rides/${adminRideId}/cancel`, admin.token, {
         reason: 'Safety incident reported',
         exceptional: true,
         exceptionalApprovalReference: `CASE-${RUN}`,
-        note: 'Approved by operations',
       });
-      expectStatus(exceptional, 200);
-      assert.equal(exceptional.body.data.ride.status, 'CANCELLED');
-      assert.equal(exceptional.body.data.ride.cancelledByRole, 'ADMIN');
+      expectStatus(oneAdmin, 403);
+      expectCode(oneAdmin, 'RIDE_CANCELLATION_NOT_ALLOWED');
+
+      const second = await makeAdminUser();
+      ConfigProvider.setOverride('rides.in_progress_cancellation.enabled', true);
+      try {
+        const requested = await call(
+          'POST',
+          `/admin/rides/${adminRideId}/terminate`,
+          admin.token,
+          { outcome: 'CANCELLED', reason: 'Safety incident reported' },
+        );
+        expectStatus(requested, 202);
+        const approved = await call(
+          'POST',
+          `/admin/approvals/${requested.body.data.approvalId}/approve`,
+          second.token,
+          { expectedPayloadHash: requested.body.data.payloadHash },
+        );
+        expectStatus(approved, 200);
+      } finally {
+        ConfigProvider.clearOverrides();
+      }
+      const terminated = await prisma.ride.findUniqueOrThrow({ where: { id: adminRideId } });
+      assert.equal(terminated.status, 'CANCELLED');
+      assert.equal(terminated.cancelledByRole, 'ADMIN');
       assert.ok(
         await prisma.auditLog.findFirst({
           where: { rideId: adminRideId, action: 'RIDE_CANCELLED' },

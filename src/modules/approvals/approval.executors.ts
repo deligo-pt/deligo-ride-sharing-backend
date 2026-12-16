@@ -1,0 +1,7 @@
+/**
+ * Loads every module that owns a gated action, so each has registered its executor. Imported by
+ * whatever can decide or close a request: the approval routes and the expiry worker.
+ */
+import '../permission/permission.service';
+import '../ride/ride.termination.service';
+import '../settings/setting.change.service';

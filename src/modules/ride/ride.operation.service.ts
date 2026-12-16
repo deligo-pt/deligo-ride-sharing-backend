@@ -1,5 +1,5 @@
 import { Prisma, type Ride } from '@prisma/client';
-import prisma from '../../config/db';
+import prisma, { type TransactionClient } from '../../config/db';
 import { PricingService } from './pricing.service';
 import type { FareBreakdown } from './pricing.interface';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
@@ -8,7 +8,7 @@ import { ReferralService } from '../referral/referral.service';
 import { ReceiptService } from './receipt.service';
 import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
-import { transitionRide } from './ride.lifecycle.service';
+import { transitionRide, type RideTransitionActor } from './ride.lifecycle.service';
 import { closeActiveRideAssignment } from './ride.assignment.service';
 import {
   FINAL_DISTANCE_DEVIATION_GRACE_KM,
@@ -23,7 +23,7 @@ import {
 } from './ride.constant';
 import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
 import { RideMetrics, logRide } from './ride.observability';
-import { driverUser } from '../driver/driver.identity';
+import { driverUser, driverUserId as userIdOfDriver } from '../driver/driver.identity';
 import { DriverAccountReader } from '../driver/driver-account.reader';
 
 /**
@@ -550,126 +550,129 @@ const resolveFinalTelemetry = (
   return { distanceKm, durationMinutes };
 };
 
-export const completeRide = async (input: CompleteRideInput): Promise<CompleteRideResult> => {
-  // An already-running ride must be completable even if the Driver's account was suspended in the
-  // meantime: the platform finishes the trip and closes it, it does not strand the customer.
-  const { ride, driverProfileId } = await assignedRide(input.driverUserId, input.rideId);
-  const status = canonicalRideStatus(ride.status);
+export type CompletionRide = Ride & {
+  customerProfile: { id: string; userId: string };
+  driverProfile: { id: string; userId: string | null } | null;
+};
 
-  if (status === 'COMPLETED') {
-    return {
-      ride,
-      fareBreakdown: ride.finalFareBreakdown ?? null,
-      alreadyCompleted: true,
-    };
-  }
-  if (status !== 'IN_PROGRESS') {
-    throw RideErrors.invalidStatus(ride.status, 'complete');
-  }
-
+/** The fare a completion with this telemetry would charge. Refuses implausible telemetry. */
+export const quoteFinalFare = async (
+  ride: Ride,
+  input: Parameters<typeof resolveFinalTelemetry>[1],
+): Promise<FareBreakdown> => {
   const { distanceKm, durationMinutes } = resolveFinalTelemetry(ride, input);
 
-  const fareBreakdown = await PricingService.calculateFinalFare(
-    ride.vehicleType,
-    distanceKm,
-    durationMinutes,
-    {
-      tolls: input.tolls,
-      waitingTimeMinutes: input.waitingTimeMinutes,
-      zoneSurcharges: PricingService.parseZoneSurcharges(ride.zoneSurcharges),
-      redeemedPromo: await prisma.promoCode.findUnique({ where: { id: ride.promoCodeId ?? '' } }),
+  return PricingService.calculateFinalFare(ride.vehicleType, distanceKm, durationMinutes, {
+    tolls: input.tolls,
+    waitingTimeMinutes: input.waitingTimeMinutes,
+    zoneSurcharges: PricingService.parseZoneSurcharges(ride.zoneSurcharges),
+    redeemedPromo: await prisma.promoCode.findUnique({ where: { id: ride.promoCodeId ?? '' } }),
+  });
+};
+
+interface CompletedBy {
+  actor: RideTransitionActor;
+  source: 'DRIVER_APP' | 'ADMIN_API';
+  reason: string;
+  correlationId?: string;
+  endLocation?: Prisma.InputJsonValue;
+  /** Present only when an approved exceptional termination completes the ride (ADR-015). */
+  exceptional?: { approvalId: string; requestedByUserId: string | null };
+}
+
+/** The completion itself. Everything in it commits with the caller's transaction. */
+export const completeRideInTx = async (
+  tx: TransactionClient,
+  ride: CompletionRide,
+  fareBreakdown: FareBreakdown,
+  by: CompletedBy,
+) => {
+  const driverProfileId = ride.driverProfile!.id;
+  const driverUserId = userIdOfDriver(ride.driverProfile!);
+
+  await transitionRide({
+    tx,
+    ride,
+    action: 'COMPLETE',
+    actor: by.actor,
+    source: by.source,
+    reason: by.reason,
+    metadata: by.exceptional ? { ...by.exceptional, exceptional: true } : by.endLocation,
+    exceptional: by.exceptional !== undefined,
+    correlationId: by.correlationId,
+    data: {
+      finalFare: fareBreakdown.grandTotal,
+      promoDiscount: fareBreakdown.discountAmount,
+      distanceKm: fareBreakdown.distanceKm,
+      durationMinutes: fareBreakdown.estimatedDurationMinutes,
+      finalFareBreakdown: jsonValue(fareBreakdown),
+      ratingEligible: true,
     },
+  });
+
+  await closeActiveRideAssignment(tx, ride.id, 'Ride completed');
+
+  if (ride.promoCodeId) {
+    await tx.promoUsage.updateMany({
+      where: { rideId: ride.id },
+      data: { discountApplied: fareBreakdown.discountAmount },
+    });
+  }
+
+  await tx.driverProfile.update({
+    where: { id: driverProfileId },
+    data: { totalRides: { increment: 1 } },
+  });
+  const standing = await EligibilityService.resumeAvailabilityAfterRide(
+    tx,
+    driverUserId,
+    driverProfileId,
   );
+  await tx.customerProfile.update({
+    where: { id: ride.customerProfile.id },
+    data: { totalRides: { increment: 1 } },
+  });
 
-  let completed: {
-    ride: Ride;
-    standing: Awaited<ReturnType<typeof EligibilityService.resumeAvailabilityAfterRide>>;
-    qualifiedReferralIds: string[];
-  };
-  try {
-    completed = await prisma.$transaction(async (tx) => {
-      await transitionRide({
-        tx,
-        ride,
-        action: 'COMPLETE',
-        actor: { id: input.driverUserId, role: 'DRIVER' },
-        source: 'DRIVER_APP',
-        reason: 'Driver completed the ride at the destination',
-        metadata: input.endLocation
-          ? {
-              endLocation: {
-                lat: input.endLocation.lat ?? null,
-                lng: input.endLocation.lng ?? null,
-              },
-            }
-          : undefined,
-        correlationId: input.correlationId,
-        data: {
-          finalFare: fareBreakdown.grandTotal,
-          promoDiscount: fareBreakdown.discountAmount,
-          distanceKm: fareBreakdown.distanceKm,
-          durationMinutes: fareBreakdown.estimatedDurationMinutes,
-          finalFareBreakdown: jsonValue(fareBreakdown),
-          ratingEligible: true,
-        },
-      });
-
-      await closeActiveRideAssignment(tx, ride.id, 'Ride completed');
-
-      if (ride.promoCodeId) {
-        await tx.promoUsage.updateMany({
-          where: { rideId: ride.id },
-          data: { discountApplied: fareBreakdown.discountAmount },
-        });
-      }
-
-      await tx.driverProfile.update({
-        where: { id: driverProfileId },
-        data: { totalRides: { increment: 1 } },
-      });
-      const standing = await EligibilityService.resumeAvailabilityAfterRide(
-        tx,
-        input.driverUserId,
-        driverProfileId,
-      );
-      await tx.customerProfile.update({
-        where: { id: ride.customerProfile.id },
-        data: { totalRides: { increment: 1 } },
-      });
-
-      const completedRide = await tx.ride.findUniqueOrThrow({ where: { id: ride.id } });
-      const qualifiedReferralIds = await ReferralService.qualifyWithoutBlocking(tx, {
+  const completedRide = await tx.ride.findUniqueOrThrow({ where: { id: ride.id } });
+  // An exceptional completion pays no referral reward: its financial treatment is undecided.
+  const qualifiedReferralIds = by.exceptional
+    ? []
+    : await ReferralService.qualifyWithoutBlocking(tx, {
         rideId: ride.id,
         customerUserId: ride.customerProfile.userId,
-        driverUserId: input.driverUserId,
+        driverUserId,
         finalFare: completedRide.finalFare,
       });
 
-      await enqueueRideEvent(tx, {
-        rideId: ride.id,
-        eventType: 'RIDE_COMPLETED',
-        payload: {
-          rideId: ride.id,
-          rideReference: ride.rideReference,
-          driverProfileId,
-          customerProfileId: ride.customerProfile.id,
-          finalFare: fareBreakdown.grandTotal,
-          currency: ride.currency,
-          distanceKm: fareBreakdown.distanceKm,
-          durationMinutes: fareBreakdown.estimatedDurationMinutes,
-          completedAt: completedRide.completedAt?.toISOString() ?? new Date().toISOString(),
-          paymentStatus: 'PENDING',
-          earningsTrigger: true,
-        },
-      });
+  await enqueueRideEvent(tx, {
+    rideId: ride.id,
+    eventType: 'RIDE_COMPLETED',
+    payload: {
+      rideId: ride.id,
+      rideReference: ride.rideReference,
+      driverProfileId,
+      customerProfileId: ride.customerProfile.id,
+      finalFare: fareBreakdown.grandTotal,
+      currency: ride.currency,
+      distanceKm: fareBreakdown.distanceKm,
+      durationMinutes: fareBreakdown.estimatedDurationMinutes,
+      completedAt: completedRide.completedAt?.toISOString() ?? new Date().toISOString(),
+      paymentStatus: 'PENDING',
+      earningsTrigger: true,
+      terminationType: by.exceptional ? 'EXCEPTIONAL' : 'NORMAL',
+    },
+  });
 
-      return { ride: completedRide, standing, qualifiedReferralIds };
-    });
-  } catch (err) {
-    RideMetrics.increment('completionFailures');
-    throw err;
-  }
+  return { ride: completedRide, standing, qualifiedReferralIds };
+};
 
+/** Referral payout, receipt, real-time and notification work after a committed completion. */
+export const afterRideCompleted = async (
+  ride: CompletionRide,
+  completed: Awaited<ReturnType<typeof completeRideInTx>>,
+  correlationId: string | undefined,
+  actor: RideTransitionActor,
+): Promise<void> => {
   await EligibilityService.observe([completed.standing], 'RIDE_CLOSED');
   if (completed.qualifiedReferralIds.length > 0) {
     try {
@@ -691,11 +694,13 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
   // (paymentStatus: PENDING); no payment row is written here, so a payment failure can never roll
   // back a COMPLETED ride.
   void ReceiptService.generateAndSendReceipt(ride.id);
-  emitRideStatus(completed.ride, 'DRIVER');
+  emitRideStatus(completed.ride, actor.role === 'DRIVER' ? 'DRIVER' : 'ADMIN');
   notifyCustomer(
     ride.customerProfile.userId,
     'Trip completed',
-    'You have reached your destination. Thanks for riding with Deligo!',
+    actor.role === 'DRIVER'
+      ? 'You have reached your destination. Thanks for riding with Deligo!'
+      : 'Your trip was closed by support.',
     { rideId: ride.id, status: 'COMPLETED' },
     'ride-completed',
   );
@@ -706,12 +711,59 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
     operation: 'complete',
     rideId: ride.id,
     rideReference: ride.rideReference,
-    correlationId: input.correlationId,
-    actorId: input.driverUserId,
-    actorRole: 'DRIVER',
+    correlationId,
+    actorId: actor.id,
+    actorRole: actor.role,
     previousStatus: ride.status,
     newStatus: 'COMPLETED',
   });
+};
+
+export const completeRide = async (input: CompleteRideInput): Promise<CompleteRideResult> => {
+  // An already-running ride must be completable even if the Driver's account was suspended in the
+  // meantime: the platform finishes the trip and closes it, it does not strand the customer.
+  const { ride, driverProfileId } = await assignedRide(input.driverUserId, input.rideId);
+  const status = canonicalRideStatus(ride.status);
+
+  if (status === 'COMPLETED') {
+    return {
+      ride,
+      fareBreakdown: ride.finalFareBreakdown ?? null,
+      alreadyCompleted: true,
+    };
+  }
+  if (status !== 'IN_PROGRESS') {
+    throw RideErrors.invalidStatus(ride.status, 'complete');
+  }
+
+  const fareBreakdown = await quoteFinalFare(ride, input);
+  const actor: RideTransitionActor = { id: input.driverUserId, role: 'DRIVER' };
+
+  let completed: Awaited<ReturnType<typeof completeRideInTx>>;
+  try {
+    const own = { ...ride, driverProfile: { id: driverProfileId, userId: input.driverUserId } };
+    completed = await prisma.$transaction((tx) =>
+      completeRideInTx(tx, own, fareBreakdown, {
+        actor,
+        source: 'DRIVER_APP',
+        reason: 'Driver completed the ride at the destination',
+        correlationId: input.correlationId,
+        endLocation: input.endLocation
+          ? {
+              endLocation: {
+                lat: input.endLocation.lat ?? null,
+                lng: input.endLocation.lng ?? null,
+              },
+            }
+          : undefined,
+      }),
+    );
+  } catch (err) {
+    RideMetrics.increment('completionFailures');
+    throw err;
+  }
+
+  await afterRideCompleted(ride, completed, input.correlationId, actor);
 
   return { ride: completed.ride, fareBreakdown, alreadyCompleted: false };
 };

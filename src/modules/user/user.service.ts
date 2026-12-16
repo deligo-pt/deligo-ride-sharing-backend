@@ -1,4 +1,5 @@
 import type { UserStatus } from '@prisma/client';
+import { MakerCheckerService } from '../approvals/maker-checker.service';
 import prisma from '../../config/db';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { ONBOARDING_ROLES } from '../../utils/accountStatus';
@@ -253,6 +254,10 @@ const updateUserStatus = async (
 
   if (payload.status !== 'ACTIVE') {
     await AuthService.revokeAllUserSessions(userId);
+    // Admin spec 3.8: a departing administrator's pending approval requests are withdrawn.
+    if (updated.role === 'ADMIN' || updated.role === 'SUPER_ADMIN') {
+      await MakerCheckerService.cancelForMaker(userId);
+    }
   }
 
   if (updated.role === 'DRIVER') {

@@ -188,6 +188,9 @@ model User {
   permissionsGranted                     UserPermission[]                   @relation("UserPermissionGrantor")
   permissionsRevoked                     UserPermission[]                   @relation("UserPermissionRevoker")
   adminAuditEntriesActed                 AdminAuditLog[]                    @relation("AdminAuditActor")
+  approvalsRequested                     MakerCheckerRequest[]              @relation("ApprovalRequester")
+  approvalsDecided                       MakerCheckerRequest[]              @relation("ApprovalDecider")
+  approvalsAsSubject                     MakerCheckerRequest[]              @relation("ApprovalSubject")
   adminAuditEntriesAbout                 AdminAuditLog[]                    @relation("AdminAuditTarget")
   adminProfilesCreated                   AdminProfile[]                     @relation("AdminProfileCreator")
 

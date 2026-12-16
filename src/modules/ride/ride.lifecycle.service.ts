@@ -128,15 +128,25 @@ export interface TransitionRideResult {
 const isTerminal = (status: RideStatus): boolean =>
   (TERMINAL_RIDE_STATUSES as readonly RideStatus[]).includes(status);
 
-const actorAllowed = (action: RideTransitionAction, actor: RideTransitionActor): boolean => {
+const actorAllowed = (
+  action: RideTransitionAction,
+  actor: RideTransitionActor,
+  exceptional: boolean,
+): boolean => {
+  // ADR-015: an approved exceptional termination completes a ride in an administrator's name.
+  if (exceptional && action === 'COMPLETE' && isAdminRole(actor.role)) return true;
   const allowed = ACTION_ROLES[action];
   if ((allowed as readonly string[]).includes(actor.role)) return true;
   // SUPER_ADMIN implies ADMIN for administrative actions.
   return actor.role === 'SUPER_ADMIN' && (allowed as readonly string[]).includes('ADMIN');
 };
 
-const assertActorAllowed = (action: RideTransitionAction, actor: RideTransitionActor): void => {
-  if (!actorAllowed(action, actor)) {
+const assertActorAllowed = (
+  action: RideTransitionAction,
+  actor: RideTransitionActor,
+  exceptional = false,
+): void => {
+  if (!actorAllowed(action, actor, exceptional)) {
     throw new ForbiddenError(`Your role cannot perform the ${action} action on a ride.`);
   }
 };
@@ -207,7 +217,7 @@ export const transitionRide = async (input: TransitionRideInput): Promise<Transi
   const canonicalFrom = canonicalRideStatus(previousStatus);
   const canonicalTo = canonicalRideStatus(to);
 
-  assertActorAllowed(action, actor);
+  assertActorAllowed(action, actor, input.exceptional === true);
 
   if (canonicalFrom === canonicalTo) {
     if (input.idempotent) {

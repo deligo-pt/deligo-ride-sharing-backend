@@ -3,6 +3,7 @@ import { RideService } from './ride.service';
 import { RecurringService } from './recurring.service';
 import {
   AdminCancelRideInput,
+  TerminateRideInput,
   CancelRideDto,
   CompleteRideDto,
   DriverLocationDto,
@@ -14,6 +15,7 @@ import {
   UpdateLocationDto,
   UpdateRideStatusDto,
 } from './ride.validation';
+import { RideTerminationService } from './ride.termination.service';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 
@@ -266,6 +268,30 @@ const adminCancelRideByRideId = catchAsync(async (req, res) => {
   });
 });
 
+/** ADR-015: only asks. A second administrator approves at /admin/approvals. */
+const adminTerminateRide = catchAsync(async (req, res) => {
+  const auth = req.auth!;
+  const { approvalId, status, expiresAt, payloadHash } = await RideTerminationService.request(
+    {
+      userId: auth.userId,
+      sessionId: auth.sessionId,
+      requestId: auth.requestId,
+      stepUp: auth.stepUp
+        ? { scope: auth.stepUp.scope, verifiedAt: auth.stepUp.verifiedAt }
+        : null,
+    },
+    String(req.params.rideId),
+    req.body as TerminateRideInput,
+    req.get('idempotency-key') ?? null,
+  );
+  sendResponse(res, {
+    statusCode: 202,
+    success: true,
+    message: 'The termination is awaiting a second approval',
+    data: { approvalId, status, expiresAt, payloadHash },
+  });
+});
+
 const driverCancelRide = catchAsync(async (req, res) => {
   const ride = await RideService.cancelRide(
     req.user!.id,
@@ -429,6 +455,7 @@ export const RideController = {
   adminReassignRide,
   adminRideMetrics,
   adminCancelRideByRideId,
+  adminTerminateRide,
   driverCancelRide,
   rideTracking,
   updateLocation,

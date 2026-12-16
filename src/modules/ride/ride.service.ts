@@ -861,8 +861,6 @@ const cancelRideByAdmin = async (
     reason: payload.reason,
     note: payload.note,
     cancellationFeeReference: payload.cancellationFeeReference,
-    exceptional: payload.exceptional,
-    exceptionalApprovalReference: payload.exceptionalApprovalReference,
     ipAddress: request?.ipAddress,
     userAgent: request?.userAgent,
   });

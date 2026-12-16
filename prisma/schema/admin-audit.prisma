@@ -109,8 +109,8 @@ model AdminAuditLog {
   beforeSummary Json?
   afterSummary  Json?
 
-  /// Reserved for `MakerCheckerRequest` (a later milestone). No FK until that model exists.
   makerCheckerRequestId String?
+  makerCheckerRequest   MakerCheckerRequest? @relation(fields: [makerCheckerRequestId], references: [id], onDelete: Restrict)
   correlationId         String
   requestId             String?
   /// For consumer and job writes. A repeat of the same `(module, sourceEventId, occurredAt)` is ignored.

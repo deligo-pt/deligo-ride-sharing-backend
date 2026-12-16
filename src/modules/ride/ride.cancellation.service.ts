@@ -1,5 +1,5 @@
 import type { Prisma, Ride, UserRole } from '@prisma/client';
-import prisma from '../../config/db';
+import prisma, { type TransactionClient } from '../../config/db';
 import { isAdminRole } from '../../utils/roles';
 import { ForbiddenError } from '../../utils/errors';
 import { PromotionService } from '../promotion/promotion.service';
@@ -35,12 +35,15 @@ export interface CancelRideInput {
   reason: string;
   note?: string;
   cancellationFeeReference?: string;
-  /** Admin-only: explicitly authorise cancelling an IN_PROGRESS ride. */
-  exceptional?: boolean;
-  exceptionalApprovalReference?: string;
   ipAddress?: string;
   userAgent?: string;
   correlationId?: string;
+}
+
+/** Present only when an approved exceptional termination carries the cancellation out (ADR-015). */
+export interface ExceptionalTermination {
+  approvalId: string;
+  requestedByUserId: string | null;
 }
 
 export interface CancelRideResult {
@@ -95,29 +98,151 @@ const assertMayCancel = (ride: Ride, input: CancelRideInput): void => {
   if (!adminCancellable(ride.status)) {
     throw RideErrors.cancellationNotAllowed(`A ride in status ${ride.status} cannot be cancelled.`);
   }
-  if (canonicalRideStatus(ride.status) === 'IN_PROGRESS') {
-    if (!input.exceptional) {
-      throw RideErrors.cancellationNotAllowed(
-        'Cancelling an IN_PROGRESS ride requires the explicitly authorized exceptional workflow.',
-      );
-    }
-    if (!input.exceptionalApprovalReference?.trim()) {
-      throw RideErrors.cancellationNotAllowed(
-        'An exceptional IN_PROGRESS cancellation requires an approval reference.',
-      );
-    }
+  const underWay =
+    canonicalRideStatus(ride.status) === 'IN_PROGRESS' ||
+    (canonicalRideStatus(ride.status) === 'EMERGENCY' && ride.startedAt !== null);
+  if (underWay) {
+    throw RideErrors.cancellationNotAllowed(
+      'A ride in progress ends only through the exceptional termination, which needs a second ' +
+        'administrator.',
+    );
   }
 };
 
-export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResult> => {
+export const loadRideForCancellation = async (rideId: string) => {
   const ride = await prisma.ride.findFirst({
-    where: { id: input.rideId, isDeleted: false },
+    where: { id: rideId, isDeleted: false },
     include: {
       customerProfile: { select: { id: true, userId: true } },
       driverProfile: { select: { id: true, userId: true } },
     },
   });
-  if (!ride) throw RideErrors.notFound(input.rideId);
+  if (!ride) throw RideErrors.notFound(rideId);
+  return ride;
+};
+
+type CancellableRide = Awaited<ReturnType<typeof loadRideForCancellation>>;
+
+/** The cancellation itself. Everything in it commits with the caller's transaction. */
+export const cancelRideInTx = async (
+  tx: TransactionClient,
+  ride: CancellableRide,
+  input: CancelRideInput,
+  exceptional?: ExceptionalTermination,
+) => {
+  const source =
+    input.actorType === 'ADMIN'
+      ? 'ADMIN_API'
+      : input.actorType === 'DRIVER'
+        ? 'DRIVER_APP'
+        : 'CUSTOMER_APP';
+
+  const transition = await transitionRide({
+    tx,
+    ride,
+    action: 'CANCEL',
+    actor: input.actor,
+    source,
+    reason: input.reason,
+    exceptional: exceptional !== undefined,
+    correlationId: input.correlationId,
+    metadata: {
+      note: input.note ?? null,
+      exceptional: exceptional !== undefined,
+      approvalId: exceptional?.approvalId ?? null,
+      requestedByUserId: exceptional?.requestedByUserId ?? null,
+    },
+    data: {
+      cancelledById: input.actor.id,
+      cancelledByRole:
+        input.actor.role === 'SYSTEM' || input.actor.role === 'DISPATCH'
+          ? null
+          : input.actor.role,
+      cancellationReason: input.reason,
+      cancellationNote: input.note ?? null,
+      cancellationFeeReference: input.cancellationFeeReference ?? null,
+    },
+  });
+
+  // Part 13 §9.3 — write the Admin audit row immediately after the guarded transition, before
+  // any availability/Redis side effect. A failure rolls the whole cancellation back.
+  if (input.actorType === 'ADMIN') {
+    await recordRideAudit(tx, {
+      actorId: input.actor.id,
+      actorRole: input.actor.role as UserRole,
+      action: 'RIDE_CANCELLED',
+      resourceId: ride.id,
+      rideId: ride.id,
+      description: input.reason,
+      before: { status: ride.status },
+      after: { status: 'CANCELLED' },
+      metadata: {
+        note: input.note ?? null,
+        exceptional: exceptional !== undefined,
+        approvalId: exceptional?.approvalId ?? null,
+        cancellationFeeReference: input.cancellationFeeReference ?? null,
+      },
+      ipAddress: input.ipAddress ?? null,
+      userAgent: input.userAgent ?? null,
+    });
+  }
+
+  await closeActiveRideAssignment(tx, ride.id, `Ride cancelled: ${input.reason}`);
+  await PromotionService.releaseRidePromo(tx, ride.id);
+
+  // Part 13 §9.4 + Part 14 §10 — stop dispatch completely: every outstanding offer is withdrawn
+  // and every active DispatchSession is cancelled in the same transaction as the Ride
+  // cancellation. A stale client cannot accept the offer afterwards.
+  const dispatchSync = await syncDispatchCancellationInTx(tx, {
+    rideId: ride.id,
+    reason: input.reason,
+    actorId: input.actor.id,
+    actorRole: input.actor.role,
+    correlationId: input.correlationId ?? null,
+  });
+  const outstandingOffers = dispatchSync.outstandingOffers.map((offer) => ({
+    driverProfileId: offer.driverProfileId,
+    driverProfile: { userId: offer.driverUserId },
+    offerId: offer.offerId,
+  }));
+
+  let standing: Awaited<ReturnType<typeof EligibilityService.resumeAvailabilityAfterRide>> | null =
+    null;
+  if (ride.driverProfile) {
+    standing = await EligibilityService.resumeAvailabilityAfterRide(
+      tx,
+      driverUserId(ride.driverProfile),
+      ride.driverProfile.id,
+    );
+  }
+
+  await enqueueRideEvent(tx, {
+    rideId: ride.id,
+    eventType: 'RIDE_CANCELLED',
+    payload: {
+      rideId: ride.id,
+      rideReference: ride.rideReference,
+      previousStatus: ride.status,
+      cancelledBy: input.actor.id,
+      cancelledByRole: input.actor.role,
+      actorType: input.actorType,
+      terminationType: exceptional ? 'EXCEPTIONAL' : 'NORMAL',
+      reason: input.reason,
+      note: input.note ?? null,
+      cancellationFeeReference: input.cancellationFeeReference ?? null,
+      // Cancellation & Refund owns the calculation; this is the contract trigger.
+      refundRequested: true,
+      stoppedDispatch: true,
+      withdrawnOfferDriverProfileIds: outstandingOffers.map((offer) => offer.driverProfileId),
+      withdrawnOfferCount: outstandingOffers.length,
+    },
+  });
+
+  return { ride: transition.ride, standing, offeredDrivers: outstandingOffers };
+};
+
+export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResult> => {
+  const ride = await loadRideForCancellation(input.rideId);
 
   // Resource-level ownership before any state decision.
   if (input.actorType === 'CUSTOMER' && ride.customerProfile.userId !== input.actor.id) {
@@ -138,117 +263,18 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
 
   assertMayCancel(ride, input);
 
-  const source =
-    input.actorType === 'ADMIN'
-      ? 'ADMIN_API'
-      : input.actorType === 'DRIVER'
-        ? 'DRIVER_APP'
-        : 'CUSTOMER_APP';
+  const result = await prisma.$transaction((tx) => cancelRideInTx(tx, ride, input));
+  await afterRideCancelled(ride, input, result);
 
-  const result = await prisma.$transaction(async (tx) => {
-    const transition = await transitionRide({
-      tx,
-      ride,
-      action: 'CANCEL',
-      actor: input.actor,
-      source,
-      reason: input.reason,
-      exceptional: input.exceptional === true,
-      correlationId: input.correlationId,
-      metadata: {
-        note: input.note ?? null,
-        exceptional: input.exceptional === true,
-        exceptionalApprovalReference: input.exceptionalApprovalReference ?? null,
-      },
-      data: {
-        cancelledById: input.actor.id,
-        cancelledByRole:
-          input.actor.role === 'SYSTEM' || input.actor.role === 'DISPATCH'
-            ? null
-            : input.actor.role,
-        cancellationReason: input.reason,
-        cancellationNote: input.note ?? null,
-        cancellationFeeReference: input.cancellationFeeReference ?? null,
-      },
-    });
+  return { ride: result.ride, alreadyCancelled: false, previousStatus: ride.status };
+};
 
-    // Part 13 §9.3 — write the Admin audit row immediately after the guarded transition, before
-    // any availability/Redis side effect. A failure rolls the whole cancellation back.
-    if (input.actorType === 'ADMIN') {
-      await recordRideAudit(tx, {
-        actorId: input.actor.id,
-        actorRole: input.actor.role as UserRole,
-        action: 'RIDE_CANCELLED',
-        resourceId: ride.id,
-        rideId: ride.id,
-        description: input.reason,
-        before: { status: ride.status },
-        after: { status: 'CANCELLED' },
-        metadata: {
-          note: input.note ?? null,
-          exceptional: input.exceptional === true,
-          exceptionalApprovalReference: input.exceptionalApprovalReference ?? null,
-          cancellationFeeReference: input.cancellationFeeReference ?? null,
-        },
-        ipAddress: input.ipAddress ?? null,
-        userAgent: input.userAgent ?? null,
-      });
-    }
-
-    await closeActiveRideAssignment(tx, ride.id, `Ride cancelled: ${input.reason}`);
-    await PromotionService.releaseRidePromo(tx, ride.id);
-
-    // Part 13 §9.4 + Part 14 §10 — stop dispatch completely: every outstanding offer is withdrawn
-    // and every active DispatchSession is cancelled in the same transaction as the Ride
-    // cancellation. A stale client cannot accept the offer afterwards.
-    const dispatchSync = await syncDispatchCancellationInTx(tx, {
-      rideId: ride.id,
-      reason: input.reason,
-      actorId: input.actor.id,
-      actorRole: input.actor.role,
-      correlationId: input.correlationId ?? null,
-    });
-    const outstandingOffers = dispatchSync.outstandingOffers.map((offer) => ({
-      driverProfileId: offer.driverProfileId,
-      driverProfile: { userId: offer.driverUserId },
-      offerId: offer.offerId,
-    }));
-
-    let standing: Awaited<ReturnType<typeof EligibilityService.resumeAvailabilityAfterRide>> | null =
-      null;
-    if (ride.driverProfile) {
-      standing = await EligibilityService.resumeAvailabilityAfterRide(
-        tx,
-        driverUserId(ride.driverProfile),
-        ride.driverProfile.id,
-      );
-    }
-
-    await enqueueRideEvent(tx, {
-      rideId: ride.id,
-      eventType: 'RIDE_CANCELLED',
-      payload: {
-        rideId: ride.id,
-        rideReference: ride.rideReference,
-        previousStatus: ride.status,
-        cancelledBy: input.actor.id,
-        cancelledByRole: input.actor.role,
-        actorType: input.actorType,
-        terminationType: input.exceptional === true ? 'EXCEPTIONAL' : 'NORMAL',
-        reason: input.reason,
-        note: input.note ?? null,
-        cancellationFeeReference: input.cancellationFeeReference ?? null,
-        // Cancellation & Refund owns the calculation; this is the contract trigger.
-        refundRequested: true,
-        stoppedDispatch: true,
-        withdrawnOfferDriverProfileIds: outstandingOffers.map((offer) => offer.driverProfileId),
-        withdrawnOfferCount: outstandingOffers.length,
-      },
-    });
-
-    return { ride: transition.ride, standing, offeredDrivers: outstandingOffers };
-  });
-
+/** Redis, real-time and notification work that follows a committed cancellation. */
+export const afterRideCancelled = async (
+  ride: CancellableRide,
+  input: CancelRideInput,
+  result: Awaited<ReturnType<typeof cancelRideInTx>>,
+): Promise<void> => {
   await cleanupRedisForRideOffers(
     ride.id,
     result.offeredDrivers.map((offer) => ({
@@ -315,10 +341,8 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
     actorRole: input.actor.role,
     previousStatus: ride.status,
     newStatus: 'CANCELLED',
-    metadata: { actorType: input.actorType, exceptional: input.exceptional === true },
+    metadata: { actorType: input.actorType },
   });
-
-  return { ride: result.ride, alreadyCancelled: false, previousStatus: ride.status };
 };
 
 export const serializeCancellation = (ride: Ride): Prisma.InputJsonValue => ({
