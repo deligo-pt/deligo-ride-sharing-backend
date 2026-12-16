@@ -8,6 +8,7 @@
  * Run: `npm run test:parts6-10-hardening`.
  */
 import './helpers/isolated-redis-db';
+import './helpers/without-step-up';
 import './helpers/local-only-env';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -18,6 +19,7 @@ import type { OperatorStatus, User, UserRole } from '@prisma/client';
 import { createApp } from '../src/app';
 import { config } from '../src/config';
 import prisma from '../src/config/db';
+import { withoutAuditedUsers } from './helpers/audited-users';
 import {
   ACTIVE_DRIVERS_GEO_KEY,
   driverHeartbeatKey,
@@ -89,6 +91,8 @@ const tokenFor = async (user: User): Promise<string> => {
       userId: user.id,
       tokenHash: crypto.randomBytes(24).toString('hex'),
       expiresAt: new Date(Date.now() + 3_600_000),
+      // An administrator's session is only accepted once its second factor has been checked.
+      mfaVerifiedAt: new Date(),
     },
   });
   return jwt.sign(
@@ -325,7 +329,8 @@ const cleanup = async (): Promise<void> => {
   await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
   await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
-  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  const removable = await withoutAuditedUsers(prisma, userIds);
+  await prisma.user.deleteMany({ where: { id: { in: removable } } });
   if (profileIds.length > 0) await redis.zrem(ACTIVE_DRIVERS_GEO_KEY, ...profileIds);
 };
 
@@ -438,7 +443,7 @@ async function run(): Promise<void> {
         'PATCH',
         `/kyc/operators/licence-renewals/${requests[1].id}/review`,
         adminToken,
-        { decision: 'APPROVED' },
+        { decision: 'APPROVED', reason: 'Renewed licence checked' },
       );
       expectStatus(approved, 200);
       assert.equal((await row()).licenceExpiresAt?.getTime(), RENEWED.getTime());

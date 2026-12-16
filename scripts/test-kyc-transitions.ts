@@ -23,6 +23,7 @@ import {
   sleep,
   validDocuments,
 } from './helpers/kyc-fixtures';
+import { asAdmin } from './helpers/admin-actor';
 
 /**
  * The canonical Driver KYC transition, reached through every existing route. Each route keeps its
@@ -42,7 +43,7 @@ async function main(): Promise<void> {
   await test('accept-user approves a pending driver: ACTIVE, APPROVED, APPROVED, reviewed', async () => {
     const d = await mkDriver();
     const before = new Date();
-    const result = await KycService.acceptUser(admin.id, d.user.id);
+    const result = await KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     assert.deepEqual(result, {
       message: 'Driver KYC approved successfully',
       userId: d.user.id,
@@ -64,7 +65,7 @@ async function main(): Promise<void> {
     const doc = await KycService.reviewDocument(
       d.documentId!,
       { verificationStatus: 'APPROVED' },
-      admin.id,
+      asAdmin(admin.id),
     );
     assert.equal(doc.id, d.documentId);
     assert.equal(doc.verificationStatus, 'APPROVED');
@@ -76,7 +77,7 @@ async function main(): Promise<void> {
     const result = await KycService.reviewDriverKyc(
       d.profileId,
       { kycStatus: 'APPROVED' },
-      admin.id,
+      asAdmin(admin.id),
     );
     assert.equal(result.document.verificationStatus, 'APPROVED');
     assert.equal(result.profile.kycStatus, 'APPROVED');
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
 
   await test('reject-user rejects: PENDING_VERIFICATION, REJECTED, REJECTED, reason stored, offline', async () => {
     const d = await mkDriver({ isAvailable: true });
-    const result = await KycService.rejectUser(admin.id, d.user.id, {
+    const result = await KycService.rejectUser(asAdmin(admin.id), d.user.id, {
       rejectionReason: 'The licence photo is unreadable',
     });
     assert.deepEqual(result, {
@@ -109,7 +110,7 @@ async function main(): Promise<void> {
     await KycService.reviewDocument(
       d.documentId!,
       { verificationStatus: 'REJECTED', rejectionReason: 'The licence photo is unreadable' },
-      admin.id,
+      asAdmin(admin.id),
     );
     await expectStanding(d.user.id, 'PENDING_VERIFICATION/REJECTED/REJECTED');
     assert.equal((await readDriver(d.user.id)).isAvailable, false);
@@ -118,18 +119,18 @@ async function main(): Promise<void> {
   await test('every route revokes sessions on rejection, and none on approval', async () => {
     for (const reject of [
       (d: Awaited<ReturnType<typeof mkDriver>>) =>
-        KycService.rejectUser(admin.id, d.user.id, { rejectionReason: 'Not acceptable' }),
+        KycService.rejectUser(asAdmin(admin.id), d.user.id, { rejectionReason: 'Not acceptable' }),
       (d: Awaited<ReturnType<typeof mkDriver>>) =>
         KycService.reviewDocument(
           d.documentId!,
           { verificationStatus: 'REJECTED', rejectionReason: 'Not acceptable' },
-          admin.id,
+          asAdmin(admin.id),
         ),
       (d: Awaited<ReturnType<typeof mkDriver>>) =>
         KycService.reviewDriverKyc(
           d.profileId,
           { kycStatus: 'REJECTED', rejectionReason: 'Not acceptable' },
-          admin.id,
+          asAdmin(admin.id),
         ),
     ]) {
       const d = await mkDriver();
@@ -139,9 +140,9 @@ async function main(): Promise<void> {
       assert.equal(await liveSessions(d.user.id), 0, 'rejection revokes the sessions');
     }
     for (const approve of [
-      (d: Awaited<ReturnType<typeof mkDriver>>) => KycService.acceptUser(admin.id, d.user.id),
+      (d: Awaited<ReturnType<typeof mkDriver>>) => KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }),
       (d: Awaited<ReturnType<typeof mkDriver>>) =>
-        KycService.reviewDocument(d.documentId!, { verificationStatus: 'APPROVED' }, admin.id),
+        KycService.reviewDocument(d.documentId!, { verificationStatus: 'APPROVED' }, asAdmin(admin.id)),
     ]) {
       const d = await mkDriver();
       await mkSession(d.user.id);
@@ -158,13 +159,13 @@ async function main(): Promise<void> {
       documentStatus: 'REJECTED',
       rejectionReason: 'Not acceptable',
     });
-    await assert.rejects(KycService.acceptUser(admin.id, d.user.id), ConflictError);
+    await assert.rejects(KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }), ConflictError);
     await assert.rejects(
-      KycService.reviewDocument(d.documentId!, { verificationStatus: 'APPROVED' }, admin.id),
+      KycService.reviewDocument(d.documentId!, { verificationStatus: 'APPROVED' }, asAdmin(admin.id)),
       ConflictError,
     );
     await assert.rejects(
-      KycService.reviewDriverKyc(d.profileId, { kycStatus: 'APPROVED' }, admin.id),
+      KycService.reviewDriverKyc(d.profileId, { kycStatus: 'APPROVED' }, asAdmin(admin.id)),
       ConflictError,
     );
     await assert.rejects(
@@ -172,6 +173,7 @@ async function main(): Promise<void> {
         driverProfileId: d.profileId,
         userId: d.user.id,
         decision: 'APPROVED',
+        actor: asAdmin(admin.id),
       }),
       ConflictError,
     );
@@ -183,7 +185,7 @@ async function main(): Promise<void> {
     const d = await mkDriver({ kycStatus: 'REJECTED', documentStatus: 'REJECTED' });
     await KycService.submitAllDocuments(d.user.id, validDocuments('resubmit'));
     await expectStanding(d.user.id, 'PENDING_VERIFICATION/UNDER_REVIEW/PENDING');
-    await KycService.acceptUser(admin.id, d.user.id);
+    await KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     await expectStanding(d.user.id, 'ACTIVE/APPROVED/APPROVED');
   });
 
@@ -200,12 +202,12 @@ async function main(): Promise<void> {
     await mkSession(d.user.id);
     const notices = await notificationCount(d.user.id);
 
-    const viaAccept = await KycService.acceptUser(admin.id, d.user.id);
+    const viaAccept = await KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     assert.equal(viaAccept.status, 'ACTIVE');
     const viaProfile = await KycService.reviewDriverKyc(
       d.profileId,
       { kycStatus: 'APPROVED' },
-      admin.id,
+      asAdmin(admin.id),
     );
     assert.equal(viaProfile.profile.isAvailable, true);
 
@@ -224,7 +226,7 @@ async function main(): Promise<void> {
       documentStatus: 'APPROVED',
     });
     await assert.rejects(
-      KycService.reviewDocument(d.documentId!, { verificationStatus: 'APPROVED' }, admin.id),
+      KycService.reviewDocument(d.documentId!, { verificationStatus: 'APPROVED' }, asAdmin(admin.id)),
       (err: unknown) => err instanceof BadRequestError && /already APPROVED/.test(err.message),
     );
   });
@@ -233,13 +235,13 @@ async function main(): Promise<void> {
 
   await test('a driver with no documents cannot be approved or rejected', async () => {
     const d = await mkDriver({ documentStatus: null });
-    await assert.rejects(KycService.acceptUser(admin.id, d.user.id), BadRequestError);
+    await assert.rejects(KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }), BadRequestError);
     await assert.rejects(
-      KycService.rejectUser(admin.id, d.user.id, { rejectionReason: 'Not acceptable' }),
+      KycService.rejectUser(asAdmin(admin.id), d.user.id, { rejectionReason: 'Not acceptable' }),
       BadRequestError,
     );
     await assert.rejects(
-      KycService.reviewDriverKyc(d.profileId, { kycStatus: 'APPROVED' }, admin.id),
+      KycService.reviewDriverKyc(d.profileId, { kycStatus: 'APPROVED' }, asAdmin(admin.id)),
       BadRequestError,
     );
     await expectStanding(d.user.id, 'PENDING_VERIFICATION/NOT_SUBMITTED/none');
@@ -248,16 +250,16 @@ async function main(): Promise<void> {
   await test('a suspended or deactivated driver is not changed by any review route', async () => {
     for (const userStatus of ['SUSPENDED', 'DEACTIVATED'] as const) {
       const d = await mkDriver({ userStatus, previousStatus: 'ACTIVE' });
-      await assert.rejects(KycService.acceptUser(admin.id, d.user.id), /Cannot approve/);
+      await assert.rejects(KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }), /Cannot approve/);
       await assert.rejects(
-        KycService.rejectUser(admin.id, d.user.id, { rejectionReason: 'Not acceptable' }),
+        KycService.rejectUser(asAdmin(admin.id), d.user.id, { rejectionReason: 'Not acceptable' }),
         /Cannot reject/,
       );
       await assert.rejects(
         KycService.reviewDocument(
           d.documentId!,
           { verificationStatus: 'REJECTED', rejectionReason: 'Not acceptable' },
-          admin.id,
+          asAdmin(admin.id),
         ),
         ConflictError,
       );
@@ -269,11 +271,11 @@ async function main(): Promise<void> {
     await assert.rejects(
       KycService.reviewDocument('00000000-0000-4000-8000-000000000000', {
         verificationStatus: 'APPROVED',
-      }),
+      }, asAdmin(admin.id)),
       /not found/i,
     );
     await assert.rejects(
-      KycService.reviewDriverKyc('00000000-0000-4000-8000-000000000000', { kycStatus: 'APPROVED' }),
+      KycService.reviewDriverKyc('00000000-0000-4000-8000-000000000000', { kycStatus: 'APPROVED' }, asAdmin(admin.id)),
       /not found/i,
     );
   });
@@ -284,7 +286,7 @@ async function main(): Promise<void> {
     await holdingUserLock(
       d.user.id,
       async () => {
-        accept = KycService.acceptUser(admin.id, d.user.id).then(
+        accept = KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }).then(
           (value) => ({ ok: value }),
           (error: unknown) => ({ error }),
         );
@@ -313,19 +315,19 @@ async function main(): Promise<void> {
   await test('every route records when, and logs who decided', async () => {
     const actions: Array<[string, (d: Awaited<ReturnType<typeof mkDriver>>) => Promise<unknown>]> =
       [
-        ['accept-user', (d) => KycService.acceptUser(admin.id, d.user.id)],
+        ['accept-user', (d) => KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' })],
         [
           'reject-user',
-          (d) => KycService.rejectUser(admin.id, d.user.id, { rejectionReason: 'Not acceptable' }),
+          (d) => KycService.rejectUser(asAdmin(admin.id), d.user.id, { rejectionReason: 'Not acceptable' }),
         ],
         [
           'review',
           (d) =>
-            KycService.reviewDocument(d.documentId!, { verificationStatus: 'APPROVED' }, admin.id),
+            KycService.reviewDocument(d.documentId!, { verificationStatus: 'APPROVED' }, asAdmin(admin.id)),
         ],
         [
           'review',
-          (d) => KycService.reviewDriverKyc(d.profileId, { kycStatus: 'APPROVED' }, admin.id),
+          (d) => KycService.reviewDriverKyc(d.profileId, { kycStatus: 'APPROVED' }, asAdmin(admin.id)),
         ],
       ];
     for (const [source, act] of actions) {
@@ -348,7 +350,7 @@ async function main(): Promise<void> {
   await test('the audit line carries ids only: no reason text or address', async () => {
     const d = await mkDriver();
     const { lines } = await capturingLog(() =>
-      KycService.rejectUser(admin.id, d.user.id, { rejectionReason: 'Secret reason text' }),
+      KycService.rejectUser(asAdmin(admin.id), d.user.id, { rejectionReason: 'Secret reason text' }),
     );
     const line = lines.find((l) => l.startsWith('[kyc] driver'))!;
     assert.ok(!line.includes('Secret reason text'));
@@ -465,7 +467,7 @@ async function main(): Promise<void> {
 
   await test('accept-user approves an Operator exactly as before', async () => {
     const op = await mkOperator('SUBMITTED');
-    const result = await KycService.acceptUser(admin.id, op.user.id);
+    const result = await KycService.acceptUser(asAdmin(admin.id), op.user.id, { reason: 'Test review' });
     assert.deepEqual(result, {
       message: 'Operator KYC approved successfully',
       userId: op.user.id,
@@ -484,7 +486,7 @@ async function main(): Promise<void> {
 
   await test('reject-user rejects an Operator exactly as before', async () => {
     const op = await mkOperator('SUBMITTED');
-    const result = await KycService.rejectUser(admin.id, op.user.id, {
+    const result = await KycService.rejectUser(asAdmin(admin.id), op.user.id, {
       rejectionReason: 'Licence missing',
     });
     assert.deepEqual(result, {
@@ -501,9 +503,9 @@ async function main(): Promise<void> {
 
   await test('an Operator who has not submitted cannot be approved or rejected', async () => {
     const op = await mkOperator('DRAFT');
-    await assert.rejects(KycService.acceptUser(admin.id, op.user.id), /not submitted/);
+    await assert.rejects(KycService.acceptUser(asAdmin(admin.id), op.user.id, { reason: 'Test review' }), /not submitted/);
     await assert.rejects(
-      KycService.rejectUser(admin.id, op.user.id, { rejectionReason: 'Licence missing' }),
+      KycService.rejectUser(asAdmin(admin.id), op.user.id, { rejectionReason: 'Licence missing' }),
       /not submitted/,
     );
   });
@@ -511,7 +513,7 @@ async function main(): Promise<void> {
   await test('block-user and unblock-user round-trip an Operator exactly as before', async () => {
     const op = await mkOperator('APPROVED', 'ACTIVE');
     await mkSession(op.user.id);
-    const blocked = await KycService.blockUser(admin.id, op.user.id);
+    const blocked = await KycService.blockUser(asAdmin(admin.id), op.user.id, { reason: 'Test review' });
     assert.deepEqual(blocked, {
       message: 'Operator blocked successfully',
       userId: op.user.id,
@@ -521,9 +523,9 @@ async function main(): Promise<void> {
     const suspended = await prisma.tvdeOperator.findUniqueOrThrow({ where: { id: op.operatorId } });
     assert.deepEqual([suspended.status, suspended.previousStatus], ['SUSPENDED', 'APPROVED']);
     assert.equal(await liveSessions(op.user.id), 0);
-    await assert.rejects(KycService.blockUser(admin.id, op.user.id), /already blocked/);
+    await assert.rejects(KycService.blockUser(asAdmin(admin.id), op.user.id, { reason: 'Test review' }), /already blocked/);
 
-    const unblocked = await KycService.unblockUser(admin.id, op.user.id);
+    const unblocked = await KycService.unblockUser(asAdmin(admin.id), op.user.id, { reason: 'Test review' });
     assert.deepEqual(unblocked, {
       message: 'Operator unblocked successfully',
       userId: op.user.id,
@@ -532,7 +534,7 @@ async function main(): Promise<void> {
     });
     const restored = await prisma.tvdeOperator.findUniqueOrThrow({ where: { id: op.operatorId } });
     assert.deepEqual([restored.status, restored.previousStatus], ['APPROVED', null]);
-    await assert.rejects(KycService.unblockUser(admin.id, op.user.id), /not currently blocked/);
+    await assert.rejects(KycService.unblockUser(asAdmin(admin.id), op.user.id, { reason: 'Test review' }), /not currently blocked/);
   });
 
   assert.equal(network.blockedRequests, 0, 'no outgoing HTTP call was attempted');

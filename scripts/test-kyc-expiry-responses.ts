@@ -27,6 +27,7 @@ import { config } from '../src/config';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { withAdminMfa } from './helpers/admin-mfa';
 
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
@@ -136,13 +137,21 @@ async function run(): Promise<void> {
   };
   const login = async (portal: 'driver' | 'admin', email: string): Promise<string> => {
     await clearRateLimits();
-    const response = await fetch(`${base}/auth/${portal}/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password: PASSWORD }),
-    });
-    const json = (await response.json()) as Json;
-    assert.equal(response.status, 200, `${portal} login`);
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, json: (await response.json()) as Json };
+    };
+    const { status, json } = await withAdminMfa(
+      email,
+      () => post(`/auth/${portal}/login`, { email, password: PASSWORD }),
+      (response) => response.json.data,
+      (body) => post('/auth/login/mfa', body),
+    );
+    assert.equal(status, 200, `${portal} login`);
     return json.data.tokens.accessToken as string;
   };
 

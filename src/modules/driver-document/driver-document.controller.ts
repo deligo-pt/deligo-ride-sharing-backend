@@ -1,3 +1,4 @@
+import { adminActionContext } from '../admin/admin-actor';
 import type { UserRole } from '@prisma/client';
 import { catchAsync } from '../../utils/catchAsync';
 import { BadRequestError } from '../../utils/errors';
@@ -78,7 +79,7 @@ const getPendingVersions = catchAsync(async (req, res) => {
 
 const reviewVersion = catchAsync(async (req, res) => {
   const result = await DriverDocumentVersionService.reviewVersion(
-    req.user!.id,
+    adminActionContext(req),
     req.params.recordId as string,
     req.body as ReviewVersionInput,
   );
@@ -133,7 +134,7 @@ const getDriverRecords = catchAsync(async (req, res) => {
 
 const reconcileRecord = catchAsync(async (req, res) => {
   const result = await DriverDocumentVersionService.reconcileRecord(
-    req.user!.id,
+    adminActionContext(req),
     req.params.recordId as string,
     req.body as ReconcileInput,
   );

@@ -34,6 +34,11 @@ export interface AssignDriverInput {
   /** Operational reassignment: the new driver must be online at the moment of assignment. */
   requireAvailable?: boolean;
   correlationId?: string;
+  /** Runs inside the assignment transaction when an assignment was made, for an audit entry. */
+  onAssigned?: (
+    tx: TransactionClient,
+    change: { previousDriverProfileId: string | null; driverProfileId: string },
+  ) => Promise<void>;
 }
 
 export interface AssignDriverResult {
@@ -559,6 +564,11 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
           reassigned,
           previousDriverProfileId: reassigned ? previousDriverProfileId : null,
         },
+      });
+
+      await input.onAssigned?.(tx, {
+        previousDriverProfileId: reassigned ? previousDriverProfileId : null,
+        driverProfileId: context.driverProfileId,
       });
 
       return {

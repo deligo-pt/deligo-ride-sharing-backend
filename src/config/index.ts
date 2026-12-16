@@ -115,7 +115,9 @@ export const config = {
   },
 
   security: {
-    adminStepUpEnforced: env.ADMIN_STEP_UP_ENFORCED === true,
+    adminStepUpEnforced: env.ADMIN_STEP_UP_ENFORCED !== false,
+    adminSessionIdleTimeoutMs: env.ADMIN_SESSION_IDLE_TIMEOUT_MINUTES * 60_000,
+    adminSessionAbsoluteMs: env.ADMIN_SESSION_ABSOLUTE_HOURS * 3_600_000,
     dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
   },
 
@@ -181,6 +183,12 @@ export const config = {
 
   bcrypt: {
     saltRounds: env.BCRYPT_SALT_ROUNDS,
+  },
+
+  argon2: {
+    memoryKib: env.ARGON2_MEMORY_KIB,
+    iterations: env.ARGON2_ITERATIONS,
+    parallelism: env.ARGON2_PARALLELISM,
   },
 
   cors: {

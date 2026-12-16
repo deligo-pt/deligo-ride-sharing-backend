@@ -13,8 +13,9 @@ const masterKey = (): Buffer => {
   const configured = config.security.dataEncryptionKey;
   if (configured) return Buffer.from(configured, 'base64');
   if (config.isProduction) {
+    // Production start-up refuses a missing key (see config/env.ts); this is the last line.
     throw new AppError(
-      'Emergency contacts are temporarily unavailable.',
+      'This feature is temporarily unavailable.',
       503,
       'CUSTOMER_CONTACT_ENCRYPTION_UNAVAILABLE',
     );

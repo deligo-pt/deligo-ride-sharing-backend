@@ -1,5 +1,6 @@
 import { RequestHandler, Router } from 'express';
 import { authRouter } from '../modules/auth/auth.route';
+import { securityRouter } from '../modules/auth/security.route';
 import { userRouter } from '../modules/user/user.route';
 import { permissionRouter } from '../modules/permission/permission.route';
 import { profileRouter } from '../modules/profile/profile.route';
@@ -61,6 +62,7 @@ interface ModuleRoute {
 
 export const moduleRoutes: ModuleRoute[] = [
   { path: '/auth', route: authRouter },
+  { path: '/security', route: securityRouter },
   { path: '/config', route: configRouter },
   { path: '/users', route: permissionRouter },
   { path: '/users', route: userRouter },

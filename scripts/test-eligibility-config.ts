@@ -19,6 +19,7 @@ const PRODUCTION_VARS: Record<string, string> = {
   JWT_ACCESS_SECRET: hex(),
   JWT_REFRESH_SECRET: hex(),
   ADMIN_FRONTEND_URL: 'https://admin.example.test',
+  DATA_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64'),
 };
 
 interface Outcome {

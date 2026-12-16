@@ -22,6 +22,7 @@ import {
   sleep,
   type DriverFixtureOptions,
 } from './helpers/kyc-fixtures';
+import { asAdmin } from './helpers/admin-actor';
 
 /**
  * Suspend, block, unblock and reactivate a Driver. A suspension records the standing it found, under
@@ -62,7 +63,7 @@ async function main(): Promise<void> {
   const admin = await mkUser('ADMIN');
 
   const setStatus = (userId: string, status: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED') =>
-    UserService.updateUserStatus({ id: admin.id }, userId, { status });
+    UserService.updateUserStatus(asAdmin(admin.id), userId, { status, reason: 'Test status change' });
 
   section('Block then unblock restores exactly what the driver was');
 
@@ -74,7 +75,7 @@ async function main(): Promise<void> {
     await test(`${label}: block records the standing, unblock restores it and clears the record`, async () => {
       const d = await mkDriver(options);
       await mkSession(d.user.id);
-      const blocked = await KycService.blockUser(admin.id, d.user.id);
+      const blocked = await KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
       assert.equal(blocked.status, 'SUSPENDED');
       const suspended = await readDriver(d.user.id);
       assert.deepEqual(
@@ -87,7 +88,7 @@ async function main(): Promise<void> {
       assert.equal(suspended.isAvailable, false);
       assert.equal(await liveSessions(d.user.id), 0, 'blocking revokes sessions');
 
-      const unblocked = await KycService.unblockUser(admin.id, d.user.id);
+      const unblocked = await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
       assert.equal(unblocked.status, expected.split('/')[0]);
       assert.equal('reconciliationRequired' in unblocked, false, 'a clean restore is not flagged');
       await expectStanding(d.user.id, expected);
@@ -101,23 +102,23 @@ async function main(): Promise<void> {
 
   await test('a restored approved driver stays offline until they choose to go online', async () => {
     const d = await mkDriver(APPROVED);
-    await KycService.blockUser(admin.id, d.user.id);
-    await KycService.unblockUser(admin.id, d.user.id);
+    await KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
+    await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     assert.equal((await readDriver(d.user.id)).isAvailable, false);
   });
 
   await test('a driver with no documents can be blocked and unblocked', async () => {
     const d = await mkDriver({ documentStatus: null });
-    await KycService.blockUser(admin.id, d.user.id);
-    await KycService.unblockUser(admin.id, d.user.id);
+    await KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
+    await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     await expectStanding(d.user.id, 'PENDING_VERIFICATION/NOT_SUBMITTED/none');
   });
 
   await test('block refuses an account that is already blocked, and unblock one that is not', async () => {
     const d = await mkDriver(APPROVED);
-    await assert.rejects(KycService.unblockUser(admin.id, d.user.id), /not currently blocked/);
-    await KycService.blockUser(admin.id, d.user.id);
-    await assert.rejects(KycService.blockUser(admin.id, d.user.id), /already blocked/);
+    await assert.rejects(KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }), /not currently blocked/);
+    await KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
+    await assert.rejects(KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }), /already blocked/);
   });
 
   section('Suspension through the document review route records the same standing');
@@ -129,7 +130,7 @@ async function main(): Promise<void> {
       await KycService.reviewDocument(
         d.documentId!,
         { verificationStatus: decision, rejectionReason: 'Under investigation' },
-        admin.id,
+        asAdmin(admin.id),
       );
       const suspended = await readDriver(d.user.id);
       assert.deepEqual(
@@ -142,7 +143,7 @@ async function main(): Promise<void> {
       );
       assert.equal(await liveSessions(d.user.id), 0);
 
-      await KycService.unblockUser(admin.id, d.user.id);
+      await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
       await expectStanding(d.user.id, 'ACTIVE/APPROVED/APPROVED');
       assert.equal(
         (await readDriver(d.user.id)).rejectionReason,
@@ -158,7 +159,7 @@ async function main(): Promise<void> {
     await holdingUserLock(
       d.user.id,
       async () => {
-        block = KycService.blockUser(admin.id, d.user.id);
+        block = KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
         await sleep(600);
       },
       async (tx) => {
@@ -184,15 +185,15 @@ async function main(): Promise<void> {
       ['PENDING_VERIFICATION', 'REJECTED', 'REJECTED'],
       'the stale APPROVED state must not be recorded',
     );
-    await KycService.unblockUser(admin.id, d.user.id);
+    await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     await expectStanding(d.user.id, 'PENDING_VERIFICATION/REJECTED/REJECTED');
   });
 
   await test('two administrators blocking at once: one block, one refusal, a correct record', async () => {
     const d = await mkDriver(APPROVED);
     const results = await Promise.allSettled([
-      KycService.blockUser(admin.id, d.user.id),
-      KycService.blockUser(admin.id, d.user.id),
+      KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }),
+      KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }),
     ]);
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
     const refused = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
@@ -206,7 +207,7 @@ async function main(): Promise<void> {
       'the suspended state is never recorded as the one to restore',
     );
     assert.equal(suspended.previousKyc, 'APPROVED');
-    await KycService.unblockUser(admin.id, d.user.id);
+    await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     await expectStanding(d.user.id, 'ACTIVE/APPROVED/APPROVED');
   });
 
@@ -216,7 +217,7 @@ async function main(): Promise<void> {
     await holdingUserLock(
       d.user.id,
       async () => {
-        accept = KycService.acceptUser(admin.id, d.user.id).then(
+        accept = KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }).then(
           (value) => ({ ok: value }),
           (error: unknown) => ({ error }),
         );
@@ -239,7 +240,7 @@ async function main(): Promise<void> {
 
   await test('a legacy suspension with no record returns to review, flagged, never approved', async () => {
     const d = await mkDriver(LEGACY_SUSPENDED);
-    const result = await KycService.unblockUser(admin.id, d.user.id);
+    const result = await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     assert.equal(result.status, 'PENDING_VERIFICATION');
     assert.equal(result.reconciliationRequired, true);
     assert.match(result.note ?? '', /approved again/);
@@ -248,14 +249,14 @@ async function main(): Promise<void> {
 
   await test('an ambiguous TEMPORARILY_BLOCKED document with no record is flagged the same way', async () => {
     const d = await mkDriver({ ...LEGACY_SUSPENDED, documentStatus: 'TEMPORARILY_BLOCKED' });
-    const result = await KycService.unblockUser(admin.id, d.user.id);
+    const result = await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     assert.equal(result.reconciliationRequired, true);
     await expectStanding(d.user.id, 'PENDING_VERIFICATION/UNDER_REVIEW/PENDING');
   });
 
   await test('an account standing alone is not enough: it is not restored to ACTIVE', async () => {
     const d = await mkDriver({ ...LEGACY_SUSPENDED, previousStatus: 'ACTIVE' });
-    const result = await KycService.unblockUser(admin.id, d.user.id);
+    const result = await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     assert.equal(result.reconciliationRequired, true);
     assert.notEqual(result.status, 'ACTIVE');
     assert.notEqual((await readDriver(d.user.id)).kyc, 'APPROVED');
@@ -263,7 +264,7 @@ async function main(): Promise<void> {
 
   await test('a flagged driver still cannot be dispatched: the eligibility service is unchanged', async () => {
     const d = await mkDriver(LEGACY_SUSPENDED);
-    await KycService.unblockUser(admin.id, d.user.id);
+    await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     const eligibility = await EligibilityService.evaluateOne(prisma, d.user.id);
     assert.equal(eligibility.eligible, false);
     const codes = eligibility.reasons.map((r) => r.code);
@@ -272,7 +273,7 @@ async function main(): Promise<void> {
 
   await test('a document suspended while the account is not is not changed by a review', async () => {
     const d = await mkDriver({ ...PENDING, documentStatus: 'TEMPORARILY_BLOCKED' });
-    await assert.rejects(KycService.acceptUser(admin.id, d.user.id), ConflictError);
+    await assert.rejects(KycService.acceptUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' }), ConflictError);
     await expectStanding(d.user.id, 'PENDING_VERIFICATION/UNDER_REVIEW/TEMPORARILY_BLOCKED');
   });
 
@@ -287,13 +288,13 @@ async function main(): Promise<void> {
       ['SUSPENDED', 'APPROVED', 'APPROVED'],
     );
     assert.equal(suspended.isAvailable, false);
-    await KycService.unblockUser(admin.id, d.user.id);
+    await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     await expectStanding(d.user.id, 'ACTIVE/APPROVED/APPROVED');
   });
 
   await test('KYC block then status-route reactivation restores KYC and document too', async () => {
     const d = await mkDriver(APPROVED);
-    await KycService.blockUser(admin.id, d.user.id);
+    await KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     const result = await setStatus(d.user.id, 'ACTIVE');
     assert.equal(result.status, 'ACTIVE');
     const state = await readDriver(d.user.id);
@@ -343,7 +344,7 @@ async function main(): Promise<void> {
 
   await test('deactivation after a KYC block keeps the record, and reactivation restores from it', async () => {
     const d = await mkDriver(APPROVED);
-    await KycService.blockUser(admin.id, d.user.id);
+    await KycService.blockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     await setStatus(d.user.id, 'DEACTIVATED');
     const deactivated = await readDriver(d.user.id);
     assert.equal(deactivated.user, 'DEACTIVATED');
@@ -358,13 +359,13 @@ async function main(): Promise<void> {
     await KycService.reviewDocument(
       d.documentId!,
       { verificationStatus: 'SUSPENDED', rejectionReason: 'Under investigation' },
-      admin.id,
+      asAdmin(admin.id),
     );
     const layered = await readDriver(d.user.id);
     assert.deepEqual([layered.kyc, layered.document], ['SUSPENDED', 'SUSPENDED']);
     assert.equal(layered.previousUser, 'ACTIVE');
     assert.equal(layered.previousKyc, 'APPROVED');
-    await KycService.unblockUser(admin.id, d.user.id);
+    await KycService.unblockUser(asAdmin(admin.id), d.user.id, { reason: 'Test review' });
     await expectStanding(d.user.id, 'ACTIVE/APPROVED/APPROVED');
   });
 

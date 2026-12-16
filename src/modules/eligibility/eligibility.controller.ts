@@ -17,6 +17,9 @@ const actorFromRequest = (req: Request) => ({
   id: req.user!.id,
   role: req.user!.role,
   operatorId: req.operatorId,
+  sessionId: req.user!.sessionId,
+  requestId: req.auth?.requestId || null,
+  correlationId: req.auth?.correlationId || undefined,
 });
 
 // ---------------------------------------------------------------------------------------------

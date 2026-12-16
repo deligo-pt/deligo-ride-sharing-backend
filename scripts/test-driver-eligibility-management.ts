@@ -18,6 +18,7 @@ import { network } from './helpers/local-only-env';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import prisma from '../src/config/db';
+import { withoutAuditedUsers } from './helpers/audited-users';
 import { EligibilityService } from '../src/modules/driver/eligibility.service';
 import { EligibilityManagementService } from '../src/modules/eligibility/eligibility.service';
 import { EligibilityAccess } from '../src/modules/eligibility/eligibility.access';
@@ -380,7 +381,8 @@ const cleanup = async (): Promise<void> => {
   });
   await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
-  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  const removable = await withoutAuditedUsers(prisma, userIds);
+  await prisma.user.deleteMany({ where: { id: { in: removable } } });
 };
 
 async function main(): Promise<void> {
@@ -553,6 +555,17 @@ async function main(): Promise<void> {
       assert.equal(revoked.eligibility.eligible, true);
       assert.equal(revoked.eligibility.status, 'ELIGIBLE');
       assert.ok(revoked.audit.some((entry) => entry.action === 'OVERRIDE_REVOKED'));
+      const adminAudit = await prisma.adminAuditLog.findMany({
+        where: { resourceId: block.id },
+        orderBy: { seq: 'asc' },
+      });
+      assert.deepEqual(
+        adminAudit.map((entry) => [entry.eventType, entry.actorUserId]),
+        [
+          ['eligibility.override.created', adminActor.id],
+          ['eligibility.override.revoked', adminActor.id],
+        ],
+      );
     });
 
     await test('8. EXEMPTION suppresses only an allow-listed reason', async () => {

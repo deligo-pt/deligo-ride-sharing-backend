@@ -1,3 +1,4 @@
+import { adminActionContext } from '../admin/admin-actor';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
 import { correlationIdFrom } from '../ride/ride.observability';
@@ -145,7 +146,7 @@ const retryAdminRideDispatch = catchAsync(async (req, res) => {
   const body = req.body as AdminDispatchRideActionDto;
   const session = await retryDispatchForRideAdmin({
     rideId: String(req.params.rideId),
-    actor: { id: req.user!.id, role: req.user!.role },
+    actor: adminActionContext(req),
     reason: body.reason,
     correlationId: correlationIdFrom(req),
   });
@@ -161,7 +162,7 @@ const cancelAdminRideDispatch = catchAsync(async (req, res) => {
   const body = req.body as AdminDispatchRideActionDto;
   const session = await stopDispatchForRideAdmin({
     rideId: String(req.params.rideId),
-    actor: { id: req.user!.id, role: req.user!.role },
+    actor: adminActionContext(req),
     reason: body.reason,
     correlationId: correlationIdFrom(req),
   });

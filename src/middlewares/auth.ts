@@ -7,7 +7,8 @@ import { redis } from '../utils/redis';
 import { isAccessTokenRevoked } from '../utils/revocation';
 import { JwtPayload } from '../types/auth.types';
 import { UnauthorizedError, AccessDeniedError } from '../utils/errors';
-import { roleSatisfies } from '../utils/roles';
+import { isAdminRole, roleSatisfies } from '../utils/roles';
+import { adminActivityWriteIntervalMs, adminSessionProblem } from '../utils/admin-session';
 import { getAccountBlock, ACCOUNT_BLOCK_MESSAGES } from '../utils/accountStatus';
 import type { UserStatus } from '@prisma/client';
 
@@ -40,7 +41,14 @@ async function assertAccountUsable({
       roleBindings: { where: { revokedAt: null }, select: { role: true } },
       sessions: {
         where: { id: sessionId },
-        select: { isRevoked: true, revokedReason: true, expiresAt: true },
+        select: {
+          isRevoked: true,
+          revokedReason: true,
+          expiresAt: true,
+          mfaVerifiedAt: true,
+          authenticatedAt: true,
+          lastActiveAt: true,
+        },
       },
     },
   });
@@ -64,6 +72,19 @@ async function assertAccountUsable({
     (session.isRevoked && session.revokedReason !== 'ROTATED')
   ) {
     throw new UnauthorizedError('Session has been revoked. Please sign in again.');
+  }
+
+  // Administrators: a second factor, an idle timeout and an absolute lifetime.
+  if (isAdminRole(user.role)) {
+    if (adminSessionProblem(session)) {
+      throw new UnauthorizedError('Your session has expired. Please sign in again.');
+    }
+    if (Date.now() - session.lastActiveAt.getTime() >= adminActivityWriteIntervalMs()) {
+      await prisma.session.updateMany({
+        where: { id: sessionId },
+        data: { lastActiveAt: new Date() },
+      });
+    }
   }
 
   return { status: user.status, roles: user.roleBindings.map((binding) => binding.role) };

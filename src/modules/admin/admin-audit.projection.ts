@@ -104,10 +104,46 @@ export const projectAuditSummary = (
 /** Registered by the module that owns the resource. Permission sets hold codes, not people. */
 export const ADMIN_PERMISSION_SET_RESOURCE = 'ADMIN_PERMISSION_SET';
 export const ADMIN_ACCOUNT_RESOURCE = 'ADMIN_ACCOUNT';
+export const USER_ACCOUNT_RESOURCE = 'USER_ACCOUNT';
 
 registerAuditProjection(ADMIN_PERMISSION_SET_RESOURCE, [
   { path: 'permissionCodes', masking: 'NONE' },
   { path: 'count', masking: 'NONE' },
+]);
+
+registerAuditProjection(USER_ACCOUNT_RESOURCE, [
+  { path: 'role', masking: 'NONE' },
+  { path: 'status', masking: 'NONE' },
+]);
+
+registerAuditProjection('DRIVER_KYC', [
+  { path: 'status', masking: 'NONE' },
+  { path: 'kycStatus', masking: 'NONE' },
+]);
+
+registerAuditProjection('OPERATOR_LICENCE', [
+  { path: 'licenceExpiresAt', masking: 'NONE' },
+  { path: 'renewalStatus', masking: 'NONE' },
+]);
+
+registerAuditProjection('DRIVER_DOCUMENT', [{ path: 'status', masking: 'NONE' }]);
+
+// The criminal record outcome is special category data: the change is recorded, never the value.
+registerAuditProjection('DRIVER_COMPLIANCE', [
+  { path: 'criminalRecordStatus', masking: 'OMIT' },
+  { path: 'criminalRecordValidUntil', masking: 'NONE' },
+  { path: 'imtRegistrationExpiresAt', masking: 'NONE' },
+]);
+
+registerAuditProjection('ELIGIBILITY_OVERRIDE', [
+  { path: 'kind', masking: 'NONE' },
+  { path: 'status', masking: 'NONE' },
+]);
+
+registerAuditProjection('RIDE', [
+  { path: 'driverProfileId', masking: 'NONE' },
+  { path: 'sessionStatus', masking: 'NONE' },
+  { path: 'rideStatus', masking: 'NONE' },
 ]);
 
 registerAuditProjection(ADMIN_ACCOUNT_RESOURCE, [

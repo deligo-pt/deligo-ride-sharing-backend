@@ -26,6 +26,7 @@
  * Run: `pnpm run test:operator-document-expiry`.
  */
 import './helpers/local-only-env';
+import './helpers/without-step-up';
 import { isolatedRedisDb } from './helpers/isolated-redis-db';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -35,8 +36,10 @@ import type { OperatorDocumentType, OperatorStatus, UserRole } from '@prisma/cli
 import { createApp } from '../src/app';
 import { config } from '../src/config';
 import prisma from '../src/config/db';
+import { withoutAuditedUsers } from './helpers/audited-users';
 import { redis } from '../src/utils/redis';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { withAdminMfa } from './helpers/admin-mfa';
 
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
@@ -224,13 +227,21 @@ async function run(): Promise<void> {
   };
   const login = async (portal: string, email: string): Promise<string> => {
     await clearRateLimits();
-    const response = await fetch(`${base}/auth/${portal}/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password: PASSWORD }),
-    });
-    const json = (await response.json()) as Json;
-    assert.equal(response.status, 200, `${portal} login`);
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, json: (await response.json()) as Json };
+    };
+    const { status, json } = await withAdminMfa(
+      email,
+      () => post(`/auth/${portal}/login`, { email, password: PASSWORD }),
+      (response) => response.json.data,
+      (body) => post('/auth/login/mfa', body),
+    );
+    assert.equal(status, 200, `${portal} login`);
     return json.data.tokens.accessToken as string;
   };
   const docs = (token: string, body: unknown) =>
@@ -695,7 +706,7 @@ async function run(): Promise<void> {
     const holder = await holdAccountLock(racer.userId);
     // Both are real HTTP requests parked behind the same lock; the database picks who goes first.
     const update = docs(racer.token, { ibanProofExpiresAt: E2 });
-    const block = call('PATCH', `/kyc/${racer.userId}/block-user`, adminToken);
+    const block = call('PATCH', `/kyc/${racer.userId}/block-user`, adminToken, { reason: 'Test block' });
     await waitForLockWaiters(2);
     assert.ok(await isPending(update));
     assert.ok(await isPending(block));
@@ -752,7 +763,8 @@ const cleanup = async (): Promise<void> => {
   await prisma.operatorMember.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.tvdeOperatorDocument.deleteMany({ where: { operatorId: { in: operatorIds } } });
   await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
-  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  const removable = await withoutAuditedUsers(prisma, userIds);
+  await prisma.user.deleteMany({ where: { id: { in: removable } } });
 };
 
 run()

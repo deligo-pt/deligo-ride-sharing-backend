@@ -1,3 +1,4 @@
+import { adminActionContext } from '../admin/admin-actor';
 import type { Request } from 'express';
 import { RideService } from './ride.service';
 import { RecurringService } from './recurring.service';
@@ -75,7 +76,7 @@ const adminReassignRide = catchAsync(async (req, res) => {
   const result = await RideService.reassignRideByAdmin(
     String(req.params.rideId),
     req.body as { driverId: string; reason: string },
-    { id: req.user!.id, role: req.user!.role },
+    adminActionContext(req),
   );
   sendResponse(res, {
     statusCode: 200,

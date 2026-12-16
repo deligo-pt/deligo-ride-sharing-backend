@@ -52,6 +52,9 @@ const CODES: Record<UserRole, Record<Action, string>> = {
 export const UserStatusPermissions = {
   declared: [...new Set(Object.values(CODES).flatMap((byAction) => Object.values(byAction)))],
 
+  /** The code that authorises moving an account with `role` to `status`. */
+  codeFor: (role: UserRole, status: string): string => CODES[role][ACTION_BY_STATUS[status]],
+
   /** Null when the body or the target is unusable; the handler then answers 400 / 404. */
   pick: async (req: Request): Promise<string | null> => {
     const status = (req.body as { status?: unknown } | undefined)?.status;

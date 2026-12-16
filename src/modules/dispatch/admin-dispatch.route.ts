@@ -4,6 +4,7 @@ import { validateRequest } from '../../middlewares/validateRequest';
 import { AdminDispatchController } from './dispatch.controller';
 import {
   AdminDispatchRideActionSchema,
+  AdminDispatchStopSchema,
   DispatchRideIdParamSchema,
   DispatchSessionIdParamSchema,
   ListDispatchSessionsQuerySchema,
@@ -46,7 +47,7 @@ router.post(
   requireAdminPermission('admin:dispatch:stop'),
   validateRequest({
     params: DispatchRideIdParamSchema,
-    body: AdminDispatchRideActionSchema.default({ reason: undefined }),
+    body: AdminDispatchStopSchema,
   }),
   AdminDispatchController.cancelAdminRideDispatch,
 );

@@ -217,6 +217,7 @@ async function main(): Promise<void> {
       JWT_ACCESS_SECRET: 'Zx5cV8nM2qW7eR4tY9uI3oP6aS1dF0gH',
       JWT_REFRESH_SECRET: 'Lk4jH7gF2dS9aP6oI3uY8tR5eW1qM0nB',
       ADMIN_FRONTEND_URL: 'https://admin.example.test',
+      DATA_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     };
     const secure = loadEnv({ ...production, RUSTFS_SIGNING_ENDPOINT: 'https://f.example.test' });
     assert.equal(secure.status, 0, secure.stderr);

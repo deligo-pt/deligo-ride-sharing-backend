@@ -30,6 +30,7 @@
  * Run: `pnpm run test:operator-licence-expiry`.
  */
 import './helpers/local-only-env';
+import './helpers/without-step-up';
 import { isolatedRedisDb } from './helpers/isolated-redis-db';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -39,8 +40,10 @@ import type { OperatorStatus, UserRole } from '@prisma/client';
 import { createApp } from '../src/app';
 import { config } from '../src/config';
 import prisma from '../src/config/db';
+import { withoutAuditedUsers } from './helpers/audited-users';
 import { redis } from '../src/utils/redis';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { withAdminMfa } from './helpers/admin-mfa';
 
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
@@ -209,17 +212,29 @@ async function run(): Promise<void> {
   };
   const login = async (portal: string, email: string): Promise<string> => {
     await clearRateLimits();
-    const response = await fetch(`${base}/auth/${portal}/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password: PASSWORD }),
-    });
-    const json = (await response.json()) as Json;
-    assert.equal(response.status, 200, `${portal} login`);
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, json: (await response.json()) as Json };
+    };
+    const { status, json } = await withAdminMfa(
+      email,
+      () => post(`/auth/${portal}/login`, { email, password: PASSWORD }),
+      (response) => response.json.data,
+      (body) => post('/auth/login/mfa', body),
+    );
+    assert.equal(status, 200, `${portal} login`);
     return json.data.tokens.accessToken as string;
   };
   const setExpiry = (token: string | undefined, userId: string, body: unknown) =>
-    call('PATCH', `/kyc/operators/${userId}/licence-expiry`, token, body);
+    // Every change of the date needs a reason for the audit log.
+    call('PATCH', `/kyc/operators/${userId}/licence-expiry`, token, {
+      reason: 'Licence checked',
+      ...(body as object),
+    });
 
   // --- actors -------------------------------------------------------------------------------
   const admin = await createUser('ADMIN', 'admin', true);
@@ -358,7 +373,7 @@ async function run(): Promise<void> {
   await test('a blocked Operator (account and Operator both SUSPENDED, as block-user leaves them) can still get a date', async () => {
     // Built with the real block-user endpoint, so the fixture is exactly what production produces.
     const target = await createOperator('blocked', 'APPROVED');
-    const block = await call('PATCH', `/kyc/${target.userId}/block-user`, adminToken);
+    const block = await call('PATCH', `/kyc/${target.userId}/block-user`, adminToken, { reason: 'Test block' });
     assert.equal(block.status, 200);
 
     const userBefore = await prisma.user.findUniqueOrThrow({ where: { id: target.userId } });
@@ -382,7 +397,7 @@ async function run(): Promise<void> {
     assert.deepEqual(untouchedColumns(after), untouchedColumns(before), 'no other column changed');
 
     // The date does not disturb the block: unblocking still restores both earlier states.
-    const unblock = await call('PATCH', `/kyc/${target.userId}/unblock-user`, adminToken);
+    const unblock = await call('PATCH', `/kyc/${target.userId}/unblock-user`, adminToken, { reason: 'Test unblock' });
     assert.equal(unblock.status, 200);
     assert.equal((await operatorRow(target.operatorId)).status, 'APPROVED');
     assert.equal(
@@ -426,7 +441,7 @@ async function run(): Promise<void> {
 
     // Both are real HTTP requests, parked behind the same lock. Which one gets the lock first is
     // up to the database, so the assertions below hold for either order.
-    const block = call('PATCH', `/kyc/${target.userId}/block-user`, adminToken);
+    const block = call('PATCH', `/kyc/${target.userId}/block-user`, adminToken, { reason: 'Test block' });
     const expiry = setExpiry(adminToken, target.userId, { licenceExpiresAt: FUTURE });
     await waitForLockWaiters(2);
     assert.ok(await isPending(block), 'block-user is waiting for the lock');
@@ -623,7 +638,7 @@ async function run(): Promise<void> {
         uploadedById: pending.userId,
       },
     });
-    const response = await call('PATCH', `/kyc/${pending.userId}/accept-user`, adminToken);
+    const response = await call('PATCH', `/kyc/${pending.userId}/accept-user`, adminToken, { reason: 'Test approval' });
     assert.equal(response.status, 200);
     assert.equal(response.body.data.status, 'ACTIVE');
     const operator = await operatorRow(pending.operatorId);
@@ -662,7 +677,7 @@ async function run(): Promise<void> {
       userStatus: 'PENDING_VERIFICATION',
     });
     assert.equal((await setExpiry(adminToken, pending.userId, { licenceExpiresAt: FUTURE })).status, 200);
-    assert.equal((await call('PATCH', `/kyc/${pending.userId}/accept-user`, adminToken)).status, 200);
+    assert.equal((await call('PATCH', `/kyc/${pending.userId}/accept-user`, adminToken, { reason: 'Test approval' })).status, 200);
     const operator = await operatorRow(pending.operatorId);
     assert.equal(operator.status, 'APPROVED');
     assert.equal(operator.licenceExpiresAt?.toISOString(), FUTURE);
@@ -734,7 +749,8 @@ const cleanup = async (): Promise<void> => {
     where: { tvdeOperatorId: { in: operatorIds } },
   });
   await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
-  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  const removable = await withoutAuditedUsers(prisma, userIds);
+  await prisma.user.deleteMany({ where: { id: { in: removable } } });
 };
 
 run()

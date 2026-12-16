@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import type { UserRole } from '@prisma/client';
 import { markDeprecated } from '../../middlewares/deprecated';
 import { AuthService } from './auth.service';
+import { adminActionContext } from '../admin/admin-actor';
 import {
   AppleLoginInput,
   ChangePasswordInput,
@@ -293,23 +294,7 @@ const driverInitiateSignup = catchAsync(async (req, res) => {
 const driverLogin = catchAsync(async (req, res) => {
   const input = req.body as LoginInput;
   const result = await AuthService.login(input, getClientInfo(req), ['DRIVER']);
-
-  setRefreshTokenCookie(
-    res,
-    result.tokens.refreshToken,
-    input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
-    result.user.role,
-  );
-
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Logged in successfully',
-    data: {
-      user: result.user,
-      tokens: tokensForClient(req, result.tokens),
-    },
-  });
+  sendLoginResult(req, res, result, input.rememberMe);
 });
 
 const requestPasswordResetFor = (scope: RecoveryScope): ReturnType<typeof catchAsync> =>
@@ -422,6 +407,44 @@ const operatorInitiateSignup = catchAsync(async (req, res) => {
 
 type LoginRoles = Parameters<typeof AuthService.login>[2];
 
+const sendLoginResult = (
+  req: Request,
+  res: Response,
+  result: Awaited<ReturnType<typeof AuthService.login>>,
+  rememberMe: boolean | undefined,
+): void => {
+  if (result.mfa) {
+    // Administrators: no session and no cookie until the second factor is proven.
+    sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message:
+        'enrollmentRequired' in result.mfa
+          ? 'Set up an authenticator app to finish signing in'
+          : 'Enter the code from your authenticator app',
+      data: result.mfa,
+    });
+    return;
+  }
+
+  setRefreshTokenCookie(
+    res,
+    result.tokens.refreshToken,
+    rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
+    result.user.role,
+  );
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Logged in successfully',
+    data: {
+      user: result.user,
+      tokens: tokensForClient(req, result.tokens),
+    },
+  });
+};
+
 const loginAs = (
   roles: LoginRoles | ((req: Request) => LoginRoles),
   deprecation?: { forRole: UserRole; successor: string },
@@ -434,26 +457,11 @@ const loginAs = (
       typeof roles === 'function' ? roles(req) : roles,
     );
 
-    if (deprecation && result.user.role === deprecation.forRole) {
+    if (deprecation && result.user?.role === deprecation.forRole) {
       markDeprecated(res, deprecation.successor);
     }
 
-    setRefreshTokenCookie(
-      res,
-      result.tokens.refreshToken,
-      input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
-      result.user.role,
-    );
-
-    sendResponse(res, {
-      statusCode: 200,
-      success: true,
-      message: 'Logged in successfully',
-      data: {
-        user: result.user,
-        tokens: tokensForClient(req, result.tokens),
-      },
-    });
+    sendLoginResult(req, res, result, input.rememberMe);
   });
 
 const operatorLogin = loginAs(['TVDE_OPERATOR']);
@@ -473,28 +481,14 @@ const fleetManagerLogin = loginAs(['FLEET_MANAGER', 'TVDE_OPERATOR'], {
 const adminLogin = catchAsync(async (req, res) => {
   const input = req.body as LoginInput;
   const result = await AuthService.login(input, getClientInfo(req), ['ADMIN', 'SUPER_ADMIN']);
-
-  setRefreshTokenCookie(
-    res,
-    result.tokens.refreshToken,
-    input.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS,
-    result.user.role,
-  );
-
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Logged in successfully',
-    data: {
-      user: result.user,
-      tokens: tokensForClient(req, result.tokens),
-    },
-  });
+  sendLoginResult(req, res, result, input.rememberMe);
 });
 
 const createAdmin = catchAsync(async (req, res) => {
-  const creator = { id: req.user!.id, role: req.user!.role };
-  const result = await AuthService.createAdmin(req.body as CreateAdminInput, creator);
+  const result = await AuthService.createAdmin(
+    req.body as CreateAdminInput,
+    adminActionContext(req),
+  );
 
   sendResponse(res, {
     statusCode: 201,

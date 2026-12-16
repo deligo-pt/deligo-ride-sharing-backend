@@ -12,6 +12,7 @@
  * where an exact interleaving matters, with a held database lock rather than with sleeps alone.
  */
 import { network } from './helpers/local-only-env';
+import './helpers/without-step-up';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -32,6 +33,8 @@ import { persistErrorLog } from '../src/utils/errorLogger';
 import { redactForLog } from '../src/utils/redact';
 import type { UserRole, UserStatus } from '@prisma/client';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { asAdmin } from './helpers/admin-actor';
+import { withAdminMfa } from './helpers/admin-mfa';
 
 const RUN = crypto.randomBytes(4).toString('hex');
 const EMAIL_PREFIX = `hard.${RUN}.`;
@@ -195,7 +198,13 @@ interface Tokens {
 }
 
 const loginResult = (user: TestUser, password = PASSWORD, platform: string | null = 'mobile') =>
-  call('POST', LOGIN_ROUTES[user.role]!, { body: { email: user.email, password }, platform });
+  withAdminMfa(
+    user.email,
+    () =>
+      call('POST', LOGIN_ROUTES[user.role]!, { body: { email: user.email, password }, platform }),
+    (result) => result.body?.data,
+    (body) => call('POST', '/auth/login/mfa', { body, platform }),
+  );
 
 const loginAs = async (user: TestUser): Promise<Tokens> => {
   const data = ok(await loginResult(user), `login ${user.role}`);
@@ -1369,9 +1378,9 @@ async function statusTests(): Promise<void> {
       await prisma.driverDocument.create({
         data: { driverProfileId: profile.id, verificationStatus: 'PENDING' },
       });
-      await assert.rejects(KycService.acceptUser(admin.id, user.id), /Cannot approve/);
+      await assert.rejects(KycService.acceptUser(asAdmin(admin.id), user.id, { reason: 'Test review' }), /Cannot approve/);
       await assert.rejects(
-        KycService.rejectUser(admin.id, user.id, { rejectionReason: 'x' }),
+        KycService.rejectUser(asAdmin(admin.id), user.id, { rejectionReason: 'x' }),
         /Cannot reject/,
       );
       await assert.rejects(
@@ -1379,6 +1388,7 @@ async function statusTests(): Promise<void> {
           driverProfileId: profile.id,
           userId: user.id,
           decision: 'APPROVED',
+          actor: asAdmin(admin.id),
         } as never),
         /Cannot approved/i,
       );
@@ -1401,12 +1411,12 @@ async function statusTests(): Promise<void> {
     await prisma.driverDocument.create({
       data: { driverProfileId: profile.id, verificationStatus: 'APPROVED' },
     });
-    await KycService.blockUser(admin.id, user.id);
+    await KycService.blockUser(asAdmin(admin.id), user.id, { reason: 'Test review' });
     assert.equal(
       (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).status,
       'SUSPENDED',
     );
-    await KycService.unblockUser(admin.id, user.id);
+    await KycService.unblockUser(asAdmin(admin.id), user.id, { reason: 'Test review' });
     assert.equal(
       (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).status,
       'ACTIVE',
@@ -1414,7 +1424,10 @@ async function statusTests(): Promise<void> {
   });
 
   const setUserStatus = (admin: Tokens, userId: string, status: string): Promise<ApiResult> =>
-    call('PATCH', `/users/${userId}/status`, { token: admin.accessToken, body: { status } });
+    call('PATCH', `/users/${userId}/status`, {
+      token: admin.accessToken,
+      body: { status, reason: 'Test status change' },
+    });
 
   await test('suspending a driver revokes sessions, takes them offline and leaves a ride in progress alone', async () => {
     const admin = await loginAs(await mkUser('ADMIN'));
@@ -1640,7 +1653,10 @@ async function rbacTests(): Promise<void> {
   section('RBAC: roles from the database, admin boundaries, Operator and Fleet Manager ownership');
 
   const patchStatus = (token: string, userId: string, status: string): Promise<ApiResult> =>
-    call('PATCH', `/users/${userId}/status`, { token, body: { status } });
+    call('PATCH', `/users/${userId}/status`, {
+      token,
+      body: { status, reason: 'Test status change' },
+    });
 
   await test('route roles are enforced', async () => {
     const driver = await loginAs(await mkUser('DRIVER'));
@@ -1699,6 +1715,7 @@ async function rbacTests(): Promise<void> {
       lastName: 'A',
       email: newEmail('new-super'),
       role: 'SUPER_ADMIN',
+      reason: 'Test administrator account',
     };
     expectStatus(
       await call('POST', '/auth/admin/create', { token: accessToken, body }),
@@ -1732,12 +1749,12 @@ async function rbacTests(): Promise<void> {
       const results = await Promise.all([
         call('PATCH', `/users/${b.id}/status`, {
           token: ta.accessToken,
-          body: { status: 'SUSPENDED' },
+          body: { status: 'SUSPENDED', reason: 'Test status change' },
           keepRateLimits: true,
         }),
         call('PATCH', `/users/${a.id}/status`, {
           token: tb.accessToken,
-          body: { status: 'SUSPENDED' },
+          body: { status: 'SUSPENDED', reason: 'Test status change' },
           keepRateLimits: true,
         }),
       ]);

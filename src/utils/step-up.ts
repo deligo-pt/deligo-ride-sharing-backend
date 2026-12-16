@@ -7,7 +7,7 @@ import redisClient from './redis-client';
  * (Authentication spec 8, `X-Step-Up-Token`). Only the token's hash is stored, bound to the user and
  * the session that obtained it.
  *
- * Nothing issues a token over HTTP yet: `issue` is what the MFA / step-up endpoints will call.
+ * Issued by `POST /auth/step-up` after a fresh second factor.
  */
 
 export const STEP_UP_HEADER = 'x-step-up-token';

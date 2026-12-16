@@ -138,6 +138,8 @@ export type RejectUserInput = z.infer<typeof RejectUserBodySchema>;
 const SetOperatorLicenceExpiryBodySchema = z
   .object({
     licenceExpiresAt: isoUtcDatetimeSchema,
+    /** Why an administrator is setting the date. Written to the audit log. */
+    reason: reviewReasonSchema,
   })
   .strict();
 
@@ -157,6 +159,8 @@ const ReviewLicenceRenewalBodySchema = z
   .strictObject({
     decision: z.enum(['APPROVED', 'REJECTED'], { error: 'decision must be APPROVED or REJECTED' }),
     rejectionReason: reviewReasonSchema.optional(),
+    /** For the audit log. Required when approving; a rejection falls back to `rejectionReason`. */
+    reason: reviewReasonSchema.optional(),
   })
   .refine((body) => body.decision === 'APPROVED' || !!body.rejectionReason, {
     path: ['rejectionReason'],
@@ -164,6 +168,17 @@ const ReviewLicenceRenewalBodySchema = z
   });
 
 export type ReviewLicenceRenewalInput = z.infer<typeof ReviewLicenceRenewalBodySchema>;
+
+// Account actions carry their reason for the audit log. A Driver approval or unblock is Tier 1 and
+// may leave it out; the audit service refuses an Operator one without it.
+const OptionalReasonBodySchema = z.preprocess(
+  (value) => value ?? {},
+  z.object({ reason: reviewReasonSchema.optional() }),
+);
+const BlockUserBodySchema = z.object({ reason: reviewReasonSchema });
+
+export type AccountActionInput = z.infer<typeof OptionalReasonBodySchema>;
+export type BlockUserInput = z.infer<typeof BlockUserBodySchema>;
 
 export const KycValidation = {
   listLicenceRenewals: { query: LicenceRenewalListQuerySchema },
@@ -175,9 +190,9 @@ export const KycValidation = {
   submitDocuments: { body: submitKycDocumentsSchema },
   reviewDocument: { body: reviewDocumentBodySchema },
   getPendingKyc: { query: PendingKycQuerySchema },
-  acceptUser: { params: UserIdParamSchema },
+  acceptUser: { params: UserIdParamSchema, body: OptionalReasonBodySchema },
   rejectUser: { params: UserIdParamSchema, body: RejectUserBodySchema },
-  blockUser: { params: UserIdParamSchema },
-  unblockUser: { params: UserIdParamSchema },
+  blockUser: { params: UserIdParamSchema, body: BlockUserBodySchema },
+  unblockUser: { params: UserIdParamSchema, body: OptionalReasonBodySchema },
   setOperatorLicenceExpiry: { params: UserIdParamSchema, body: SetOperatorLicenceExpiryBodySchema },
 };

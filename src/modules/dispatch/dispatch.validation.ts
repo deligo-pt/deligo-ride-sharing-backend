@@ -40,3 +40,7 @@ export const AdminDispatchRideActionSchema = z.object({
   reason: z.string().trim().min(1).max(500).optional(),
 });
 export type AdminDispatchRideActionDto = z.infer<typeof AdminDispatchRideActionSchema>;
+
+export const AdminDispatchStopSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});

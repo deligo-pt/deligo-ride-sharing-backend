@@ -1,3 +1,6 @@
+import type { EmergencyContact } from '@prisma/client';
+import { contactNumber, CustomerContactService } from '../customer/customer.contact.service';
+import { relationshipOf } from '../customer/customer.relationship';
 import { Prisma } from '@prisma/client';
 import { isAdminRole } from '../../utils/roles';
 import prisma from '../../config/db';
@@ -11,26 +14,39 @@ import type {
 import { buildPaginationMeta } from '../../types/api.types';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
-import { MAX_EMERGENCY_CONTACTS } from './support.constant';
-import { contactNumber } from '../customer/customer.contact.service';
 
+/** The response keeps the shape this route has always had. */
+const presentEmergencyContact = (row: EmergencyContact) => ({
+  id: row.id,
+  userId: row.userId,
+  name: row.name,
+  phoneNumber: contactNumber(row),
+  relation: row.relation,
+  createdAt: row.createdAt,
+});
+
+/**
+ * Stored by the Customer module's rules: the number is validated and encrypted, never written in
+ * plain text. Other roles may keep contacts too; theirs belong to the User only.
+ */
 const addEmergencyContact = async (userId: string, dto: CreateEmergencyContactDto) => {
-  const existingCount = await prisma.emergencyContact.count({ where: { userId } });
-
-  if (existingCount >= MAX_EMERGENCY_CONTACTS) {
-    throw new BadRequestError(
-      'You can only add up to 3 emergency contacts. Remove one before adding another.',
-    );
-  }
-
-  return prisma.emergencyContact.create({
-    data: {
-      userId,
-      name: dto.name,
-      phoneNumber: dto.phoneNumber,
-      relation: dto.relation,
-    },
+  const customer = await prisma.customerProfile.findFirst({
+    where: { userId, user: { role: 'CUSTOMER' } },
+    select: { id: true },
   });
+  const created = await CustomerContactService.create(
+    customer?.id ?? null,
+    userId,
+    {
+      fullName: dto.name.trim(),
+      phoneNumber: dto.phoneNumber,
+      relationship: relationshipOf(dto.relation),
+    },
+    { relationText: dto.relation, unattested: true },
+  );
+  return presentEmergencyContact(
+    await prisma.emergencyContact.findUniqueOrThrow({ where: { id: created.contactId } }),
+  );
 };
 
 const getEmergencyContacts = async (userId: string) => {
@@ -38,15 +54,7 @@ const getEmergencyContacts = async (userId: string) => {
     where: { userId },
     orderBy: { createdAt: 'asc' },
   });
-  // The response keeps its old shape; contacts saved through /customers hold an encrypted number.
-  return rows.map((row) => ({
-    id: row.id,
-    userId: row.userId,
-    name: row.name,
-    phoneNumber: contactNumber(row),
-    relation: row.relation,
-    createdAt: row.createdAt,
-  }));
+  return rows.map(presentEmergencyContact);
 };
 
 const createTicket = async (userId: string, dto: CreateTicketDto) => {

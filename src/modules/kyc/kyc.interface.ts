@@ -1,3 +1,4 @@
+import type { AdminActionContext } from '../admin/admin-actor';
 import type { DocumentStatus } from '@prisma/client';
 
 export type DocumentType =
@@ -25,7 +26,7 @@ export interface ApplyKycDecisionParams {
   reviewNote?: string | null;
   rejectionReason?: string | null;
   /** The administrator deciding. */
-  reviewerId?: string | null;
+  actor: AdminActionContext;
 }
 
 export interface FlattenedKycDocuments {

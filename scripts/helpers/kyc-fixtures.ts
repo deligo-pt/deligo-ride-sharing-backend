@@ -141,6 +141,8 @@ export const mkSession = async (userId: string): Promise<string> => {
       userId,
       tokenHash: crypto.randomBytes(24).toString('hex'),
       expiresAt: new Date(Date.now() + 3_600_000),
+      // An administrator's session is only accepted once its second factor has been checked.
+      mfaVerifiedAt: new Date(),
     },
   });
   return session.id;

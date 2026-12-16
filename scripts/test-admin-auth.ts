@@ -1,12 +1,35 @@
 // Local-only guard first: it refuses any database that is not a throwaway local one, any non-local Redis,
 // and blocks e-mail, SMS, storage and push before src/ opens a connection. Redis DB 14 is used.
 import './helpers/isolated-redis-db';
+import './helpers/without-step-up';
 import http from 'http';
 import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
+import { withAdminMfa } from './helpers/admin-mfa';
+
+/** `POST /auth/admin/login`, completing the second factor when an administrator is asked for it. */
+const adminLogin = async (
+  baseUrl: string,
+  credentials: { email: string; password: string; rememberMe?: boolean },
+) => {
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, json: (await response.json()) as any };
+  };
+  return withAdminMfa(
+    credentials.email,
+    () => post('/admin/login', credentials),
+    (response) => response.json.data,
+    (body) => post('/login/mfa', body),
+  );
+};
 
 async function runAdminAuthTests() {
   console.log('🚀 Starting Admin Auth Integration Tests...\n');
@@ -131,46 +154,34 @@ async function runAdminAuthTests() {
 
     console.log('--- Test 1: Admin Login Endpoint ---');
 
-    const regAdminLoginRes = await fetch(`${baseUrl}/admin/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: regularAdminEmail,
-        password: regularAdminPassword,
-        rememberMe: true,
-      }),
+    const regAdminLoginRes = await adminLogin(baseUrl, {
+      email: regularAdminEmail,
+      password: regularAdminPassword,
+      rememberMe: true,
     });
-    const regAdminLoginJson = (await regAdminLoginRes.json()) as any;
+    const regAdminLoginJson = regAdminLoginRes.json;
     if (regAdminLoginRes.status !== 200 || !regAdminLoginJson.success) {
       throw new Error(`Regular admin login failed: ${JSON.stringify(regAdminLoginJson)}`);
     }
     const regularAdminToken = regAdminLoginJson.data.tokens.accessToken;
     console.log('✅ Regular admin logged in successfully via /admin/login');
 
-    const superAdminLoginRes = await fetch(`${baseUrl}/admin/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: superAdminEmail,
-        password: superAdminPassword,
-      }),
+    const superAdminLoginRes = await adminLogin(baseUrl, {
+      email: superAdminEmail,
+      password: superAdminPassword,
     });
-    const superAdminLoginJson = (await superAdminLoginRes.json()) as any;
+    const superAdminLoginJson = superAdminLoginRes.json;
     if (superAdminLoginRes.status !== 200 || !superAdminLoginJson.success) {
       throw new Error(`Super admin login failed: ${JSON.stringify(superAdminLoginJson)}`);
     }
     const superAdminToken = superAdminLoginJson.data.tokens.accessToken;
     console.log('✅ Super admin logged in successfully via /admin/login');
 
-    const customerLoginRes = await fetch(`${baseUrl}/admin/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: customerEmail,
-        password: customerPassword,
-      }),
+    const customerLoginRes = await adminLogin(baseUrl, {
+      email: customerEmail,
+      password: customerPassword,
     });
-    const customerLoginJson = (await customerLoginRes.json()) as any;
+    const customerLoginJson = customerLoginRes.json;
     if (customerLoginRes.status !== 403) {
       throw new Error(
         `Expected 403 for customer logging in at /admin/login, got ${customerLoginRes.status}`,
@@ -190,6 +201,7 @@ async function runAdminAuthTests() {
         lastName: 'Admin',
         email: `hacker_${testId}@deligo-test.com`,
         role: 'ADMIN',
+        reason: 'Test administrator account',
       }),
     });
     if (unauthRes.status !== 401) {
@@ -234,6 +246,7 @@ async function runAdminAuthTests() {
         lastName: 'Admin',
         email: `fake_${testId}@deligo-test.com`,
         role: 'ADMIN',
+        reason: 'Test administrator account',
       }),
     });
     if (customerCreateRes.status !== 403) {
@@ -252,6 +265,7 @@ async function runAdminAuthTests() {
         lastName: 'Admin',
         email: `escalated_${testId}@deligo-test.com`,
         role: 'SUPER_ADMIN',
+        reason: 'Test administrator account',
       }),
     });
     const escalateJson = (await escalateRes.json()) as any;
@@ -278,6 +292,7 @@ async function runAdminAuthTests() {
         lastName: 'NewAdmin',
         email: newAdminEmail,
         role: 'ADMIN',
+        reason: 'Test administrator account',
       }),
     });
     if (refusedRes.status !== 403) {
@@ -295,6 +310,7 @@ async function runAdminAuthTests() {
         lastName: 'NewAdmin',
         email: newAdminEmail,
         role: 'ADMIN',
+        reason: 'Test administrator account',
       }),
     });
     const createAdminJson = (await createAdminRes.json()) as any;
@@ -344,6 +360,7 @@ async function runAdminAuthTests() {
         lastName: 'SuperAdmin',
         email: newSuperAdminEmail,
         role: 'SUPER_ADMIN',
+        reason: 'Test administrator account',
       }),
     });
     const createSuperAdminJson = (await createSuperAdminRes.json()) as any;
@@ -405,6 +422,7 @@ async function runAdminAuthTests() {
         userId: createdAdminId,
         email: newAdminEmail,
         role: 'ADMIN',
+        reason: 'Test administrator account',
       }),
       'EX',
       86400,
@@ -464,15 +482,11 @@ async function runAdminAuthTests() {
 
     console.log('\n--- Test 5: Login with Newly Activated Admin ---');
 
-    const newAdminLoginRes = await fetch(`${baseUrl}/admin/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: newAdminEmail,
-        password: newAdminPassword,
-      }),
+    const newAdminLoginRes = await adminLogin(baseUrl, {
+      email: newAdminEmail,
+      password: newAdminPassword,
     });
-    const newAdminLoginJson = (await newAdminLoginRes.json()) as any;
+    const newAdminLoginJson = newAdminLoginRes.json;
     if (newAdminLoginRes.status !== 200 || !newAdminLoginJson.success) {
       throw new Error(`New admin login failed: ${JSON.stringify(newAdminLoginJson)}`);
     }

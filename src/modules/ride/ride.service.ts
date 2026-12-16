@@ -1,3 +1,5 @@
+import { AdminAuditService } from '../admin/admin-audit.service';
+import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor';
 import { Prisma, RideStatus, type UserRole } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import prisma from '../../config/db';
@@ -870,7 +872,7 @@ const cancelRideByAdmin = async (
 const reassignRideByAdmin = async (
   rideId: string,
   payload: { driverId: string; reason: string },
-  actor: { id: string; role: string },
+  actor: AdminActionContext,
 ) => {
   const driver = await prisma.user.findUnique({
     where: { id: payload.driverId },
@@ -885,10 +887,25 @@ const reassignRideByAdmin = async (
   const result = await assignDriver({
     rideId,
     driverUserId: payload.driverId,
-    actor: { id: actor.id, role: actor.role as UserRole },
+    actor: { id: actor.userId, role: actor.role },
     source: 'ADMIN_API',
     requireAvailable: true,
     reason: payload.reason,
+    onAssigned: async (tx, change) => {
+      await AdminAuditService.record(tx, {
+        ...adminAuditContext(actor),
+        module: 'dispatch',
+        eventType: 'dispatch.ride.reassigned',
+        action: 'OVERRIDE',
+        resourceType: 'RIDE',
+        resourceId: rideId,
+        targetUserId: payload.driverId,
+        permissionCode: 'admin:dispatch:reassign',
+        reason: payload.reason,
+        before: { driverProfileId: change.previousDriverProfileId },
+        after: { driverProfileId: change.driverProfileId },
+      });
+    },
   });
 
   return { ride: result.ride, reassigned: result.reassigned };

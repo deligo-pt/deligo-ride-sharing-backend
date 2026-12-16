@@ -1,3 +1,4 @@
+import { addressPlace } from '../customer/customer.validation';
 import { z } from 'zod';
 import { isSupportedCountry, type CountryCode } from 'libphonenumber-js';
 import { contactNumberSchema, emailSchema } from '../auth/auth.validation';
@@ -36,8 +37,10 @@ const updateCustomerBodySchema = z.object({
   avatar: storedFileUrlSchema('avatars').optional(),
   countryCode: countryCodeSchema.optional(),
   preferredLanguage: preferredLanguageSchema.optional(),
-  homeAddress: z.string().optional(),
-  workAddress: z.string().optional(),
+  // A place with coordinates, or null / "" to remove it. A bare string is accepted only when it
+  // is the address already saved.
+  homeAddress: z.union([addressPlace, z.string(), z.null()]).optional(),
+  workAddress: z.union([addressPlace, z.string(), z.null()]).optional(),
   emergencyContactNumber: z.string().optional(),
 });
 

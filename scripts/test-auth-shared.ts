@@ -18,6 +18,7 @@ import bcrypt from 'bcrypt';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
+import { withAdminMfa } from './helpers/admin-mfa';
 import type { UserRole } from '@prisma/client';
 
 const RUN = crypto.randomBytes(4).toString('hex');
@@ -69,6 +70,19 @@ const call = async (
     setCookies: response.headers.getSetCookie(),
   };
 };
+
+/** A password sign-in, completing the second factor when an administrator is asked for it. */
+const signIn = (
+  route: string,
+  body: { email: string; password: string },
+  options: Parameters<typeof call>[2] = {},
+): Promise<ApiResult> =>
+  withAdminMfa(
+    body.email,
+    () => call(route, body, options),
+    (result) => result.body.data,
+    (mfa) => call('/auth/login/mfa', mfa, options),
+  );
 
 const ok = (result: ApiResult, label: string): any => {
   assert.ok(result.status < 300, `${label}: HTTP ${result.status} ${result.body.message}`);
@@ -208,7 +222,7 @@ async function loginTests(): Promise<void> {
   for (const role of PASSWORD_ROLES) {
     await test(`${role}: signs in through the shared login on its own portal`, async () => {
       const user = await mkUser(role);
-      const result = await call(
+      const result = await signIn(
         '/auth/login',
         { email: user.email, password: PASSWORD },
         { portal: PORTAL_OF[role] },
@@ -222,7 +236,7 @@ async function loginTests(): Promise<void> {
 
   await test('a browser client gets the portal cookie and no refresh token in the body', async () => {
     const user = await mkUser('ADMIN');
-    const result = await call(
+    const result = await signIn(
       '/auth/login',
       { email: user.email, password: PASSWORD },
       { portal: 'admin', headers: { 'x-client-platform': 'web' } },
@@ -322,7 +336,7 @@ async function loginTests(): Promise<void> {
     ];
     for (const [role, route] of cases) {
       const user = await mkUser(role);
-      const data = ok(await call(route, { email: user.email, password: PASSWORD }), route);
+      const data = ok(await signIn(route, { email: user.email, password: PASSWORD }), route);
       assert.equal(data.user.role, role);
     }
   });
@@ -515,7 +529,7 @@ async function recoveryTests(): Promise<void> {
       const user = await mkUser(role);
       const portal = PORTAL_OF[role];
       const login = ok(
-        await call('/auth/login', { email: user.email, password: PASSWORD }, { portal }),
+        await signIn('/auth/login', { email: user.email, password: PASSWORD }, { portal }),
         'login',
       );
       assert.ok(login.tokens.accessToken);
@@ -540,7 +554,7 @@ async function recoveryTests(): Promise<void> {
         'old password',
       );
       ok(
-        await call('/auth/login', { email: user.email, password: NEW_PASSWORD }, { portal }),
+        await signIn('/auth/login', { email: user.email, password: NEW_PASSWORD }, { portal }),
         'new password',
       );
     });
@@ -753,7 +767,7 @@ async function sessionTests(): Promise<void> {
       { email: driver.email, password: PASSWORD },
       { portal: 'driver', headers: web },
     );
-    const aLogin = await call(
+    const aLogin = await signIn(
       '/auth/login',
       { email: admin.email, password: PASSWORD },
       { portal: 'admin', headers: web },
@@ -794,7 +808,7 @@ async function sessionTests(): Promise<void> {
   await test('/auth/logout clears the portal cookie of the session that signed out', async () => {
     const user = await mkUser('ADMIN');
     const web = { 'x-client-platform': 'web' };
-    const login = await call(
+    const login = await signIn(
       '/auth/login',
       { email: user.email, password: PASSWORD },
       { portal: 'admin', headers: web },

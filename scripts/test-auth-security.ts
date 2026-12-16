@@ -389,12 +389,17 @@ async function preRegistrationTests(): Promise<void> {
   }
 
   for (const prover of ['google', 'apple'] as const) {
-    await test(`unverified facebook account, then the owner's verified ${prover} login`, async () => {
+    await test(`unverified facebook account: a verified ${prover} login is not linked, the email code recovers it`, async () => {
       const squatter = await preRegister('facebook');
       Object.assign(social, { sub: `owner-${prover}-${RUN}`, email: squatter.email });
-      const owner = ok(await providers[prover](), `${prover} login`);
+      const refused = await providers[prover]();
+      expectStatus(refused, 409, `${prover} login`);
+      assert.equal(refused.body.code, 'AUTH_SOCIAL_LINK_REQUIRED');
+      assert.deepEqual(await activeProviders(squatter.userId), ['FACEBOOK']);
+
+      const owner = await signIn({ email: squatter.email });
       await assertPreRegistrantLockedOut(squatter, owner);
-      assert.deepEqual(await activeProviders(squatter.userId), [prover.toUpperCase()]);
+      assert.deepEqual(await activeProviders(squatter.userId), []);
     });
   }
 
@@ -423,15 +428,17 @@ async function preRegistrationTests(): Promise<void> {
     });
   }
 
-  await test('already verified accounts keep their sessions and links', async () => {
+  await test('a verified account is not auto-linked, and keeps its sessions', async () => {
     const email = newEmail('verified');
     const first = await signIn({ email });
     await signIn({ email });
     Object.assign(social, { sub: `verified-google-${RUN}`, email });
-    ok(await providers.google(), 'google link');
-    assert.equal(await liveSessions(first.user.id), 3);
+    const refused = await providers.google();
+    expectStatus(refused, 409, 'google');
+    assert.equal(refused.body.code, 'AUTH_SOCIAL_LINK_REQUIRED');
+    assert.equal(await liveSessions(first.user.id), 2);
     assert.equal(await profileStatus(first.tokens.accessToken), 200);
-    assert.deepEqual(await activeProviders(first.user.id), ['CREDENTIALS', 'GOOGLE']);
+    assert.deepEqual(await activeProviders(first.user.id), ['CREDENTIALS']);
   });
 
   await test('the lock-out holds even if the Redis revocation marker is lost', async () => {
@@ -1085,6 +1092,7 @@ async function safeDefaultTests(): Promise<void> {
       RUSTFS_SECRET_KEY: 'b',
       RUSTFS_BUCKET: 'c',
       ADMIN_FRONTEND_URL: 'https://admin.example.com',
+      DATA_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64'),
     };
     const script =
       "const { config } = require('./src/config'); " +
@@ -1225,16 +1233,20 @@ async function phoneTests(): Promise<void> {
     ok(
       await call('PATCH', '/profile/me', {
         token: user.tokens.accessToken,
-        body: { firstName: 'Jane', homeAddress: 'Rua Augusta 1' },
+        body: {
+          firstName: 'Jane',
+          homeAddress: { formattedAddress: 'Rua Augusta 1', latitude: 38.7103, longitude: -9.1366 },
+        },
       }),
       'profile update',
     );
     const stored = await prisma.user.findUniqueOrThrow({
       where: { id: user.user.id },
-      include: { customerProfile: true },
+      include: { customerProfile: { include: { addresses: true } } },
     });
     assert.equal(stored.firstName, 'Jane');
-    assert.equal(stored.customerProfile?.homeAddress, 'Rua Augusta 1');
+    assert.equal(stored.customerProfile?.homeAddress, null, 'the old column is no longer written');
+    assert.equal(stored.customerProfile?.addresses[0]?.formattedAddress, 'Rua Augusta 1');
   });
 
   await test("an unverified claim on a number never receives the owner's SMS sign-in", async () => {
@@ -1678,13 +1690,14 @@ async function profileGuaranteeTests(): Promise<void> {
   }
 
   for (const name of ['google', 'apple'] as const) {
-    await test(`${name}: linking to an existing account by email repairs them`, async () => {
+    await test(`${name}: an existing email is not linked; the email code still repairs the account`, async () => {
       const email = newEmail(`link-${name}`);
       const existing = await signIn({ email });
       await removeCustomerRecords(existing.user.id);
       social.sub = `${name}-link-${RUN}`;
       social.email = email;
-      assert.equal(ok(await providers[name](), 'linking').user.id, existing.user.id);
+      expectStatus(await providers[name](), 409, 'linking');
+      assert.equal((await signIn({ email })).user.id, existing.user.id);
       assert.ok(await hasCustomerRecords(existing.user.id));
     });
   }
@@ -2468,9 +2481,12 @@ async function contactLinkingTests(): Promise<void> {
     assert.equal((await storedUser(squatter.userId)).email, null);
     assert.equal((await storedUser(owner.id)).email, squatter.email);
 
-    // A verified login for that address now reaches the owner, not the earlier account.
+    // A verified login for that address reaches neither account: the address is the owner's now,
+    // and a social login is never linked to an existing account by email.
     Object.assign(social, { sub: `d-owner-google-${RUN}`, email: squatter.email });
-    assert.equal(ok(await providers.google(), 'google').user.id, owner.id);
+    const refused = await providers.google();
+    expectStatus(refused, 409, 'google');
+    assert.equal(refused.body.code, 'AUTH_SOCIAL_LINK_REQUIRED');
   });
 
   await test("another user cannot consume someone's session, or use up their guesses", async () => {
@@ -2880,6 +2896,11 @@ async function cleanup(): Promise<void> {
     // An Operator restricts deletion of its user (it owns vehicles), so it goes first.
     await prisma.tvdeOperatorDocument.deleteMany({ where: { operator: { userId: user.id } } });
     await prisma.tvdeOperator.deleteMany({ where: { userId: user.id } });
+    if (user.customerProfile) {
+      const customer = { customerId: user.customerProfile.id };
+      await prisma.customerAddress.deleteMany({ where: customer });
+      await prisma.emergencyContact.deleteMany({ where: customer });
+    }
     await prisma.user.delete({ where: { id: user.id } });
   }
   await clearRateLimits();

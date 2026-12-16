@@ -1,6 +1,7 @@
 // Local-only guard first: a throwaway local database, a local Redis (DB 14), and no real e-mail,
 // SMS, storage or push. Run it with `npm run test:ride-alignment`.
 import './helpers/isolated-redis-db';
+import './helpers/without-step-up';
 import './helpers/local-only-env';
 
 // Retired by ADR-015. Setting it, even before the configuration loads, must change nothing.
@@ -34,6 +35,7 @@ import { registerDomainEventSubscribers } from '../src/modules/events/subscriber
 import { enqueueOutboxEvent } from '../src/utils/outbox';
 import { createPart13Fixtures, type Part13Fixtures } from './helpers/part13-fixtures';
 import { mkAdmin, runner, sleep } from './helpers/kyc-fixtures';
+import { asAdmin } from './helpers/admin-actor';
 
 /** M8 - the in-progress lock (ADR-015), suspension mid-ride (ADR-005) and the platform outbox. */
 
@@ -57,6 +59,8 @@ const tokenFor = async (userId: string): Promise<string> => {
       userId,
       tokenHash: crypto.randomBytes(24).toString('hex'),
       expiresAt: new Date(Date.now() + 3_600_000),
+      // An administrator's session is only accepted once its second factor has been checked.
+      mfaVerifiedAt: new Date(),
     },
   });
   return jwt.sign(
@@ -315,12 +319,12 @@ async function main(): Promise<void> {
     const customer = await mkCustomer();
     const [registered] = await eventsOf(customer.customerId, 'customer.registered');
     assert.equal(payloadOf(registered).userId, customer.userId);
-    await UserService.updateUserStatus({ id: adminId }, customer.userId, {
+    await UserService.updateUserStatus(asAdmin(adminId), customer.userId, {
       status: 'SUSPENDED',
-      reason: SECRET_TEXT,
-    });
+      // Free text that the audit log accepts; it must still stay out of every event.
+      reason: 'Complaint about Rua Augusta' });
     const rows = await eventsOf(customer.customerId);
-    assert.ok(!JSON.stringify(rows.map((row) => row.payload)).includes('912'));
+    assert.ok(!JSON.stringify(rows.map((row) => row.payload)).includes('Rua Augusta'));
   });
 
   section('Relay (at least once)');
@@ -446,10 +450,9 @@ async function main(): Promise<void> {
   await test('the same suspension leaves a ride in progress alone', async () => {
     const own = await mkCrew();
     const ride = await mkRide('IN_PROGRESS', own);
-    await UserService.updateUserStatus({ id: adminId }, own.driverUserId, {
+    await UserService.updateUserStatus(asAdmin(adminId), own.driverUserId, {
       status: 'SUSPENDED',
-      reason: 'suspended mid-ride',
-    });
+      reason: 'suspended mid-ride' });
     await sleep(500);
     await drain();
     assert.deepEqual(await releaseRidesOfSuspendedDrivers([own.driverId]), []);
@@ -463,10 +466,9 @@ async function main(): Promise<void> {
   await test('a suspended User is released', async () => {
     const own = await mkCrew();
     const ride = await mkRide('DRIVER_ASSIGNED', own);
-    await UserService.updateUserStatus({ id: adminId }, own.driverUserId, {
+    await UserService.updateUserStatus(asAdmin(adminId), own.driverUserId, {
       status: 'SUSPENDED',
-      reason: 'account suspended',
-    });
+      reason: 'account suspended' });
     await eventually(released(ride.id));
     await assertReleased(ride.id);
   });
@@ -486,10 +488,9 @@ async function main(): Promise<void> {
     const operator = await prisma.tvdeOperator.findUniqueOrThrow({
       where: { id: own.fixtures.operatorId },
     });
-    await UserService.updateUserStatus({ id: adminId }, operator.userId, {
+    await UserService.updateUserStatus(asAdmin(adminId), operator.userId, {
       status: 'SUSPENDED',
-      reason: 'licence under review',
-    });
+      reason: 'licence under review' });
     await eventually(released(ride.id));
     await assertReleased(ride.id);
   });

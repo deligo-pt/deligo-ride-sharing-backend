@@ -1,4 +1,5 @@
 import './helpers/isolated-redis-db';
+import './helpers/without-step-up';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -58,6 +59,8 @@ const tokenFor = async (user: User): Promise<string> => {
       userId: user.id,
       tokenHash: crypto.randomBytes(24).toString('hex'),
       expiresAt: new Date(Date.now() + 3_600_000),
+      // An administrator's session is only accepted once its second factor has been checked.
+      mfaVerifiedAt: new Date(),
     },
   });
   return jwt.sign(

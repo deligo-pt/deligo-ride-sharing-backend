@@ -10,24 +10,42 @@
  */
 import Module from 'node:module';
 
+// The second factor of an administrator sign-in needs its short-lived tokens to be read back.
+const mfaKeys = new Map<string, string>();
+
 class FakeRedis {
   on(): this {
     return this;
   }
 
-  async get(): Promise<string | null> {
-    return null;
+  async get(key: string): Promise<string | null> {
+    return mfaKeys.get(key) ?? null;
   }
 
-  async set(): Promise<'OK'> {
+  async set(key: string, value: unknown): Promise<'OK'> {
+    if (String(key).startsWith('auth:mfa-')) mfaKeys.set(key, String(value));
     return 'OK';
+  }
+
+  /** Only the MFA attempt counter uses a transaction; every attempt counts as the first. */
+  multi() {
+    const transaction = {
+      set: () => transaction,
+      incr: () => transaction,
+      exec: async () => [
+        [null, 'OK'],
+        [null, 1],
+      ],
+    };
+    return transaction;
   }
 
   async mget(keys: string[]): Promise<(string | null)[]> {
     return keys.map(() => null);
   }
 
-  async del(): Promise<number> {
+  async del(...keys: string[]): Promise<number> {
+    for (const key of keys) mfaKeys.delete(key);
     return 1;
   }
 

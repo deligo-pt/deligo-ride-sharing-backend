@@ -5,6 +5,7 @@ import { UpdateCustomerProfileInput, UpdateDriverProfileInput } from './profile.
 import type { UserWithProfiles } from './profile.interface';
 import { EligibilityService } from '../driver/eligibility.service';
 import { driverAccountError } from '../driver/driver-account.errors';
+import { applyLegacyCustomerFields, readLegacyCustomerFields } from './profile.legacy-fields';
 
 const getMyProfile = async (userId: string, userRole: string) => {
   const user = await prisma.user.findUnique({
@@ -54,8 +55,16 @@ const getMyProfile = async (userId: string, userRole: string) => {
     throw new NotFoundError('User', { message: 'User not found.', code: 'PROFILE_NOT_FOUND' });
   }
 
-  const { customerProfile, driverProfile, profilePicture, preferredLanguage, ...userBase } =
-    user as unknown as UserWithProfiles;
+  const {
+    customerProfile: storedCustomer,
+    driverProfile,
+    profilePicture,
+    preferredLanguage,
+    ...userBase
+  } = user as unknown as UserWithProfiles;
+  const customerProfile = storedCustomer
+    ? { ...storedCustomer, ...(await readLegacyCustomerFields(userId, storedCustomer)) }
+    : storedCustomer;
 
   return {
     ...userBase,
@@ -107,6 +116,13 @@ const updateMyProfile = async (
   if (userRole === 'CUSTOMER') {
     const { emergencyContactNumber, homeAddress, workAddress } = profileFields;
     const { avatar, countryCode, preferredLanguage } = payload as UpdateCustomerProfileInput;
+    // Contact and address data goes to the Customer module's own records; the old columns are
+    // only ever cleared.
+    await applyLegacyCustomerFields(userId, {
+      emergencyContactNumber,
+      homeAddress,
+      workAddress,
+    });
     if (avatar) userUpdateData.profilePicture = avatar;
     if (countryCode) userUpdateData.countryCode = countryCode;
     if (preferredLanguage) userUpdateData.preferredLanguage = preferredLanguage;
@@ -119,9 +135,9 @@ const updateMyProfile = async (
       prisma.customerProfile.update({
         where: { userId },
         data: {
-          emergencyContactNumber,
-          homeAddress,
-          workAddress,
+          emergencyContactNumber: emergencyContactNumber === undefined ? undefined : null,
+          homeAddress: homeAddress === undefined ? undefined : null,
+          workAddress: workAddress === undefined ? undefined : null,
           firstName: firstName || undefined,
           lastName: lastName || undefined,
         },

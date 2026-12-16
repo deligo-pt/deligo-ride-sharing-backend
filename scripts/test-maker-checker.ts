@@ -1,6 +1,7 @@
 // Local-only guard first: a throwaway local database, a local Redis (DB 14), and no real e-mail,
 // SMS, storage or push. Run it with `npm run test:maker-checker`.
 import './helpers/isolated-redis-db';
+import './helpers/without-step-up';
 import './helpers/local-only-env';
 
 import assert from 'node:assert/strict';
@@ -22,6 +23,7 @@ import { StepUpService } from '../src/utils/step-up';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { mkUser, runner, sleep } from './helpers/kyc-fixtures';
+import { asAdmin } from './helpers/admin-actor';
 
 /** M9 - the maker-checker engine and the three actions it gates (ADR-006, ADR-015). */
 
@@ -52,6 +54,8 @@ const signIn = async (userId: string): Promise<Admin> => {
       userId,
       tokenHash: crypto.randomBytes(24).toString('hex'),
       expiresAt: new Date(Date.now() + 3_600_000),
+      // An administrator's session is only accepted once its second factor has been checked.
+      mfaVerifiedAt: new Date(),
     },
   });
   const token = jwt.sign(
@@ -525,7 +529,7 @@ async function main(): Promise<void> {
   await test('suspending the maker cancels what they asked for', async () => {
     const leaver = await mkAdminWith();
     const approvalId = await pendingSetting(leaver);
-    await UserService.updateUserStatus({ id: root.id }, leaver.id, { status: 'SUSPENDED' });
+    await UserService.updateUserStatus(asAdmin(root.id), leaver.id, { status: 'SUSPENDED', reason: 'Test status change' });
     const closed = await readApproval(approvalId);
     assert.deepEqual([closed.status, closed.closeReason], ['CANCELLED', 'MAKER_DEACTIVATED']);
   });
@@ -723,7 +727,7 @@ async function main(): Promise<void> {
 
   await test('suspending the Driver neither ends the ride nor asks for it', async () => {
     const ride = await mkRide('IN_PROGRESS');
-    await UserService.updateUserStatus({ id: root.id }, ride.driverUserId, { status: 'SUSPENDED' });
+    await UserService.updateUserStatus(asAdmin(root.id), ride.driverUserId, { status: 'SUSPENDED', reason: 'Test status change' });
     const profile = await prisma.driverProfile.findUniqueOrThrow({
       where: { userId: ride.driverUserId },
     });

@@ -1,0 +1,20 @@
+<%
+  const isPt = typeof preferredLanguage !== 'undefined' && preferredLanguage === 'PT';
+  const heading = isPt ? 'Já tem uma conta' : 'You already have an account';
+  const intro = isPt
+    ? 'Alguém tentou criar uma conta Deligo com este endereço de e-mail, mas já existe uma conta.'
+    : 'Someone tried to create a Deligo account with this email address, but an account already exists.';
+  const action = isPt
+    ? 'Se foi você, inicie sessão. Se esqueceu a palavra-passe, pode redefini-la no ecrã de início de sessão.'
+    : 'If it was you, sign in instead. If you have forgotten your password, reset it from the sign-in screen.';
+  const ignore = isPt
+    ? 'Se não foi você, pode ignorar este e-mail. Nada mudou na sua conta.'
+    : 'If it was not you, you can ignore this email. Nothing about your account has changed.';
+%>
+
+<div style="text-align: left;">
+  <h2 style="font-size: 20px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 16px;"><%= heading %></h2>
+  <p style="font-size: 15px; color: #334155; line-height: 1.6; margin-bottom: 20px;"><%= intro %></p>
+  <p style="font-size: 15px; color: #334155; line-height: 1.6; margin-bottom: 20px;"><%= action %></p>
+  <p style="font-size: 13px; color: #94a3b8; line-height: 1.5; margin-top: 24px; margin-bottom: 0;"><%= ignore %></p>
+</div>

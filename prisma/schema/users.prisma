@@ -44,6 +44,19 @@ enum SessionRevocationReason {
   REVOKED
 }
 
+/// Authentication spec §4.4. WEBAUTHN is reserved: only TOTP can be enrolled today.
+enum MfaMethod {
+  TOTP
+  WEBAUTHN
+}
+
+enum MfaCredentialStatus {
+  /// Enrolment started; no code has proven the authenticator yet.
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
 enum PreferredLanguage {
   EN
   PT
@@ -132,6 +145,8 @@ model User {
 
   account                                Account[]
   sessions                               Session[]
+  mfaCredentials                         MfaCredential[]
+  mfaRecoveryCodes                       MfaRecoveryCode[]
   roleBindings                           UserRoleBinding[]                  @relation("RoleBindingUser")
   roleBindingsGranted                    UserRoleBinding[]                  @relation("RoleBindingGrantor")
   roleBindingsRevoked                    UserRoleBinding[]                  @relation("RoleBindingRevoker")
@@ -246,12 +261,53 @@ model Session {
   expiresAt     DateTime
   isRevoked     Boolean                  @default(false)
   revokedReason SessionRevocationReason?
+  /// When the holder last proved who they are with a password or provider. Carried over when the
+  /// refresh token rotates, so an Admin session has an absolute lifetime.
+  authenticatedAt DateTime               @default(now())
+  /// Set when a second factor was proven for this sign-in. Required for ADMIN and SUPER_ADMIN.
+  mfaVerifiedAt DateTime?
+  /// Drives the Admin idle timeout.
+  lastActiveAt  DateTime                 @default(now())
   createdAt     DateTime                 @default(now())
   updatedAt     DateTime                 @updatedAt
 
   @@index([userId])
   @@index([expiresAt])
   @@map("sessions")
+}
+
+/// A second factor. At most one PENDING and one ACTIVE row per User (partial unique indexes in the
+/// migration). The TOTP secret is stored encrypted and is never returned after enrolment.
+model MfaCredential {
+  id              String              @id @default(uuid())
+  userId          String
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  method          MfaMethod
+  status          MfaCredentialStatus @default(PENDING)
+  secretEncrypted String
+  verifiedAt      DateTime?
+  lastUsedAt      DateTime?
+  /// The TOTP time step last accepted: a code is good for one use only.
+  lastUsedStep    Int?
+  revokedAt       DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([userId, status])
+  @@map("mfa_credentials")
+}
+
+/// Single-use codes for when the authenticator is lost. Only their hashes are stored.
+model MfaRecoveryCode {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, codeHash])
+  @@map("mfa_recovery_codes")
 }
 
 /// The Customer (Customer Management spec 8.1). `id` is `customerId` everywhere (ADR-001); the model

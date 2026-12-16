@@ -5,8 +5,9 @@ import { signAppleToken } from './helpers/fake-identity-providers';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 import { AuthService } from '../src/modules/auth/auth.service';
-import { UnauthorizedError } from '../src/utils/errors';
+import { AppError, UnauthorizedError } from '../src/utils/errors';
 import crypto from 'crypto';
+import assert from 'node:assert/strict';
 
 async function runTests() {
   console.log('🚀 Starting Social Auth Integration Tests...\n');
@@ -101,29 +102,34 @@ async function runTests() {
     });
     createdUserIds.push(pendingUser.id);
 
-    // Proving ownership of the e-mail through the provider is what the pending account was waiting
-    // for: the social login links to it and promotes it to ACTIVE (see the linking rules in
-    // docs/customer-app-registration.md).
-    const pendingLinked = await AuthService.appleLogin(
-      {
-        idToken: signAppleToken({ sub: `test-sub-${demoEmailPending}`, email: demoEmailPending }),
-        user: {
-          firstName: 'Real',
-          lastName: 'Owner',
-        },
-        preferredLanguage: 'EN',
-        rememberMe: false,
-      },
-      clientInfo,
-    );
-    if (pendingLinked.user.id !== pendingUser.id) {
-      throw new Error('Pending user was not linked by the social login.');
-    }
-    const pendingAfter = await prisma.user.findUniqueOrThrow({ where: { id: pendingUser.id } });
-    if (pendingAfter.status !== 'ACTIVE' || !pendingAfter.isEmailVerified) {
-      throw new Error('Pending user was not promoted after ownership was proven.');
-    }
-    console.log('✅ Pending user was linked and activated after the provider proved e-mail ownership');
+    // A social login is never linked to an existing account just because the e-mail matches.
+    const refusedToLink = async (email: string): Promise<void> => {
+      await assert.rejects(
+        AuthService.appleLogin(
+          {
+            idToken: signAppleToken({ sub: `test-sub-${email}`, email }),
+            user: { firstName: 'Real', lastName: 'Owner' },
+            preferredLanguage: 'EN',
+            rememberMe: false,
+          },
+          clientInfo,
+        ),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.statusCode === 409 &&
+          err.code === 'AUTH_SOCIAL_LINK_REQUIRED',
+      );
+    };
+
+    await refusedToLink(demoEmailPending);
+    const pendingAfter = await prisma.user.findUniqueOrThrow({
+      where: { id: pendingUser.id },
+      include: { account: true },
+    });
+    assert.equal(pendingAfter.status, 'PENDING_VERIFICATION');
+    assert.equal(pendingAfter.isEmailVerified, false);
+    assert.equal(pendingAfter.account.length, 0, 'no provider was linked');
+    console.log('✅ A pending account with the same e-mail is not linked or activated (409)');
 
     const demoEmailActive = `takeover_active_${testId}@example.com`;
     const unverifiedActiveUser = await prisma.user.create({
@@ -138,8 +144,7 @@ async function runTests() {
       },
     });
     createdUserIds.push(unverifiedActiveUser.id);
-
-    const squatterAccount = await prisma.account.create({
+    await prisma.account.create({
       data: {
         userId: unverifiedActiveUser.id,
         provider: 'CREDENTIALS',
@@ -149,44 +154,13 @@ async function runTests() {
       },
     });
 
-    const result3 = await AuthService.appleLogin(
-      {
-        idToken: signAppleToken({ sub: `test-sub-${demoEmailActive}`, email: demoEmailActive }),
-        user: {
-          firstName: 'Real',
-          lastName: 'Owner',
-        },
-        preferredLanguage: 'EN',
-        rememberMe: false,
-      },
-      clientInfo,
+    await refusedToLink(demoEmailActive);
+    const accounts = await prisma.account.findMany({ where: { userId: unverifiedActiveUser.id } });
+    assert.deepEqual(
+      accounts.map((account) => [account.provider, account.isDeleted]),
+      [['CREDENTIALS', false]],
     );
-
-    if (result3.user.id !== unverifiedActiveUser.id) {
-      throw new Error(
-        `Expected account linking to existing user ID ${unverifiedActiveUser.id}, got ${result3.user.id}`,
-      );
-    }
-
-    const updatedSquatterAccount = await prisma.account.findUnique({
-      where: { id: squatterAccount.id },
-    });
-    if (!updatedSquatterAccount?.isDeleted) {
-      throw new Error(
-        'Unverified credentials account was NOT soft-deleted upon verified social login!',
-      );
-    }
-    console.log(
-      '✅ Pre-account takeover protection verified: unverified credentials account soft-deleted',
-    );
-
-    const linkedAppleAccount = await prisma.account.findFirst({
-      where: { userId: unverifiedActiveUser.id, provider: 'APPLE', isDeleted: false },
-    });
-    if (!linkedAppleAccount) {
-      throw new Error('Apple account was not linked to existing user');
-    }
-    console.log('✅ Apple account successfully linked to existing user');
+    console.log('✅ An existing account with the same e-mail is left as it was (409)');
 
     console.log('\n--- Test 4: Apple Sign-In (No Email Flow) ---');
     const result4 = await AuthService.appleLogin(

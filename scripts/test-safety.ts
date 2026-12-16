@@ -246,6 +246,7 @@ const INTEGRATION = new Set([
   'test-operator-multiplicity',
   'test-ride-alignment',
   'test-maker-checker',
+  'test-batch1-p0',
   'test-driver-document-activation',
   'test-driver-document-cleanup',
   'test-driver-document-backfill',

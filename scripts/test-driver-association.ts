@@ -21,6 +21,7 @@
  * Run: `npm run test:association`
  * Hosted dev DB: `ALLOW_HOSTED_DB_TEST=true npm run test:association`
  */
+import './helpers/without-step-up';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -85,6 +86,7 @@ installFakeRedis();
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { createApp } = require('../src/app') as typeof import('../src/app');
 const prisma = (require('../src/config/db') as typeof import('../src/config/db')).default;
+const { withAdminMfa } = require('./helpers/admin-mfa') as typeof import('./helpers/admin-mfa');
 const { ConfigProvider } =
   require('../src/modules/settings/config.provider') as typeof import('../src/modules/settings/config.provider');
 const { EligibilityService } = require('../src/modules/driver/eligibility.service') as typeof import('../src/modules/driver/eligibility.service');
@@ -219,9 +221,15 @@ async function main(): Promise<void> {
     return { id: user.id, email };
   };
 
-  const login = async (path: string, email: string): Promise<string> =>
-    ok(await call('POST', path, undefined, { email, password: PASSWORD }), `login ${email}`)
-      .tokens.accessToken as string;
+  const login = async (path: string, email: string): Promise<string> => {
+    const response = await withAdminMfa(
+      email,
+      () => call('POST', path, undefined, { email, password: PASSWORD }),
+      (result) => result.body?.data,
+      (body) => call('POST', '/auth/login/mfa', undefined, body),
+    );
+    return ok(response, `login ${email}`).tokens.accessToken as string;
+  };
 
   const operatorIds: string[] = [];
   const userIds: string[] = [];

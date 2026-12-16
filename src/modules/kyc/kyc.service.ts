@@ -12,7 +12,12 @@ import {
   SetOperatorLicenceExpiryInput,
   type LicenceRenewalListQuery,
   type ReviewLicenceRenewalInput,
+  type AccountActionInput,
+  type BlockUserInput,
 } from './kyc.validation';
+import { auditableReason, recordKycAudit } from './kyc.audit';
+import { KycPermissions } from './kyc.permissions';
+import type { AdminActionContext } from '../admin/admin-actor';
 import { writeOperatorAudit } from '../operator/operator.audit';
 import { buildPaginationMeta } from '../../types/api.types';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
@@ -34,7 +39,11 @@ import {
 import { activeAssignmentArgs, withCurrentVehicle } from '../vehicle/vehicle.util';
 import { currentDocumentsInclude } from '../operator/operator.service';
 import type { DriverKycAction } from './kyc.policy';
-import { transitionDriverKyc, type DriverTransitionResult } from './kyc.transition';
+import {
+  transitionDriverKyc,
+  type DriverTransitionParams,
+  type DriverTransitionResult,
+} from './kyc.transition';
 import { isPrivateRef, RECORD_TYPE_BY_KYC_TYPE } from '../driver-document/driver-document.policy';
 import { LEGACY_COLUMNS } from '../driver-document/driver-document.projection';
 import { recordLegacySubmission } from '../driver-document/driver-document.store';
@@ -313,7 +322,24 @@ const applyKycDecision = async (
     userId,
     driverProfileId,
     action: DECISION_ACTIONS[decision],
-    reviewerId: params.reviewerId ?? null,
+    reviewerId: params.actor.userId,
+    onApplied: (tx, { before, result: applied }) =>
+      recordKycAudit(tx, params.actor, {
+        eventType: 'kyc.driver.reviewed',
+        action:
+          decision === 'APPROVED'
+            ? 'APPROVE'
+            : decision === 'REJECTED'
+              ? 'REJECT'
+              : 'STATUS_CHANGE',
+        resourceType: 'DRIVER_KYC',
+        resourceId: driverProfileId,
+        targetUserId: userId,
+        permissionCode: 'admin:driver-document:verify',
+        reason: auditableReason(params.rejectionReason),
+        before: { status: before.userStatus, kycStatus: before.kycStatus },
+        after: { status: applied.user.status, kycStatus: applied.profile.kycStatus },
+      }),
     reviewNote: params.reviewNote ?? null,
     reason: params.rejectionReason ?? null,
     // "Cannot approved this review" is the long-standing wording callers match on.
@@ -337,7 +363,7 @@ const applyKycDecision = async (
 const reviewDocument = async (
   documentId: string,
   payload: ReviewDocumentInput,
-  reviewerId?: string | null,
+  actor: AdminActionContext,
 ): Promise<DriverDocument> => {
   // The ids are read to find whose document this is; they never change. Whether the decision may
   // apply is decided under the lock, in the transition.
@@ -356,7 +382,7 @@ const reviewDocument = async (
     decision: payload.verificationStatus,
     reviewNote: payload.reviewNote,
     rejectionReason: payload.rejectionReason,
-    reviewerId,
+    actor,
   });
 
   if (outcome === 'UNCHANGED') {
@@ -433,7 +459,7 @@ const getPendingKycProfiles = async (): Promise<DriverProfileKycPayload[]> => {
 const reviewDriverKyc = async (
   driverProfileId: string,
   payload: ReviewKycInput,
-  reviewerId?: string | null,
+  actor: AdminActionContext,
 ): Promise<ReviewDriverKycResult> => {
   // The ids and whether a document exists are read to answer 404/400 early; the decision itself is
   // validated again under the lock, in the transition.
@@ -456,7 +482,7 @@ const reviewDriverKyc = async (
     decision: payload.kycStatus,
     reviewNote: payload.reviewNote,
     rejectionReason: payload.rejectionReason,
-    reviewerId,
+    actor,
   });
 
   const updatedProfile = await prisma.driverProfile.findUniqueOrThrow({
@@ -647,7 +673,55 @@ const driverActionResponse = (
   ...(result.note ? { note: result.note } : {}),
 });
 
-const acceptUser = async (adminId: string, userId: string): Promise<UserKycActionResponse> => {
+type AccountAction = 'accept' | 'reject' | 'block' | 'unblock';
+type DriverAccountChange = Parameters<NonNullable<DriverTransitionParams['onApplied']>>[1];
+
+const ACCOUNT_AUDIT = {
+  accept: { eventType: 'kyc.account.approved', action: 'APPROVE' },
+  reject: { eventType: 'kyc.account.rejected', action: 'REJECT' },
+  block: { eventType: 'kyc.account.suspended', action: 'STATUS_CHANGE' },
+  unblock: { eventType: 'kyc.account.unblocked', action: 'STATUS_CHANGE' },
+} as const;
+
+const recordAccountAudit = (
+  tx: TransactionClient,
+  actor: AdminActionContext,
+  kind: AccountAction,
+  target: { userId: string; role: 'DRIVER' | 'TVDE_OPERATOR' },
+  change: { from: UserStatus; to: UserStatus; reason?: string | null },
+): Promise<void> => {
+  const codes = KycPermissions[kind];
+  const permissionCode = codes.declared[target.role === 'DRIVER' ? 0 : 1];
+  const tierOne = permissionCode === 'admin:driver-document:verify';
+  return recordKycAudit(tx, actor, {
+    ...ACCOUNT_AUDIT[kind],
+    resourceType: 'USER_ACCOUNT',
+    resourceId: target.userId,
+    targetUserId: target.userId,
+    permissionCode,
+    reason: tierOne ? auditableReason(change.reason) : change.reason,
+    before: { role: target.role, status: change.from },
+    after: { role: target.role, status: change.to },
+  });
+};
+
+const driverAccountAudit =
+  (actor: AdminActionContext, kind: AccountAction, userId: string, reason?: string | null) =>
+  (tx: TransactionClient, change: DriverAccountChange): Promise<void> =>
+    recordAccountAudit(
+      tx,
+      actor,
+      kind,
+      { userId, role: 'DRIVER' },
+      { from: change.before.userStatus, to: change.result.user.status, reason },
+    );
+
+const acceptUser = async (
+  actor: AdminActionContext,
+  userId: string,
+  input: AccountActionInput = {},
+): Promise<UserKycActionResponse> => {
+  const adminId = actor.userId;
   // Only the role and, for an Operator, its profile are read here. A Driver's standing is read in
   // the transition, under the lock.
   const user = await prisma.user.findFirst({
@@ -670,6 +744,7 @@ const acceptUser = async (adminId: string, userId: string): Promise<UserKycActio
       reviewerId: adminId,
       actionLabel: 'approve this account',
       source: 'accept-user',
+      onApplied: driverAccountAudit(actor, 'accept', userId, input.reason),
     });
     return driverActionResponse('Driver KYC approved successfully', userId, result);
   }
@@ -704,6 +779,14 @@ const acceptUser = async (adminId: string, userId: string): Promise<UserKycActio
         lastVerifiedAt: reviewedAt,
       },
     });
+
+    await recordAccountAudit(
+      tx,
+      actor,
+      'accept',
+      { userId, role: 'TVDE_OPERATOR' },
+      { from: status, to: 'ACTIVE', reason: input.reason },
+    );
 
     await tx.tvdeOperatorDocument.updateMany({
       where: { operatorId: operator.id, isCurrent: true, status: { not: 'EXPIRED' } },
@@ -740,10 +823,11 @@ const acceptUser = async (adminId: string, userId: string): Promise<UserKycActio
 };
 
 const rejectUser = async (
-  adminId: string,
+  actor: AdminActionContext,
   userId: string,
   payload: RejectUserInput,
 ): Promise<UserKycActionResponse> => {
+  const adminId = actor.userId;
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
     include: { tvdeOperatorProfile: true },
@@ -765,6 +849,7 @@ const rejectUser = async (
       reason: payload.rejectionReason,
       actionLabel: 'reject this account',
       source: 'reject-user',
+      onApplied: driverAccountAudit(actor, 'reject', userId, payload.rejectionReason),
     });
     return driverActionResponse('Driver KYC rejected successfully', userId, result);
   }
@@ -810,6 +895,18 @@ const rejectUser = async (
         reviewedById: adminId,
       },
     });
+
+    await recordAccountAudit(
+      tx,
+      actor,
+      'reject',
+      { userId, role: 'TVDE_OPERATOR' },
+      {
+        from: status,
+        to: 'PENDING_VERIFICATION',
+        reason: auditableReason(payload.rejectionReason),
+      },
+    );
   });
 
   if (user.tvdeOperatorProfile) {
@@ -835,7 +932,12 @@ const rejectUser = async (
   };
 };
 
-const blockUser = async (adminId: string, userId: string): Promise<UserKycActionResponse> => {
+const blockUser = async (
+  actor: AdminActionContext,
+  userId: string,
+  input: BlockUserInput,
+): Promise<UserKycActionResponse> => {
+  const adminId = actor.userId;
   if (adminId === userId) {
     throw new ForbiddenError('You cannot block your own account.');
   }
@@ -860,6 +962,7 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
       reviewerId: adminId,
       actionLabel: 'block this account',
       source: 'block-user',
+      onApplied: driverAccountAudit(actor, 'block', userId, input.reason),
     });
     return driverActionResponse('Driver blocked successfully', userId, result);
   }
@@ -894,6 +997,14 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
         },
       });
     }
+
+    await recordAccountAudit(
+      tx,
+      actor,
+      'block',
+      { userId, role: 'TVDE_OPERATOR' },
+      { from: locked.status, to: 'SUSPENDED', reason: input.reason },
+    );
   });
 
   await AuthService.revokeAllUserSessions(userId);
@@ -921,7 +1032,12 @@ const blockUser = async (adminId: string, userId: string): Promise<UserKycAction
   };
 };
 
-const unblockUser = async (adminId: string, userId: string): Promise<UserKycActionResponse> => {
+const unblockUser = async (
+  actor: AdminActionContext,
+  userId: string,
+  input: AccountActionInput = {},
+): Promise<UserKycActionResponse> => {
+  const adminId = actor.userId;
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
     include: { tvdeOperatorProfile: true },
@@ -942,6 +1058,7 @@ const unblockUser = async (adminId: string, userId: string): Promise<UserKycActi
       reviewerId: adminId,
       actionLabel: 'unblock this account',
       source: 'unblock-user',
+      onApplied: driverAccountAudit(actor, 'unblock', userId, input.reason),
     });
     return driverActionResponse('Driver unblocked successfully', userId, result);
   }
@@ -979,6 +1096,14 @@ const unblockUser = async (adminId: string, userId: string): Promise<UserKycActi
         },
       });
     }
+
+    await recordAccountAudit(
+      tx,
+      actor,
+      'unblock',
+      { userId, role: 'TVDE_OPERATOR' },
+      { from: locked.status, to: restoredUserStatus, reason: input.reason },
+    );
   });
 
   if (user.tvdeOperatorProfile) {
@@ -1005,10 +1130,11 @@ const unblockUser = async (adminId: string, userId: string): Promise<UserKycActi
 };
 
 const setOperatorLicenceExpiry = async (
-  adminId: string,
+  actor: AdminActionContext,
   userId: string,
   input: SetOperatorLicenceExpiryInput,
 ): Promise<OperatorLicenceExpiryResponse> => {
+  const adminId = actor.userId;
   const user = await prisma.user.findFirst({
     where: { id: userId, isDeleted: false },
     select: { id: true, role: true, tvdeOperatorProfile: { select: { id: true } } },
@@ -1076,6 +1202,17 @@ const setOperatorLicenceExpiry = async (
         expiresAt: licenceExpiresAt.toISOString(),
       },
     });
+    await recordKycAudit(tx, actor, {
+      eventType: 'kyc.operator_licence.set',
+      action: 'UPDATE',
+      resourceType: 'OPERATOR_LICENCE',
+      resourceId: operatorId,
+      targetUserId: userId,
+      permissionCode: 'admin:operator:approve',
+      reason: input.reason,
+      before: { licenceExpiresAt: current.licenceExpiresAt },
+      after: { licenceExpiresAt },
+    });
 
     return { previous: current.licenceExpiresAt, updated: row };
   });
@@ -1129,10 +1266,11 @@ const listLicenceRenewals = async ({ status, page, limit }: LicenceRenewalListQu
 
 /** The only way an Operator's own licence request reaches the dates eligibility reads. */
 const reviewLicenceRenewal = async (
-  adminId: string,
+  actor: AdminActionContext,
   requestId: string,
   input: ReviewLicenceRenewalInput,
 ) => {
+  const adminId = actor.userId;
   const owner = await prisma.operatorLicenceRenewal.findUnique({
     where: { id: requestId },
     select: { tvdeOperator: { select: { userId: true } } },
@@ -1188,6 +1326,22 @@ const reviewLicenceRenewal = async (
         previousExpiresAt: current.tvdeOperator.licenceExpiresAt?.toISOString() ?? null,
         requestedExpiresAt: current.licenceExpiresAt.toISOString(),
         rejectionReason: approved ? null : (input.rejectionReason ?? null),
+      },
+    });
+    await recordKycAudit(tx, actor, {
+      eventType: 'kyc.licence_renewal.reviewed',
+      action: approved ? 'APPROVE' : 'REJECT',
+      resourceType: 'OPERATOR_LICENCE',
+      resourceId: current.tvdeOperatorId,
+      targetUserId: userId,
+      permissionCode: 'admin:operator:approve',
+      reason: input.reason ?? input.rejectionReason ?? null,
+      before: { licenceExpiresAt: current.tvdeOperator.licenceExpiresAt, renewalStatus: 'PENDING' },
+      after: {
+        licenceExpiresAt: approved
+          ? current.licenceExpiresAt
+          : current.tvdeOperator.licenceExpiresAt,
+        renewalStatus: input.decision,
       },
     });
 

@@ -6,6 +6,8 @@ import type {
 } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { AuthService } from '../auth/auth.service';
+import { AdminAuditService, validateAuditReason } from '../admin/admin-audit.service';
+import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor';
 import { config } from '../../config';
 import { SUSPENDED_DOCUMENT_STATUSES } from '../kyc/kyc.policy';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
@@ -253,10 +255,11 @@ const getPendingVersions = async ({ page, limit }: PendingVersionsQuery) => {
 };
 
 const reviewVersion = async (
-  reviewerId: string,
+  actor: AdminActionContext,
   recordId: string,
   input: ReviewVersionInput,
 ): Promise<VersionResult & { outcome: DocumentPlan['outcome'] }> => {
+  const reviewerId = actor.userId;
   // Whose record it is never changes; everything else is read under the lock.
   const owner = await prisma.driverDocumentRecord.findUnique({
     where: { id: recordId },
@@ -291,6 +294,21 @@ const reviewVersion = async (
 
     await applyChanges(tx, plan.changes);
     const projection = await writeLegacyProjection(tx, driver.profile.id, driver.row, now);
+    const reason = input.rejectionReason;
+    await AdminAuditService.record(tx, {
+      ...adminAuditContext(actor),
+      module: 'kyc',
+      eventType: 'kyc.driver_document.reviewed',
+      action: input.decision === 'APPROVED' ? 'APPROVE' : 'REJECT',
+      resourceType: 'DRIVER_DOCUMENT',
+      resourceId: recordId,
+      targetUserId: userId,
+      permissionCode: 'admin:driver-document:verify',
+      // Tier 1: the reason stays on the record; the log takes it only without personal data.
+      reason: reason && validateAuditReason(reason) === null ? reason : null,
+      before: { status: target.status },
+      after: { status: input.decision },
+    });
 
     const { kycStatus } = driver.profile;
     if (isQualificationType(target.type)) {
@@ -338,7 +356,12 @@ const reviewVersion = async (
   return result;
 };
 
-const reconcileRecord = async (reviewerId: string, recordId: string, input: ReconcileInput) => {
+const reconcileRecord = async (
+  actor: AdminActionContext,
+  recordId: string,
+  input: ReconcileInput,
+) => {
+  const reviewerId = actor.userId;
   const owner = await prisma.driverDocumentRecord.findUnique({
     where: { id: recordId },
     select: { driverProfile: { select: { userId: true } } },
@@ -388,6 +411,17 @@ const reconcileRecord = async (reviewerId: string, recordId: string, input: Reco
           data: planned.rowExpiry,
         });
       }
+      await AdminAuditService.record(tx, {
+        ...adminAuditContext(actor),
+        module: 'kyc',
+        eventType: 'kyc.driver_document.reconciled',
+        action: 'UPDATE',
+        resourceType: 'DRIVER_DOCUMENT',
+        resourceId: recordId,
+        targetUserId: driverUserId(owner.driverProfile),
+        permissionCode: 'admin:driver-document:verify',
+        changedFields: planned.changedFields,
+      });
     }
 
     return {

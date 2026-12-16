@@ -207,13 +207,14 @@ async function run(): Promise<void> {
     assert.deepEqual(n.body.errorSources, o.body.errorSources);
   });
 
-  await test('an unknown user signs up once: a second signup with the same e-mail is a conflict on both paths', async () => {
+  await test('signing up again with a registered e-mail answers like a new signup, on both paths', async () => {
     for (const kind of ['new', 'old'] as const) {
-      const res = await call('POST', `${SIGNUP[kind]}/signup`, undefined, {
-        email: created[kind].email,
-        password: PASSWORD,
-      });
-      assert.equal(res.status, 409, kind);
+      const { email } = created[kind];
+      await redis.del(`otp:cooldown:${email}`, `otp:hourly:${email}`);
+      const { authSessionId } = await startSignup(SIGNUP[kind], email);
+      const finished = await verify(SIGNUP[kind], email, authSessionId);
+      assert.ok(finished.status >= 400 && finished.status < 500, `${kind}: ${finished.status}`);
+      assert.equal(await prisma.user.count({ where: { email } }), 1, kind);
     }
   });
 

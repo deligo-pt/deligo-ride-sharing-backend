@@ -11,6 +11,7 @@ import {
 } from './auth.constant';
 import { PORTALS, portalForRole, type Portal } from '../../utils/accountStatus';
 import { BadRequestError } from '../../utils/errors';
+import { isAdminRole } from '../../utils/roles';
 
 export function getClientInfo(req: Request): ClientInfo {
   const forwardedFor = req.headers['x-forwarded-for'];
@@ -49,7 +50,10 @@ export function setRefreshTokenCookie(
   res.clearCookie(REFRESH_COOKIE_NAME, cookieAttributes());
   res.cookie(portalCookieName(portalForRole(role)), token, {
     ...cookieAttributes(),
-    maxAge: maxAgeDays * 24 * 60 * 60 * 1000,
+    // An administrator's cookie never outlives an administrator session.
+    maxAge: isAdminRole(role)
+      ? config.security.adminSessionAbsoluteMs
+      : maxAgeDays * 24 * 60 * 60 * 1000,
   });
 }
 

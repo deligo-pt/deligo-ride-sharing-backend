@@ -13,6 +13,7 @@
  * Run: `npm run test:part14`
  */
 import './helpers/isolated-redis-db';
+import './helpers/without-step-up';
 import './helpers/local-only-env';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -115,6 +116,8 @@ const tokenFor = async (user: User): Promise<string> => {
       userId: user.id,
       tokenHash: crypto.randomBytes(24).toString('hex'),
       expiresAt: new Date(Date.now() + 3_600_000),
+      // An administrator's session is only accepted once its second factor has been checked.
+      mfaVerifiedAt: new Date(),
     },
   });
   return jwt.sign(
@@ -1037,6 +1040,11 @@ async function main(): Promise<void> {
       const afterDirect = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
       assert.equal(afterDirect.driverProfileId, third.driverProfileId);
       assert.equal(afterDirect.arrivedAt, null);
+      const reassignAudit = await prisma.adminAuditLog.findFirst({
+        where: { resourceId: ride.id, eventType: 'dispatch.ride.reassigned' },
+      });
+      assert.equal(reassignAudit?.actorUserId, admin.user.id);
+      assert.equal(reassignAudit?.reason, 'Admin direct reassign');
 
       // IN_PROGRESS is strictly protected from reassignment.
       expectStatus(
@@ -1452,7 +1460,11 @@ async function main(): Promise<void> {
       assert.equal(rideStillSearching.status, 'SEARCHING', 'stop dispatch does not cancel the Ride');
       const offerWithdrawn = await prisma.rideOffer.findUniqueOrThrow({ where: { id: offer.id } });
       assert.equal(offerWithdrawn.status, 'WITHDRAWN');
-      const stopAgain = await call('POST', `/admin/dispatch/rides/${ride.id}/cancel`, admin.token, {});
+      const withoutReason = await call('POST', `/admin/dispatch/rides/${ride.id}/cancel`, admin.token, {});
+      expectStatus(withoutReason, 422);
+      const stopAgain = await call('POST', `/admin/dispatch/rides/${ride.id}/cancel`, admin.token, {
+        reason: 'Stop it once more',
+      });
       expectStatus(stopAgain, 200);
       assert.equal(stopAgain.body.data.session.id, session.id);
 
@@ -1471,6 +1483,12 @@ async function main(): Promise<void> {
       assert.ok(
         await prisma.auditLog.findFirst({ where: { rideId: ride.id, action: 'DISPATCH_RETRIED' } }),
       );
+      for (const eventType of ['dispatch.ride.stopped', 'dispatch.ride.retried']) {
+        const audited = await prisma.adminAuditLog.findFirst({
+          where: { resourceId: ride.id, eventType },
+        });
+        assert.equal(audited?.actorUserId, admin.user.id, eventType);
+      }
 
       // Terminal NO_DRIVER_FOUND / EXPIRED rides are never reopened by retry.
       const terminalCustomer = await makeCustomer('terminal-retry');

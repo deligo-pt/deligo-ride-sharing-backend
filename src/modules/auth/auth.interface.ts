@@ -44,6 +44,8 @@ export interface SignupRedisSession {
   };
   resendCount: number;
   lastSentAt: number;
+  /** The address already has an account: no code can complete this signup. */
+  decoy?: boolean;
 }
 
 export interface ClientInfo {

@@ -1,5 +1,10 @@
 import { Router } from 'express';
-import { optionalAuthenticate, authenticateOnboarding } from '../../middlewares/auth';
+import {
+  authenticate,
+  authenticateOnboarding,
+  authorize,
+  optionalAuthenticate,
+} from '../../middlewares/auth';
 import { deprecatedRoute } from '../../middlewares/deprecated';
 import {
   accountSecurityRateLimiter,
@@ -10,6 +15,7 @@ import {
 import { requireJsonBody } from '../../middlewares/requireJsonBody';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { AuthController } from './auth.controller';
+import { MfaController } from './mfa.controller';
 import { AuthValidation } from './auth.validation';
 import { adminRoute } from '../../middlewares/protect';
 
@@ -62,6 +68,24 @@ router.post(
   authRateLimiter,
   validateRequest(AuthValidation.login),
   AuthController.sharedLogin,
+);
+
+// The second step of an administrator sign-in.
+router.post(
+  '/login/mfa',
+  authRateLimiter,
+  validateRequest(AuthValidation.mfaLogin),
+  MfaController.completeLogin,
+);
+
+// A fresh second factor for one kind of sensitive action (`X-Step-Up-Token`).
+router.post(
+  '/step-up',
+  authenticate,
+  authorize('ADMIN'),
+  accountSecurityRateLimiter,
+  validateRequest(AuthValidation.stepUp),
+  MfaController.stepUp,
 );
 
 router.post(

@@ -137,16 +137,37 @@ const list = async (userId: string) =>
     })
   ).map(toDto);
 
-const create = async (customerId: string, userId: string, input: ContactCreateDto) => {
+/** How the older `/support` and `/profile` routes differ from `/customers/me/emergency-contacts`. */
+export interface LegacyContactSource {
+  /** Stored as the free-text `relation`, which the old response shape returns. */
+  relationText?: string;
+  /** Those routes never ask the Customer to confirm the contact agreed (spec 4.7 item 5). */
+  unattested?: boolean;
+}
+
+/** The row every change to one owner's contacts queues on. Non-Customers have only the User. */
+const lockOwner = async (tx: TransactionClient, customerId: string | null, userId: string) => {
+  if (customerId) await lockActiveCustomer(tx, customerId);
+  else await tx.$queryRaw`SELECT 1 FROM "users" WHERE "id" = ${userId} FOR UPDATE`;
+};
+
+/** `customerId` is null for the other roles that may keep emergency contacts through `/support`. */
+const create = async (
+  customerId: string | null,
+  userId: string,
+  input: Omit<ContactCreateDto, 'attestation'>,
+  source: LegacyContactSource = {},
+) => {
   const number = parseNumber(input.phoneNumber);
   await assertNotOwnNumber(userId, number);
   const max = await ConfigProvider.getNumber('customers.emergency_contact.max_count');
   const secured = protectedNumber(number);
 
-  await takeAddSlot(customerId);
+  const slot = customerId ?? userId;
+  await takeAddSlot(slot);
   try {
     return await prisma.$transaction(async (tx) => {
-      await lockActiveCustomer(tx, customerId);
+      await lockOwner(tx, customerId, userId);
       const rows = await tx.emergencyContact.findMany({ where: { userId } });
       assertNotSaved(rows, number);
       if (rows.length >= max) {
@@ -163,17 +184,17 @@ const create = async (customerId: string, userId: string, input: ContactCreateDt
             userId,
             customerId,
             name: input.fullName,
-            relation: input.relationship,
+            relation: source.relationText ?? input.relationship,
             relationship: input.relationship,
             isPrimary,
-            attestedAt: new Date(),
+            attestedAt: source.unattested ? null : new Date(),
             ...secured,
           },
         }),
       );
     });
   } catch (err) {
-    await releaseAddSlot(customerId);
+    await releaseAddSlot(slot);
     return asDuplicate(err);
   }
 };
@@ -191,6 +212,7 @@ const update = async (
   userId: string,
   contactId: string,
   input: ContactUpdateDto,
+  source: LegacyContactSource = {},
 ) => {
   const number = input.phoneNumber === undefined ? null : parseNumber(input.phoneNumber);
   if (number) await assertNotOwnNumber(userId, number);
@@ -217,7 +239,9 @@ const update = async (
             ? { relationship: input.relationship, relation: input.relationship }
             : {}),
           ...(input.isPrimary === undefined ? {} : { isPrimary: input.isPrimary }),
-          ...(number ? { attestedAt: new Date(), notifiedAt: null } : {}),
+          ...(number
+            ? { attestedAt: source.unattested ? null : new Date(), notifiedAt: null }
+            : {}),
           ...(stored ? protectedNumber(toE164(stored) ?? stored) : {}),
         },
       });

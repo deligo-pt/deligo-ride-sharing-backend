@@ -162,6 +162,14 @@ export type DeactivateDto = z.infer<typeof deactivate>;
 export type AdminStatusChangeDto = z.infer<typeof adminStatusChange>;
 export type AdminListQuery = z.infer<typeof adminList>;
 
+/** A place, without the label and default flags: what `PATCH /profile` takes for Home and Work. */
+export const addressPlace = addressCreate.omit({
+  labelType: true,
+  label: true,
+  makeDefault: true,
+});
+export type AddressPlaceDto = z.infer<typeof addressPlace>;
+
 export const CustomerSchemas = {
   profileUpdate,
   addressCreate,

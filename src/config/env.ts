@@ -42,6 +42,13 @@ const envObject = z.object({
   JWT_REFRESH_EXPIRES_IN_DEFAULT: z.string().default('1d'),
   JWT_REFRESH_EXPIRES_IN_REMEMBER: z.string().default('30d'),
   BCRYPT_SALT_ROUNDS: z.coerce.number().min(10).max(14).default(12),
+  // Argon2id password hashing. The defaults are the OWASP minimum.
+  ARGON2_MEMORY_KIB: z.coerce.number().int().min(19_456).max(1_048_576).default(19_456),
+  ARGON2_ITERATIONS: z.coerce.number().int().min(2).max(20).default(2),
+  ARGON2_PARALLELISM: z.coerce.number().int().min(1).max(16).default(1),
+  // Administrator session limits (Admin spec 11.3).
+  ADMIN_SESSION_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
+  ADMIN_SESSION_ABSOLUTE_HOURS: z.coerce.number().int().min(1).max(12).default(8),
   CORS_ORIGIN: z.string().optional(),
   ALLOWED_ORIGINS: z.string().optional(),
   OTP_EXPIRES_IN_SECONDS: z.coerce.number().default(300),
@@ -96,7 +103,10 @@ const envObject = z.object({
       (value) => !value || Buffer.from(value, 'base64').length === 32,
       'DATA_ENCRYPTION_KEY must be 32 bytes, base64 encoded',
     ),
-  /** Require a step-up proof for Tier 2 / Tier 3 admin actions. Off until step-up tokens are issued. */
+  /**
+   * Require a step-up proof for Tier 2 / Tier 3 admin actions. On unless explicitly "false", which
+   * is refused in production.
+   */
   ADMIN_STEP_UP_ENFORCED: boolOptIn,
 
   REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH: boolOptIn,
@@ -200,6 +210,14 @@ const envSchema = envObject.superRefine((data, ctx) => {
     ctx.addIssue({ code: 'custom', path: [path], message });
   };
 
+  if (data.ADMIN_STEP_UP_ENFORCED === false) {
+    fail('ADMIN_STEP_UP_ENFORCED', 'ADMIN_STEP_UP_ENFORCED cannot be disabled in production');
+  }
+  // Administrators must use MFA, and their TOTP secrets are stored encrypted with this key.
+  if (!data.DATA_ENCRYPTION_KEY) {
+    fail('DATA_ENCRYPTION_KEY', 'DATA_ENCRYPTION_KEY must be set in production');
+  }
+
   if (data.RUSTFS_SIGNING_ENDPOINT && !/^https:\/\//i.test(data.RUSTFS_SIGNING_ENDPOINT)) {
     fail('RUSTFS_SIGNING_ENDPOINT', 'RUSTFS_SIGNING_ENDPOINT must use https in production');
   }
@@ -275,15 +293,10 @@ if (process.env.RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS !== undefined) {
       'Ride cannot be cancelled by the Customer or the Driver (ADR-015).',
   );
 }
-if (env.NODE_ENV === 'production' && env.ADMIN_STEP_UP_ENFORCED !== true) {
+if (env.ADMIN_STEP_UP_ENFORCED === false) {
   console.warn(
     '⚠️  ADMIN_STEP_UP_ENFORCED is off: sensitive Admin actions do not require a fresh identity ' +
       'verification.',
-  );
-}
-if (env.NODE_ENV === 'production' && !env.DATA_ENCRYPTION_KEY) {
-  console.warn(
-    '⚠️  DATA_ENCRYPTION_KEY is not set: Customers cannot save emergency contacts.',
   );
 }
 if (env.LOCAL_TEST_BYPASS_OPERATOR_RULES) {

@@ -1,4 +1,5 @@
-import type { UserRole } from '@prisma/client';
+import { AdminAuditService, validateAuditReason } from '../admin/admin-audit.service';
+import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor';
 import prisma from '../../config/db';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { recordRideAudit } from '../ride/ride.audit';
@@ -46,7 +47,7 @@ export const getDispatchRideAttemptsAdmin = async (rideId: string) => {
 
 export const retryDispatchForRideAdmin = async (input: {
   rideId: string;
-  actor: { id: string; role: string };
+  actor: AdminActionContext;
   reason?: string;
   correlationId?: string | null;
 }) => {
@@ -76,12 +77,24 @@ export const retryDispatchForRideAdmin = async (input: {
     previousDriverProfileId: latest?.previousDriverProfileId ?? null,
     restartedFromSessionId: latest?.id ?? null,
     forceRestart: true,
-    metadata: { adminRetry: true, reason, actorId: input.actor.id },
+    metadata: { adminRetry: true, reason, actorId: input.actor.userId },
+    onCreated: (tx, session) =>
+      AdminAuditService.record(tx, {
+        ...adminAuditContext(input.actor),
+        module: 'dispatch',
+        eventType: 'dispatch.ride.retried',
+        action: 'EXECUTE',
+        resourceType: 'RIDE',
+        resourceId: ride.id,
+        permissionCode: 'admin:dispatch:retry',
+        reason: input.reason && validateAuditReason(input.reason) === null ? input.reason : null,
+        after: { sessionStatus: session.status, rideStatus: ride.status },
+      }).then(() => undefined),
   });
 
   await recordRideAudit(prisma, {
-    actorId: input.actor.id,
-    actorRole: input.actor.role as UserRole,
+    actorId: input.actor.userId,
+    actorRole: input.actor.role,
     action: 'DISPATCH_RETRIED',
     resourceType: 'RIDE',
     resourceId: ride.id,
@@ -104,7 +117,7 @@ export const retryDispatchForRideAdmin = async (input: {
     operation: 'admin_retry_dispatch',
     rideId: ride.id,
     sessionId: ensured.session.id,
-    actorId: input.actor.id,
+    actorId: input.actor.userId,
     actorRole: input.actor.role,
     correlationId: input.correlationId,
   });
@@ -115,7 +128,7 @@ export const retryDispatchForRideAdmin = async (input: {
 
 export const stopDispatchForRideAdmin = async (input: {
   rideId: string;
-  actor: { id: string; role: string };
+  actor: AdminActionContext;
   reason?: string;
   correlationId?: string | null;
 }) => {
@@ -147,14 +160,14 @@ export const stopDispatchForRideAdmin = async (input: {
         offers: [] as Array<{ id: string; driverProfileId: string }>,
       };
     const outstanding = await withdrawOutstandingOffersInTx(tx, ride.id, reason, {
-      actorId: input.actor.id,
+      actorId: input.actor.userId,
       actorRole: input.actor.role,
       correlationId: input.correlationId ?? null,
     });
     const closed = await transitionSession(tx, session, 'CANCELLED', {
       reason,
       failureReason: `ADMIN_STOPPED: ${reason}`,
-      actorId: input.actor.id,
+      actorId: input.actor.userId,
       actorRole: input.actor.role,
       correlationId: input.correlationId ?? null,
       action: 'SESSION_STOPPED_BY_ADMIN',
@@ -181,6 +194,18 @@ export const stopDispatchForRideAdmin = async (input: {
       select: { id: true, driverProfileId: true },
     });
     void closed;
+    await AdminAuditService.record(tx, {
+      ...adminAuditContext(input.actor),
+      module: 'dispatch',
+      eventType: 'dispatch.ride.stopped',
+      action: 'CANCEL',
+      resourceType: 'RIDE',
+      resourceId: ride.id,
+      permissionCode: 'admin:dispatch:stop',
+      reason: input.reason,
+      before: { sessionStatus: active.status, rideStatus: ride.status },
+      after: { sessionStatus: 'CANCELLED', rideStatus: ride.status },
+    });
     return {
       sessionId: active.id,
       notices: outstanding,
@@ -189,8 +214,8 @@ export const stopDispatchForRideAdmin = async (input: {
   });
 
   await recordRideAudit(prisma, {
-    actorId: input.actor.id,
-    actorRole: input.actor.role as UserRole,
+    actorId: input.actor.userId,
+    actorRole: input.actor.role,
     action: 'DISPATCH_STOPPED',
     resourceType: 'RIDE',
     resourceId: ride.id,
@@ -230,7 +255,7 @@ export const stopDispatchForRideAdmin = async (input: {
     operation: 'admin_stop_dispatch',
     rideId: ride.id,
     sessionId: active.id,
-    actorId: input.actor.id,
+    actorId: input.actor.userId,
     actorRole: input.actor.role,
     correlationId: input.correlationId,
     newStatus: 'CANCELLED',

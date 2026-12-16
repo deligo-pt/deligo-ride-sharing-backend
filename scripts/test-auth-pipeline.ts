@@ -1,4 +1,5 @@
 import './helpers/isolated-redis-db';
+import './helpers/without-step-up';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -63,6 +64,8 @@ const signIn = async (user: User): Promise<{ token: string; sessionId: string }>
       userId: user.id,
       tokenHash: crypto.randomBytes(24).toString('hex'),
       expiresAt: new Date(Date.now() + 3_600_000),
+      // An administrator's session is only accepted once its second factor has been checked.
+      mfaVerifiedAt: new Date(),
     },
   });
   const token = jwt.sign(
@@ -168,6 +171,9 @@ const OPEN_TO_UNGRANTED_ADMIN = new Set<string>([
   'PATCH /notifications/:id/read',
   'POST /upload',
   'POST /upload/multiple',
+  // Every administrator sets up their own authenticator, whatever they are permitted to do.
+  'POST /security/mfa/setup',
+  'POST /security/mfa/verify',
 ]);
 
 async function main(): Promise<void> {

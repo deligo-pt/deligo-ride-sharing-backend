@@ -1,4 +1,5 @@
 import { UserService } from './user.service';
+import { adminActionContext } from '../admin/admin-actor';
 import { ListUsersQuery, SaveFcmTokenDto, UpdateUserStatusInput } from './user.validation';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
@@ -28,7 +29,7 @@ const listUsers = catchAsync(async (req, res) => {
 
 const updateUserStatus = catchAsync(async (req, res) => {
   const updated = await UserService.updateUserStatus(
-    { id: req.user!.id },
+    adminActionContext(req),
     req.params.userId as string,
     req.body as UpdateUserStatusInput,
   );

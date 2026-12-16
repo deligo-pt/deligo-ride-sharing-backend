@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { REFERRAL_CODE_MAX_LENGTH } from './auth.constant';
+import type { StepUpScopeName } from '../admin/admin-permission-catalogue';
 import { normalizePortuguesePhone, PORTUGUESE_PHONE_MESSAGE } from '../../utils/phone';
 
 const passwordSchema = z
@@ -228,6 +229,8 @@ const CreateAdminSchema = z.object({
   lastName: z.string().min(1, 'Last name is required').trim(),
   email: z.string().email('Invalid email address').toLowerCase().trim(),
   role: z.enum(['ADMIN', 'SUPER_ADMIN']).default('ADMIN'),
+  /** Why the account is being created. Written to the audit log. */
+  reason: z.string().trim().min(3).max(500),
 });
 
 export type CreateAdminInput = z.infer<typeof CreateAdminSchema>;
@@ -243,7 +246,59 @@ const SetAdminPasswordSchema = z.object({
 
 export type SetAdminPasswordInput = z.infer<typeof SetAdminPasswordSchema>;
 
+const STEP_UP_SCOPES = [
+  'ACCOUNT_SECURITY_CHANGE',
+  'SENSITIVE_PROFILE_UPDATE',
+  'HIGH_VALUE_REFUND_APPROVAL',
+  'FINANCIAL_ADJUSTMENT',
+  'GLOBAL_PRICING_CONFIG_CHANGE',
+  'ADMIN_PERMISSION_CHANGE',
+  'PRIVILEGED_ACCOUNT_DEACTIVATION',
+  'PLATFORM_CONFIG_CHANGE',
+  'PAYOUT_SETTLEMENT_APPROVAL',
+  'AUDIT_LOG_EXPORT',
+  'SENSITIVE_DATA_ACCESS',
+] as const satisfies readonly StepUpScopeName[];
+
+const totpCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, 'The code has 6 digits');
+const mfaTokenSchema = z.string().trim().min(20).max(200);
+
+const MfaLoginSchema = z.union([
+  z.object({ mfaChallengeToken: mfaTokenSchema, code: totpCodeSchema }).strict(),
+  z
+    .object({ mfaChallengeToken: mfaTokenSchema, recoveryCode: z.string().trim().min(16).max(40) })
+    .strict(),
+]);
+
+const StepUpSchema = z.object({
+  scope: z.enum(STEP_UP_SCOPES),
+  method: z.literal('TOTP').default('TOTP'),
+  code: totpCodeSchema,
+});
+
+const MfaSetupSchema = z.object({
+  mfaEnrollmentToken: mfaTokenSchema.optional(),
+  method: z.literal('TOTP').default('TOTP'),
+});
+
+const MfaVerifySchema = z.object({
+  mfaEnrollmentToken: mfaTokenSchema.optional(),
+  code: totpCodeSchema,
+});
+
+export type MfaLoginInput = z.infer<typeof MfaLoginSchema>;
+export type StepUpInput = z.infer<typeof StepUpSchema>;
+export type MfaSetupInput = z.infer<typeof MfaSetupSchema>;
+export type MfaVerifyInput = z.infer<typeof MfaVerifySchema>;
+
 export const AuthValidation = {
+  mfaLogin: { body: MfaLoginSchema },
+  stepUp: { body: StepUpSchema },
+  mfaSetup: { body: z.preprocess((value) => value ?? {}, MfaSetupSchema) },
+  mfaVerify: { body: MfaVerifySchema },
   CustomerAuthRequestSchema: { body: CustomerAuthRequestSchema },
   CustomerAuthVerifySchema: { body: CustomerAuthVerifySchema },
   emailOnlySignup: { body: EmailOnlySignupSchema },

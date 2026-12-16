@@ -43,6 +43,11 @@ export interface DriverTransitionParams {
   source: string;
   /** Refuse (400) a Driver with no document row before anything is planned. */
   requireDocument?: boolean;
+  /** Runs inside the transaction once a change has been written, for its audit entry. */
+  onApplied?: (
+    tx: TransactionClient,
+    change: { before: DriverKycState; result: DriverTransitionResult },
+  ) => Promise<void>;
 }
 
 export interface DriverTransitionResult {
@@ -290,16 +295,14 @@ export const transitionDriverKyc = async (
     }
 
     const written = await writeTarget(tx, params, planned, locked.profile, locked.document);
-    return {
-      plan: planned,
-      before: state,
-      result: {
-        outcome: planned.outcome,
-        reconciliationRequired: planned.reconciliationRequired,
-        note: planned.note,
-        ...written,
-      } satisfies DriverTransitionResult,
-    };
+    const applied = {
+      outcome: planned.outcome,
+      reconciliationRequired: planned.reconciliationRequired,
+      note: planned.note,
+      ...written,
+    } satisfies DriverTransitionResult;
+    await params.onApplied?.(tx, { before: state, result: applied });
+    return { plan: planned, before: state, result: applied };
   });
 
   logTransition(params, plan, before);

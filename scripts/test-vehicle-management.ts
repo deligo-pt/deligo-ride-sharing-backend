@@ -69,6 +69,7 @@ installFakeRedis();
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { createApp } = require('../src/app') as typeof import('../src/app');
 const prisma = (require('../src/config/db') as typeof import('../src/config/db')).default;
+const { withAdminMfa } = require('./helpers/admin-mfa') as typeof import('./helpers/admin-mfa');
 const { VehicleExpiryService } = require('../src/modules/vehicle/vehicle.expiry.service') as typeof import('../src/modules/vehicle/vehicle.expiry.service');
 const { EligibilityService } = require('../src/modules/driver/eligibility.service') as typeof import('../src/modules/driver/eligibility.service');
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -166,9 +167,15 @@ async function main(): Promise<void> {
     return { id: user.id, email };
   };
 
-  const login = async (path: string, email: string): Promise<string> =>
-    ok(await call('POST', path, undefined, { email, password: PASSWORD }), 'login').tokens
-      .accessToken;
+  const login = async (path: string, email: string): Promise<string> => {
+    const response = await withAdminMfa(
+      email,
+      () => call('POST', path, undefined, { email, password: PASSWORD }),
+      (result) => result.body?.data,
+      (body) => call('POST', '/auth/login/mfa', undefined, body),
+    );
+    return ok(response, 'login').tokens.accessToken;
+  };
 
   const newOperator = async (tag: string) => {
     const owner = await newUser('TVDE_OPERATOR', `owner-${tag}`);

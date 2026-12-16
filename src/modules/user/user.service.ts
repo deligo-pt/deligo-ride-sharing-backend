@@ -10,6 +10,10 @@ import type { ListUsersQuery, UpdateUserStatusInput } from './user.validation';
 import { activeAssignmentArgs, flattenCurrentVehicle } from '../vehicle/vehicle.util';
 import { isAdminRole } from '../../utils/roles';
 import { restoreDriverStanding } from '../kyc/kyc.transition';
+import { AdminAuditService } from '../admin/admin-audit.service';
+import { USER_ACCOUNT_RESOURCE } from '../admin/admin-audit.projection';
+import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor';
+import { UserStatusPermissions } from './user.permissions';
 import { EligibilityService } from '../driver/eligibility.service';
 
 const saveFcmToken = async (userId: string, fcmToken: string): Promise<{ message: string }> => {
@@ -108,11 +112,11 @@ const listUsers = async (query: ListUsersQuery) => {
 const SUPER_ADMIN_LOCK = 'deligo:super-admin-status';
 
 const updateUserStatus = async (
-  actor: { id: string },
+  actor: AdminActionContext,
   userId: string,
   payload: UpdateUserStatusInput,
 ) => {
-  if (actor.id === userId) {
+  if (actor.userId === userId) {
     throw new ForbiddenError('You cannot change your own account status.');
   }
 
@@ -139,7 +143,7 @@ const updateUserStatus = async (
 
     // Who is acting is read from the database, not from the token.
     const actorUser = await tx.user.findUnique({
-      where: { id: actor.id },
+      where: { id: actor.userId },
       select: { role: true, status: true, isDeleted: true },
     });
     if (!actorUser || actorUser.isDeleted || actorUser.status !== 'ACTIVE') {
@@ -201,7 +205,7 @@ const updateUserStatus = async (
         // Authentication spec 3.2: every transition records who, why and when. `statusChangedAt` and
         // `version` are stamped by the database trigger `users_status_change_stamp`.
         statusReason: leaving ? (payload.reason ?? null) : null,
-        statusChangedByUserId: actor.id,
+        statusChangedByUserId: actor.userId,
       },
       select: {
         id: true,
@@ -209,6 +213,21 @@ const updateUserStatus = async (
         role: true,
         status: true,
       },
+    });
+
+    await AdminAuditService.record(tx, {
+      ...adminAuditContext(actor),
+      module: 'user',
+      eventType: 'user.account.status_changed',
+      action: 'STATUS_CHANGE',
+      resourceType: USER_ACCOUNT_RESOURCE,
+      resourceId: userId,
+      targetUserId: userId,
+      permissionCode: UserStatusPermissions.codeFor(user.role, payload.status),
+      reason: payload.reason,
+      changedFields: ['status'],
+      before: { role: user.role, status: user.status },
+      after: { role: user.role, status: nextStatus },
     });
 
     if (leaving && user.role === 'DRIVER') {

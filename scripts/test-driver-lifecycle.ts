@@ -1,6 +1,7 @@
 // Local-only guard first: a throwaway local database, a local Redis (DB 14), and no real e-mail,
 // SMS, storage or push. Run it with `npm run test:driver-lifecycle`.
 import './helpers/isolated-redis-db';
+import './helpers/without-step-up';
 import './helpers/local-only-env';
 import './helpers/driver-document-upload-test-env';
 import assert from 'node:assert/strict';

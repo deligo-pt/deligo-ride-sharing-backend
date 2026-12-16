@@ -1,4 +1,5 @@
 import './helpers/local-only-env';
+import './helpers/without-step-up';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';

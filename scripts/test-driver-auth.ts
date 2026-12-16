@@ -181,8 +181,8 @@ async function runDriverAuthTests(): Promise<void> {
       clientInfo,
       ['DRIVER'],
     );
-    assert.equal(driverLogin.user.role, 'DRIVER');
-    assert.equal(driverLogin.user.status, 'PENDING_VERIFICATION');
+    assert.equal(driverLogin.user?.role, 'DRIVER');
+    assert.equal(driverLogin.user?.status, 'PENDING_VERIFICATION');
     console.log('✅ A Driver signs in through the driver portal while still PENDING_VERIFICATION');
 
     await assert.rejects(

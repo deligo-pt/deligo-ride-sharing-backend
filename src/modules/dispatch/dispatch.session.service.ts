@@ -126,6 +126,8 @@ export interface EnsureSessionInput {
   restartedFromSessionId?: string | null;
   forceRestart?: boolean;
   metadata?: Prisma.InputJsonValue;
+  /** Runs inside the transaction that creates the session, for an audit entry. */
+  onCreated?: (tx: TransactionClient, session: DispatchSession) => Promise<void>;
 }
 
 export interface EnsureSessionResult {
@@ -223,6 +225,7 @@ export const ensureDispatchSessionForRide = async (
       },
       correlationId: input.correlationId ?? null,
     });
+    await input.onCreated?.(tx, session);
 
     return { session, created: true as const };
   });

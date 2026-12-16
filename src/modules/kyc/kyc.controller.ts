@@ -8,7 +8,10 @@ import {
   LicenceRenewalListQuery,
   ReviewLicenceRenewalInput,
   SubmitKycDocumentsInput,
+  AccountActionInput,
+  BlockUserInput,
 } from './kyc.validation';
+import { adminActionContext } from '../admin/admin-actor';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 
@@ -82,7 +85,7 @@ const reviewDocument = catchAsync(async (req, res) => {
   const updated = await KycService.reviewDocument(
     req.params.id as string,
     req.body as ReviewDocumentInput,
-    req.user!.id,
+    adminActionContext(req),
   );
   sendResponse(res, {
     statusCode: 200,
@@ -106,7 +109,7 @@ const reviewProfile = catchAsync(async (req, res) => {
   const result = await KycService.reviewDriverKyc(
     req.params.driverProfileId as string,
     req.body as ReviewKycInput,
-    req.user!.id,
+    adminActionContext(req),
   );
   sendResponse(res, {
     statusCode: 200,
@@ -130,7 +133,11 @@ const getPendingKyc = catchAsync(async (req, res) => {
 });
 
 const acceptUser = catchAsync(async (req, res) => {
-  const result = await KycService.acceptUser(req.user!.id, req.params.id as string);
+  const result = await KycService.acceptUser(
+    adminActionContext(req),
+    req.params.id as string,
+    req.body as AccountActionInput,
+  );
   sendResponse(res, {
     statusCode: 200,
     success: true,
@@ -141,7 +148,7 @@ const acceptUser = catchAsync(async (req, res) => {
 
 const rejectUser = catchAsync(async (req, res) => {
   const result = await KycService.rejectUser(
-    req.user!.id,
+    adminActionContext(req),
     req.params.id as string,
     req.body as RejectUserInput,
   );
@@ -154,7 +161,11 @@ const rejectUser = catchAsync(async (req, res) => {
 });
 
 const blockUser = catchAsync(async (req, res) => {
-  const result = await KycService.blockUser(req.user!.id, req.params.id as string);
+  const result = await KycService.blockUser(
+    adminActionContext(req),
+    req.params.id as string,
+    req.body as BlockUserInput,
+  );
   sendResponse(res, {
     statusCode: 200,
     success: true,
@@ -164,7 +175,11 @@ const blockUser = catchAsync(async (req, res) => {
 });
 
 const unblockUser = catchAsync(async (req, res) => {
-  const result = await KycService.unblockUser(req.user!.id, req.params.id as string);
+  const result = await KycService.unblockUser(
+    adminActionContext(req),
+    req.params.id as string,
+    req.body as AccountActionInput,
+  );
   sendResponse(res, {
     statusCode: 200,
     success: true,
@@ -175,7 +190,7 @@ const unblockUser = catchAsync(async (req, res) => {
 
 const setOperatorLicenceExpiry = catchAsync(async (req, res) => {
   const result = await KycService.setOperatorLicenceExpiry(
-    req.user!.id,
+    adminActionContext(req),
     req.params.id as string,
     req.body as SetOperatorLicenceExpiryInput,
   );
@@ -202,7 +217,7 @@ const listLicenceRenewals = catchAsync(async (req, res) => {
 
 const reviewLicenceRenewal = catchAsync(async (req, res) => {
   const result = await KycService.reviewLicenceRenewal(
-    req.user!.id,
+    adminActionContext(req),
     req.params.requestId as string,
     req.body as ReviewLicenceRenewalInput,
   );

@@ -327,6 +327,12 @@ async function main(): Promise<void> {
     const renewal = (await submit(d, 'DRIVING_LICENCE')).record;
     await review(renewal.id, 'APPROVED');
     assert.equal(await history(d, 'DRIVING_LICENCE'), '1:VERIFIED,2:VERIFIED,3:VERIFIED*');
+    assert.equal(
+      await prisma.adminAuditLog.count({
+        where: { resourceId: renewal.id, eventType: 'kyc.driver_document.reviewed' },
+      }),
+      1,
+    );
   });
 
   await test('a superseded or rejected document keeps its status', async () => {

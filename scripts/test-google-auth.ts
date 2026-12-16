@@ -190,48 +190,27 @@ async function runGoogleAuthTests() {
     });
 
     const takeoverJson = (await takeoverRes.json()) as any;
-    if (!takeoverJson.success || takeoverJson.data.user.id !== squattedUser.id) {
-      throw new Error(`Takeover protection flow failed: ${JSON.stringify(takeoverJson)}`);
+    if (takeoverRes.status !== 409) {
+      throw new Error(`Expected 409 for an e-mail already in use: ${JSON.stringify(takeoverJson)}`);
     }
 
-    const postTakeoverUser = await prisma.user.findUnique({
+    const postTakeoverUser = await prisma.user.findUniqueOrThrow({
       where: { id: squattedUser.id },
-      include: {
-        account: true,
-      },
+      include: { account: true },
     });
-
-    if (!postTakeoverUser?.isEmailVerified) {
-      throw new Error('User.isEmailVerified was not set to true after Google verification');
+    const providers = postTakeoverUser.account.map((a) => `${a.provider}:${a.isDeleted}`);
+    if (postTakeoverUser.isEmailVerified || providers.join() !== 'CREDENTIALS:false') {
+      throw new Error(`The existing account was changed: ${providers.join()}`);
     }
-
-    const credentialsAccount = postTakeoverUser.account.find(
-      (a: { provider: string; isDeleted: boolean }) => a.provider === 'CREDENTIALS',
-    );
-    if (!credentialsAccount || !credentialsAccount.isDeleted) {
-      throw new Error(
-        'Pre-Account Takeover Protection failed: Unverified credentials account was not invalidated!',
-      );
-    }
-
-    const linkedGoogleAccount = postTakeoverUser.account.find(
-      (a: { provider: string; providerAccountId: string }) => a.provider === 'GOOGLE',
-    );
-    if (!linkedGoogleAccount || linkedGoogleAccount.providerAccountId !== preExistingSub) {
-      throw new Error('Google account was not linked to existing user');
-    }
-
-    console.log('  ✅ Pre-Account Takeover Protection verified:');
-    console.log('     - isEmailVerified flipped to true');
-    console.log('     - Unverified CREDENTIALS account soft-deleted (isDeleted=true)');
-    console.log('     - Verified GOOGLE account linked');
-    console.log('     - Profile picture backfilled:', postTakeoverUser.profilePicture);
+    console.log('  ✅ A Google login is not linked to an existing account by e-mail (409)');
 
     console.log('\n▶ Test 5: Suspended user rejected');
     await prisma.user.update({
-      where: { id: squattedUser.id },
+      where: { id: createdUser.id },
       data: { status: 'SUSPENDED' },
     });
+    // The identity that is linked to the suspended account.
+    mockPayload = { ...mockPayload, sub: brandNewSub };
 
     const suspendedRes = await fetch(`${baseUrl}/google`, {
       method: 'POST',

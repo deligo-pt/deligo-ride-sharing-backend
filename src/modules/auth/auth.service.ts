@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { Prisma, type SessionRevocationReason, type UserRole } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
@@ -28,6 +27,12 @@ import {
 } from '../../utils/errors';
 import { redactContacts } from '../../utils/redact';
 import { isAdminRole } from '../../utils/roles';
+import { hashPassword, needsRehash, padFailedCheck, verifyPassword } from '../../utils/password';
+import { adminSessionEndsAt, adminSessionProblem } from '../../utils/admin-session';
+import { MfaService, passwordStamp, type LoginMfaStep } from './mfa.service';
+import { AdminAuditService } from '../admin/admin-audit.service';
+import { ADMIN_ACCOUNT_RESOURCE } from '../admin/admin-audit.projection';
+import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor';
 import { AdminProfileProvisioner } from '../admin/admin-profile.provisioner';
 import {
   assertAccountMaySignIn,
@@ -348,7 +353,11 @@ const createWithUniqueReferralCode = async <T>(
   throw new Error('Could not create a unique referral code.');
 };
 
-const issueSessionAndTokens = async (
+/**
+ * The only place a session is created. An administrator gets one only with `mfaVerifiedAt`, so no
+ * sign-in path can hand out an admin session on one factor.
+ */
+export const issueSessionAndTokens = async (
   user: {
     id: string;
     email: string | null;
@@ -367,16 +376,27 @@ const issueSessionAndTokens = async (
   rememberMe: boolean,
   clientInfo: ClientInfo,
   assertStillAllowed?: (tx: TransactionClient) => Promise<void>,
+  mfaVerifiedAt?: Date,
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
+  const isAdmin = isAdminRole(user.role);
+  if (isAdmin && !mfaVerifiedAt) {
+    throw new ForbiddenError('This account is not authorized to sign in to this app.');
+  }
+
   if (user.role === 'CUSTOMER') {
     await ensureCustomerRecords(user.id);
   }
 
-  const durationDays = rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS;
-  const refreshExpiresInStr = rememberMe
+  // "Remember me" does not apply to administrators: their sessions have a fixed short lifetime.
+  const remember = Boolean(rememberMe) && !isAdmin;
+  const durationDays = remember ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS;
+  const refreshExpiresInStr = remember
     ? config.jwt.refreshExpiresInRemember || '30d'
     : config.jwt.refreshExpiresInDefault || '1d';
-  const expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000);
+  const authenticatedAt = new Date();
+  const expiresAt = isAdmin
+    ? adminSessionEndsAt(authenticatedAt)
+    : new Date(authenticatedAt.getTime() + durationDays * 24 * 60 * 60 * 1000);
 
   const sessionId = crypto.randomUUID();
   const jti = crypto.randomUUID();
@@ -423,7 +443,10 @@ const issueSessionAndTokens = async (
         id: sessionId,
         userId: user.id,
         tokenHash,
-        rememberMe: Boolean(rememberMe),
+        rememberMe: remember,
+        authenticatedAt,
+        lastActiveAt: authenticatedAt,
+        mfaVerifiedAt: mfaVerifiedAt ?? null,
         userAgent: clientInfo.userAgent || null,
         ipAddress: clientInfo.ipAddress || null,
         expiresAt,
@@ -754,6 +777,27 @@ export const verifyCustomerAuthOtp = async (
   return { ...authResult, isNewUser: true };
 };
 
+/**
+ * Tells the owner of an address that someone tried to register it again. It fails the way sending a
+ * code fails, so a delivery problem does not reveal which of the two e-mails was being sent.
+ */
+const sendAccountExistsNotice = async (email: string): Promise<void> => {
+  if (isDevTestRecipient(email)) return;
+  const result = await sendEmail({
+    to: email,
+    subject: 'You already have a Deligo account',
+    template: 'account-exists',
+    data: {},
+  });
+  if (!result.success) {
+    throw new AppError(
+      'We could not send the verification code. Please try again shortly.',
+      502,
+      'OTP_EMAIL_DELIVERY_FAILED',
+    );
+  }
+};
+
 const initiateSignup = async (
   input: SignupInput,
   role: 'DRIVER' | 'TVDE_OPERATOR' = 'DRIVER',
@@ -766,17 +810,16 @@ const initiateSignup = async (
   const email = input.email;
   const channel = 'EMAIL';
 
-  const existing = await prisma.user.findFirst({ where: { email, isDeleted: false } });
-  if (existing) {
-    throw new ConflictError('A user with this email address already exists');
-  }
-
+  // The answer never says whether the address already has an account (Authentication spec 3.4).
+  // Both cases do the same work and return the same shape; for an existing account the session is a
+  // decoy no code can satisfy, and the address's owner is told by e-mail instead.
   await enforceOtpRateLimit(email);
+  const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
 
   const referralCode = input.referralCode ? normalizeReferralCode(input.referralCode) : null;
   if (referralCode) await requireReferrer(referralCode);
 
-  const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
+  const passwordHash = await hashPassword(input.password);
   const { rawOtp, isDevOtp } = createCustomerOtp(email);
   const codeHash = hashSha256(rawOtp);
   const authSessionId = crypto.randomUUID();
@@ -799,13 +842,16 @@ const initiateSignup = async (
     },
     resendCount: 0,
     lastSentAt: now,
+    ...(existing && { decoy: true }),
   };
 
   const redisKey = otpSessionKey(authSessionId);
   await redis.set(redisKey, JSON.stringify(sessionData), 'EX', config.otp.signupSessionTtlSeconds);
 
   try {
-    if (isDevOtp) {
+    if (existing) {
+      await sendAccountExistsNotice(email);
+    } else if (isDevOtp) {
       logDevOtp(email);
     } else {
       await dispatchOtp(channel, rawOtp, email ?? null);
@@ -893,7 +939,9 @@ const resendSignupOtp = async (
     );
   }
 
-  if (isDevOtp) {
+  if (session.decoy) {
+    await sendAccountExistsNotice(identifier);
+  } else if (isDevOtp) {
     logDevOtp(identifier);
   } else {
     await dispatchOtp(
@@ -933,7 +981,7 @@ const verifySignupOtp = async (
     throw new BadRequestError('Verification code has expired. Please request a new one.');
   }
 
-  if (!isOtpMatch(input.otp, session.otp.codeHash)) {
+  if (session.decoy || !isOtpMatch(input.otp, session.otp.codeHash)) {
     return rejectWrongOtp(input.authSessionId, attempts);
   }
 
@@ -1058,13 +1106,55 @@ const verifyOtp = async (
   return { flowType, ...result, isNewUser: true };
 };
 
+/** A finished sign-in, or (administrators) the second-factor step that still has to happen. */
+export type LoginResult =
+  | { user: SanitizedUser; tokens: AuthTokens; mfa?: undefined }
+  | { user?: undefined; tokens?: undefined; mfa: LoginMfaStep };
+
+/**
+ * Replaces a legacy or weak hash with Argon2id while the plain password is at hand. Best effort: a
+ * failure leaves the old hash, which still verifies. Returns the hash the account now holds for
+ * this password.
+ */
+const upgradePasswordHash = async (
+  accountId: string,
+  password: string,
+  verifiedHash: string,
+): Promise<string> => {
+  if (!needsRehash(verifiedHash)) return verifiedHash;
+  try {
+    const upgraded = await hashPassword(password);
+    const { count } = await prisma.account.updateMany({
+      where: { id: accountId, passwordHash: verifiedHash },
+      data: { passwordHash: upgraded },
+    });
+    if (count === 1) return upgraded;
+
+    // Another sign-in upgraded it first, or the password was changed. Only the former still matches.
+    const current = await prisma.account.findUnique({
+      where: { id: accountId },
+      select: { passwordHash: true },
+    });
+    if (current?.passwordHash && (await verifyPassword(password, current.passwordHash))) {
+      return current.passwordHash;
+    }
+  } catch (err) {
+    console.error(
+      `[AUTH] Password hash upgrade failed (account=${accountId}):`,
+      redactContacts(err instanceof Error ? err.message : String(err)),
+    );
+  }
+  return verifiedHash;
+};
+
 const login = async (
   input: LoginInput,
   clientInfo: ClientInfo,
   allowedRoles?: readonly (
     'DRIVER' | 'ADMIN' | 'SUPER_ADMIN' | 'TVDE_OPERATOR' | 'FLEET_MANAGER'
   )[],
-): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
+): Promise<LoginResult> => {
+  const startedAt = Date.now();
   const user = await prisma.user.findFirst({
     where: {
       email: input.email,
@@ -1077,20 +1167,13 @@ const login = async (
     },
   });
 
-  if (!user) {
-    await bcrypt.compare(input.password, DUMMY_HASH);
-    throw new UnauthorizedError('Invalid credentials');
-  }
-
-  const credentialsAccount = user.account.find((acc) => acc.provider === 'CREDENTIALS');
-
-  if (!credentialsAccount || !credentialsAccount.passwordHash) {
-    await bcrypt.compare(input.password, DUMMY_HASH);
-    throw new UnauthorizedError('Invalid credentials');
-  }
-
-  const passwordMatch = await bcrypt.compare(input.password, credentialsAccount.passwordHash);
-  if (!passwordMatch) {
+  const credentialsAccount = user?.account.find((acc) => acc.provider === 'CREDENTIALS');
+  const storedHash = credentialsAccount?.passwordHash;
+  // A password is checked whether or not the account exists, and every failure answers after the
+  // same minimum time.
+  const passwordMatch = await verifyPassword(input.password, storedHash || DUMMY_HASH);
+  if (!user || !credentialsAccount || !storedHash || !passwordMatch) {
+    await padFailedCheck(startedAt);
     throw new UnauthorizedError('Invalid credentials');
   }
 
@@ -1100,7 +1183,18 @@ const login = async (
 
   assertAccountMaySignIn(user);
 
-  const verifiedHash = credentialsAccount.passwordHash;
+  const verifiedHash = await upgradePasswordHash(credentialsAccount.id, input.password, storedHash);
+
+  // No session yet for an administrator: `POST /auth/login/mfa` (or enrolment) creates it.
+  if (isAdminRole(user.role)) {
+    return {
+      mfa: await MfaService.beginLogin({
+        userId: user.id,
+        passwordStamp: passwordStamp(verifiedHash),
+      }),
+    };
+  }
+
   return issueSessionAndTokens(user, Boolean(input.rememberMe), clientInfo, async (tx) => {
     const current = await tx.account.findUnique({
       where: { id: credentialsAccount.id },
@@ -1231,7 +1325,7 @@ const resetPassword = async (
 
   await consumeOtpSession(resetSessionId, rawSession, PASSWORD_RESET_STORE);
 
-  const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
+  const passwordHash = await hashPassword(input.password);
 
   await prisma.$transaction(async (tx) => {
     await lockUserSessions(tx, session.userId);
@@ -1281,7 +1375,7 @@ const changePassword = async (
   });
 
   if (!account?.passwordHash) {
-    await bcrypt.compare(input.currentPassword, DUMMY_HASH);
+    await verifyPassword(input.currentPassword, DUMMY_HASH);
     throw new BadRequestError(
       'This account has no password. It signs in with a verification code or a social account.',
       undefined,
@@ -1289,14 +1383,14 @@ const changePassword = async (
     );
   }
 
-  if (!(await bcrypt.compare(input.currentPassword, account.passwordHash))) {
+  if (!(await verifyPassword(input.currentPassword, account.passwordHash))) {
     throw new UnauthorizedError('Current password is incorrect');
   }
   if (input.currentPassword === input.newPassword) {
     throw new BadRequestError('The new password must be different from the current one');
   }
 
-  const passwordHash = await bcrypt.hash(input.newPassword, config.bcrypt.saltRounds);
+  const passwordHash = await hashPassword(input.newPassword);
   const verifiedHash = account.passwordHash;
 
   await prisma.$transaction(async (tx) => {
@@ -1316,6 +1410,13 @@ const changePassword = async (
 
   return { message: 'Password changed. Please sign in again on every device.' };
 };
+
+const socialLinkRequired = (): AppError =>
+  new AppError(
+    'An account with this email already exists. Sign in with an email code or the method you used before.',
+    409,
+    'AUTH_SOCIAL_LINK_REQUIRED',
+  );
 
 const handleSocialAuth = async (
   profile: SocialUserProfile,
@@ -1380,91 +1481,15 @@ const handleSocialAuth = async (
     return signInThroughLink(user);
   }
 
-  if (profile.email && profile.isEmailVerified) {
-    const existingUserByEmail = await prisma.user.findFirst({
-      where: {
-        email: profile.email,
-        isDeleted: false,
-      },
-      include: {
-        account: {
-          where: { isDeleted: false },
-        },
-      },
-    });
-
-    if (existingUserByEmail) {
-      if (existingUserByEmail.role !== 'CUSTOMER') {
-        throw new ForbiddenError('Social login is not allowed for this account.');
-      }
-
-      if (existingUserByEmail.status === 'SUSPENDED') {
-        throw new ForbiddenError(
-          'Your account has been suspended. Please contact customer support.',
-        );
-      }
-      if (existingUserByEmail.status === 'DEACTIVATED') {
-        throw new ForbiddenError('Your account has been deactivated.');
-      }
-
-      const { updatedUser, claimed } = await prisma.$transaction(async (tx) => {
-        const claimed = await claimUnverifiedEmail(tx, existingUserByEmail.id);
-
-        await tx.account.upsert({
-          where: {
-            provider_providerAccountId: link,
-          },
-          create: {
-            userId: existingUserByEmail.id,
-            ...link,
-            email: profile.email,
-          },
-          update: {
-            userId: existingUserByEmail.id,
-            email: profile.email,
-            isDeleted: false,
-            deletedAt: null,
-          },
-        });
-
-        const userUpdates: Prisma.UserUpdateInput = {};
-
-        if (existingUserByEmail.status === 'PENDING_VERIFICATION') {
-          userUpdates.status = 'ACTIVE';
-        }
-
-        if (!existingUserByEmail.profilePicture && profile.profilePicture) {
-          userUpdates.profilePicture = profile.profilePicture;
-        }
-
-        return {
-          claimed,
-          updatedUser: await tx.user.update({
-            where: { id: existingUserByEmail.id },
-            data: userUpdates,
-          }),
-        };
-      });
-
-      if (claimed) {
-        await endUserAccess(updatedUser.id);
-        logEmailClaim(updatedUser.id);
-      }
-
-      return signInThroughLink(updatedUser);
-    }
-  }
-
-  if (profile.email && !profile.isEmailVerified) {
+  // A provider e-mail that matches an existing account is never enough to link to it (Authentication
+  // spec 4.2): the account's owner has to sign in with a method it already has. The answer is the
+  // same whatever kind of account it is.
+  if (profile.email) {
     const emailOwner = await prisma.user.findUnique({
       where: { email: profile.email },
       select: { id: true },
     });
-    if (emailOwner) {
-      throw new ConflictError(
-        'An account with this email already exists. Sign in with an email code, Google or Apple instead.',
-      );
-    }
+    if (emailOwner) throw socialLinkRequired();
   }
 
   const firstName = profile.firstName || 'User';
@@ -1804,12 +1829,19 @@ const refreshAccessToken = async (
     throw new UnauthorizedError('Invalid refresh token');
   }
 
+  const isAdmin = isAdminRole(session.user.role);
+  if (isAdmin && adminSessionProblem(session)) {
+    throw new UnauthorizedError('Your session has expired. Please sign in again.');
+  }
+
   if (session.user.role === 'CUSTOMER') {
     await ensureCustomerRecords(session.userId);
   }
 
   const durationDays = session.rememberMe ? REMEMBER_ME_SESSION_DAYS : DEFAULT_SESSION_DAYS;
-  const newExpiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000);
+  const slidingExpiry = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000);
+  // Rotating the token never extends an administrator's sign-in.
+  const newExpiresAt = isAdmin ? adminSessionEndsAt(session.authenticatedAt) : slidingExpiry;
   const refreshExpiresInStr = session.rememberMe
     ? config.jwt.refreshExpiresInRemember || '30d'
     : config.jwt.refreshExpiresInDefault || '1d';
@@ -1879,6 +1911,10 @@ const refreshAccessToken = async (
         rememberMe: session.rememberMe,
         userAgent: session.userAgent,
         ipAddress: session.ipAddress,
+        authenticatedAt: session.authenticatedAt,
+        mfaVerifiedAt: session.mfaVerifiedAt,
+        // A background refresh is not activity, so it does not restart the admin idle clock.
+        lastActiveAt: isAdmin ? session.lastActiveAt : new Date(),
         expiresAt: newExpiresAt,
         isRevoked: false,
       },
@@ -2034,6 +2070,35 @@ const revokeOwnSession = async (
   return { message: 'Session revoked' };
 };
 
+/** Ends every session of the account except `keepSessionId`, with its access tokens and sockets. */
+const revokeOtherSessions = async (userId: string, keepSessionId: string): Promise<void> => {
+  const others = await prisma.$transaction(async (tx) => {
+    await lockUserSessions(tx, userId);
+    const rows = await tx.session.findMany({
+      where: {
+        userId,
+        id: { not: keepSessionId },
+        OR: [{ isRevoked: false }, { revokedReason: 'ROTATED' }],
+      },
+      select: { id: true },
+    });
+    await tx.session.updateMany({
+      where: { id: { in: rows.map((row) => row.id) } },
+      data: { isRevoked: true, revokedReason: 'REVOKED' },
+    });
+    return rows;
+  });
+
+  for (const { id } of others) {
+    try {
+      await revokeSessionAccessTokens(id);
+    } catch (err) {
+      console.error(`[AUTH] Failed to write revoked:session marker for ${id}:`, err);
+    }
+    disconnectSessionSockets(id);
+  }
+};
+
 const logoutAllSessions = async (userId: string): Promise<{ message: string }> => {
   await revokeAllUserSessions(userId);
 
@@ -2048,8 +2113,9 @@ const logoutAllSessions = async (userId: string): Promise<{ message: string }> =
 
 const createAdmin = async (
   input: CreateAdminInput,
-  creator: { id: string; role: string },
+  actor: AdminActionContext,
 ): Promise<{ user: SanitizedUser; message: string }> => {
+  const creator = { id: actor.userId };
   if (input.role === 'SUPER_ADMIN') {
     const creatorUser = await prisma.user.findUnique({
       where: { id: creator.id },
@@ -2089,6 +2155,19 @@ const createAdmin = async (
         displayName: [input.firstName, input.lastName].filter(Boolean).join(' ') || null,
         createdByUserId: creator.id,
         onboardingStatus: 'INVITED',
+      });
+
+      await AdminAuditService.record(tx, {
+        ...adminAuditContext(actor),
+        module: 'auth',
+        eventType: 'admin.account.created',
+        action: 'CREATE',
+        resourceType: ADMIN_ACCOUNT_RESOURCE,
+        resourceId: user.id,
+        targetUserId: user.id,
+        permissionCode: 'admin:user:create-admin',
+        reason: input.reason,
+        after: { role: user.role, status: user.status, onboardingStatus: 'INVITED' },
       });
 
       return user;
@@ -2253,7 +2332,7 @@ const setAdminPassword = async (input: SetAdminPasswordInput): Promise<{ message
     throw new BadRequestError('Invalid or expired invitation link');
   }
 
-  const passwordHash = await bcrypt.hash(input.password, config.bcrypt.saltRounds);
+  const passwordHash = await hashPassword(input.password);
 
   await prisma.$transaction(async (tx) => {
     await lockUserSessions(tx, user.id);
@@ -2288,6 +2367,24 @@ const setAdminPassword = async (input: SetAdminPasswordInput): Promise<{ message
         deletedAt: null,
       },
     });
+
+    // The password is set; the account can sign in once its second factor is enrolled.
+    await tx.adminProfile.updateMany({
+      where: { userId: user.id, onboardingStatus: 'INVITED' },
+      data: { onboardingStatus: 'MFA_PENDING', onboardingStatusChangedAt: new Date() },
+    });
+
+    await AdminAuditService.record(tx, {
+      actor: { type: user.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN', userId: user.id },
+      module: 'auth',
+      eventType: 'admin.account.activated',
+      action: 'STATUS_CHANGE',
+      resourceType: ADMIN_ACCOUNT_RESOURCE,
+      resourceId: user.id,
+      targetUserId: user.id,
+      before: { status: user.status },
+      after: { status: 'ACTIVE', onboardingStatus: 'MFA_PENDING' },
+    });
   });
 
   await revokeAllUserSessions(user.id);
@@ -2320,6 +2417,7 @@ export const AuthService = {
   appleLogin,
   refreshAccessToken,
   revokeAllUserSessions,
+  revokeOtherSessions,
   lockUserSessions,
   logoutUser,
   createAdmin,

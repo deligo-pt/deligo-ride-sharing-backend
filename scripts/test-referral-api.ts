@@ -18,6 +18,7 @@ import { redis } from '../src/utils/redis';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { ReferralService } from '../src/modules/referral/referral.service';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { withAdminMfa } from './helpers/admin-mfa';
 
 const RUN = crypto.randomBytes(3).toString('hex').toUpperCase();
 const EMAIL_PREFIX = `ra.${RUN.toLowerCase()}.`;
@@ -134,7 +135,12 @@ const passwordUser = async (role: UserRole, loginPath: string): Promise<Person> 
     },
   });
   const login = status(
-    await call('POST', loginPath, undefined, { email, password: PASSWORD }),
+    await withAdminMfa(
+      email,
+      () => call('POST', loginPath, undefined, { email, password: PASSWORD }),
+      (result) => result.body?.data,
+      (body) => call('POST', '/auth/login/mfa', undefined, body),
+    ),
     200,
     `${role} login`,
   );
