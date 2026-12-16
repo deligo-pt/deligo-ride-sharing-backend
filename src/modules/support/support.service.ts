@@ -12,6 +12,7 @@ import { buildPaginationMeta } from '../../types/api.types';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { MAX_EMERGENCY_CONTACTS } from './support.constant';
+import { contactNumber } from '../customer/customer.contact.service';
 
 const addEmergencyContact = async (userId: string, dto: CreateEmergencyContactDto) => {
   const existingCount = await prisma.emergencyContact.count({ where: { userId } });
@@ -33,10 +34,19 @@ const addEmergencyContact = async (userId: string, dto: CreateEmergencyContactDt
 };
 
 const getEmergencyContacts = async (userId: string) => {
-  return prisma.emergencyContact.findMany({
+  const rows = await prisma.emergencyContact.findMany({
     where: { userId },
     orderBy: { createdAt: 'asc' },
   });
+  // The response keeps its old shape; contacts saved through /customers hold an encrypted number.
+  return rows.map((row) => ({
+    id: row.id,
+    userId: row.userId,
+    name: row.name,
+    phoneNumber: contactNumber(row),
+    relation: row.relation,
+    createdAt: row.createdAt,
+  }));
 };
 
 const createTicket = async (userId: string, dto: CreateTicketDto) => {

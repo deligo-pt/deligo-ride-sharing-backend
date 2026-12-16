@@ -46,6 +46,8 @@ import {
   adminEligibilityRouter,
   operatorEligibilityRouter,
 } from '../modules/eligibility/eligibility.route';
+import { customerRouter } from '../modules/customer/customer.route';
+import { adminCustomerRouter } from '../modules/customer/admin-customer.route';
 
 interface ModuleRoute {
   path: string;
@@ -59,6 +61,8 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/users', route: permissionRouter },
   { path: '/users', route: userRouter },
   { path: '/profile', route: profileRouter },
+  { path: '/customers', route: customerRouter },
+  { path: '/admin/customers', route: adminCustomerRouter },
   // More specific mounts come before /drivers and /operator so they are matched first.
   { path: '/drivers/me', route: driverAssociationRouter },
   { path: '/drivers', route: driverRouter },

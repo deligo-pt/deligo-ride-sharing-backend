@@ -23,6 +23,7 @@ import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
 import { recordRideCreated, transitionRide } from './ride.lifecycle.service';
 import { RideMetrics, logRide } from './ride.observability';
+import { CustomerValidationService } from '../customer/customer.validation-service';
 
 export interface CreateRideResult {
   ride: Ride;
@@ -77,7 +78,7 @@ const resolveActiveCustomer = async (userId: string): Promise<ResolvedCustomer> 
       role: true,
       status: true,
       isDeleted: true,
-      customerProfile: { select: { id: true } },
+      customerProfile: { select: { id: true, accountStatus: true } },
     },
   });
 
@@ -92,6 +93,11 @@ const resolveActiveCustomer = async (userId: string): Promise<ResolvedCustomer> 
   if (user.status !== 'ACTIVE') {
     throw new ForbiddenError('Your customer account is not active.');
   }
+  // Checked again, under a lock, in the transaction that creates the ride.
+  await CustomerValidationService.assertAllowed({
+    customerId: user.customerProfile.id,
+    operation: 'REQUEST_RIDE',
+  });
 
   return { customerProfileId: user.customerProfile.id, customerUserId: user.id };
 };
@@ -457,6 +463,8 @@ export const createRide = async (
           });
         }
       }
+
+      await CustomerValidationService.validateForBooking(tx, customerProfileId);
 
       const created = await tx.ride.create({
         data: {

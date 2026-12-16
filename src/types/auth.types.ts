@@ -32,6 +32,8 @@ declare global {
       correlationId?: string;
       /** Set by layer 3 (operator scope): the Operator the signed-in caller acts for. */
       operatorId?: string;
+      /** Set by `requireCustomer`: the signed-in Customer. */
+      customerId?: string;
     }
   }
 }

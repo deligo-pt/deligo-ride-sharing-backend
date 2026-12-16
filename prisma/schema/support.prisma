@@ -23,13 +23,31 @@ model EmergencyContact {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  /// Set for contacts managed by the Customer module (Customer Management spec 4.6).
+  customerId String?
+  customer   CustomerProfile? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
   name        String
-  phoneNumber String
+  /// Plain number of a legacy `/support/emergency-contacts` row. Null when the number is encrypted.
+  phoneNumber String?
   relation    String
 
-  createdAt DateTime @default(now())
+  /// Application-level ciphertext of the E.164 number, its keyed hash and last four digits.
+  phoneNumberEncrypted String?
+  phoneNumberHash      String?
+  phoneLast4           String?
+  relationship         EmergencyContactRelationship?
+  isPrimary            Boolean                       @default(false)
+  /// When the Customer confirmed the contact knows and agrees.
+  attestedAt           DateTime?
+  notifiedAt           DateTime?
 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@unique([customerId, phoneNumberHash])
   @@index([userId])
+  @@index([customerId])
   @@map("emergency_contacts")
 }
 

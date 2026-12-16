@@ -7,6 +7,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/erro
 import { NEXT_OCCURRENCE_SCAN_DAYS } from './recurring.constant';
 import { generateRideReference } from './ride.reference';
 import { recordRideCreated } from './ride.lifecycle.service';
+import { CustomerValidationService } from '../customer/customer.validation-service';
 
 const createRecurringProfile = async (userId: string, dto: RecurringProfileDto) => {
   if (dto.endDate <= dto.startDate) {
@@ -161,6 +162,15 @@ const evaluateRecurringProfiles = async (): Promise<{
         continue;
       }
 
+      const { allowed } = await CustomerValidationService.validate({
+        customerId: customerProfile.id,
+        operation: 'REQUEST_RIDE',
+      });
+      if (!allowed) {
+        skipped++;
+        continue;
+      }
+
       const duplicate = await rideAlreadyExists(customerProfile.id, nextAt);
       if (duplicate) {
         skipped++;
@@ -184,6 +194,7 @@ const evaluateRecurringProfiles = async (): Promise<{
       const estimatedFare = fareBreakdowns[0]?.grandTotal ?? 0;
 
       const ride = await prisma.$transaction(async (tx) => {
+        await CustomerValidationService.validateForBooking(tx, customerProfile.id);
         const created = await tx.ride.create({
           data: {
             rideReference: generateRideReference(),

@@ -1,0 +1,97 @@
+/// Customer Management (spec §8). The `Customer` itself is `CustomerProfile` (users.prisma).
+
+enum CustomerAccountStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+  DELETED_ANONYMIZED
+}
+
+enum CustomerStatusSource {
+  SELF
+  ADMIN
+  USER_CASCADE
+  SYSTEM
+  ROLE_REVOKED
+  ERASURE
+}
+
+enum AddressLabelType {
+  HOME
+  WORK
+  FAVORITE
+}
+
+enum EmergencyContactRelationship {
+  SPOUSE_OR_PARTNER
+  PARENT
+  CHILD
+  SIBLING
+  FRIEND
+  COLLEAGUE
+  OTHER
+}
+
+enum SupportedLocale {
+  PT_PT @map("pt-PT")
+  EN    @map("en")
+}
+
+enum AccessibilityNeed {
+  WHEELCHAIR_USER
+  MOBILITY_ASSISTANCE
+  ASSISTANCE_ANIMAL
+  VISUAL_IMPAIRMENT
+  HEARING_IMPAIRMENT
+  OTHER_SUPPORT_NEEDED
+}
+
+enum ReceiptDeliveryChannel {
+  EMAIL
+  IN_APP_ONLY
+}
+
+model CustomerAddress {
+  id         String          @id @default(uuid())
+  customerId String
+  customer   CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  labelType        AddressLabelType
+  label            String?
+  formattedAddress String
+  locality         String?
+  postalCode       String?
+  countryCode      String           @default("PT")
+  latitude         Decimal          @db.Decimal(9, 6)
+  longitude        Decimal          @db.Decimal(9, 6)
+  placeReference   String?
+  additionalInfo   String?
+  isDefault        Boolean          @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([customerId])
+  @@map("customer_addresses")
+}
+
+/// One per Customer, created by a trigger with the Customer row.
+model CustomerPreference {
+  id         String          @id @default(dbgenerated("(gen_random_uuid())::text"))
+  customerId String          @unique
+  customer   CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  language                 SupportedLocale        @default(PT_PT)
+  /// Restricted data (spec 5.3): consent-gated, never logged.
+  accessibilityNeeds       AccessibilityNeed[]    @default([])
+  preferredVehicleCategory String?
+  receiptDelivery          ReceiptDeliveryChannel @default(EMAIL)
+  defaultRideInstructions  String?
+  version                  Int                    @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@map("customer_preferences")
+}

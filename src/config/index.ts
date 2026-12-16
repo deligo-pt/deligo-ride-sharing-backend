@@ -116,6 +116,7 @@ export const config = {
 
   security: {
     adminStepUpEnforced: env.ADMIN_STEP_UP_ENFORCED === true,
+    dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
   },
 
   jwt: {

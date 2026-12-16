@@ -140,6 +140,7 @@ Money: a setting that carries an amount must declare how it is stored (decimal s
 | `ratings` | Reserved. Open (2.6) | n/a | n/a |
 | `associations` | Driver-Operator association rules (Part 6). Added in M3 | `SUPER_ADMIN` | `INTERNAL`, or `PUBLIC` where clients need it |
 | `eligibility` | Dispatch eligibility switches (Part 9). Added in M3 | `SUPER_ADMIN`, maker-checker | `INTERNAL` |
+| `customers` | Customer limits and booking readiness (Customer Management 1.6). Added in M5 | `SUPER_ADMIN` | `INTERNAL` |
 
 New namespaces require a change to this specification.
 

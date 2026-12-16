@@ -84,6 +84,7 @@ import {
   NON_REFERRER_ROLES,
   REFERRAL_CODE_GENERATION_ATTEMPTS,
 } from './auth.constant';
+import { CustomerProvisioner } from '../customer/customer.provisioner';
 
 const {
   otpSessionKey,
@@ -718,9 +719,7 @@ export const verifyCustomerAuthOtp = async (
           },
         });
 
-        await tx.customerProfile.create({
-          data: { userId: user.id },
-        });
+        await CustomerProvisioner.provision(tx, user.id);
 
         await tx.wallet.create({
           data: {
@@ -1517,9 +1516,7 @@ const handleSocialAuth = async (
           },
         });
 
-        await tx.customerProfile.create({
-          data: { userId: user.id },
-        });
+        await CustomerProvisioner.provision(tx, user.id);
 
         await tx.wallet.create({
           data: {

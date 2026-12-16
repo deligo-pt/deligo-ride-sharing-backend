@@ -241,6 +241,7 @@ const NO_INFRA = new Set([
 
 /** Write data to a throwaway local PostgreSQL and a local Redis. The guard must be their first import. */
 const INTEGRATION = new Set([
+  'test-customer-module',
   'test-driver-document-activation',
   'test-driver-document-cleanup',
   'test-driver-document-backfill',

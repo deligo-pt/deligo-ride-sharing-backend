@@ -3,6 +3,7 @@ import { NotificationService } from '../notification/notification.service';
 import type { TriggerSosDto, ResolveAlertDto } from './safety.validation';
 import { RideService } from '../ride/ride.service';
 import { BadRequestError, NotFoundError } from '../../utils/errors';
+import { contactNumber } from '../customer/customer.contact.service';
 
 const triggerSos = async (userId: string, role: string, dto: TriggerSosDto) => {
   const initiator = await prisma.user.findUnique({
@@ -75,9 +76,12 @@ const triggerSos = async (userId: string, role: string, dto: TriggerSosDto) => {
     `Their live location: ${mapsLink}`;
 
   const deliveries = await Promise.allSettled(
-    initiator.emergencyContacts.map((contact) =>
-      NotificationService.sendSMS(contact.phoneNumber, smsBody),
-    ),
+    initiator.emergencyContacts.map(async (contact) => {
+      // Inside the async callback, so one unreadable number cannot stop the other messages.
+      const number = contactNumber(contact);
+      if (!number) throw new Error('Emergency contact has no number');
+      return NotificationService.sendSMS(number, smsBody);
+    }),
   );
   const smsSentTo = deliveries.filter((delivery) => delivery.status === 'fulfilled').length;
   if (smsSentTo < deliveries.length) {

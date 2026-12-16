@@ -88,6 +88,14 @@ const envObject = z.object({
   MAPBOX_ACCESS_TOKEN: z.string().optional(),
 
   LOCAL_TEST_BYPASS_OPERATOR_RULES: boolOptIn,
+  /** 32 random bytes, base64. Encrypts stored emergency-contact numbers. */
+  DATA_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .refine(
+      (value) => !value || Buffer.from(value, 'base64').length === 32,
+      'DATA_ENCRYPTION_KEY must be 32 bytes, base64 encoded',
+    ),
   /** Require a step-up proof for Tier 2 / Tier 3 admin actions. Off until step-up tokens are issued. */
   ADMIN_STEP_UP_ENFORCED: boolOptIn,
 
@@ -271,6 +279,11 @@ if (env.NODE_ENV === 'production' && env.ADMIN_STEP_UP_ENFORCED !== true) {
   console.warn(
     '⚠️  ADMIN_STEP_UP_ENFORCED is off: sensitive Admin actions do not require a fresh identity ' +
       'verification.',
+  );
+}
+if (env.NODE_ENV === 'production' && !env.DATA_ENCRYPTION_KEY) {
+  console.warn(
+    '⚠️  DATA_ENCRYPTION_KEY is not set: Customers cannot save emergency contacts.',
   );
 }
 if (env.LOCAL_TEST_BYPASS_OPERATOR_RULES) {

@@ -216,6 +216,53 @@ export const SETTING_DEFINITIONS = {
     'eligibility', 'An Operator licence needs an expiry date.',
     config.dispatch.requireOperatorLicenceExpiry, { requiresApproval: true },
   ),
+
+  // ── Customers (Customer Management spec 1.6). Values are PROVISIONAL business proposals.
+  'customers.address.max_count': int(
+    'customers',
+    'Saved addresses one Customer may have.',
+    10,
+    1,
+    100,
+  ),
+  'customers.address.region_check': define(
+    'ENUM',
+    'customers',
+    'How saved coordinates are sanity checked.',
+    'PORTUGAL_ENVELOPE',
+    { allowedValues: ['PORTUGAL_ENVELOPE', 'GLOBAL_RANGE_ONLY'] },
+  ),
+  'customers.emergency_contact.max_count': int(
+    'customers',
+    'Emergency contacts one Customer may have.',
+    3,
+    1,
+    10,
+  ),
+  'customers.emergency_contact.add_cooldown_seconds': int(
+    'customers',
+    'Pause between two emergency contacts being added.',
+    60,
+    0,
+    3_600,
+  ),
+  'customers.booking.require_verified_phone': bool(
+    'customers',
+    'Booking readiness asks for a verified phone.',
+    true,
+  ),
+  'customers.booking.required_profile_fields': define(
+    'STRING_LIST',
+    'customers',
+    'Profile fields booking readiness asks for.',
+    ['firstName'],
+    { allowedValues: ['firstName', 'lastName'], maxItems: 2 },
+  ),
+  'customers.self_deactivation.enabled': bool(
+    'customers',
+    'Customers may deactivate their own profile.',
+    false,
+  ),
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFINITIONS;

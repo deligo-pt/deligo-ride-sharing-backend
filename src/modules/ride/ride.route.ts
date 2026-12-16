@@ -6,8 +6,12 @@ import { authenticate, authorize } from '../../middlewares/auth';
 import { rideRateLimiter } from '../../middlewares/rateLimiter';
 import { adminRoute } from '../../middlewares/protect';
 import { requirePermissionForAdmins } from '../../middlewares/adminPermission';
+import { requireCustomerFor } from '../customer/customer.middleware';
 
 const router: Router = Router();
+
+/** Booking and quoting need an ACTIVE Customer (Customer Management spec 3.6). */
+const activeCustomer = requireCustomerFor('REQUEST_RIDE');
 
 // Part 13 canonical creation endpoint. `/request` below is the pre-Part-13 name and stays as an
 // alias so existing clients keep working.
@@ -15,6 +19,7 @@ router.post(
   '/',
   authenticate,
   authorize('CUSTOMER'),
+  activeCustomer,
   rideRateLimiter,
   validateRequest(RideValidation.createRide),
   RideController.createRide,
@@ -41,6 +46,7 @@ router.post(
   '/search',
   authenticate,
   authorize('CUSTOMER'),
+  activeCustomer,
   validateRequest(RideValidation.searchRide),
   RideController.searchRide,
 );
@@ -49,6 +55,7 @@ router.post(
   '/estimate',
   authenticate,
   authorize('CUSTOMER'),
+  activeCustomer,
   rideRateLimiter,
   validateRequest(RideValidation.estimateFare),
   RideController.estimateFare,
@@ -58,6 +65,7 @@ router.post(
   '/request',
   authenticate,
   authorize('CUSTOMER'),
+  activeCustomer,
   rideRateLimiter,
   validateRequest(RideValidation.requestRide),
   RideController.requestRide,
@@ -67,6 +75,7 @@ router.post(
   '/recurring',
   authenticate,
   authorize('CUSTOMER'),
+  activeCustomer,
   validateRequest(RideValidation.createRecurringProfile),
   RideController.createRecurringProfile,
 );

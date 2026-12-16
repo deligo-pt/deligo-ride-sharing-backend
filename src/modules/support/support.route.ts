@@ -5,6 +5,7 @@ import { SupportController } from './support.controller';
 import { SupportValidation } from './support.validation';
 import { adminRoute } from '../../middlewares/protect';
 import { requirePermissionForAdmins } from '../../middlewares/adminPermission';
+import { requireCustomerFor } from '../customer/customer.middleware';
 
 const router: Router = Router();
 
@@ -19,6 +20,7 @@ router.get('/emergency-contacts', authenticate, SupportController.getEmergencyCo
 router.post(
   '/tickets',
   authenticate,
+  requireCustomerFor('OPEN_SUPPORT_REQUEST'),
   validateRequest(SupportValidation.createTicket),
   SupportController.createTicket,
 );

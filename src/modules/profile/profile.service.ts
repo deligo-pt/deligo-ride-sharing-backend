@@ -87,10 +87,25 @@ const updateMyProfile = async (
       ...(Object.keys(userUpdateData).length > 0
         ? [prisma.user.update({ where: { id: userId }, data: userUpdateData })]
         : []),
+      // The Customer keeps its own copy of the name and language (Customer Management).
       prisma.customerProfile.update({
         where: { userId },
-        data: { emergencyContactNumber, homeAddress, workAddress },
+        data: {
+          emergencyContactNumber,
+          homeAddress,
+          workAddress,
+          firstName: firstName || undefined,
+          lastName: lastName || undefined,
+        },
       }),
+      ...(preferredLanguage
+        ? [
+            prisma.customerPreference.updateMany({
+              where: { customer: { userId } },
+              data: { language: preferredLanguage === 'PT' ? 'PT_PT' : 'EN' },
+            }),
+          ]
+        : []),
     ]);
 
     return updatedUser;
