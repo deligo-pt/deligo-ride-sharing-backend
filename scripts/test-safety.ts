@@ -282,6 +282,8 @@ const INTEGRATION = new Set([
   'test-referral-api',
   'test-wallet-ledger',
   'test-vehicle-eligibility',
+  'test-identity-contract',
+  'test-admin-primitives',
   'diagnose-legacy-eligibility',
 ]);
 

@@ -1,3 +1,4 @@
+import './helpers/local-only-env';
 import './helpers/isolated-redis-db';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

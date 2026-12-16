@@ -704,7 +704,8 @@ async function recoveryTests(): Promise<void> {
       'forgot',
     ).result;
     await useKnownResetCode(info.resetSessionId);
-    await prisma.user.update({ where: { id: user.id }, data: { role: 'ADMIN' } });
+    // Not ADMIN: the database forbids combining ADMIN with a live DRIVER role binding.
+    await prisma.user.update({ where: { id: user.id }, data: { role: 'CUSTOMER' } });
     expectStatus(
       await call(
         '/auth/reset-password',
