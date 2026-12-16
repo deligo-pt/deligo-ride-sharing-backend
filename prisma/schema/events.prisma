@@ -20,13 +20,13 @@ model OutboxEvent {
   correlationId String?
   actorType     String?
   actorId       String?
-  occurredAt    DateTime          @default(now())
+  occurredAt    DateTime          @default(dbgenerated("timezone('utc'::text, now())"))
   status        OutboxEventStatus @default(PENDING)
   attempts      Int               @default(0)
-  availableAt   DateTime          @default(now())
+  availableAt   DateTime          @default(dbgenerated("timezone('utc'::text, now())"))
   publishedAt   DateTime?
   lastError     String?
-  createdAt     DateTime          @default(now())
+  createdAt     DateTime          @default(dbgenerated("timezone('utc'::text, now())"))
 
   @@index([status, availableAt])
   @@index([aggregateType, aggregateId])

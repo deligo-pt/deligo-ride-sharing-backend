@@ -2,6 +2,7 @@ import { Prisma, type DispatchEventType } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { dispatchWorkerConfig } from './dispatch.config';
 import { DispatchMetrics, logDispatch } from './dispatch.observability';
+import { publishDispatchDomainEvent } from '../events/domain-events';
 
 type Db = TransactionClient | typeof prisma;
 
@@ -72,6 +73,7 @@ export const enqueueDispatchEvent = async (
     ],
     skipDuplicates: true,
   });
+  if (result.count > 0) await publishDispatchDomainEvent(db, input);
   return result.count > 0;
 };
 

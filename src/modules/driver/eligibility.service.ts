@@ -27,6 +27,7 @@ import {
 } from '../dispatch/dispatch.redis';
 import { recordDispatchAudit, syncEligibilityDispatchState } from '../dispatch/dispatch.audit';
 import { driverUserId } from './driver.identity';
+import { enqueueOutboxEvent } from '../../utils/outbox';
 
 type Db = TransactionClient;
 
@@ -1236,19 +1237,33 @@ const appendHistoryIfChanged = async (
     if (unchanged) return;
 
     try {
-      await prisma.driverEligibilityHistory.create({
-        data: {
-          driverProfileId: result.driverProfileId,
-          seq: (latest?.seq ?? 0) + 1,
-          previousEligible: latest?.eligible ?? null,
-          eligible: result.qualified,
-          previousStatus: latest?.status ?? null,
-          status: result.status,
-          reasonCodes: codes,
-          reasons: result.canonicalReasons as unknown as Prisma.InputJsonValue,
-          calculatedAt: result.calculatedAt,
-          trigger,
-        },
+      await prisma.$transaction(async (tx) => {
+        await tx.driverEligibilityHistory.create({
+          data: {
+            driverProfileId: result.driverProfileId,
+            seq: (latest?.seq ?? 0) + 1,
+            previousEligible: latest?.eligible ?? null,
+            eligible: result.qualified,
+            previousStatus: latest?.status ?? null,
+            status: result.status,
+            reasonCodes: codes,
+            reasons: result.canonicalReasons as unknown as Prisma.InputJsonValue,
+            calculatedAt: result.calculatedAt,
+            trigger,
+          },
+        });
+        await enqueueOutboxEvent(tx, {
+          eventName: 'driver.eligibility.changed',
+          aggregateType: 'DRIVER',
+          aggregateId: result.driverProfileId,
+          payload: {
+            driverId: result.driverProfileId,
+            previousStatus: latest?.status ?? null,
+            status: result.status,
+            reasonCodes: codes,
+            trigger,
+          },
+        });
       });
       return;
     } catch (err) {

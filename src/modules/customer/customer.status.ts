@@ -1,6 +1,7 @@
 import type { CustomerAccountStatus, CustomerStatusSource } from '@prisma/client';
 import type { TransactionClient } from '../../config/db';
 import { customerError } from './customer.errors';
+import { enqueueOutboxEvent } from '../../utils/outbox';
 
 /**
  * The row lock and the compare-and-swap every customer write goes through. Ride creation takes the
@@ -53,7 +54,7 @@ export const assertTransition = (
 };
 
 /** The caller has locked the row and checked the version and the transition. */
-export const writeStatus = (
+export const writeStatus = async (
   tx: TransactionClient,
   customerId: string,
   change: {
@@ -62,8 +63,12 @@ export const writeStatus = (
     reasonCode: string | null;
     actorUserId: string | null;
   },
-) =>
-  tx.customerProfile.update({
+) => {
+  const before = await tx.customerProfile.findUniqueOrThrow({
+    where: { id: customerId },
+    select: { accountStatus: true },
+  });
+  const row = await tx.customerProfile.update({
     where: { id: customerId },
     data: {
       accountStatus: change.to,
@@ -74,3 +79,37 @@ export const writeStatus = (
       version: { increment: 1 },
     },
   });
+  await publishCustomerStatusChanged(tx, row, before.accountStatus);
+  return row;
+};
+
+/** `customer.status.changed` (Customer Management §9). Ids and codes only. */
+export const publishCustomerStatusChanged = async (
+  tx: TransactionClient,
+  row: {
+    id: string;
+    userId: string;
+    accountStatus: CustomerAccountStatus;
+    statusSource: CustomerStatusSource;
+    statusReasonCode: string | null;
+    statusChangedByUserId: string | null;
+    version: number;
+  },
+  fromStatus: CustomerAccountStatus,
+): Promise<void> => {
+  await enqueueOutboxEvent(tx, {
+    eventName: 'customer.status.changed',
+    aggregateType: 'CUSTOMER',
+    aggregateId: row.id,
+    actorId: row.statusChangedByUserId,
+    payload: {
+      customerId: row.id,
+      userId: row.userId,
+      fromStatus,
+      toStatus: row.accountStatus,
+      statusSource: row.statusSource,
+      statusReasonCode: row.statusReasonCode,
+      version: row.version,
+    },
+  });
+};

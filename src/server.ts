@@ -22,6 +22,7 @@ import { ensurePrivateBucketExists } from './utils/private-storage.util';
 import { seedSuperAdmin } from './seed/superadmin';
 import { initializeAdminAccessControl } from './modules/admin/admin-access-control.startup';
 import { initializeSettings } from './modules/settings/settings.startup';
+import { startOutboxRelayWorker } from './queues/outbox-relay.worker';
 
 // Server Entry Point
 
@@ -65,6 +66,7 @@ async function bootstrap(): Promise<void> {
   let eligibilitySweep: { close: () => Promise<void> } | null = null;
   let rideMaintenance: { close: () => Promise<void> } | null = null;
   let dispatchMaintenance: { close: () => Promise<void> } | null = null;
+  let outboxRelay: { close: () => Promise<void> } | null = null;
 
   if (config.worker.embedded) {
     activeWorker = rideWorker;
@@ -74,6 +76,7 @@ async function bootstrap(): Promise<void> {
     eligibilitySweep = await startEligibilitySweepWorker();
     rideMaintenance = await startRideMaintenanceWorker();
     dispatchMaintenance = await startDispatchMaintenanceWorker();
+    outboxRelay = await startOutboxRelayWorker();
     await scheduleVehicleExpirySweep();
     // The vehicle-expiry worker is a module-level Worker that starts on import; this reference
     // keeps it alive and exposes it to the shutdown path.
@@ -102,6 +105,7 @@ async function bootstrap(): Promise<void> {
         await eligibilitySweep?.close();
         await rideMaintenance?.close();
         await dispatchMaintenance?.close();
+        await outboxRelay?.close();
         await vehicleExpiryWorker.close();
         if (activeWorker) {
           await activeWorker.close();

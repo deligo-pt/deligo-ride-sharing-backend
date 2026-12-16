@@ -234,6 +234,7 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
         cancelledBy: input.actor.id,
         cancelledByRole: input.actor.role,
         actorType: input.actorType,
+        terminationType: input.exceptional === true ? 'EXCEPTIONAL' : 'NORMAL',
         reason: input.reason,
         note: input.note ?? null,
         cancellationFeeReference: input.cancellationFeeReference ?? null,

@@ -6,6 +6,7 @@ import { enqueueDispatchEvent, recordDispatchHistory } from './dispatch.events';
 import { DispatchMetrics, logDispatch } from './dispatch.observability';
 import { ACTIVE_DISPATCH_SESSION_STATUSES, transitionSession } from './dispatch.session.service';
 import { driverUserId } from '../driver/driver.identity';
+import { enqueueOutboxEvent } from '../../utils/outbox';
 
 type Db = TransactionClient | typeof prisma;
 
@@ -351,7 +352,20 @@ export const syncDispatchAfterAssignment = async (input: {
         action: 'SESSION_ASSIGNED',
         metadata: { winningDriverProfileId: input.winningDriverProfileId },
       });
-      if (closed) closedSessionId = closed.id;
+      if (closed) {
+        closedSessionId = closed.id;
+        await enqueueOutboxEvent(tx, {
+          eventName: 'dispatch.assigned',
+          aggregateType: 'RIDE',
+          aggregateId: input.rideId,
+          correlationId: input.correlationId,
+          payload: {
+            rideId: input.rideId,
+            sessionId: closed.id,
+            driverId: input.winningDriverProfileId,
+          },
+        });
+      }
     }
     if (!closedSessionId && latestSession?.status === 'ASSIGNED') {
       closedSessionId = latestSession.id;

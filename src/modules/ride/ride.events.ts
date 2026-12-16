@@ -7,6 +7,7 @@ import {
   RIDE_OUTBOX_RETRY_MAX_MS,
 } from './ride.constant';
 import { RideMetrics, logRide } from './ride.observability';
+import { publishRideDomainEvent } from '../events/domain-events';
 
 /**
  * Part 13 §17.4 — transactional outbox.
@@ -49,6 +50,7 @@ export const enqueueRideEvent = async (db: Db, input: RideEventInput): Promise<b
     ],
     skipDuplicates: true,
   });
+  if (result.count > 0) await publishRideDomainEvent(db, input);
   return result.count > 0;
 };
 

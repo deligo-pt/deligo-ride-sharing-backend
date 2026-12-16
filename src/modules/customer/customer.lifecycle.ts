@@ -2,7 +2,13 @@ import type { RideStatus } from '@prisma/client';
 import prisma from '../../config/db';
 import { ConfigProvider } from '../settings/config.provider';
 import { customerError } from './customer.errors';
-import { assertTransition, assertVersion, lockCustomer, writeStatus } from './customer.status';
+import {
+  assertTransition,
+  assertVersion,
+  lockCustomer,
+  publishCustomerStatusChanged,
+  writeStatus,
+} from './customer.status';
 import type { DeactivateDto } from './customer.validation';
 
 /**
@@ -241,7 +247,7 @@ const anonymize = async (
     if (blockers.length > 0) return { anonymized: false, blockers: [...new Set(blockers)] };
 
     // One statement: the database accepts the terminal status only with the names already gone.
-    await tx.customerProfile.update({
+    const erased = await tx.customerProfile.update({
       where: { id: customerId },
       data: {
         accountStatus: 'DELETED_ANONYMIZED',
@@ -258,6 +264,7 @@ const anonymize = async (
         emergencyContactNumber: null,
       },
     });
+    await publishCustomerStatusChanged(tx, erased, row.accountStatus);
     await tx.customerAddress.deleteMany({ where: { customerId } });
     await tx.emergencyContact.deleteMany({ where: { userId: row.userId } });
     await tx.customerPreference.deleteMany({ where: { customerId } });

@@ -244,6 +244,7 @@ const INTEGRATION = new Set([
   'test-customer-module',
   'test-driver-lifecycle',
   'test-operator-multiplicity',
+  'test-ride-alignment',
   'test-driver-document-activation',
   'test-driver-document-cleanup',
   'test-driver-document-backfill',

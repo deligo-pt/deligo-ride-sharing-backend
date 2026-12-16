@@ -148,19 +148,22 @@ export const updateDriverDispatchAvailability = async (input: {
 
   if (profile) {
     try {
-      await enqueueDispatchEvent(prisma, {
-        eventType: 'DRIVER_AVAILABILITY_CHANGED',
-        driverProfileId: profile.id,
-        idempotencyKey: `driver.availability.changed:${profile.id}:${randomUUID()}`,
-        payload: {
-          version: 1,
-          timestamp: new Date().toISOString(),
-          correlationId: input.correlationId ?? null,
+      // One transaction: the module's row and the platform event commit together.
+      await prisma.$transaction((tx) =>
+        enqueueDispatchEvent(tx, {
+          eventType: 'DRIVER_AVAILABILITY_CHANGED',
           driverProfileId: profile.id,
-          isAvailable: input.isAvailable,
-        },
-        correlationId: input.correlationId ?? null,
-      });
+          idempotencyKey: `driver.availability.changed:${profile.id}:${randomUUID()}`,
+          payload: {
+            version: 1,
+            timestamp: new Date().toISOString(),
+            correlationId: input.correlationId ?? null,
+            driverProfileId: profile.id,
+            isAvailable: input.isAvailable,
+          },
+          correlationId: input.correlationId ?? null,
+        }),
+      );
       void flushDispatchEvents({ limit: 10 }).catch(() => undefined);
     } catch (err) {
       logDispatch('warn', {
