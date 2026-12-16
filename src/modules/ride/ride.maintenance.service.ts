@@ -1,8 +1,7 @@
-import prisma from '../../config/db';
 import { rideRuntimeConfig } from './ride.config';
 import { flushPendingRideEvents, requeueFailedRideEvents } from './ride.events';
-import { markExpired, markNoDriverFound } from './ride.assignment.service';
 import { logRide } from './ride.observability';
+import { finalizeStaleDispatchSearches } from '../dispatch/dispatch.orchestrator.service';
 
 /**
  * Part 13 maintenance sweep.
@@ -34,72 +33,10 @@ export const sweepStaleSearches = async (
     limit?: number;
   } = {},
 ): Promise<StaleSearchSweepResult> => {
-  const now = options.now ?? new Date();
-  const limit = options.limit ?? 100;
-  const cutoff = new Date(now.getTime() - rideRuntimeConfig.dispatchExpiryMinutes * 60_000);
-
-  const rides = await prisma.ride.findMany({
-    where: {
-      status: 'SEARCHING',
-      isDeleted: false,
-      OR: [
-        { searchStartedAt: { lte: cutoff } },
-        { searchStartedAt: null, requestedAt: { lte: cutoff } },
-      ],
-    },
-    orderBy: [{ searchStartedAt: 'asc' }, { requestedAt: 'asc' }],
-    take: limit,
-    select: {
-      id: true,
-      rideReference: true,
-      searchStartedAt: true,
-      requestedAt: true,
-      _count: { select: { offers: true } },
-    },
-  });
-
-  const result: StaleSearchSweepResult = {
-    scanned: rides.length,
-    expired: 0,
-    noDriverFound: 0,
-    skipped: 0,
-  };
-
-  for (const ride of rides) {
-    const reason =
-      ride._count.offers === 0
-        ? 'DISPATCH_TIMEOUT: no eligible driver was offered this ride'
-        : 'DISPATCH_TIMEOUT: no driver accepted the ride before the search window closed';
-
-    try {
-      if (ride._count.offers === 0) {
-        await markNoDriverFound({ rideId: ride.id, reason });
-        result.noDriverFound += 1;
-      } else {
-        await markExpired({ rideId: ride.id, reason });
-        result.expired += 1;
-      }
-      logRide('info', {
-        operation: 'maintenance:sweep',
-        rideId: ride.id,
-        rideReference: ride.rideReference,
-        previousStatus: 'SEARCHING',
-        newStatus: ride._count.offers === 0 ? 'NO_DRIVER_FOUND' : 'EXPIRED',
-      });
-    } catch (err) {
-      // A concurrent accept/cancel may have moved the ride between the read and the transition.
-      result.skipped += 1;
-      logRide('warn', {
-        operation: 'maintenance:sweep',
-        rideId: ride.id,
-        rideReference: ride.rideReference,
-        code: 'SWEEP_SKIPPED',
-        metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
-      });
-    }
-  }
-
-  return result;
+  // Part 14 §10/§13 — delegated to the single Part 14 dispatch exhaustion authority. Part 13 keeps
+  // this compatibility export so existing maintenance jobs and callers do not compete with dispatch.
+  void rideRuntimeConfig;
+  return finalizeStaleDispatchSearches(options);
 };
 
 export const runRideMaintenance = async (options: { now?: Date; limit?: number } = {}) => {

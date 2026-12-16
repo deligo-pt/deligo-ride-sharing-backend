@@ -53,7 +53,7 @@ Append-only. One row is written in the same transaction as every status change.
 | `newStatus` | Stored status after the change. |
 | `actorId`, `actorRole` | Who acted. Automated writers store a null role. |
 | `actionSource` | `CUSTOMER_APP`, `DRIVER_APP`, `ADMIN_API`, `DISPATCH`, `SCHEDULER`, `SYSTEM`, `API`. |
-| `action` | `CREATE`, `START_SEARCH`, `ASSIGN_DRIVER`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED`, `START`, `COMPLETE`, `CANCEL`, `NO_DRIVER_FOUND`, `EXPIRE`, `CORRECT`. |
+| `action` | `CREATE`, `ACTIVATE`, `START_SEARCH`, `RELEASE_DRIVER`, `ASSIGN_DRIVER`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED`, `START`, `COMPLETE`, `CANCEL`, `NO_DRIVER_FOUND`, `EXPIRE`, `ESCALATE_EMERGENCY`, `CORRECT`. |
 | `reason`, `metadata` | Human reason and structured context. |
 
 The application exposes no update or delete path for this table.
@@ -76,16 +76,19 @@ Partial unique indexes:
 
 ## 4.1 `RideOffer`
 
-Records which Drivers Dispatch actually offered a Ride to. Only an `ACTIVE` offer may be accepted.
+Records which Drivers Dispatch actually offered a Ride to. Part 14 owns the offer lifecycle; only an
+unexpired `SENT` offer may be accepted.
 
 | Column | Meaning |
 |---|---|
 | `rideId`, `driverProfileId` | Unique pair; a Driver appears at most once per Ride. |
-| `status` | `ACTIVE`, `ACCEPTED` (winner) or `WITHDRAWN` (other offers / cancellation). |
-| `offeredAt`, `withdrawnAt` | Offer lifecycle timestamps. |
+| `status` | `PENDING`, `SENT`, `ACCEPTED`, `REJECTED`, `TIMED_OUT`, `WITHDRAWN`, `FAILED` (legacy `ACTIVE` rows migrated to `SENT`). |
+| `dispatchSessionId`, `deliveryStatus`, `sentAt`, `expiresAt`, `respondedAt`, `rejectionReason`, delivery timestamps | Part 14 offer/session/delivery tracking. |
+| `offeredAt`, `withdrawnAt`, `createdAt`, `updatedAt` | Offer lifecycle timestamps. |
 
 Assignment accepts the winner's offer and withdraws the rest in the same transaction. Cancellation
-withdraws every outstanding offer, so an old offer cannot assign a cancelled Ride.
+and terminal outcomes withdraw every outstanding offer/attempt, so an old offer cannot assign a
+cancelled Ride. See `Documents/Part-14/01-DATABASE-SCHEMA.md`.
 
 ## 5. `RideIdempotencyRecord`
 
@@ -109,7 +112,8 @@ Transactional outbox for ride events: `RIDE_REQUESTED`, `RIDE_SEARCH_STARTED`,
 transition cannot create a second event. A row becomes `PUBLISHED` only after a configured transport
 succeeds. A missing transport leaves it `PENDING` with an explanatory `lastError`. Transport failures
 use exponential backoff and become `FAILED` after three attempts; the maintenance sweep requeues a
-cooled-down `FAILED` row to `PENDING` so it is not permanently stranded.
+cooled-down `FAILED` row to `PENDING` so it is not permanently stranded. `lockedUntil` provides a
+multi-worker claim lease, and server/worker bootstraps register the real transport (Part 14 consumer).
 
 ## 7. `AuditLog`
 

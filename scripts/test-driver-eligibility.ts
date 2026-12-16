@@ -268,9 +268,19 @@ const makeRide = (
       dropoffLongitude: DROPOFF.lng,
       estimatedFare: 10,
       status,
-      // An open ride counts as offered to every test Driver, as dispatch would have done.
+      // An open ride counts as offered to every test Driver, as Part 14 dispatch would have done
+      // with a durable, unexpired SENT offer.
       ...(status === 'REQUESTED' && {
-        offers: { create: driverProfileIds.map((driverProfileId) => ({ driverProfileId })) },
+        offers: {
+          create: driverProfileIds.map((driverProfileId) => ({
+            driverProfileId,
+            status: 'SENT' as const,
+            sentAt: new Date(),
+            expiresAt: new Date(Date.now() + 120_000),
+            deliveryStatus: 'DELIVERED' as const,
+            deliveredAt: new Date(),
+          })),
+        },
       }),
       ...(status === 'SCHEDULED' && {
         scheduledAt: extra.scheduledAt ?? new Date(Date.now() + 3600_000),
@@ -725,7 +735,12 @@ async function run(): Promise<void> {
     assert.equal(outcomes.filter((o) => o === 'SKIPPED_NOT_SCHEDULED').length, 2);
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } })).status,
-      'REQUESTED',
+      'SEARCHING',
+    );
+    assert.ok(
+      await prisma.rideStatusHistory.findFirst({
+        where: { rideId: ride.id, action: 'START_SEARCH' },
+      }),
     );
   });
 
@@ -767,7 +782,7 @@ async function run(): Promise<void> {
     );
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } })).status,
-      'REQUESTED',
+      'SEARCHING',
     );
   });
 
@@ -1297,7 +1312,7 @@ async function run(): Promise<void> {
     assert.deepEqual([...outcomes].sort(), ['DISPATCHED', 'SKIPPED_NOT_SCHEDULED']);
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: scheduled.id } })).status,
-      'REQUESTED',
+      'SEARCHING',
     );
     void c;
     await clearJobs(scheduled.id);

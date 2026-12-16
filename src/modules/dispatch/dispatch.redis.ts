@@ -4,7 +4,9 @@ import {
   LegacyDispatchKeys,
   LocationService,
   type DispatchStateRemoval,
+  type NearbyDriverResult,
 } from '../../utils/redis';
+import type { DriverId } from '../../types/identity';
 import { DriverIdentity } from '../driver/driver.identity';
 
 export type { DispatchStateRemoval };
@@ -65,10 +67,11 @@ export const findDispatchCandidateUserIds = async (
   lat: number,
   radiusKm: number,
 ): Promise<string[]> => {
-  const [driverIds, legacyUserIds] = await Promise.all([
+  const [driverIds, legacyNearby] = await Promise.all([
     LocationService.findNearbyDrivers(lng, lat, radiusKm),
     LegacyDispatchKeys.findNearbyUsers(lng, lat, radiusKm),
   ]);
+  const legacyUserIds = legacyNearby.map((entry) => entry.userId);
 
   const userIdByDriver = await DriverIdentity.userIdsForDrivers(driverIds);
   const userIds: string[] = [];
@@ -82,4 +85,67 @@ export const findDispatchCandidateUserIds = async (
   for (const driverId of driverIds) push(userIdByDriver.get(driverId));
   for (const userId of legacyUserIds) push(userId);
   return userIds;
+};
+
+/**
+ * Drivers Redis proposes near a pickup, as `DriverId`s with distance and coordinates (Part 14
+ * discovery). Nearest first. A legacy (pre-M1) entry is translated to its `DriverId`, and an
+ * account with no Driver profile is dropped; when a Driver appears in both sources the current
+ * entry wins.
+ */
+export const searchDispatchCandidates = async (
+  lng: number,
+  lat: number,
+  radiusKm: number,
+): Promise<NearbyDriverResult[]> => {
+  const [current, legacy] = await Promise.all([
+    LocationService.searchNearbyDrivers(lng, lat, radiusKm),
+    LegacyDispatchKeys.findNearbyUsers(lng, lat, radiusKm),
+  ]);
+  if (legacy.length === 0) return current;
+
+  const driverIdByUser = await DriverIdentity.driverIdsForUsers(
+    legacy.map((entry) => entry.userId),
+  );
+  const merged = new Map<DriverId, NearbyDriverResult>(
+    current.map((entry) => [entry.driverId, entry]),
+  );
+  for (const entry of legacy) {
+    const driverId = driverIdByUser.get(entry.userId);
+    if (driverId && !merged.has(driverId)) {
+      merged.set(driverId, {
+        driverId,
+        distanceKm: entry.distanceKm,
+        lng: entry.lng,
+        lat: entry.lat,
+      });
+    }
+  }
+  const distance = (entry: NearbyDriverResult): number =>
+    Number.isNaN(entry.distanceKm) ? Number.POSITIVE_INFINITY : entry.distanceKm;
+  return [...merged.values()].sort((a, b) => distance(a) - distance(b));
+};
+
+/** Whether the Driver has a live heartbeat and timestamped location, in the current or old format. */
+export const hasFreshDriverLocation = async (
+  driverId: DriverId | null,
+  driverUserId: string,
+): Promise<boolean> => {
+  const [current, legacy] = await Promise.all([
+    driverId ? DriverAvailabilityService.hasFreshLocation(driverId) : false,
+    LegacyDispatchKeys.hasFreshLocation(driverUserId),
+  ]);
+  return current || legacy;
+};
+
+/** Whether Redis holds the explicit availability record for the Driver, in either format. */
+export const isDriverMarkedAvailable = async (
+  driverId: DriverId | null,
+  driverUserId: string,
+): Promise<boolean> => {
+  const [current, legacy] = await Promise.all([
+    driverId ? DriverAvailabilityService.isAvailable(driverId) : false,
+    LegacyDispatchKeys.isAvailable(driverUserId),
+  ]);
+  return current || legacy;
 };

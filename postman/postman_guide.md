@@ -194,7 +194,7 @@ In Postman:
 
 ---
 
-## 5. Special fixtures for Part 9, Part 10 and Part 13
+## 5. Special fixtures for Part 9, Part 10, Part 13 and Part 14
 
 Some folders rely on account/override fixtures that are not part of the core seed. The environment file ships with empty placeholders for these variables. For a complete manual collection run, populate them as follows:
 
@@ -362,7 +362,7 @@ $env:POSTMAN_BASE_URL = "http://localhost:5000/api/v1"
 npx ts-node --transpile-only postman/manual-fixture-setup.ts
 ```
 
-The script prints JSON containing the Part 9, Part 10 and Part 13 environment values. Copy each value into **Environments → DeliGo-TVDE-Local** in Postman. Leave the two Part 9 override IDs (`part9BlockOverrideId`, `part9ExemptionOverrideId`) empty; the Part 9 requests create them during the run.
+The script prints JSON containing the Part 9, Part 10, Part 13 and Part 14 environment values. For Part 14 clear the dynamic `part14RideId`, `part14OfferId`, `part14SessionId`, `part14RejectRideId`, `part14RejectOfferId`, `part14StopRideId`, `part14StopSessionId` and `part14RetriedSessionId` values before a run; requests populate them. Copy each value into **Environments → DeliGo-TVDE-Local** in Postman. Leave the two Part 9 override IDs (`part9BlockOverrideId`, `part9ExemptionOverrideId`) empty; the Part 9 requests create them during the run.
 
 Notes:
 
@@ -399,6 +399,34 @@ What the folder covers:
 - Customer cancellation, privacy projection (`cancelledById` / `cancellationNote` hidden) and IDOR check
 - Exceptional `IN_PROGRESS` Admin cancellation
 - Driver cancellation flow
+
+### Run Part 14
+
+Part 14 uses a separate fixture set/tokens so earlier Part 13 flows cannot affect it.
+
+- Automated runner (creates isolated fixtures, tokens, runs Newman, cleans up):
+  ```powershell
+  npm run postman:verify:part14
+  npm run test:postman:part14
+  ```
+- Manual run: populate `part14*` variables from `postman/manual-fixture-setup.ts` or use two eligible
+  Drivers (`part14DriverToken`, `part14SecondDriverToken`, `part14DriverProfileId`,
+  `part14SecondDriverProfileId`), an Admin (`part14AdminToken`), a Customer
+  (`part14CustomerToken`) and `part14UnknownOfferId` (any valid unused UUID). Ensure the second
+  Driver is offline initially; requests 00-03 set presence/location.
+- Right-click **14 - Part 14 Ride Matching & Dispatch** -> **Run folder**. Keep order.
+- Expected automated result: **34 requests / 93 assertions / 0 failures**.
+
+What Part 14 covers:
+
+- Driver availability/status, GEO location, own active offers listing and minimal PII
+- Own-offer isolation (`403 OFFER_NOT_OWNED`), accept, duplicate accept idempotency
+- Compatibility takeover rejection (`409 RIDE_ALREADY_ASSIGNED`)
+- Reject with reason, duplicate reject idempotency, rejected-offer accept rejection
+- Admin sessions list/details, ride attempts, RBAC denial for Driver
+- Admin stop-dispatch-only (Ride stays `SEARCHING`), active-SEARCHING retry, active-session retry
+  conflict, terminal retry rejection (`409 DISPATCH_NOT_RETRYABLE`)
+- Unknown offer `404 OFFER_NOT_FOUND`
 
 ---
 
@@ -439,6 +467,7 @@ npm run test:postman:part8
 npm run test:postman:part9
 npm run test:postman:part10
 npm run test:postman:part13
+npm run test:postman:part14
 ```
 
 Always use a locally seeded throwaway database; these flows mutate seeded state.
@@ -457,6 +486,7 @@ Always use a locally seeded throwaway database; these flows mutate seeded state.
 | `422 VALIDATION_ERROR` | Inspect the response `errorSources`; many tests intentionally expect `422`. If a request that should succeed fails, check the body values or environment ID variables. |
 | Part 13 requests fail with missing tokens or ride IDs | Populate the `part13*` environment variables using Section 5, then run the entire Part 13 folder from the top. |
 | Part 13 fails because there are no offers / wrong Driver | Run Part 13 on a freshly seeded database with isolated fixtures. The first request takes the Driver online and sets their location; keep the folder order unchanged. |
+| Part 14 fails with `OFFER_NOT_FOUND` / no offer on request 05 | Ensure `part14DriverToken`/`part14SecondDriverToken` belong to Part 14 isolated fixtures, the first Driver is eligible, and requests 00-02 (availability + fresh location) ran first. Use `npm run test:postman:part14` for a clean fixture run. |
 | A test shows a red status code but passes | Some tests intentionally assert `401`, `403`, `404`, `409`, or `422`. Check the **Tests** tab rather than only the HTTP status color. |
 | Seed data looks mutated after a run | Expected. Tests create rides, associations, vehicles, sessions and audit rows. Drop/recreate the throwaway DB, migrate and run `npm run seed:dev` again. |
 | `P2002` / unique constraint in logs | Often an intentional test of database constraints. If it affects a request expected to succeed, reset the database/environment to remove leftover state. |
@@ -473,7 +503,7 @@ Always use a locally seeded throwaway database; these flows mutate seeded state.
 - [ ] Collection and `DeliGo-TVDE-Local` environment imported and selected.
 - [ ] `baseUrl` and `serverUrl` match the local server port.
 - [ ] `fullE2E=true`, `fullE2eIp` set, `fullE2eSeq=0` for a full run.
-- [ ] Part 9, Part 10 and Part 13 fixture variables populated via Section 5.
+- [ ] Part 9, Part 10, Part 13 and Part 14 fixture variables populated via Section 5.
 - [ ] Fresh environment/reset `runId` for a new full pass.
 - [ ] Run folders in the order in Section 4 (or run the full collection with **Run**).
 - [ ] Review the **Tests** tab / run summary for failures.

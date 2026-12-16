@@ -5,16 +5,22 @@ import prisma from '../src/config/db';
 import {
   redis,
   ACTIVE_DRIVERS_GEO_KEY,
+  DispatchKeys,
+  DispatchRedis,
   LegacyDispatchKeys,
   LocationService,
   driverAvailabilityKey,
   driverHeartbeatKey,
+  driverLocationKey,
 } from '../src/utils/redis';
 import {
   clearDriverDispatchState,
   findDispatchCandidateUserIds,
   hasDriverDispatchState,
+  hasFreshDriverLocation,
+  isDriverMarkedAvailable,
   markDriverAvailable,
+  searchDispatchCandidates,
 } from '../src/modules/dispatch/dispatch.redis';
 import { CustomerIdentity, DriverIdentity } from '../src/modules/driver/driver.identity';
 import { RideService } from '../src/modules/ride/ride.service';
@@ -99,6 +105,9 @@ const cleanup = async (): Promise<void> => {
       ...driverIds.flatMap((id) => [
         driverHeartbeatKey(asDriverId(id)),
         driverAvailabilityKey(asDriverId(id)),
+        driverLocationKey(asDriverId(id)),
+        DispatchKeys.driverActiveRide(asDriverId(id)),
+        DispatchKeys.driverOffer(id),
       ]),
     );
   }
@@ -108,6 +117,8 @@ const cleanup = async (): Promise<void> => {
       ...userIds.flatMap((id) => [
         LegacyDispatchKeys.heartbeatKey(id),
         LegacyDispatchKeys.availabilityKey(id),
+        LegacyDispatchKeys.locationKey(id),
+        LegacyDispatchKeys.activeRideKey(id),
       ]),
     );
     await prisma.driverProfile.deleteMany({ where: { userId: { in: userIds } } });
@@ -312,6 +323,17 @@ async function identityTests(): Promise<void> {
   });
 }
 
+/** What a pre-M1 instance wrote for a Driver: geo entry keyed by User.id plus heartbeat and location. */
+const seedLegacyPresence = async (
+  userId: string,
+  options: { heartbeat?: boolean; location?: boolean } = {},
+): Promise<void> => {
+  const { heartbeat = true, location = true } = options;
+  if (heartbeat) await redis.set(LegacyDispatchKeys.heartbeatKey(userId), '1', 'EX', 60);
+  if (location) await redis.set(LegacyDispatchKeys.locationKey(userId), '{}', 'EX', 60);
+  await redis.geoadd(LegacyDispatchKeys.geoKey, PICKUP.lng, PICKUP.lat, userId);
+};
+
 async function redisTests(): Promise<void> {
   section('Redis dispatch keys');
 
@@ -347,13 +369,11 @@ async function redisTests(): Promise<void> {
 
   await test('rollout: a pre-M1 entry (keyed by User.id) is still discovered, without duplicates', async () => {
     const legacy = await mkDriver();
-    await redis.set(LegacyDispatchKeys.heartbeatKey(legacy.user.id), '1', 'EX', 60);
-    await redis.geoadd(LegacyDispatchKeys.geoKey, PICKUP.lng, PICKUP.lat, legacy.user.id);
+    await seedLegacyPresence(legacy.user.id);
 
     const both = await mkDriver();
     await LocationService.updateDriverLocation(both.driverId, PICKUP.lng, PICKUP.lat);
-    await redis.set(LegacyDispatchKeys.heartbeatKey(both.user.id), '1', 'EX', 60);
-    await redis.geoadd(LegacyDispatchKeys.geoKey, PICKUP.lng, PICKUP.lat, both.user.id);
+    await seedLegacyPresence(both.user.id);
 
     const candidates = await findDispatchCandidateUserIds(PICKUP.lng, PICKUP.lat, 5);
     assert.ok(candidates.includes(legacy.user.id), 'legacy entry is discovered');
@@ -361,12 +381,75 @@ async function redisTests(): Promise<void> {
     assert.equal(await hasDriverDispatchState(legacy.user.id), true);
   });
 
-  await test('a legacy entry without a heartbeat is pruned, not offered', async () => {
-    const d = await mkDriver();
-    await redis.geoadd(LegacyDispatchKeys.geoKey, PICKUP.lng, PICKUP.lat, d.user.id);
+  await test('a legacy entry without a fresh heartbeat and location is pruned, not offered', async () => {
+    const noBeat = await mkDriver();
+    await seedLegacyPresence(noBeat.user.id, { heartbeat: false });
+    const noLocation = await mkDriver();
+    await seedLegacyPresence(noLocation.user.id, { location: false });
     const candidates = await findDispatchCandidateUserIds(PICKUP.lng, PICKUP.lat, 5);
-    assert.ok(!candidates.includes(d.user.id));
-    assert.equal(await redis.zscore(LegacyDispatchKeys.geoKey, d.user.id), null);
+    for (const d of [noBeat, noLocation]) {
+      assert.ok(!candidates.includes(d.user.id));
+      assert.equal(await redis.zscore(LegacyDispatchKeys.geoKey, d.user.id), null);
+    }
+  });
+
+  await test('Part 14 discovery: candidates are DriverIds with distance, legacy entries are translated', async () => {
+    const current = await mkDriver();
+    await LocationService.updateDriverLocation(current.driverId, PICKUP.lng, PICKUP.lat);
+    const legacy = await mkDriver();
+    await seedLegacyPresence(legacy.user.id);
+    const both = await mkDriver();
+    await LocationService.updateDriverLocation(both.driverId, PICKUP.lng, PICKUP.lat);
+    await seedLegacyPresence(both.user.id);
+    const accountOnly = await mkUser('CUSTOMER');
+    await seedLegacyPresence(accountOnly.id);
+
+    const found = await searchDispatchCandidates(PICKUP.lng, PICKUP.lat, 5);
+    const ids = found.map((entry) => entry.driverId as string);
+    assert.ok(ids.includes(current.profile.id), 'current entry');
+    assert.ok(ids.includes(legacy.profile.id), 'legacy entry translated to its DriverId');
+    assert.equal(ids.filter((id) => id === both.profile.id).length, 1, 'listed once');
+    assert.ok(
+      !ids.includes(legacy.user.id) && !ids.includes(accountOnly.id),
+      'no account ids leak out',
+    );
+    assert.ok(
+      found.every(
+        (entry) => Number.isFinite(entry.distanceKm) && entry.lat !== null && entry.lng !== null,
+      ),
+      'distance and coordinates are carried for ranking',
+    );
+  });
+
+  await test('freshness and availability fall back to the pre-M1 keys during the rollout', async () => {
+    const d = await mkDriver();
+    assert.equal(await hasFreshDriverLocation(d.driverId, d.user.id), false);
+    assert.equal(await isDriverMarkedAvailable(d.driverId, d.user.id), false);
+    await seedLegacyPresence(d.user.id);
+    await redis.set(LegacyDispatchKeys.availabilityKey(d.user.id), '1', 'EX', 60);
+    assert.equal(await hasFreshDriverLocation(d.driverId, d.user.id), true);
+    assert.equal(await isDriverMarkedAvailable(d.driverId, d.user.id), true);
+    await clearDriverDispatchState(d.user.id);
+    assert.equal(await hasFreshDriverLocation(d.driverId, d.user.id), false);
+    assert.equal(await isDriverMarkedAvailable(d.driverId, d.user.id), false);
+  });
+
+  await test('clearing a Driver also drops the offer markers Part 14 keys by DriverProfile.id', async () => {
+    const d = await mkDriver();
+    await LocationService.updateDriverLocation(d.driverId, PICKUP.lng, PICKUP.lat);
+    await DispatchRedis.setOffer(
+      'offer-m1',
+      d.profile.id,
+      { rideId: 'ride-m1', expiresAt: 'x' },
+      60,
+    );
+    assert.equal(await redis.exists(DispatchKeys.offer('offer-m1')), 1);
+    // The account id (not the DriverProfile.id) is what the eligibility paths hold.
+    const removed = await clearDriverDispatchState(d.user.id);
+    assert.equal(removed.removedOfferCount, 1);
+    assert.equal(await redis.exists(DispatchKeys.offer('offer-m1')), 0);
+    assert.equal(await redis.exists(DispatchKeys.driverOffer(d.profile.id)), 0);
+    assert.equal(await redis.exists(driverLocationKey(d.driverId)), 0);
   });
 
   await test('clearing a Driver removes the new and the pre-M1 keys, and is idempotent', async () => {

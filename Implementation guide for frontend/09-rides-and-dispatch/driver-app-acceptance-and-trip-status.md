@@ -55,10 +55,17 @@ Another Driver's ride is `404 RIDE_NOT_FOUND`.
 
 ## 4. Accept a ride
 
+> **Part 14 update:** Drivers should use the full dispatch flow in
+> [Part 14: matching and dispatch](14-part-14-matching-and-dispatch.md): listen for the Socket.IO
+> `driver_offer` event (or `GET /api/v1/driver/dispatch/offers`), then `POST
+> /api/v1/driver/dispatch/offers/:offerId/accept` or `/reject`. `PATCH /api/v1/rides/:id/accept`
+> below is a compatibility adapter that delegates to the same Part 14 accept flow; offers are
+> `SENT` (unexpired) rather than legacy `ACTIVE`.
+
 ### `PATCH /api/v1/rides/:id/accept`
 
 No body. Driver must be online, eligible for the ride's vehicle type, and among the Drivers this ride
-was offered to.
+was offered to (with an unexpired `SENT` offer).
 
 `200` returns `data.ride` with `status: "DRIVER_ASSIGNED"` (old rows may still say `ACCEPTED`;
 treat them the same).
@@ -68,7 +75,8 @@ The server:
 - re-runs the authoritative eligibility check against the database;
 - validates the active Operator association, Operator licence, approved Vehicle and active
   Driver-Vehicle assignment;
-- requires that Dispatch actually offered this ride to the Driver and the offer is still `ACTIVE`;
+- requires that Dispatch actually offered this ride to the Driver and the `SENT` offer is unexpired
+  (see Part 14 for `OFFER_EXPIRED`/`OFFER_NOT_ACCEPTABLE`);
 - refuses to replace another Driver's active assignment (`409 RIDE_ALREADY_ASSIGNED`); only an Admin
   or internal Dispatch reassignment can do that;
 - marks the Driver unavailable (`isAvailable: false`, `resumeOnlineAfterRide: true`);

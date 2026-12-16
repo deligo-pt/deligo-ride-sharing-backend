@@ -259,6 +259,7 @@ The eligibility engine is the hub. Every relevant upstream mutation calls back i
 | [10 — Dispatch Integration](./10-part-10-dispatch-integration-workflow.md) | Eligibility → dispatch + Redis. |
 | [11 - Notifications & Expiry Monitoring](./11-part-11-notifications-and-expiry-monitoring-workflow.md) | Notifications + expiry reminders. |
 | [13 - Ride Management](./13-part-13-ride-management-workflow.md) | Creation, lifecycle, assignment, arrival/start, completion, cancellation, role APIs. |
+| [14 - Ride Matching & Dispatch](./14-part-14-ride-matching-dispatch-workflow.md) | GEO discovery, durable offers, reservations, atomic assignment, reassignment, cancellation sync, recovery. |
 
 ---
 

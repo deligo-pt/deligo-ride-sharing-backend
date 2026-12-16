@@ -211,6 +211,10 @@ async function cleanupPart13Customer(email: string): Promise<void> {
   if (!user) return;
   if (user.customerProfile) {
     const rides = await prisma.ride.findMany({ where: { customerId: user.customerProfile.id } });
+    const rideIds = rides.map((ride) => ride.id);
+    if (rideIds.length > 0) {
+      await prisma.dispatchEventOutbox.deleteMany({ where: { rideId: { in: rideIds } } });
+    }
     for (const ride of rides) {
       await prisma.rideIdempotencyRecord.deleteMany({ where: { rideId: ride.id } });
       await prisma.rideEventOutbox.deleteMany({ where: { rideId: ride.id } });
@@ -241,6 +245,49 @@ async function main(): Promise<number> {
   setEnv('part13CustomerEmail', part13CustomerEmail);
   setEnv('part13CustomerToken', await customerSignIn(baseUrl, part13CustomerEmail));
   setEnv('part13OtherCustomerToken', await customerSignIn(baseUrl, part13OtherCustomerEmail));
+
+  const part14CustomerEmail = `part14.${RUN}@deligo.test`;
+  setEnv('part14CustomerEmail', part14CustomerEmail);
+  setEnv('part14CustomerToken', await customerSignIn(baseUrl, part14CustomerEmail));
+  for (const key of [
+    'part14RideId',
+    'part14OfferId',
+    'part14SessionId',
+    'part14RejectRideId',
+    'part14RejectOfferId',
+    'part14StopRideId',
+    'part14StopSessionId',
+    'part14RetriedSessionId',
+  ]) {
+    setEnv(key, '');
+  }
+  setEnv('part14UnknownOfferId', '00000000-0000-4000-8000-000000000000');
+
+  let part14Fixtures: Awaited<ReturnType<typeof createPart13Fixtures>> | undefined;
+  try {
+    part14Fixtures = await createPart13Fixtures(prisma);
+    setEnv(
+      'part14DriverToken',
+      await login(baseUrl, '/auth/driver/login', part14Fixtures.driverEmail, part14Fixtures.password),
+    );
+    setEnv(
+      'part14SecondDriverToken',
+      await login(
+        baseUrl,
+        '/auth/driver/login',
+        part14Fixtures.secondDriverEmail,
+        part14Fixtures.password,
+      ),
+    );
+    setEnv(
+      'part14AdminToken',
+      await login(baseUrl, '/auth/admin/login', part14Fixtures.adminEmail, part14Fixtures.password),
+    );
+    setEnv('part14DriverProfileId', part14Fixtures.driverProfileId);
+    setEnv('part14SecondDriverProfileId', part14Fixtures.secondDriverProfileId);
+  } catch (err) {
+    console.warn('Part 14 fixtures could not be created; Part 14 folder will fail:', err);
+  }
 
   let part13Fixtures: Awaited<ReturnType<typeof createPart13Fixtures>> | undefined;
   try {
@@ -385,7 +432,9 @@ async function main(): Promise<number> {
   } finally {
     await cleanupPart13Customer(part13CustomerEmail).catch(() => undefined);
     await cleanupPart13Customer(part13OtherCustomerEmail).catch(() => undefined);
+    await cleanupPart13Customer(part14CustomerEmail).catch(() => undefined);
     if (part13Fixtures) await part13Fixtures.cleanup().catch(() => undefined);
+    if (part14Fixtures) await part14Fixtures.cleanup().catch(() => undefined);
     if (part9Fixtures) await part9Fixtures.cleanup();
     if (part10Fixtures) await part10Fixtures.cleanup();
     if (process.env.KEEP_POSTMAN_REPORT !== 'true') {

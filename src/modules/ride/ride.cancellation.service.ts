@@ -14,6 +14,8 @@ import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
 import { recordRideAudit } from './ride.audit';
 import { logRide } from './ride.observability';
+import { syncDispatchCancellationInTx } from '../dispatch/dispatch.sync.service';
+import { cleanupRedisForRideOffers } from '../dispatch/dispatch.sync.service';
 
 /**
  * Part 13 §9 — multi-actor cancellation coordination.
@@ -196,21 +198,21 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
     await closeActiveRideAssignment(tx, ride.id, `Ride cancelled: ${input.reason}`);
     await PromotionService.releaseRidePromo(tx, ride.id);
 
-    // Part 13 §9.4 — stop dispatch completely: every outstanding offer is withdrawn in the same
-    // transaction as the cancellation. A stale client cannot accept it afterwards.
-    const outstandingOffers = await tx.rideOffer.findMany({
-      where: { rideId: ride.id, status: 'ACTIVE' },
-      select: {
-        driverProfileId: true,
-        driverProfile: { select: { userId: true } },
-      },
+    // Part 13 §9.4 + Part 14 §10 — stop dispatch completely: every outstanding offer is withdrawn
+    // and every active DispatchSession is cancelled in the same transaction as the Ride
+    // cancellation. A stale client cannot accept the offer afterwards.
+    const dispatchSync = await syncDispatchCancellationInTx(tx, {
+      rideId: ride.id,
+      reason: input.reason,
+      actorId: input.actor.id,
+      actorRole: input.actor.role,
+      correlationId: input.correlationId ?? null,
     });
-    if (outstandingOffers.length > 0) {
-      await tx.rideOffer.updateMany({
-        where: { rideId: ride.id, status: 'ACTIVE' },
-        data: { status: 'WITHDRAWN', withdrawnAt: new Date() },
-      });
-    }
+    const outstandingOffers = dispatchSync.outstandingOffers.map((offer) => ({
+      driverProfileId: offer.driverProfileId,
+      driverProfile: { userId: offer.driverUserId },
+      offerId: offer.offerId,
+    }));
 
     let standing: Awaited<ReturnType<typeof EligibilityService.resumeAvailabilityAfterRide>> | null =
       null;
@@ -245,6 +247,14 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
 
     return { ride: transition.ride, standing, offeredDrivers: outstandingOffers };
   });
+
+  await cleanupRedisForRideOffers(
+    ride.id,
+    result.offeredDrivers.map((offer) => ({
+      offerId: offer.offerId,
+      driverProfileId: offer.driverProfileId,
+    })),
+  );
 
   if (result.standing) {
     await EligibilityService.observe([result.standing], 'RIDE_CLOSED');

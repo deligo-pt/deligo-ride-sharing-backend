@@ -138,6 +138,7 @@ async function run(): Promise<void> {
       pickupAddress: 'Aeroporto de Lisboa',
       dropoffAddress: 'Gare do Oriente',
       vehicleType: 'Sedan',
+      vehicleCategory: 'COMFORT',
       estimatedFare: quote.grandTotal,
       promoCode: PROMO_CODE,
     };
