@@ -12,6 +12,8 @@ import { startRideMaintenanceWorker } from './queues/ride-maintenance.worker';
 import { startDispatchMaintenanceWorker } from './queues/dispatch-maintenance.worker';
 import { startOutboxRelayWorker } from './queues/outbox-relay.worker';
 import { startApprovalExpiryWorker } from './queues/approval-expiry.worker';
+import { startLocationMaintenanceWorker } from './queues/location-maintenance.worker';
+import { startLocationHistoryWorker } from './queues/location-history.worker';
 import { registerDomainEventTransports } from './modules/dispatch/dispatch.outbox.runtime';
 import { initializeSettings } from './modules/settings/settings.startup';
 import { NotificationService } from './modules/notification/notification.service';
@@ -69,6 +71,8 @@ async function bootstrapWorker(): Promise<void> {
   const dispatchMaintenance = await startDispatchMaintenanceWorker();
   const outboxRelay = await startOutboxRelayWorker();
   const approvalExpiry = await startApprovalExpiryWorker();
+  const locationMaintenance = await startLocationMaintenanceWorker();
+  const locationHistory = await startLocationHistoryWorker();
 
   // ── 3. Graceful Shutdown ───────────────────────────────────────────────────
   const shutdown = async (signal: string): Promise<void> => {
@@ -83,6 +87,8 @@ async function bootstrapWorker(): Promise<void> {
       await dispatchMaintenance.close();
       await outboxRelay.close();
       await approvalExpiry.close();
+      await locationMaintenance.close();
+      await locationHistory.close();
       await vehicleExpiryWorker.close();
       console.info('   BullMQ worker closed');
       await socketPublisher.close();

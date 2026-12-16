@@ -24,6 +24,8 @@ import { initializeAdminAccessControl } from './modules/admin/admin-access-contr
 import { initializeSettings } from './modules/settings/settings.startup';
 import { startOutboxRelayWorker } from './queues/outbox-relay.worker';
 import { startApprovalExpiryWorker } from './queues/approval-expiry.worker';
+import { startLocationMaintenanceWorker } from './queues/location-maintenance.worker';
+import { startLocationHistoryWorker } from './queues/location-history.worker';
 
 // Server Entry Point
 
@@ -69,6 +71,8 @@ async function bootstrap(): Promise<void> {
   let dispatchMaintenance: { close: () => Promise<void> } | null = null;
   let outboxRelay: { close: () => Promise<void> } | null = null;
   let approvalExpiry: { close: () => Promise<void> } | null = null;
+  let locationMaintenance: { close: () => Promise<void> } | null = null;
+  let locationHistory: { close: () => Promise<void> } | null = null;
 
   if (config.worker.embedded) {
     activeWorker = rideWorker;
@@ -80,6 +84,8 @@ async function bootstrap(): Promise<void> {
     dispatchMaintenance = await startDispatchMaintenanceWorker();
     outboxRelay = await startOutboxRelayWorker();
     approvalExpiry = await startApprovalExpiryWorker();
+    locationMaintenance = await startLocationMaintenanceWorker();
+    locationHistory = await startLocationHistoryWorker();
     await scheduleVehicleExpirySweep();
     // The vehicle-expiry worker is a module-level Worker that starts on import; this reference
     // keeps it alive and exposes it to the shutdown path.
@@ -110,6 +116,8 @@ async function bootstrap(): Promise<void> {
         await dispatchMaintenance?.close();
         await outboxRelay?.close();
         await approvalExpiry?.close();
+        await locationMaintenance?.close();
+        await locationHistory?.close();
         await vehicleExpiryWorker.close();
         if (activeWorker) {
           await activeWorker.close();
