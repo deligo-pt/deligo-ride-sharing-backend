@@ -1,8 +1,10 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../../middlewares/auth';
+import { authenticate } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { SupportController } from './support.controller';
 import { SupportValidation } from './support.validation';
+import { adminRoute } from '../../middlewares/protect';
+import { requirePermissionForAdmins } from '../../middlewares/adminPermission';
 
 const router: Router = Router();
 
@@ -23,6 +25,7 @@ router.post(
 router.get(
   '/tickets',
   authenticate,
+  requirePermissionForAdmins('admin:support-ticket:view'),
   validateRequest(SupportValidation.listTickets),
   SupportController.listTickets,
 );
@@ -30,14 +33,14 @@ router.get(
 router.post(
   '/tickets/:id/messages',
   authenticate,
+  requirePermissionForAdmins('admin:support-ticket:update'),
   validateRequest(SupportValidation.addTicketMessage),
   SupportController.addTicketMessage,
 );
 
 router.patch(
   '/admin/tickets/:id',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:support-ticket:update'),
   validateRequest(SupportValidation.updateTicket),
   SupportController.updateTicket,
 );

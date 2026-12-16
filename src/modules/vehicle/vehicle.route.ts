@@ -3,6 +3,7 @@ import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { VehicleController } from './vehicle.controller';
 import { VehicleValidation } from './vehicle.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 /**
  * Operator / Fleet Manager vehicle management, mounted at /operator/vehicles.
@@ -96,68 +97,62 @@ operatorVehicleRouter.patch(
  */
 const vehicleRouter: Router = Router();
 
+// The catalogue has no code for the Vehicle lifecycle actions (suspend, reinstate, deactivate,
+// reactivate), so they take the Vehicle reviewer's code.
 vehicleRouter.get('/me', authenticate, authorize('DRIVER'), VehicleController.getMyVehicle);
 
 vehicleRouter.get(
   '/',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:vehicle:view'),
   validateRequest(VehicleValidation.list),
   VehicleController.listAllVehicles,
 );
 
 vehicleRouter.get(
   '/:id',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:vehicle:view'),
   validateRequest(VehicleValidation.id),
   VehicleController.getVehicleById,
 );
 
 vehicleRouter.patch(
   '/:id/review',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:vehicle-document:verify'),
   validateRequest(VehicleValidation.review),
   VehicleController.reviewVehicle,
 );
 
 vehicleRouter.patch(
   '/:id/documents/:documentId/review',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:vehicle-document:verify'),
   validateRequest(VehicleValidation.documentReview),
   VehicleController.reviewVehicleDocument,
 );
 
 vehicleRouter.patch(
   '/:id/suspend',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:vehicle-document:verify'),
   validateRequest(VehicleValidation.suspend),
   VehicleController.suspendVehicle,
 );
 
 vehicleRouter.patch(
   '/:id/deactivate',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:vehicle-document:verify'),
   validateRequest(VehicleValidation.deactivate),
   VehicleController.deactivateVehicle,
 );
 
 vehicleRouter.patch(
   '/:id/reinstate',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:vehicle-document:verify'),
   validateRequest(VehicleValidation.reinstate),
   VehicleController.reinstateVehicle,
 );
 
 vehicleRouter.patch(
   '/:id/reactivate',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:vehicle-document:verify'),
   validateRequest(VehicleValidation.reactivate),
   VehicleController.reactivateVehicle,
 );

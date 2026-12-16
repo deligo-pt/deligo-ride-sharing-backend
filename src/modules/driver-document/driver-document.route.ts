@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../../middlewares/auth';
+import { authorize, authenticateOnboarding } from '../../middlewares/auth';
 import {
   driverDocumentDownloadRateLimiter,
   driverDocumentUploadRateLimiter,
@@ -8,12 +8,14 @@ import { privateDocumentUploadMiddleware } from '../../middlewares/uploadMiddlew
 import { validateRequest } from '../../middlewares/validateRequest';
 import { DriverDocumentController } from './driver-document.controller';
 import { DriverDocumentValidation } from './driver-document.validation';
+import { adminRoute } from '../../middlewares/protect';
+import { requirePermissionForAdmins } from '../../middlewares/adminPermission';
 
 const router: Router = Router();
 
 router.post(
   '/uploads',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER'),
   driverDocumentUploadRateLimiter,
   privateDocumentUploadMiddleware.single('file'),
@@ -24,8 +26,9 @@ router.post(
 // ADMIN covers SUPER_ADMIN.
 router.get(
   '/files/:fileId/download-url',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER', 'ADMIN'),
+  requirePermissionForAdmins('admin:driver-document:download'),
   driverDocumentDownloadRateLimiter,
   validateRequest(DriverDocumentValidation.download),
   DriverDocumentController.getDownloadUrl,
@@ -33,18 +36,18 @@ router.get(
 
 router.post(
   '/',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER'),
   driverDocumentUploadRateLimiter,
   validateRequest(DriverDocumentValidation.submit),
   DriverDocumentController.submitDocument,
 );
 
-router.get('/me', authenticate, authorize('DRIVER'), DriverDocumentController.getMyDocuments);
+router.get('/me', authenticateOnboarding, authorize('DRIVER'), DriverDocumentController.getMyDocuments);
 
 router.get(
   '/me/history',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER'),
   validateRequest(DriverDocumentValidation.history),
   DriverDocumentController.getMyHistory,
@@ -52,32 +55,28 @@ router.get(
 
 router.get(
   '/drivers/:driverProfileId',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-document:view'),
   validateRequest(DriverDocumentValidation.driverRecords),
   DriverDocumentController.getDriverRecords,
 );
 
 router.patch(
   '/records/:recordId/reconcile',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-document:verify'),
   validateRequest(DriverDocumentValidation.reconcile),
   DriverDocumentController.reconcileRecord,
 );
 
 router.get(
   '/records/pending',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-document:view'),
   validateRequest(DriverDocumentValidation.pending),
   DriverDocumentController.getPendingVersions,
 );
 
 router.patch(
   '/records/:recordId/review',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-document:verify'),
   validateRequest(DriverDocumentValidation.review),
   DriverDocumentController.reviewVersion,
 );

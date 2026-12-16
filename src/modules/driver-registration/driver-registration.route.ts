@@ -1,16 +1,17 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../../middlewares/auth';
+import { authorize, authenticateOnboarding } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { DriverRegistrationController } from './driver-registration.controller';
 import { DriverRegistrationValidation } from './driver-registration.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 const router: Router = Router();
 
-router.get('/me', authenticate, authorize('DRIVER'), DriverRegistrationController.getMine);
+router.get('/me', authenticateOnboarding, authorize('DRIVER'), DriverRegistrationController.getMine);
 
 router.put(
   '/me',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER'),
   validateRequest(DriverRegistrationValidation.save),
   DriverRegistrationController.saveMine,
@@ -18,14 +19,14 @@ router.put(
 
 router.post(
   '/me/submit',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER'),
   DriverRegistrationController.submitMine,
 );
 
 router.post(
   '/me/cancel',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER'),
   DriverRegistrationController.cancelMine,
 );
@@ -33,24 +34,21 @@ router.post(
 // ADMIN covers SUPER_ADMIN.
 router.get(
   '/',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute(['admin:driver:view', 'admin:driver:registration-review'], { mode: 'ANY' }),
   validateRequest(DriverRegistrationValidation.list),
   DriverRegistrationController.list,
 );
 
 router.get(
   '/:id',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute(['admin:driver:view', 'admin:driver:registration-review'], { mode: 'ANY' }),
   validateRequest(DriverRegistrationValidation.byId),
   DriverRegistrationController.getOne,
 );
 
 router.patch(
   '/:id/complete',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver:registration-review'),
   validateRequest(DriverRegistrationValidation.byId),
   DriverRegistrationController.complete,
 );

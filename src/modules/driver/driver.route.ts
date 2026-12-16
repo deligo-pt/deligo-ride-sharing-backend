@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../../middlewares/auth';
+import { authorize, authenticateOnboarding } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { DriverController } from './driver.controller';
 import { DriverValidation } from './driver.validation';
@@ -8,13 +8,13 @@ import { EligibilityValidation } from '../eligibility/eligibility.validation';
 
 const router: Router = Router();
 
-router.get('/me', authenticate, authorize('DRIVER'), DriverController.getMyDashboard);
+router.get('/me', authenticateOnboarding, authorize('DRIVER'), DriverController.getMyDashboard);
 
-router.get('/me/eligibility', authenticate, authorize('DRIVER'), DriverController.getMyEligibility);
+router.get('/me/eligibility', authenticateOnboarding, authorize('DRIVER'), DriverController.getMyEligibility);
 
 router.get(
   '/me/eligibility/history',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER'),
   validateRequest(EligibilityValidation.driverHistory),
   EligibilityController.driverHistory,
@@ -22,7 +22,7 @@ router.get(
 
 router.get(
   '/me/history',
-  authenticate,
+  authenticateOnboarding,
   authorize('DRIVER'),
   validateRequest(DriverValidation.tripHistory),
   DriverController.getTripHistory,

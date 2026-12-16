@@ -50,6 +50,13 @@ export class ForbiddenError extends AppError {
   }
 }
 
+/** A 403 from the authorization pipeline, carrying the spec's code (Authentication spec 11). */
+export class AccessDeniedError extends AppError {
+  constructor(code: string, message = 'You do not have permission to perform this action') {
+    super(message, 403, code);
+  }
+}
+
 export class NotFoundError extends AppError {
   constructor(resource = 'Resource', options: { message?: string; code?: string } = {}) {
     super(options.message ?? `${resource} not found`, 404, options.code ?? 'NOT_FOUND');

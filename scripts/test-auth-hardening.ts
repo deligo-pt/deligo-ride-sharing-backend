@@ -31,6 +31,7 @@ import { requireActiveFleetMember } from '../src/middlewares/operator';
 import { persistErrorLog } from '../src/utils/errorLogger';
 import { redactForLog } from '../src/utils/redact';
 import type { UserRole, UserStatus } from '@prisma/client';
+import { grantAdminPermissions } from './helpers/admin-permissions';
 
 const RUN = crypto.randomBytes(4).toString('hex');
 const EMAIL_PREFIX = `hard.${RUN}.`;
@@ -144,6 +145,7 @@ const mkUser = async (
     },
   });
   createdUserIds.add(user.id);
+  if (role === 'ADMIN') await grantAdminPermissions(user.id);
   if (role === 'DRIVER') {
     await prisma.driverProfile.create({
       data: { userId: user.id, kycStatus: 'NOT_SUBMITTED', isAvailable: false },
@@ -2008,7 +2010,18 @@ async function cleanup(): Promise<void> {
   const owned = { driverProfile: { userId: { in: ids } } };
   await prisma.driverDocumentFile.deleteMany({ where: { documentRecord: owned } });
   await prisma.driverDocumentRecord.deleteMany({ where: owned });
-  await prisma.user.deleteMany({ where: { id: { in: ids } } });
+  // A refused Tier 2/3 admin action is written to the immutable audit log, which keeps its actor.
+  const audited = await prisma.adminAuditLog.findMany({
+    where: { OR: [{ actorUserId: { in: ids } }, { targetUserId: { in: ids } }] },
+    select: { actorUserId: true, targetUserId: true },
+  });
+  const kept = new Set(audited.flatMap((row) => [row.actorUserId, row.targetUserId]));
+  // Kept rows must not stay behind as active Super Admins.
+  await prisma.user.updateMany({
+    where: { id: { in: ids.filter((id) => kept.has(id)) }, role: 'SUPER_ADMIN' },
+    data: { status: 'DEACTIVATED' },
+  });
+  await prisma.user.deleteMany({ where: { id: { in: ids.filter((id) => !kept.has(id)) } } });
   const keys = await redis.keys('rl:*');
   if (keys.length > 0) await redis.del(...keys);
 }

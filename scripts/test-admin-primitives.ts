@@ -33,6 +33,7 @@ import { AdminProfileProvisioner } from '../src/modules/admin/admin-profile.prov
 import { translateAdminInvariantError } from '../src/modules/admin/admin-invariants';
 import { PermissionService } from '../src/modules/permission/permission.service';
 import { requireAdminPermission } from '../src/middlewares/adminPermission';
+import redis from '../src/utils/redis-client';
 
 /**
  * M2 - Admin P0 primitives. Needs a throwaway local database with every migration applied.
@@ -1410,6 +1411,8 @@ async function main(): Promise<void> {
         .catch(() => undefined);
     }
     await prisma.$disconnect();
+    // The route guards share the Redis connection (step-up proofs), which would keep us running.
+    redis.disconnect();
   }
 
   process.stdout.write(`\n${passed} passed, ${failures.length} failed\n`);

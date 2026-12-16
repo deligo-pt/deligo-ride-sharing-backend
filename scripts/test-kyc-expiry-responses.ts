@@ -26,6 +26,7 @@ import { createApp } from '../src/app';
 import { config } from '../src/config';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
+import { grantAdminPermissions } from './helpers/admin-permissions';
 
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
@@ -91,6 +92,7 @@ const createUser = async (role: 'DRIVER' | 'ADMIN', label: string) => {
     },
   });
   userIds.push(user.id);
+  if (role === 'ADMIN') await grantAdminPermissions(user.id);
   await prisma.account.create({
     data: {
       userId: user.id,

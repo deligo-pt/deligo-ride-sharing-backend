@@ -1,6 +1,7 @@
 import { RequestHandler, Router } from 'express';
 import { authRouter } from '../modules/auth/auth.route';
 import { userRouter } from '../modules/user/user.route';
+import { permissionRouter } from '../modules/permission/permission.route';
 import { profileRouter } from '../modules/profile/profile.route';
 import { driverRouter } from '../modules/driver/driver.route';
 import {
@@ -52,9 +53,10 @@ interface ModuleRoute {
   middlewares?: RequestHandler[];
 }
 
-const moduleRoutes: ModuleRoute[] = [
+export const moduleRoutes: ModuleRoute[] = [
   { path: '/auth', route: authRouter },
   { path: '/config', route: configRouter },
+  { path: '/users', route: permissionRouter },
   { path: '/users', route: userRouter },
   { path: '/profile', route: profileRouter },
   // More specific mounts come before /drivers and /operator so they are matched first.

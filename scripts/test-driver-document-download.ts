@@ -14,7 +14,15 @@ import prisma from '../src/config/db';
 import { config } from '../src/config';
 import { redis } from '../src/utils/redis';
 import { persistErrorLog } from '../src/utils/errorLogger';
-import { cleanup, mkDriver, mkSession, mkUser, runner, sleep } from './helpers/kyc-fixtures';
+import {
+  cleanup,
+  mkAdmin,
+  mkDriver,
+  mkSession,
+  mkUser,
+  runner,
+  sleep,
+} from './helpers/kyc-fixtures';
 
 /**
  * GET /driver-documents/files/:fileId/download-url over HTTP, with the real authentication and
@@ -132,7 +140,7 @@ async function main(): Promise<void> {
   const owner = await driver();
   const other = await driver();
   const file = await mkFile(owner);
-  const admin = await mkUser('ADMIN');
+  const admin = await mkAdmin();
   const adminToken = await tokenFor(admin);
 
   section('Ownership and roles');

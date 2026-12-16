@@ -26,6 +26,7 @@ import {
   addVehicleDocuments,
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
+import { grantAdminPermissions } from './helpers/admin-permissions';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- app must load after the test env */
 const { createApp } = require('../src/app') as typeof import('../src/app');
@@ -148,6 +149,7 @@ const makeUser = async (
     },
   });
   userIds.push(user.id);
+  if (role === 'ADMIN') await grantAdminPermissions(user.id);
   return user;
 };
 

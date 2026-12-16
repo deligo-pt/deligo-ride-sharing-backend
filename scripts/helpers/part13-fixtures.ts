@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 import type { ExtendedPrismaClient } from '../../src/config/db';
 import { addQualifications, addVehicleDocuments, verifiedCompliance } from './compliance-fixtures';
+import { grantAdminPermissions } from './admin-permissions';
 
 const DAY = 86_400_000;
 const FUTURE = new Date(Date.now() + 365 * DAY);
@@ -201,6 +202,7 @@ export const createPart13Fixtures = async (db: ExtendedPrismaClient): Promise<Pa
 
     const adminUserId = await createUser(adminEmail, 'ADMIN');
     await db.adminProfile.create({ data: { userId: adminUserId, department: 'OPERATIONS' } });
+    await grantAdminPermissions(adminUserId);
 
     const cleanup = async (): Promise<void> => {
       const profileIds = [driverProfileId, secondDriverProfileId];

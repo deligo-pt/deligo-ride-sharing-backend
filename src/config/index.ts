@@ -114,6 +114,10 @@ export const config = {
     maxBusyRetries: env.SCHEDULED_RIDE_MAX_BUSY_RETRIES,
   },
 
+  security: {
+    adminStepUpEnforced: env.ADMIN_STEP_UP_ENFORCED === true,
+  },
+
   jwt: {
     accessSecret: env.JWT_ACCESS_SECRET || env.JWT_SECRET,
     accessExpiresIn: env.JWT_ACCESS_EXPIRES_IN,

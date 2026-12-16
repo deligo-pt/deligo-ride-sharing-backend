@@ -1,16 +1,15 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { PricingController } from './pricing.controller';
 import { PricingValidation } from './pricing.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 const router: Router = Router();
 
-router.get('/', authenticate, authorize('ADMIN'), PricingController.getPricingRules);
+router.get('/', ...adminRoute('admin:pricing-config:view'), PricingController.getPricingRules);
 router.patch(
   '/:vehicleType',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:pricing-config:manage'),
   validateRequest(PricingValidation.updateRule),
   PricingController.updatePricingRule,
 );

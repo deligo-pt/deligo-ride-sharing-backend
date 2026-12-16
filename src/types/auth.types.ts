@@ -1,4 +1,5 @@
 import { UserRole } from '@prisma/client';
+import type { AuthContext } from './auth-context';
 
 export interface JwtPayload {
   sub: string;
@@ -24,7 +25,12 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthenticatedUser;
-      /** Set by requireActiveFleetMember: the Operator the signed-in Fleet Manager acts for. */
+      /** Set by `authenticate`: the pipeline's view of the caller. */
+      auth?: AuthContext;
+      /** Set by the request-context middleware for every request. */
+      requestId?: string;
+      correlationId?: string;
+      /** Set by layer 3 (operator scope): the Operator the signed-in caller acts for. */
       operatorId?: string;
     }
   }

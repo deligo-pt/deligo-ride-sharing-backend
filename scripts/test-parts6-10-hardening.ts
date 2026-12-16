@@ -36,6 +36,7 @@ import {
   addVehicleDocuments,
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
+import { grantAdminPermissions } from './helpers/admin-permissions';
 
 const RUN = crypto.randomBytes(4).toString('hex');
 const DAY = 86_400_000;
@@ -78,6 +79,7 @@ const makeUser = async (role: UserRole) => {
     },
   });
   userIds.push(user.id);
+  if (role === 'ADMIN') await grantAdminPermissions(user.id);
   return user;
 };
 

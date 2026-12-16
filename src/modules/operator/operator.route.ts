@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../../middlewares/auth';
+import { authenticateOnboarding, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { OperatorController } from './operator.controller';
 import { OperatorValidation } from './operator.validation';
@@ -8,14 +8,14 @@ const router: Router = Router();
 
 router.get(
   '/onboarding/status',
-  authenticate,
+  authenticateOnboarding,
   authorize('TVDE_OPERATOR'),
   OperatorController.getOnboardingStatus,
 );
 
 router.patch(
   '/onboarding/business',
-  authenticate,
+  authenticateOnboarding,
   authorize('TVDE_OPERATOR'),
   validateRequest(OperatorValidation.businessDetails),
   OperatorController.updateBusinessDetails,
@@ -25,7 +25,7 @@ router.patch(
 // locked. The request changes nothing until an Admin approves it.
 router.patch(
   '/licence',
-  authenticate,
+  authenticateOnboarding,
   authorize('TVDE_OPERATOR'),
   validateRequest(OperatorValidation.licenceDates),
   OperatorController.updateLicenceDates,
@@ -33,7 +33,7 @@ router.patch(
 
 router.patch(
   '/onboarding/location',
-  authenticate,
+  authenticateOnboarding,
   authorize('TVDE_OPERATOR'),
   validateRequest(OperatorValidation.locationDetails),
   OperatorController.updateLocationDetails,
@@ -41,7 +41,7 @@ router.patch(
 
 router.patch(
   '/onboarding/bank',
-  authenticate,
+  authenticateOnboarding,
   authorize('TVDE_OPERATOR'),
   validateRequest(OperatorValidation.bankDetails),
   OperatorController.updateBankDetails,
@@ -49,7 +49,7 @@ router.patch(
 
 router.patch(
   '/onboarding/documents',
-  authenticate,
+  authenticateOnboarding,
   authorize('TVDE_OPERATOR'),
   validateRequest(OperatorValidation.documents),
   OperatorController.updateDocuments,
@@ -57,7 +57,7 @@ router.patch(
 
 router.post(
   '/onboarding/submit',
-  authenticate,
+  authenticateOnboarding,
   authorize('TVDE_OPERATOR'),
   validateRequest(OperatorValidation.submit),
   OperatorController.submitOnboarding,

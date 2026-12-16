@@ -3,21 +3,20 @@ import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { PromotionController } from './promotion.controller';
 import { PromotionValidation } from './promotion.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 const router: Router = Router();
 
 router.post(
   '/',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:manage'),
   validateRequest(PromotionValidation.create),
   PromotionController.createPromoCode,
 );
 
 router.get(
   '/',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:view'),
   validateRequest(PromotionValidation.list),
   PromotionController.listPromotions,
 );
@@ -32,8 +31,7 @@ router.post(
 
 router.patch(
   '/:id',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:manage'),
   validateRequest(PromotionValidation.update),
   PromotionController.updatePromotion,
 );

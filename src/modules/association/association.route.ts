@@ -3,6 +3,7 @@ import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { AssociationController } from './association.controller';
 import { AssociationValidation } from './association.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 const driverAssociationRouter: Router = Router();
 
@@ -195,32 +196,28 @@ const adminAssociationRouter: Router = Router();
 
 adminAssociationRouter.get(
   '/',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute(['admin:driver:view', 'admin:operator:view'], { mode: 'ANY' }),
   validateRequest(AssociationValidation.adminList),
   AssociationController.adminListAssociations,
 );
 
 adminAssociationRouter.get(
   '/:id',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute(['admin:driver:view', 'admin:operator:view'], { mode: 'ANY' }),
   validateRequest(AssociationValidation.id),
   AssociationController.adminGetAssociation,
 );
 
 adminAssociationRouter.patch(
   '/:id/suspend',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver:suspend'),
   validateRequest(AssociationValidation.suspend),
   AssociationController.adminSuspendAssociation,
 );
 
 adminAssociationRouter.patch(
   '/:id/terminate',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver:suspend'),
   validateRequest(AssociationValidation.terminationRequest),
   AssociationController.adminTerminateAssociation,
 );

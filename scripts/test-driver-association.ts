@@ -36,6 +36,7 @@ import {
   addVehicleDocuments,
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
+import { grantAdminPermissions } from './helpers/admin-permissions';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -214,6 +215,7 @@ async function main(): Promise<void> {
         passwordHash: await bcrypt.hash(PASSWORD, 10),
       },
     });
+    if (role === 'ADMIN') await grantAdminPermissions(user.id);
     return { id: user.id, email };
   };
 
@@ -521,7 +523,7 @@ async function main(): Promise<void> {
       );
 
       const r = await call('PATCH', `/operator/associations/${id}/confirm`, admin.token, {});
-      expectStatus(r, 403, 'FORBIDDEN', 'admin confirm');
+      expectStatus(r, 403, 'RBAC_ROLE_FORBIDDEN', 'admin confirm');
     });
 
     await test('suspension switches the Driver offline and blocks eligibility', async () => {

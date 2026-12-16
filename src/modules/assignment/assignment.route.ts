@@ -3,6 +3,7 @@ import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { AssignmentController } from './assignment.controller';
 import { AssignmentValidation } from './assignment.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 const operatorAssignmentRouter: Router = Router();
 
@@ -98,32 +99,28 @@ const adminAssignmentRouter: Router = Router();
 
 adminAssignmentRouter.get(
   '/history',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute(['admin:driver:view', 'admin:vehicle:view'], { mode: 'ANY' }),
   validateRequest(AssignmentValidation.adminList),
   AssignmentController.adminListAssignmentHistory,
 );
 
 adminAssignmentRouter.get(
   '/',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute(['admin:driver:view', 'admin:vehicle:view'], { mode: 'ANY' }),
   validateRequest(AssignmentValidation.adminList),
   AssignmentController.adminListAssignments,
 );
 
 adminAssignmentRouter.get(
   '/:id/history',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute(['admin:driver:view', 'admin:vehicle:view'], { mode: 'ANY' }),
   validateRequest(AssignmentValidation.idHistory),
   AssignmentController.adminGetAssignmentHistory,
 );
 
 adminAssignmentRouter.get(
   '/:id',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute(['admin:driver:view', 'admin:vehicle:view'], { mode: 'ANY' }),
   validateRequest(AssignmentValidation.id),
   AssignmentController.adminGetAssignment,
 );

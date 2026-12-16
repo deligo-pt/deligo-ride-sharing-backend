@@ -285,6 +285,7 @@ const INTEGRATION = new Set([
   'test-identity-contract',
   'test-admin-primitives',
   'test-config-provider',
+  'test-auth-pipeline',
   'diagnose-legacy-eligibility',
 ]);
 

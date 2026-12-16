@@ -18,17 +18,20 @@ const stub = (modulePath: string, exports: Record<string, unknown>): void => {
   require.cache[id] = { id, filename: id, loaded: true, exports } as unknown as NodeJS.Module;
 };
 
+// Any request with an Authorization header is "user-1"; otherwise 401.
+const fakeAuthenticate = (
+  req: { headers: Record<string, string | undefined>; user?: unknown },
+  _res: unknown,
+  next: (err?: unknown) => void,
+): void => {
+  if (!req.headers.authorization) return next(new UnauthorizedError());
+  req.user = { id: 'user-1', role: 'DRIVER' };
+  next();
+};
+
 stub('../../src/middlewares/auth', {
-  // Any request with an Authorization header is "user-1"; otherwise 401.
-  authenticate: (
-    req: { headers: Record<string, string | undefined>; user?: unknown },
-    _res: unknown,
-    next: (err?: unknown) => void,
-  ): void => {
-    if (!req.headers.authorization) return next(new UnauthorizedError());
-    req.user = { id: 'user-1', role: 'DRIVER' };
-    next();
-  },
+  authenticate: fakeAuthenticate,
+  authenticateOnboarding: fakeAuthenticate,
 });
 stub('../../src/middlewares/rateLimiter', {
   uploadRateLimiter: (_req: unknown, _res: unknown, next: () => void): void => next(),

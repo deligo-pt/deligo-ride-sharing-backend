@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, optionalAuthenticate, requireRole } from '../../middlewares/auth';
+import { optionalAuthenticate, authenticateOnboarding } from '../../middlewares/auth';
 import { deprecatedRoute } from '../../middlewares/deprecated';
 import {
   accountSecurityRateLimiter,
@@ -11,6 +11,7 @@ import { requireJsonBody } from '../../middlewares/requireJsonBody';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { AuthController } from './auth.controller';
 import { AuthValidation } from './auth.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 const router: Router = Router();
 
@@ -105,21 +106,21 @@ router.post(
 
 // SESSION AND PASSWORD MANAGEMENT (any signed-in role)
 
-router.get('/sessions', authenticate, AuthController.listSessions);
+router.get('/sessions', authenticateOnboarding, AuthController.listSessions);
 
 router.delete(
   '/sessions/:sessionId',
-  authenticate,
+  authenticateOnboarding,
   accountSecurityRateLimiter,
   validateRequest(AuthValidation.sessionIdParam),
   AuthController.revokeSession,
 );
 
-router.post('/logout-all', authenticate, accountSecurityRateLimiter, AuthController.logoutAll);
+router.post('/logout-all', authenticateOnboarding, accountSecurityRateLimiter, AuthController.logoutAll);
 
 router.post(
   '/change-password',
-  authenticate,
+  authenticateOnboarding,
   accountSecurityRateLimiter,
   validateRequest(AuthValidation.changePassword),
   AuthController.changePassword,
@@ -276,8 +277,7 @@ router.post(
 router.post(
   '/admin/create',
   authRateLimiter,
-  authenticate,
-  requireRole('ADMIN', 'SUPER_ADMIN'),
+  ...adminRoute('admin:user:create-admin'),
   validateRequest(AuthValidation.createAdmin),
   AuthController.createAdmin,
 );

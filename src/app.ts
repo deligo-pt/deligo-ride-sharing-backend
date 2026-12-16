@@ -10,9 +10,12 @@ import { NotFoundError } from './utils/errors';
 import apiRouter from './routes';
 import { sendResponse } from './utils/sendResponse';
 import { generalRateLimiter } from './middlewares/rateLimiter';
+import { requestContext } from './middlewares/requestContext';
 
 export function createApp(): Application {
   const app = express();
+
+  app.use(requestContext);
 
   // ── Security Headers (helmet)
   app.use(cooikieParser());
@@ -37,7 +40,12 @@ export function createApp(): Application {
         'X-Client-Platform',
         'X-Platform',
         'X-Auth-Portal',
+        'X-Request-Id',
+        'X-Correlation-Id',
+        'X-Operator-Id',
+        'X-Step-Up-Token',
       ],
+      exposedHeaders: ['X-Request-Id', 'X-Correlation-Id'],
       credentials: true,
     }),
   );

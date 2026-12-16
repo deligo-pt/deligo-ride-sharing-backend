@@ -10,7 +10,7 @@
 import { Router } from 'express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { Prisma } from '@prisma/client';
-import { authenticate, authorize } from '../../middlewares/auth';
+import { authenticateOnboarding, authorize } from '../../middlewares/auth';
 import { deprecatedRoute } from '../../middlewares/deprecated';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { catchAsync } from '../../utils/catchAsync';
@@ -184,7 +184,7 @@ const getStatus = catchAsync(async (req, res) => {
 const successor = (req: Request): string =>
   `/api/v1/operator${req.baseUrl.replace(/^.*\/fleet/, '')}${req.path}`;
 
-const guard = [authenticate, authorize('TVDE_OPERATOR'), deprecatedRoute(successor)];
+const guard = [authenticateOnboarding, authorize('TVDE_OPERATOR'), deprecatedRoute(successor)];
 
 const router: Router = Router();
 

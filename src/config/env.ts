@@ -88,6 +88,8 @@ const envObject = z.object({
   MAPBOX_ACCESS_TOKEN: z.string().optional(),
 
   LOCAL_TEST_BYPASS_OPERATOR_RULES: boolOptIn,
+  /** Require a step-up proof for Tier 2 / Tier 3 admin actions. Off until step-up tokens are issued. */
+  ADMIN_STEP_UP_ENFORCED: boolOptIn,
 
   REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH: boolOptIn,
 
@@ -263,6 +265,12 @@ if (process.env.RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS !== undefined) {
   console.warn(
     '⚠️  RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS is no longer supported and is ignored: an in-progress ' +
       'Ride cannot be cancelled by the Customer or the Driver (ADR-015).',
+  );
+}
+if (env.NODE_ENV === 'production' && env.ADMIN_STEP_UP_ENFORCED !== true) {
+  console.warn(
+    '⚠️  ADMIN_STEP_UP_ENFORCED is off: sensitive Admin actions do not require a fresh identity ' +
+      'verification.',
   );
 }
 if (env.LOCAL_TEST_BYPASS_OPERATOR_RULES) {

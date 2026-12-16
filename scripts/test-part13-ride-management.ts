@@ -22,6 +22,7 @@ import {
   addVehicleDocuments,
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
+import { grantAdminPermissions } from './helpers/admin-permissions';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- the app must load after the test env */
 const { createApp } = require('../src/app') as typeof import('../src/app');
@@ -448,6 +449,7 @@ const tokenForUserId = async (userId: string): Promise<string> =>
 
 const makeAdminUser = async () => {
   const user = await makeUser('ADMIN');
+  await grantAdminPermissions(user.id);
   return { user, token: await tokenFor(user) };
 };
 

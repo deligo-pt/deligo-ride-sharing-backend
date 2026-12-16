@@ -3,10 +3,11 @@ import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { SafetyController } from './safety.controller';
 import { SafetyValidation } from './safety.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 const router: Router = Router();
 
-router.get('/sos/active', authenticate, authorize('ADMIN'), SafetyController.getActiveAlerts);
+router.get('/sos/active', ...adminRoute('admin:security-incident:view'), SafetyController.getActiveAlerts);
 
 router.post(
   '/sos',
@@ -18,8 +19,7 @@ router.post(
 
 router.patch(
   '/sos/:id/resolve',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:security-incident:manage'),
   validateRequest(SafetyValidation.resolveAlert),
   SafetyController.resolveAlert,
 );

@@ -2,6 +2,7 @@ import type { Server } from 'socket.io';
 import { canAccessRideRoom } from '../modules/ride/ride.access';
 import { driverDispatchRoom, sessionRoom, userRoom } from './socket.control';
 import { isAdminRole } from '../utils/roles';
+import { holdsAdminPermission } from '../middlewares/adminPermission';
 import type {
   AuthenticatedSocket,
   ClientToServerEvents,
@@ -33,8 +34,13 @@ export function registerSocketHandlers(io: IoServer): void {
       void socket.join(driverDispatchRoom(driverProfileId));
     }
 
+    // The ADMIN role alone grants nothing: the SOS feed needs the same code as its HTTP route.
     if (isAdminRole(role)) {
-      void socket.join('admin_security_desk');
+      void holdsAdminPermission(userId, role, 'admin:security-incident:view')
+        .then(async (held) => {
+          if (held) await socket.join('admin_security_desk');
+        })
+        .catch((err) => console.error('[SOCKET] Failed to check admin permission:', err));
     }
 
     socket.on('notification_subscribe', async () => {
@@ -55,7 +61,9 @@ export function registerSocketHandlers(io: IoServer): void {
       }
 
       try {
-        const allowed = await canAccessRideRoom({ id: userId, role }, rideId);
+        const allowed =
+          (!isAdminRole(role) || (await holdsAdminPermission(userId, role, 'admin:ride:view'))) &&
+          (await canAccessRideRoom({ id: userId, role }, rideId));
         if (!allowed) {
           socket.emit('error', { message: 'Ride not found or you are not allowed to join it.' });
           return;

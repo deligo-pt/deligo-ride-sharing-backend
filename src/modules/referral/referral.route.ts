@@ -3,6 +3,7 @@ import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { ReferralController } from './referral.controller';
 import { ReferralValidation } from './referral.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 /** Every account that can refer someone. Back-office accounts have no referral code to share. */
 const REFERRER_ROLES = ['CUSTOMER', 'DRIVER', 'TVDE_OPERATOR', 'FLEET_MANAGER'] as const;
@@ -30,39 +31,34 @@ const adminReferralRouter: Router = Router();
 
 adminReferralRouter.get(
   '/config',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:view'),
   ReferralController.adminGetConfig,
 );
 
 adminReferralRouter.patch(
   '/config',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:manage'),
   validateRequest(ReferralValidation.updateConfig),
   ReferralController.adminUpdateConfig,
 );
 
 adminReferralRouter.get(
   '/',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:view'),
   validateRequest(ReferralValidation.adminList),
   ReferralController.adminList,
 );
 
 adminReferralRouter.get(
   '/:id',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:view'),
   validateRequest(ReferralValidation.adminDetail),
   ReferralController.adminGet,
 );
 
 adminReferralRouter.patch(
   '/:id/void',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:manage'),
   validateRequest(ReferralValidation.adminVoid),
   ReferralController.adminVoid,
 );
@@ -72,8 +68,7 @@ const adminUserReferralRouter: Router = Router();
 
 adminUserReferralRouter.patch(
   '/:userId/referral-code',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:promotion:manage'),
   validateRequest(ReferralValidation.setCustomCode),
   ReferralController.adminSetCustomCode,
 );

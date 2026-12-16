@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate } from '../../middlewares/auth';
+import { authenticateOnboarding } from '../../middlewares/auth';
 import { uploadRateLimiter } from '../../middlewares/rateLimiter';
 import { uploadMiddleware } from '../../middlewares/uploadMiddleware';
 import { validateRequest } from '../../middlewares/validateRequest';
@@ -11,7 +11,7 @@ const router: Router = Router();
 
 router.post(
   '/',
-  authenticate,
+  authenticateOnboarding,
   uploadRateLimiter,
   uploadMiddleware.single('file'),
   validateRequest(UploadValidation.upload),
@@ -20,7 +20,7 @@ router.post(
 
 router.post(
   '/multiple',
-  authenticate,
+  authenticateOnboarding,
   uploadRateLimiter,
   uploadMiddleware.array('files', MAX_MULTIPLE_FILES),
   validateRequest(UploadValidation.upload),

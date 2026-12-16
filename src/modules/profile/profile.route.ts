@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../../middlewares/auth';
+import { authenticate, authorize, authenticateOnboarding } from '../../middlewares/auth';
 import { contactRateLimiter } from '../../middlewares/rateLimiter';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { ProfileController } from './profile.controller';
@@ -7,11 +7,11 @@ import { ProfileValidation } from './profile.validation';
 
 const router: Router = Router();
 
-router.get('/me', authenticate, ProfileController.getMyProfile);
+router.get('/me', authenticateOnboarding, ProfileController.getMyProfile);
 
 router.patch(
   '/me',
-  authenticate,
+  authenticateOnboarding,
   validateRequest((req) =>
     req.user?.role === 'DRIVER'
       ? ProfileValidation.updateMyProfile.driver

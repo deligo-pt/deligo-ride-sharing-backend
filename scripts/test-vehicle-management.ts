@@ -29,6 +29,7 @@ import bcrypt from 'bcrypt';
 import type { FleetManagerPermission } from '@prisma/client';
 import { installFakeRedis } from './helpers/fake-redis';
 import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
+import { grantAdminPermissions } from './helpers/admin-permissions';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -161,6 +162,7 @@ async function main(): Promise<void> {
       },
     });
     userIds.push(user.id);
+    if (role === 'ADMIN') await grantAdminPermissions(user.id);
     return { id: user.id, email };
   };
 

@@ -4,6 +4,8 @@ import { RideValidation } from './ride.validation';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { authenticate, authorize } from '../../middlewares/auth';
 import { rideRateLimiter } from '../../middlewares/rateLimiter';
+import { adminRoute } from '../../middlewares/protect';
+import { requirePermissionForAdmins } from '../../middlewares/adminPermission';
 
 const router: Router = Router();
 
@@ -22,6 +24,7 @@ router.get(
   '/',
   authenticate,
   authorize('CUSTOMER', 'DRIVER', 'ADMIN'),
+  requirePermissionForAdmins('admin:ride:view'),
   validateRequest(RideValidation.listRides),
   RideController.listRides,
 );
@@ -77,8 +80,7 @@ router.get(
 
 router.post(
   '/recurring/evaluate',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:dispatch:retry'),
   RideController.triggerRecurringEvaluate,
 );
 
@@ -109,8 +111,7 @@ router.post(
 
 router.patch(
   '/:id/admin-cancel',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:ride:cancel'),
   validateRequest(RideValidation.adminCancelRide),
   RideController.adminCancelRide,
 );
@@ -129,6 +130,7 @@ router.get(
   '/:id',
   authenticate,
   authorize('CUSTOMER', 'DRIVER', 'ADMIN'),
+  requirePermissionForAdmins('admin:ride:view'),
   validateRequest(RideValidation.getRide),
   RideController.getRide,
 );

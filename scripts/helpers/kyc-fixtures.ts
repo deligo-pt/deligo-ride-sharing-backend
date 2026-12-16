@@ -10,6 +10,7 @@ import { redis } from '../../src/utils/redis';
 import { config } from '../../src/config';
 import { AuthService } from '../../src/modules/auth/auth.service';
 import type { SingleDocumentPayload } from '../../src/modules/kyc/kyc.interface';
+import { grantAdminPermissions } from './admin-permissions';
 
 export const RUN = crypto.randomBytes(3).toString('hex');
 let counter = 0;
@@ -55,7 +56,11 @@ export const mkUser = async (
   return user;
 };
 
-export const mkAdmin = (): Promise<User> => mkUser('ADMIN');
+export const mkAdmin = async (): Promise<User> => {
+  const user = await mkUser('ADMIN');
+  await grantAdminPermissions(user.id);
+  return user;
+};
 
 /** A Driver in exactly the stored state a test describes, without going through the service. */
 export const mkDriver = async (options: DriverFixtureOptions = {}): Promise<DriverFixture> => {

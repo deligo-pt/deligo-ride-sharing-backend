@@ -3,6 +3,7 @@ import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { EligibilityController } from './eligibility.controller';
 import { EligibilityValidation } from './eligibility.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 /**
  * Admin eligibility management. Overrides are an administrative compliance control; Operators can
@@ -12,48 +13,42 @@ const adminEligibilityRouter: Router = Router();
 
 adminEligibilityRouter.get(
   '/',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-eligibility:view'),
   validateRequest(EligibilityValidation.list),
   EligibilityController.adminList,
 );
 
 adminEligibilityRouter.get(
   '/:driverProfileId',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-eligibility:view'),
   validateRequest(EligibilityValidation.driver),
   EligibilityController.adminGet,
 );
 
 adminEligibilityRouter.get(
   '/:driverProfileId/history',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-eligibility:view'),
   validateRequest(EligibilityValidation.history),
   EligibilityController.adminHistory,
 );
 
 adminEligibilityRouter.get(
   '/:driverProfileId/audit',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-eligibility:view'),
   validateRequest(EligibilityValidation.audit),
   EligibilityController.adminAudit,
 );
 
 adminEligibilityRouter.post(
   '/:driverProfileId/recheck',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-eligibility:view'),
   validateRequest(EligibilityValidation.recheck),
   EligibilityController.adminRecheck,
 );
 
 adminEligibilityRouter.patch(
   '/:driverProfileId/compliance',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:driver-document:verify'),
   validateRequest(EligibilityValidation.verifyCompliance),
   EligibilityController.adminVerifyCompliance,
 );
@@ -61,7 +56,7 @@ adminEligibilityRouter.patch(
 adminEligibilityRouter.post(
   '/:driverProfileId/overrides',
   authenticate,
-  authorize('ADMIN'),
+  authorize('SUPER_ADMIN'),
   validateRequest(EligibilityValidation.createOverride),
   EligibilityController.adminCreateOverride,
 );
@@ -69,7 +64,7 @@ adminEligibilityRouter.post(
 adminEligibilityRouter.patch(
   '/:driverProfileId/overrides/:overrideId/revoke',
   authenticate,
-  authorize('ADMIN'),
+  authorize('SUPER_ADMIN'),
   validateRequest(EligibilityValidation.revokeOverride),
   EligibilityController.adminRevokeOverride,
 );

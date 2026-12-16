@@ -1,15 +1,14 @@
 import { Router } from 'express';
-import { authenticate, authorize } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { FinanceController } from './finance.controller';
 import { FinanceValidation } from './finance.validation';
+import { adminRoute } from '../../middlewares/protect';
 
 const router: Router = Router();
 
 router.get(
   '/ledger',
-  authenticate,
-  authorize('ADMIN'),
+  ...adminRoute('admin:wallet-ledger:view'),
   validateRequest(FinanceValidation.ledger),
   FinanceController.getLedger,
 );

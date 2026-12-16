@@ -267,11 +267,28 @@ async function runAdminAuthTests() {
     console.log('\n--- Test 3: Authorized Admin Creation Flow ---');
 
     const newAdminEmail = `newadmin_${testId}@deligo-test.com`;
-    const createAdminRes = await fetch(`${baseUrl}/admin/create`, {
+    const refusedRes = await fetch(`${baseUrl}/admin/create`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${regularAdminToken}`,
+      },
+      body: JSON.stringify({
+        firstName: 'Brand',
+        lastName: 'NewAdmin',
+        email: newAdminEmail,
+        role: 'ADMIN',
+      }),
+    });
+    if (refusedRes.status !== 403) {
+      throw new Error(`Expected 403 when an ADMIN creates an ADMIN, got ${refusedRes.status}`);
+    }
+    console.log('✅ Regular Admin cannot create an ADMIN (SUPER_ADMIN only)');
+    const createAdminRes = await fetch(`${baseUrl}/admin/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${superAdminToken}`,
       },
       body: JSON.stringify({
         firstName: 'Brand',
@@ -286,7 +303,7 @@ async function runAdminAuthTests() {
     }
     const createdAdminId = createAdminJson.data.user.id;
     createdUserIds.push(createdAdminId);
-    console.log(`✅ Regular Admin created new ADMIN: ID = ${createdAdminId}`);
+    console.log(`✅ Super Admin created new ADMIN: ID = ${createdAdminId}`);
 
     const dbAdmin = await prisma.user.findUnique({
       where: { id: createdAdminId },
@@ -299,9 +316,9 @@ async function runAdminAuthTests() {
     if (dbAdmin.role !== 'ADMIN') {
       throw new Error(`Expected role ADMIN, got ${dbAdmin.role}`);
     }
-    if (dbAdmin.createdById !== regularAdminUser.id) {
+    if (dbAdmin.createdById !== superAdminUser.id) {
       throw new Error(
-        `Expected createdById to be ${regularAdminUser.id}, got ${dbAdmin.createdById}`,
+        `Expected createdById to be ${superAdminUser.id}, got ${dbAdmin.createdById}`,
       );
     }
     // An invited admin is not anybody's referral.

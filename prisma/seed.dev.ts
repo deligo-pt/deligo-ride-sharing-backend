@@ -22,6 +22,8 @@ import {
 import { PrismaPg } from '@prisma/adapter-pg';
 import { WalletService } from '../src/modules/wallet/wallet.service';
 import { AdminProfileProvisioner } from '../src/modules/admin/admin-profile.provisioner';
+import { syncAdminPermissions } from '../src/modules/admin/admin-permission.registry';
+import { ADMIN_PERMISSION_CATALOGUE } from '../src/modules/admin/admin-permission-catalogue';
 
 const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1']);
 
@@ -551,6 +553,41 @@ const seedAccount = async (
   }
 };
 
+/**
+ * The ADMIN role alone grants nothing, so the dev Admin gets every code an ADMIN may hold. Local
+ * development only: real accounts are granted codes by a SUPER_ADMIN.
+ */
+const grantDevAdminPermissions = async (
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<void> => {
+  // The seed uses a plain client; the registry is typed for the application's extended one.
+  await syncAdminPermissions(
+    tx as unknown as Parameters<typeof syncAdminPermissions>[0],
+    ADMIN_PERMISSION_CATALOGUE,
+  );
+  const grantor = await tx.user.findUniqueOrThrow({
+    where: { email: SUPER_ADMIN.email },
+    select: { id: true },
+  });
+  const permissions = await tx.permission.findMany({
+    where: {
+      code: { in: ADMIN_PERMISSION_CATALOGUE.filter((d) => !d.superAdminOnly).map((d) => d.code) },
+    },
+    select: { id: true },
+  });
+  await tx.userPermission.createMany({
+    data: permissions.map((permission) => ({
+      userId,
+      permissionId: permission.id,
+      scopeType: 'PLATFORM' as const,
+      scopeKey: 'PLATFORM',
+      grantedByUserId: grantor.id,
+    })),
+    skipDuplicates: true,
+  });
+};
+
 const seedAccounts = async (): Promise<void> => {
   console.log('👤 Accounts');
 
@@ -572,6 +609,7 @@ const seedAccounts = async (): Promise<void> => {
       accessLabel: 'SUPPORT',
       assignedRegion: 'Lisbon',
     });
+    await grantDevAdminPermissions(tx, user.id);
   });
 
   await seedAccount(PENDING_DRIVER, async (tx, user) => {

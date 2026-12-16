@@ -17,6 +17,7 @@ import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { ReferralService } from '../src/modules/referral/referral.service';
+import { grantAdminPermissions } from './helpers/admin-permissions';
 
 const RUN = crypto.randomBytes(3).toString('hex').toUpperCase();
 const EMAIL_PREFIX = `ra.${RUN.toLowerCase()}.`;
@@ -1398,7 +1399,9 @@ async function run(): Promise<void> {
 
   try {
     admin = await passwordUser('ADMIN', '/auth/admin/login');
+    await grantAdminPermissions(admin.id);
     admin2 = await passwordUser('ADMIN', '/auth/admin/login');
+    await grantAdminPermissions(admin2.id);
     driver = await passwordUser('DRIVER', '/auth/driver/login');
     await accessTests();
     await userReferralTests();
