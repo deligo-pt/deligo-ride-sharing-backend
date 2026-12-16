@@ -9,6 +9,8 @@ const ISSUED = new Date('2020-01-01T00:00:00.000Z');
 
 /** Spread into `driverProfile.create` / `update` data. */
 export const verifiedCompliance = () => ({
+  // An eligible Driver's account is ACTIVE (Part 4 addendum); a new one starts PENDING_ACTIVATION.
+  accountStatus: 'ACTIVE' as const,
   imtRegistrationExpiresAt: FUTURE,
   criminalRecordStatus: 'VALID' as const,
   criminalRecordCheckedAt: new Date(),

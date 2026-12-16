@@ -87,6 +87,10 @@ const list = z.object({
 
 const byId = z.object({ id: z.string().uuid('Invalid registration ID') });
 
+/** The reviewer's reason for the audit log. No personal data. */
+const complete = z.object({ reason: z.string().trim().min(3).max(500).optional() }).optional();
+
+export type CompleteRegistrationInput = z.infer<typeof complete>;
 export type SaveRegistrationInput = z.infer<typeof save>;
 export type ListRegistrationsQuery = z.infer<typeof list>;
 
@@ -94,4 +98,5 @@ export const DriverRegistrationValidation = {
   save: { body: save },
   list: { query: list },
   byId: { params: byId },
+  complete: { params: byId, body: complete },
 };

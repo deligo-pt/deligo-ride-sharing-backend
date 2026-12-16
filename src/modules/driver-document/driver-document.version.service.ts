@@ -42,6 +42,8 @@ import type {
   ReviewVersionInput,
   SubmitDocumentInput,
 } from './driver-document.validation';
+import { driverUserId } from '../driver/driver.identity';
+import { DriverAccountReader } from '../driver/driver-account.reader';
 
 const versionSelect = {
   id: true,
@@ -179,6 +181,7 @@ const submitDocument = async (
 
   const submitted = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'submit documents');
+    await DriverAccountReader.assertCapability(driver.profile.id, 'UPLOAD_DOCUMENT', tx);
     const now = new Date();
 
     const used = await tx.driverDocumentFile.findFirst({
@@ -260,7 +263,7 @@ const reviewVersion = async (
     select: { driverProfile: { select: { userId: true } } },
   });
   if (!owner) throw new NotFoundError('Document version');
-  const { userId } = owner.driverProfile;
+  const userId = driverUserId(owner.driverProfile);
 
   const result = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'review this document');
@@ -343,7 +346,7 @@ const reconcileRecord = async (reviewerId: string, recordId: string, input: Reco
   if (!owner) throw new NotFoundError('Document version');
 
   const { plan, record } = await prisma.$transaction(async (tx) => {
-    const driver = await lockDriver(tx, owner.driverProfile.userId, 'reconcile this document');
+    const driver = await lockDriver(tx, driverUserId(owner.driverProfile), 'reconcile this document');
     assertDocumentsNotSuspended(driver.row, 'reconcile');
     const now = new Date();
     const history = await loadHistory(tx, driver.profile.id);
@@ -398,7 +401,7 @@ const reconcileRecord = async (reviewerId: string, recordId: string, input: Reco
 
   const legacyRowUpdated = plan.outcome === 'APPLIED' && plan.rowExpiry !== null;
   if (plan.outcome === 'APPLIED') {
-    void EligibilityService.observeDriverByUserId(owner.driverProfile.userId, 'DOCUMENT_REVIEW');
+    void EligibilityService.observeDriverByUserId(driverUserId(owner.driverProfile), 'DOCUMENT_REVIEW');
     auditDocumentReconciliation({
       actorId: reviewerId,
       documentRecordId: recordId,

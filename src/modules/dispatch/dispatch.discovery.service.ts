@@ -188,7 +188,9 @@ export const discoverCandidatesForRide = async (input: {
 
   if (profiles.length === 0) return [];
 
-  const compatibleProfiles = profiles.filter((profile) => {
+  type Profile = (typeof profiles)[number];
+  const compatibleProfiles = profiles.filter((profile): profile is Profile & { userId: string } => {
+    if (!profile.userId) return false;
     const vehicle = profile.vehicleAssignments[0]?.vehicle;
     if (!vehicle) return false;
     if (vehicle.approvalStatus !== 'APPROVED') return false;

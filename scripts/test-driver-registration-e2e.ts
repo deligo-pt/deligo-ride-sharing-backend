@@ -71,7 +71,7 @@ const standing = async (): Promise<string> => {
     where: { id: driver.profileId },
     include: { user: true, document: true },
   });
-  return `${profile.user.status}/${profile.kycStatus}/${profile.document?.verificationStatus ?? 'none'}`;
+  return `${profile.user!.status}/${profile.kycStatus}/${profile.document?.verificationStatus ?? 'none'}`;
 };
 
 const eligibilityCodes = async (): Promise<string[]> => {
@@ -284,7 +284,10 @@ const removeDriver = async (): Promise<void> => {
   await prisma.wallet.deleteMany({ where: { userId: user.id } });
   await prisma.driverProfile.deleteMany({ where: { userId: user.id } });
   await prisma.account.deleteMany({ where: { userId: user.id } });
-  await prisma.user.delete({ where: { id: user.id } });
+  // The registration review is in the immutable audit log, which keeps its subject's row.
+  if ((await prisma.adminAuditLog.count({ where: { targetUserId: user.id } })) === 0) {
+    await prisma.user.delete({ where: { id: user.id } });
+  }
 };
 
 main()

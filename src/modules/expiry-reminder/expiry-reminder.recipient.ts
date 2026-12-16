@@ -68,7 +68,7 @@ export interface ExpiryRecipientDb {
       select: { id: true; userId: true };
       orderBy: Prisma.DriverProfileOrderByWithRelationInput[];
     },
-    { id: string; userId: string }
+    { id: string; userId: string | null }
   >;
   driverOperatorAssociation: FindMany<
     {
@@ -178,7 +178,8 @@ const loadChunk = async (
     : [[], []];
 
   const drivers = new Map<string, string>();
-  for (const row of driverRows) drivers.set(row.id, row.userId);
+  // The `user` filter above already leaves out a Driver with no account.
+  for (const row of driverRows) if (row.userId) drivers.set(row.id, row.userId);
 
   const activeOperatorsOfDriver = new Map<string, string[]>();
   for (const row of associationRows) {

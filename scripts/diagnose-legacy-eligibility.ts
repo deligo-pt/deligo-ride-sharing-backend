@@ -111,7 +111,10 @@ const associateAll = async (
   const operator = await tx.tvdeOperator.findFirstOrThrow({
     where: { user: { email: operatorUserEmail } },
   });
-  const drivers = await tx.driverProfile.findMany({ select: { id: true, userId: true } });
+  const drivers = await tx.driverProfile.findMany({
+    where: { userId: { not: null } },
+    select: { id: true, userId: true },
+  });
   const now = new Date();
   for (const d of drivers) {
     await tx.driverOperatorAssociation.create({
@@ -127,7 +130,7 @@ const associateAll = async (
     });
   }
   await tx.vehicle.updateMany({ data: { tvdeOperatorId: operator.id } });
-  return drivers.map((d) => d.userId);
+  return drivers.map((d) => d.userId!);
 };
 
 const main = async (): Promise<void> => {

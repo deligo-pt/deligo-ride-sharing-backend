@@ -21,7 +21,7 @@ export const notifyVehicleParties = (
   const operatorUserId = vehicle.tvdeOperator?.userId;
   if (operatorUserId) userIds.add(operatorUserId);
 
-  const driverUserId = vehicle.assignments[0]?.driverProfile.user.id;
+  const driverUserId = vehicle.assignments[0]?.driverProfile.user?.id;
   if (includeDriver && driverUserId) userIds.add(driverUserId);
 
   for (const userId of userIds) {

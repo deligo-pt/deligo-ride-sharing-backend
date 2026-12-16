@@ -1,6 +1,7 @@
 import prisma from '../../config/db';
 import type { CreateReviewDto } from './review.validation';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import { driverUserId } from '../driver/driver.identity';
 
 const createReview = async (
   authorUserId: string,
@@ -32,7 +33,7 @@ const createReview = async (
       throw new ForbiddenError('You were not a participant in this ride.');
     }
     if (!ride.driverProfile) throw new BadRequestError('No driver was assigned to this ride.');
-    revieweeUserId = ride.driverProfile.userId;
+    revieweeUserId = driverUserId(ride.driverProfile);
   } else if (role === 'DRIVER') {
     if (ride.driverProfile?.userId !== authorUserId) {
       throw new ForbiddenError('You were not a participant in this ride.');

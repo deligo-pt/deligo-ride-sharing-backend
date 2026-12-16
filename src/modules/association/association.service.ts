@@ -53,6 +53,8 @@ import type {
   UpdateContractInput,
   UpdateMemberPermissionsInput,
 } from './association.validation';
+import { driverUser, driverUserId } from '../driver/driver.identity';
+import { DriverAccountReader } from '../driver/driver-account.reader';
 
 type Db = TransactionClient;
 
@@ -329,7 +331,7 @@ const notifyOperator = (row: AssociationBaseRow, title: string, message: string)
 };
 
 const notifyDriver = (row: AssociationBaseRow, title: string, message: string): void => {
-  notifyUser(row.driverProfile.user.id, title, message, associationData(row));
+  notifyUser(driverUser(row.driverProfile).id, title, message, associationData(row));
 };
 
 const getDriverProfile = async (userId: string): Promise<{ id: string; userId: string }> => {
@@ -341,7 +343,7 @@ const getDriverProfile = async (userId: string): Promise<{ id: string; userId: s
       user: { select: { role: true, status: true, isDeleted: true } },
     },
   });
-  if (!profile || profile.user.role !== 'DRIVER' || profile.user.isDeleted) {
+  if (!profile?.user || profile.user.role !== 'DRIVER' || profile.user.isDeleted) {
     throw new NotFoundError('Driver profile', {
       message: 'Driver profile not found. You must be a registered driver.',
     });
@@ -355,7 +357,7 @@ const getDriverProfile = async (userId: string): Promise<{ id: string; userId: s
       'DRIVER_NOT_ELIGIBLE',
     );
   }
-  return { id: profile.id, userId: profile.userId };
+  return { id: profile.id, userId: driverUserId(profile) };
 };
 
 const detailById = async (id: string) => {
@@ -439,7 +441,7 @@ const createInvitation = async (actor: AssociationActor, input: CreateInvitation
     },
   });
 
-  if (!driver || driver.user.role !== 'DRIVER' || driver.user.isDeleted) {
+  if (!driver?.user || driver.user.role !== 'DRIVER' || driver.user.isDeleted) {
     throw new NotFoundError('Driver profile');
   }
   if (driver.user.status === 'SUSPENDED') {
@@ -501,7 +503,7 @@ const createInvitation = async (actor: AssociationActor, input: CreateInvitation
     `${operatorName(operator)} invited you to associate as a Driver. Review the contract and accept or reject the invitation.`;
 
   await NotificationService.dispatch({
-    userId: driver.user.id,
+    userId: driverUser(driver).id,
     type: 'SYSTEM',
     title: 'Driver association invitation',
     message: invitationMessage,
@@ -517,7 +519,7 @@ const createInvitation = async (actor: AssociationActor, input: CreateInvitation
   // (NotificationService logs and never throws), the record stays INVITED so it can be investigated.
   const stored = await prisma.notification.findFirst({
     where: {
-      userId: driver.user.id,
+      userId: driverUser(driver).id,
       data: { path: ['associationId'], equals: association.id },
     },
     select: { id: true },
@@ -602,7 +604,7 @@ const requestAssociation = async (actor: AssociationActor, input: DriverRequestI
   notifyUser(
     operator.userId,
     'New Driver association request',
-    `${personName(driverProfile.user)} asked to associate with ${operatorName(operator)}. Review the Driver and prepare the contract.`,
+    `${personName(driverUser(driverProfile))} asked to associate with ${operatorName(operator)}. Review the Driver and prepare the contract.`,
     {
       associationId: association.id,
       operatorId: input.operatorId,
@@ -630,6 +632,7 @@ const acceptInvitation = async (actor: AssociationActor, id: string) => {
     if (!allowed.includes(row.status)) {
       throw invalidState(row.status, 'accept');
     }
+    await DriverAccountReader.assertCapability(driver.id, 'ACCEPT_ASSOCIATION_INVITATION', tx);
 
     const operator = await getOperatorRow(tx, row.tvdeOperatorId);
     assertOperatorReadyForActivation(operator);
@@ -662,7 +665,7 @@ const acceptInvitation = async (actor: AssociationActor, id: string) => {
     notifyOperator(
       result.row,
       'Driver association active',
-      `${personName(result.row.driverProfile.user)} accepted the contract and the association is now active.`,
+      `${personName(driverUser(result.row.driverProfile))} accepted the contract and the association is now active.`,
     );
     void EligibilityService.observeDriverByProfileId(
       result.row.driverProfileId,
@@ -672,7 +675,7 @@ const acceptInvitation = async (actor: AssociationActor, id: string) => {
     notifyOperator(
       result.row,
       'Driver accepted the association',
-      `${personName(result.row.driverProfile.user)} accepted the association. Review and confirm it to activate it.`,
+      `${personName(driverUser(result.row.driverProfile))} accepted the association. Review and confirm it to activate it.`,
     );
   }
 
@@ -711,7 +714,7 @@ const rejectInvitation = async (actor: AssociationActor, id: string, input: Driv
   notifyOperator(
     row,
     'Driver rejected the association',
-    `${personName(row.driverProfile.user)} rejected the association invitation${input.reason ? `: ${input.reason}` : '.'}`,
+    `${personName(driverUser(row.driverProfile))} rejected the association invitation${input.reason ? `: ${input.reason}` : '.'}`,
   );
 
   return detailById(id);
@@ -1150,7 +1153,7 @@ const requestTermination = async (params: {
       notifyOperator(
         result.row,
         'Driver association terminated',
-        `${personName(result.row.driverProfile.user)} terminated the association. Reason: ${reason}.`,
+        `${personName(driverUser(result.row.driverProfile))} terminated the association. Reason: ${reason}.`,
       );
     } else {
       notifyDriver(
@@ -1163,7 +1166,7 @@ const requestTermination = async (params: {
     notifyOperator(
       result.row,
       'Driver requested termination',
-      `${personName(result.row.driverProfile.user)} requested to terminate the association. Reason: ${reason}.`,
+      `${personName(driverUser(result.row.driverProfile))} requested to terminate the association. Reason: ${reason}.`,
     );
   } else {
     notifyDriver(
@@ -1239,7 +1242,7 @@ const confirmTermination = async (params: {
     notifyOperator(
       result,
       'Driver association terminated',
-      `${personName(result.driverProfile.user)}'s termination request was confirmed. The association is now terminated.`,
+      `${personName(driverUser(result.driverProfile))}'s termination request was confirmed. The association is now terminated.`,
     );
   } else {
     notifyDriver(
@@ -1302,7 +1305,7 @@ const declineTermination = async (params: {
     notifyOperator(
       result,
       'Termination request declined',
-      `The termination request from ${personName(result.driverProfile.user)} was declined. The association remains ${result.previousStatus === 'SUSPENDED' ? 'suspended' : 'active'}.`,
+      `The termination request from ${personName(driverUser(result.driverProfile))} was declined. The association remains ${result.previousStatus === 'SUSPENDED' ? 'suspended' : 'active'}.`,
     );
   } else {
     notifyDriver(
@@ -1553,7 +1556,7 @@ const adminTerminateAssociation = async (
   notifyOperator(
     row,
     'Driver association terminated by an administrator',
-    `An administrator terminated the association with ${personName(row.driverProfile.user)}. Reason: ${input.reason}.`,
+    `An administrator terminated the association with ${personName(driverUser(row.driverProfile))}. Reason: ${input.reason}.`,
   );
   void EligibilityService.observeDriverByProfileId(row.driverProfileId, 'ASSOCIATION_CHANGE');
 

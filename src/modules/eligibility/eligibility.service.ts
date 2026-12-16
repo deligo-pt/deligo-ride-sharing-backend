@@ -27,6 +27,7 @@ import type {
   EligibilityRecheckInput,
   RevokeEligibilityOverrideInput,
 } from './eligibility.validation';
+import { driverUserId } from '../driver/driver.identity';
 
 interface EligibilityActor {
   id: string;
@@ -43,8 +44,9 @@ const findProfile = async (driverProfileId: string) => {
     where: { id: driverProfileId },
     select: eligibilityProfileSelect,
   });
-  if (!profile) throw new NotFoundError('Driver profile');
-  return profile;
+  // A Driver with no account yet has nothing to evaluate.
+  if (!profile?.userId) throw new NotFoundError('Driver profile');
+  return { ...profile, userId: profile.userId };
 };
 
 const scopeProfile = async (driverProfileId: string, operatorId?: string): Promise<void> => {
@@ -126,6 +128,7 @@ const list = async (query: EligibilityListQuery, operatorId?: string) => {
         }
       : {}),
     ...searchWhere(query.search),
+    userId: { not: null },
   };
 
   const profiles = await prisma.driverProfile.findMany({
@@ -136,12 +139,12 @@ const list = async (query: EligibilityListQuery, operatorId?: string) => {
 
   const results = await EligibilityService.evaluate(
     prisma,
-    profiles.map((profile) => profile.userId),
+    profiles.map(driverUserId),
   );
   await EligibilityService.observe([...results.values()], 'MANUAL_CHECK');
 
   const items = profiles.flatMap((profile) => {
-    const result = results.get(profile.userId);
+    const result = results.get(driverUserId(profile));
     if (!result) return [];
     if (query.status !== undefined && result.status !== query.status) return [];
     if (query.eligible !== undefined && result.eligible !== query.eligible) return [];

@@ -50,6 +50,7 @@ import {
   TRACKING_BASE_URL,
   TRACKING_TOKEN_TTL_SECONDS,
 } from './ride.constant';
+import { driverUser } from '../driver/driver.identity';
 
 const updateDriverLocation = async (
   driverUserId: string,
@@ -224,7 +225,7 @@ const updateRideStatus = async (driverUserId: string, rideId: string, dto: Updat
 };
 
 const assertRideParticipant = (
-  ride: { customerProfile: { userId: string }; driverProfile: { userId: string } | null },
+  ride: { customerProfile: { userId: string }; driverProfile: { userId: string | null } | null },
   userId: string,
 ): void => {
   const isCustomer = ride.customerProfile.userId === userId;
@@ -776,8 +777,8 @@ const getRideTracking = async (customerUserId: string, rideId: string) => {
     available: true,
     driver: {
       id: ride.driverProfile.id,
-      firstName: ride.driverProfile.user.firstName,
-      lastName: ride.driverProfile.user.lastName,
+      firstName: driverUser(ride.driverProfile).firstName,
+      lastName: driverUser(ride.driverProfile).lastName,
       averageRating: ride.driverProfile.averageRating,
     },
     location: {

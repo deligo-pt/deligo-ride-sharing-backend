@@ -1,0 +1,56 @@
+/// Driver account status (Part 4 addendum §4A). The columns are on `DriverProfile` (users.prisma).
+
+enum DriverAccountStatus {
+  PENDING_ACTIVATION
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+  DELETED_ANONYMIZED
+}
+
+enum DriverStatusSource {
+  SELF
+  ADMIN
+  USER_CASCADE
+  SYSTEM
+  ROLE_REVOKED
+  ERASURE
+}
+
+enum DriverStatusReasonCode {
+  SAFETY_INCIDENT
+  FRAUD_SUSPECTED
+  DOCUMENT_FRAUD
+  COMPLIANCE_BREACH
+  REPEATED_VIOLATIONS
+  REGULATORY_REQUEST
+  OPERATOR_ESCALATION
+  ADMIN_OTHER
+  DRIVER_REQUEST
+  REGISTRATION_COMPLETED
+  USER_SUSPENDED
+  USER_DEACTIVATED
+  USER_REACTIVATED
+  ROLE_REVOKED
+  ROLE_RESTORED
+  ERASURE_PENDING
+  ERASED
+}
+
+/// Append-only, written by trigger. Holds no free text and no personal data, so it survives
+/// anonymization. No relation: the row must never block or follow a change of the Driver row.
+model DriverAccountStatusHistory {
+  id               String                  @id @default(dbgenerated("(gen_random_uuid())::text"))
+  driverId         String
+  fromStatus       DriverAccountStatus?
+  toStatus         DriverAccountStatus
+  statusSource     DriverStatusSource
+  statusReasonCode DriverStatusReasonCode?
+  actorUserId      String?
+  /// D1 to D16 of the transition matrix.
+  transitionCode   String
+  occurredAt       DateTime                @default(now())
+
+  @@index([driverId, occurredAt])
+  @@map("driver_account_status_history")
+}

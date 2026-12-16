@@ -18,6 +18,7 @@ import {
 import { MANDATORY_VEHICLE_DOCUMENT_CATEGORIES } from '../vehicle/vehicle.constant';
 import { vehicleBaseSelect, vehicleDocumentSelect } from '../vehicle/vehicle.util';
 import { REQUIRE_DRIVER_IMT_REGISTRATION } from './assignment.constant';
+import { driverUser } from '../driver/driver.identity';
 
 export const driverAssessmentSelect = {
   id: true,
@@ -356,10 +357,10 @@ export const assessDriverForAssignment = (
   const reasons: AssignmentReason[] = [];
   const warnings: AssignmentReason[] = [];
 
-  if (driver.user.role !== 'DRIVER') reasons.push(reason('USER_NOT_DRIVER'));
-  if (driver.user.isDeleted) reasons.push(reason('USER_DELETED'));
-  if (driver.user.status === 'SUSPENDED') reasons.push(reason('USER_SUSPENDED'));
-  else if (driver.user.status !== 'ACTIVE') reasons.push(reason('USER_NOT_ACTIVE'));
+  if (driverUser(driver).role !== 'DRIVER') reasons.push(reason('USER_NOT_DRIVER'));
+  if (driverUser(driver).isDeleted) reasons.push(reason('USER_DELETED'));
+  if (driverUser(driver).status === 'SUSPENDED') reasons.push(reason('USER_SUSPENDED'));
+  else if (driverUser(driver).status !== 'ACTIVE') reasons.push(reason('USER_NOT_ACTIVE'));
   if (driver.isDeleted) reasons.push(reason('DRIVER_PROFILE_DELETED'));
   if (driver.kycStatus === 'SUSPENDED') reasons.push(reason('DRIVER_SUSPENDED'));
   else if (driver.kycStatus !== 'APPROVED') reasons.push(reason('KYC_NOT_APPROVED'));

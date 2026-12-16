@@ -3,6 +3,7 @@ import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse, type TMeta } from '../../utils/sendResponse';
 import { DriverRegistrationService } from './driver-registration.service';
 import type {
+  CompleteRegistrationInput,
   ListRegistrationsQuery,
   SaveRegistrationInput,
 } from './driver-registration.validation';
@@ -63,7 +64,11 @@ const getOne = catchAsync(async (req, res) => {
 });
 
 const complete = catchAsync(async (req, res) => {
-  const result = await DriverRegistrationService.complete(req.user!.id, req.params.id as string);
+  const result = await DriverRegistrationService.complete(
+    req.auth!,
+    req.params.id as string,
+    (req.body as CompleteRegistrationInput)?.reason,
+  );
   send(
     res,
     result.outcome === 'UNCHANGED'

@@ -1,5 +1,6 @@
 import type { TransactionClient } from '../../config/db';
 import prisma from '../../config/db';
+import { NotFoundError } from '../../utils/errors';
 import {
   asCustomerId,
   asDriverId,
@@ -30,7 +31,7 @@ export const DriverIdentity = {
       where: { userId: { in: ids } },
       select: { id: true, userId: true },
     });
-    return new Map(rows.map((row) => [asUserId(row.userId), asDriverId(row.id)]));
+    return new Map(rows.map((row) => [asUserId(driverUserId(row)), asDriverId(row.id)]));
   },
 
   async userIdsForDrivers(
@@ -45,7 +46,7 @@ export const DriverIdentity = {
     });
     const result = new Map<DriverId, UserId>();
     for (const row of rows) {
-      const userId = row.userId as string | null;
+      const { userId } = row;
       if (userId) result.set(asDriverId(row.id), asUserId(userId));
     }
     return result;
@@ -60,4 +61,19 @@ export const CustomerIdentity = {
     });
     return profile ? asCustomerId(profile.id) : null;
   },
+};
+
+/**
+ * `Driver.userId` is null only while an invited Driver has no account (ADR-002). Such a Driver has no
+ * association, assignment, ride, offer or document, so code that reaches a Driver through one of those
+ * may require the account. Reads over all Drivers must filter or tolerate the null instead.
+ */
+export const driverUserId = (driver: { userId: string | null }): string => {
+  if (!driver.userId) throw new NotFoundError('Driver account');
+  return driver.userId;
+};
+
+export const driverUser = <T>(driver: { user: T | null }): T => {
+  if (!driver.user) throw new NotFoundError('Driver account');
+  return driver.user;
 };

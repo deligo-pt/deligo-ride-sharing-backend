@@ -38,6 +38,8 @@ import { transitionDriverKyc, type DriverTransitionResult } from './kyc.transiti
 import { isPrivateRef, RECORD_TYPE_BY_KYC_TYPE } from '../driver-document/driver-document.policy';
 import { LEGACY_COLUMNS } from '../driver-document/driver-document.projection';
 import { recordLegacySubmission } from '../driver-document/driver-document.store';
+import { driverUser, driverUserId } from '../driver/driver.identity';
+import { DriverAccountReader } from '../driver/driver-account.reader';
 
 export const documentSelect = {
   id: true,
@@ -199,6 +201,7 @@ const submitAllDocuments = async (
     const { status } = await lockAccountStatus(tx, userId);
     // A suspended or deactivated account cannot put itself back into review.
     assertKycMayChangeStatus(status, 'submit documents');
+    await DriverAccountReader.assertCapability(driverProfile.id, 'UPLOAD_DOCUMENT', tx);
 
     await recordLegacySubmission(tx, {
       driverProfileId: driverProfile.id,
@@ -349,7 +352,7 @@ const reviewDocument = async (
 
   const { document, outcome } = await applyKycDecision({
     driverProfileId: existing.driverProfile.id,
-    userId: existing.driverProfile.userId,
+    userId: driverUserId(existing.driverProfile),
     decision: payload.verificationStatus,
     reviewNote: payload.reviewNote,
     rejectionReason: payload.rejectionReason,
@@ -449,7 +452,7 @@ const reviewDriverKyc = async (
 
   const { document } = await applyKycDecision({
     driverProfileId,
-    userId: profile.user.id,
+    userId: driverUser(profile).id,
     decision: payload.kycStatus,
     reviewNote: payload.reviewNote,
     rejectionReason: payload.rejectionReason,

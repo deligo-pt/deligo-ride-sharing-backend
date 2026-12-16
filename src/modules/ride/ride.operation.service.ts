@@ -23,6 +23,8 @@ import {
 } from './ride.constant';
 import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
 import { RideMetrics, logRide } from './ride.observability';
+import { driverUser } from '../driver/driver.identity';
+import { DriverAccountReader } from '../driver/driver-account.reader';
 
 /**
  * Driver-side Ride operations: arriving, arrived, start, complete.
@@ -50,7 +52,7 @@ const assignedRide = async (
     customerProfile: { id: string; userId: string };
     driverProfile: {
       id: string;
-      userId: string;
+      userId: string | null;
       currentLatitude: number | null;
       currentLongitude: number | null;
     } | null;
@@ -72,7 +74,7 @@ const assignedRide = async (
   // An already-assigned Ride continues through its lifecycle even if the Driver's standing
   // changed (eligibility revocation, suspension): only a deleted account is refused here. New
   // assignments are still gated by EligibilityService and an ACTIVE account.
-  if (driverProfile.user.isDeleted) {
+  if (driverUser(driverProfile).isDeleted) {
     throw RideErrors.accessDenied('Your driver account is not active.');
   }
 
@@ -339,6 +341,10 @@ export const startRide = async (input: {
   }
 
   const result = await prisma.$transaction(async (tx) => {
+    // The Driver account is still active (Part 13 §7.2). Locked, so a suspension cannot slip in.
+    await DriverAccountReader.assertCapability(ride.driverProfileId!, 'START_RIDE', tx, {
+      lock: true,
+    });
     const transition = await transitionRide({
       tx,
       ride,

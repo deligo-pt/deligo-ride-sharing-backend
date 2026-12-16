@@ -794,6 +794,7 @@ const seedAccounts = async (): Promise<void> => {
       create: {
         userId: user.id,
         kycStatus: KycStatus.APPROVED,
+        accountStatus: 'ACTIVE',
         licenseNumber: 'DL-DEV-100001',
         licenseExpiresAt: DOCUMENT_EXPIRY,
         imtDriverRegistrationNumber: 'IMT-DRV-100001',
@@ -972,6 +973,7 @@ const seedAccounts = async (): Promise<void> => {
       create: {
         userId: user.id,
         kycStatus: KycStatus.APPROVED,
+        accountStatus: 'ACTIVE',
         licenseNumber: 'DL-DEV-100002',
         licenseExpiresAt: DOCUMENT_EXPIRY,
         imtDriverRegistrationNumber: 'IMT-DRV-100002',

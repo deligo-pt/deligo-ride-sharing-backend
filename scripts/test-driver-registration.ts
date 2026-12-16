@@ -99,7 +99,7 @@ const state = async (d: Driver) => {
     where: { id: d.profileId },
     include: { user: true, document: true },
   });
-  return `${profile.user.status}/${profile.kycStatus}/${profile.document?.verificationStatus ?? 'none'}`;
+  return `${profile.user!.status}/${profile.kycStatus}/${profile.document?.verificationStatus ?? 'none'}`;
 };
 const states = async (d: Driver) =>
   Object.fromEntries((await mine(d)).documents.map((x: any) => [x.type, x.state]));

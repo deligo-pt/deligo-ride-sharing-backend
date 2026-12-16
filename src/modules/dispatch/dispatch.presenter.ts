@@ -21,7 +21,7 @@ type SessionWithRelations = DispatchSession & {
 };
 
 type AttemptWithRelations = DispatchAttempt & {
-  driverProfile?: { id: string; userId: string } | null;
+  driverProfile?: { id: string; userId: string | null } | null;
   dispatchSession?: { id: string; status: string; searchRound: number } | null;
   offer?: RideOffer | null;
 };

@@ -15,6 +15,7 @@ import { recordRideAudit } from './ride.audit';
 import { logRide } from './ride.observability';
 import { syncDispatchCancellationInTx } from '../dispatch/dispatch.sync.service';
 import { cleanupRedisForRideOffers } from '../dispatch/dispatch.sync.service';
+import { driverUserId } from '../driver/driver.identity';
 
 /**
  * Part 13 §9 — multi-actor cancellation coordination.
@@ -218,7 +219,7 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
     if (ride.driverProfile) {
       standing = await EligibilityService.resumeAvailabilityAfterRide(
         tx,
-        ride.driverProfile.userId,
+        driverUserId(ride.driverProfile),
         ride.driverProfile.id,
       );
     }
@@ -272,7 +273,7 @@ export const cancelRide = async (input: CancelRideInput): Promise<CancelRideResu
   const recipients = new Set<string>();
   if (input.actorType !== 'CUSTOMER') recipients.add(ride.customerProfile.userId);
   if (ride.driverProfile && input.actorType !== 'DRIVER') {
-    recipients.add(ride.driverProfile.userId);
+    recipients.add(driverUserId(ride.driverProfile));
   }
   for (const userId of recipients) {
     void NotificationService.dispatch({

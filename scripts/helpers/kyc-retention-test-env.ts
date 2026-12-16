@@ -47,6 +47,12 @@ const tx = {
     },
   },
   driverProfile: {
+    // The account check before documents are stored: an ACTIVE Driver.
+    findUnique: async () => ({
+      id: db.profile.id,
+      accountStatus: 'ACTIVE',
+      user: { status: db.user.status, isDeleted: false },
+    }),
     update: async ({ data }: { data: Row }) => {
       db.calls.push('driverProfile.update');
       Object.assign(db.profile, data);

@@ -36,8 +36,28 @@ enum ComplianceCheckStatus {
 
 model DriverProfile {
   id     String @id @default(uuid())
-  userId String @unique
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Null until an invited Driver has an account (ADR-002). Such a Driver has no login and is never
+  /// eligible.
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Administrative standing (Part 4 addendum §4A). Not eligibility, which Part 9 decides. Every
+  /// change writes a history row and an outbox event by trigger.
+  accountStatus          DriverAccountStatus     @default(PENDING_ACTIVATION)
+  statusSource           DriverStatusSource      @default(SYSTEM)
+  statusReasonCode       DriverStatusReasonCode?
+  /// Internal and confidential: never in events, logs or audit payloads.
+  statusNote             String?
+  statusChangedAt        DateTime                @default(now())
+  statusChangedByUserId  String?
+  /// First time the account became ACTIVE; a restored account returns to ACTIVE, not to onboarding.
+  activatedAt            DateTime?
+  /// Set when the registration is submitted: regulated identity fields may no longer be edited.
+  profileLockedAt        DateTime?
+  reverificationRequired Boolean                 @default(false)
+  deactivatedAt          DateTime?
+  anonymizedAt           DateTime?
+  version                Int                     @default(0)
 
   licenseNumber         String?    @unique
   licenseExpiresAt      DateTime?
@@ -86,6 +106,7 @@ model DriverProfile {
   eligibilityOverrides DriverEligibilityOverride[]
   eligibilityAudits    DriverEligibilityAudit[]
 
+  @@index([accountStatus])
   @@map("driver_profiles")
 }
 

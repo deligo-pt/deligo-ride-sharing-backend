@@ -11,6 +11,7 @@ import {
 import { isAdminRole } from '../../utils/roles';
 import { auditAdminDocumentDownload } from './driver-document.audit';
 import type { UploadDocumentFileInput } from './driver-document.validation';
+import { DriverAccountReader } from '../driver/driver-account.reader';
 
 export interface UploadedDocumentFile {
   storageKey: string;
@@ -36,6 +37,7 @@ const uploadDocumentFile = async (
     select: { id: true, isDeleted: true },
   });
   if (!profile || profile.isDeleted) throw new NotFoundError('Driver profile');
+  await DriverAccountReader.assertCapability(profile.id, 'UPLOAD_DOCUMENT');
 
   const mimeType = detectFileType(file.buffer);
   const declared = file.mimetype === 'image/jpg' ? 'image/jpeg' : file.mimetype;

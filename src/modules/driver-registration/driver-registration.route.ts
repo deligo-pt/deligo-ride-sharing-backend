@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { authorize, authenticateOnboarding } from '../../middlewares/auth';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { DriverRegistrationController } from './driver-registration.controller';
@@ -6,6 +6,13 @@ import { DriverRegistrationValidation } from './driver-registration.validation';
 import { adminRoute } from '../../middlewares/protect';
 
 const router: Router = Router();
+
+const validateBodyIfSent: RequestHandler = (req, _res, next) => {
+  const parsed = DriverRegistrationValidation.complete.body.safeParse(req.body);
+  if (!parsed.success) return next(parsed.error);
+  req.body = parsed.data;
+  next();
+};
 
 router.get('/me', authenticateOnboarding, authorize('DRIVER'), DriverRegistrationController.getMine);
 
@@ -49,7 +56,9 @@ router.get(
 router.patch(
   '/:id/complete',
   ...adminRoute('admin:driver:registration-review'),
-  validateRequest(DriverRegistrationValidation.byId),
+  // Parsed apart from the params: the body is optional.
+  validateRequest({ params: DriverRegistrationValidation.complete.params }),
+  validateBodyIfSent,
   DriverRegistrationController.complete,
 );
 

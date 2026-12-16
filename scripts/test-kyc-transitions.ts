@@ -80,7 +80,7 @@ async function main(): Promise<void> {
     );
     assert.equal(result.document.verificationStatus, 'APPROVED');
     assert.equal(result.profile.kycStatus, 'APPROVED');
-    assert.equal(result.profile.user.status, 'ACTIVE');
+    assert.equal(result.profile.user!.status, 'ACTIVE');
     await expectStanding(d.user.id, 'ACTIVE/APPROVED/APPROVED');
   });
 

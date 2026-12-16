@@ -4,6 +4,7 @@ import { BadRequestError, NotFoundError } from '../../utils/errors';
 import { UpdateCustomerProfileInput, UpdateDriverProfileInput } from './profile.validation';
 import type { UserWithProfiles } from './profile.interface';
 import { EligibilityService } from '../driver/eligibility.service';
+import { driverAccountError } from '../driver/driver-account.errors';
 
 const getMyProfile = async (userId: string, userRole: string) => {
   const user = await prisma.user.findUnique({
@@ -64,6 +65,33 @@ const getMyProfile = async (userId: string, userRole: string) => {
   };
 };
 
+/** The legal name is locked once the registration is submitted (Part 4 addendum §4A.7). */
+const assertNameNotLocked = async (
+  userId: string,
+  firstName: string | undefined,
+  lastName: string | undefined,
+): Promise<void> => {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      firstName: true,
+      lastName: true,
+      driverProfile: { select: { profileLockedAt: true } },
+    },
+  });
+  if (!user?.driverProfile?.profileLockedAt) return;
+  const changed = [
+    ...(firstName && firstName !== user.firstName ? ['firstName'] : []),
+    ...(lastName && lastName !== user.lastName ? ['lastName'] : []),
+  ];
+  if (changed.length === 0) return;
+  throw driverAccountError(
+    'DRIVER_PROFILE_FIELD_LOCKED',
+    'Your legal name is locked after registration. Please contact support to correct it.',
+    changed.map((path) => ({ path, message: 'Locked after registration' })),
+  );
+};
+
 const updateMyProfile = async (
   userId: string,
   userRole: string,
@@ -113,6 +141,7 @@ const updateMyProfile = async (
 
   if (userRole === 'DRIVER') {
     const { isAvailable, currentLatitude, currentLongitude } = profileFields;
+    if (firstName || lastName) await assertNameNotLocked(userId, firstName, lastName);
 
     if (isAvailable !== undefined) {
       await EligibilityService.setAvailability(userId, isAvailable);

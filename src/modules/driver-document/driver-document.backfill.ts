@@ -22,6 +22,7 @@ import {
 import { LEGACY_COLUMNS } from './driver-document.projection';
 import { LEGACY_UNIDENTIFIED_SIDES } from './driver-document.legacy';
 import { loadHistory } from './driver-document.store';
+import { driverUserId } from '../driver/driver.identity';
 
 export const FLAG_REASONS = {
   UNIDENTIFIED_SIDES: LEGACY_UNIDENTIFIED_SIDES,
@@ -232,7 +233,7 @@ export const backfillDriverDocuments = async (
       result.rowsScanned += 1;
       let plan: BackfillPlan | null;
       try {
-        plan = await backfillDriver(driverProfileId, driverProfile.userId);
+        plan = await backfillDriver(driverProfileId, driverUserId(driverProfile));
       } catch (err) {
         result.failed.push({ driverProfileId, error: describeError(err) });
         continue;

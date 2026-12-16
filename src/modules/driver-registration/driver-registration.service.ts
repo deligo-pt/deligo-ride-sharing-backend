@@ -6,8 +6,12 @@
  * KYC, activates an account or changes availability. Operator-invited registrations can be listed
  * and read, never changed.
  */
-import { Prisma, type DriverRegistration } from '@prisma/client';
+import { Prisma, type DriverRegistration, type DriverRegistrationStatus } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
+import type { AuthContext } from '../../types/auth-context';
+import { enqueueOutboxEvent } from '../../utils/outbox';
+import { registerAuditProjection } from '../admin/admin-audit.projection';
+import { AdminAuditService } from '../admin/admin-audit.service';
 import { AuthService } from '../auth/auth.service';
 import { loadHistory } from '../driver-document/driver-document.store';
 import { EligibilityService } from '../driver/eligibility.service';
@@ -21,6 +25,41 @@ import type {
   ListRegistrationsQuery,
   SaveRegistrationInput,
 } from './driver-registration.validation';
+import { driverUser, driverUserId } from '../driver/driver.identity';
+import { DriverAccountReader } from '../driver/driver-account.reader';
+
+/** The names the Platform Event Catalogue and Part 4 use for the stored statuses. */
+const EVENT_STATUS: Record<DriverRegistrationStatus, string> = {
+  DRAFT: 'REGISTRATION_PENDING',
+  SUBMITTED: 'REGISTRATION_SUBMITTED',
+  COMPLETED: 'REGISTRATION_COMPLETED',
+  CANCELLED: 'CANCELLED',
+};
+
+const recordStatusChange = async (
+  tx: TransactionClient,
+  driverId: string,
+  from: DriverRegistrationStatus | null,
+  to: DriverRegistrationStatus,
+  actor: { type: string; id: string },
+): Promise<void> => {
+  if (from === to) return;
+  await enqueueOutboxEvent(tx, {
+    eventName: 'driver.registration.status.changed',
+    aggregateType: 'DRIVER',
+    aggregateId: driverId,
+    actorType: actor.type,
+    actorId: actor.id,
+    payload: {
+      driverId,
+      fromStatus: from ? EVENT_STATUS[from] : null,
+      toStatus: EVENT_STATUS[to],
+      occurredAt: new Date().toISOString(),
+    },
+  });
+};
+
+registerAuditProjection('DRIVER_REGISTRATION', [{ path: 'status', masking: 'NONE' }]);
 
 const driverInclude = {
   user: {
@@ -45,7 +84,7 @@ const loadDriver = async (db: TransactionClient, userId: string) => {
     where: { userId },
     include: driverInclude,
   });
-  if (!profile || profile.isDeleted || profile.user.isDeleted) {
+  if (!profile?.user || profile.isDeleted || profile.user.isDeleted) {
     throw new NotFoundError('Driver profile');
   }
   const assessment = assessRegistration(
@@ -59,7 +98,8 @@ const loadDriver = async (db: TransactionClient, userId: string) => {
     },
     new Date(),
   );
-  return { profile, assessment };
+  const { id: ownerId } = profile.user;
+  return { profile: { ...profile, user: profile.user, userId: ownerId }, assessment };
 };
 
 type Driver = Awaited<ReturnType<typeof loadDriver>>;
@@ -75,6 +115,16 @@ const lockDriver = async (tx: TransactionClient, userId: string, action: string)
     );
   }
   return driver;
+};
+
+/**
+ * A suspended or closed account cannot move its registration (§4A.5). An ACTIVE Driver with an open
+ * registration is one who was working before registrations existed, and may still finish it.
+ */
+const assertMayRegister = async (tx: TransactionClient, driverId: string): Promise<void> => {
+  const state = await DriverAccountReader.getAccountState(driverId, tx);
+  if (state?.accountStatus === 'ACTIVE') return;
+  await DriverAccountReader.assertCapability(driverId, 'SUBMIT_REGISTRATION', tx);
 };
 
 const assertSelf = (registration: DriverRegistration | null): void => {
@@ -160,6 +210,7 @@ const saveMine = async (userId: string, input: SaveRegistrationInput) => {
     const driver = await lockDriver(tx, userId, 'edit the registration');
     const { id: driverProfileId, registration } = driver.profile;
     assertSelf(registration);
+    await DriverAccountReader.assertCapability(driverProfileId, 'EDIT_PROFILE', tx);
 
     const approved = driver.profile.kycStatus === 'APPROVED';
     if (approved) {
@@ -230,6 +281,15 @@ const saveMine = async (userId: string, input: SaveRegistrationInput) => {
         create: { driverProfileId, method: 'SELF', initiatedByUserId: userId, ...draft },
         update: registration?.status === 'DRAFT' ? {} : draft,
       });
+      // Editable again, so the regulated fields are too.
+      await tx.driverProfile.update({
+        where: { id: driverProfileId },
+        data: { profileLockedAt: null },
+      });
+      await recordStatusChange(tx, driverProfileId, registration?.status ?? null, 'DRAFT', {
+        type: 'DRIVER',
+        id: userId,
+      });
     }
 
     return presentDriver(await loadDriver(tx, userId));
@@ -252,10 +312,20 @@ const submitMine = async (userId: string) => {
     }
     const { missingItems } = driver.assessment.checklist;
     if (missingItems.length > 0) throw incomplete('The registration is incomplete.', missingItems);
+    await assertMayRegister(tx, driver.profile.id);
 
     await tx.driverRegistration.update({
       where: { id: registration.id },
       data: { status: 'SUBMITTED', submittedAt: new Date() },
+    });
+    // From here the regulated identity fields change only through a reviewed correction (§4A.7).
+    await tx.driverProfile.update({
+      where: { id: driver.profile.id },
+      data: { profileLockedAt: new Date() },
+    });
+    await recordStatusChange(tx, driver.profile.id, registration.status, 'SUBMITTED', {
+      type: 'DRIVER',
+      id: userId,
     });
     // Into the KYC review queue, never past it.
     const { kycStatus } = driver.profile;
@@ -282,9 +352,18 @@ const cancelMine = async (userId: string) => {
     if (registration.status === 'COMPLETED') {
       throw new ConflictError('A completed registration cannot be cancelled.');
     }
+    await assertMayRegister(tx, driver.profile.id);
     await tx.driverRegistration.update({
       where: { id: registration.id },
       data: { status: 'CANCELLED' },
+    });
+    await tx.driverProfile.update({
+      where: { id: driver.profile.id },
+      data: { profileLockedAt: null },
+    });
+    await recordStatusChange(tx, driver.profile.id, registration.status, 'CANCELLED', {
+      type: 'DRIVER',
+      id: userId,
     });
     return { outcome: 'APPLIED' as const, ...presentDriver(await loadDriver(tx, userId)) };
   });
@@ -330,11 +409,11 @@ const list = async ({ status, method, page, limit }: ListRegistrationsQuery) => 
       ...presentRegistration(registration),
       driverProfileId: registration.driverProfileId,
       driver: {
-        userId: driverProfile.user.id,
-        firstName: driverProfile.user.firstName,
-        lastName: driverProfile.user.lastName,
-        email: driverProfile.user.email,
-        phone: driverProfile.user.phone,
+        userId: driverUser(driverProfile).id,
+        firstName: driverUser(driverProfile).firstName,
+        lastName: driverUser(driverProfile).lastName,
+        email: driverUser(driverProfile).email,
+        phone: driverUser(driverProfile).phone,
         kycStatus: driverProfile.kycStatus,
       },
     })),
@@ -348,7 +427,7 @@ const findOwner = async (id: string): Promise<string> => {
     select: { driverProfile: { select: { userId: true } } },
   });
   if (!found) throw new NotFoundError('Registration');
-  return found.driverProfile.userId;
+  return driverUserId(found.driverProfile);
 };
 
 const presentForAdmin = (driver: Driver) => {
@@ -371,7 +450,11 @@ const presentForAdmin = (driver: Driver) => {
 
 const getOne = async (id: string) => presentForAdmin(await loadDriver(prisma, await findOwner(id)));
 
-const complete = async (reviewerId: string, id: string) => {
+const DEFAULT_REVIEW_REASON = 'Registration review approved';
+
+/** The manual approval of ADR-008: `REGISTRATION_SUBMITTED -> REGISTRATION_COMPLETED`. */
+const complete = async (auth: AuthContext, id: string, reason?: string) => {
+  const reviewerId = auth.userId;
   const userId = await findOwner(id);
   const result = await prisma.$transaction(async (tx) => {
     const driver = await lockDriver(tx, userId, 'complete the registration');
@@ -391,12 +474,34 @@ const complete = async (reviewerId: string, id: string) => {
       where: { id: registration.id },
       data: { status: 'COMPLETED', completedAt: new Date() },
     });
+    await recordStatusChange(tx, driver.profile.id, registration.status, 'COMPLETED', {
+      type: 'ADMIN',
+      id: reviewerId,
+    });
+    await AdminAuditService.record(tx, {
+      actor: {
+        type: auth.actingRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
+        userId: reviewerId,
+        sessionId: auth.sessionId,
+      },
+      module: 'driver',
+      eventType: 'driver.registration.status.changed',
+      action: 'APPROVE',
+      resourceType: 'DRIVER_REGISTRATION',
+      resourceId: registration.id,
+      targetUserId: userId,
+      permissionCode: 'admin:driver:registration-review',
+      reason: reason ?? DEFAULT_REVIEW_REASON,
+      changedFields: ['status'],
+      before: { status: registration.status },
+      after: { status: 'COMPLETED' },
+      requestId: auth.requestId,
+      stepUp: auth.stepUp ?? null,
+    });
     return { outcome: 'APPLIED' as const, ...presentForAdmin(await loadDriver(tx, userId)) };
   });
 
   if (result.outcome === 'APPLIED') {
-    // The table has no reviewer column, so this log records who completed it.
-    console.info(`[driver-registration] completed registration=${id} reviewer=${reviewerId}`);
     void EligibilityService.observeDriverByUserId(userId, 'REGISTRATION_CHANGE');
   }
   return result;

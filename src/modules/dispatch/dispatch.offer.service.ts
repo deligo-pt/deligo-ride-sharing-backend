@@ -29,6 +29,7 @@ import {
 } from './dispatch.session.service';
 import type { DispatchCandidate } from './dispatch.discovery.service';
 import { syncDispatchAfterAssignment } from './dispatch.sync.service';
+import { driverUserId } from '../driver/driver.identity';
 
 type Db = TransactionClient | typeof prisma;
 
@@ -136,7 +137,7 @@ const activeDriverProfile = async (driverUserId: string) => {
       user: { select: { status: true, isDeleted: true, role: true } },
     },
   });
-  if (!profile || profile.isDeleted) {
+  if (!profile || profile.isDeleted || !profile.user) {
     throw new NotFoundError('Driver profile', {
       message: 'Driver profile not found for this user. Complete driver onboarding first.',
     });
@@ -211,6 +212,7 @@ export const createPendingDispatchOffer = async (input: {
     if (
       !profile ||
       profile.isDeleted ||
+      !profile.user ||
       !profile.isAvailable ||
       profile.user.status !== 'ACTIVE' ||
       profile.user.isDeleted ||
@@ -351,7 +353,7 @@ export const createPendingDispatchOffer = async (input: {
       offerId: offer.id,
       attemptId: attempt.id,
       driverProfileId: profile.id,
-      driverUserId: profile.userId,
+      driverUserId: driverUserId(profile),
     };
   });
 
@@ -563,7 +565,7 @@ export const deliverDispatchOffer = async (
     });
   }
 
-  const driverUser = offer.driverProfile.userId;
+  const driverUser = driverUserId(offer.driverProfile);
   const channels: Array<'IN_APP' | 'WEBSOCKET' | 'PUSH'> = dispatchConfig.pushFallbackEnabled
     ? ['IN_APP', 'WEBSOCKET', 'PUSH']
     : ['IN_APP', 'WEBSOCKET'];

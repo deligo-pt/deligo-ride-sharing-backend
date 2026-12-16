@@ -4,6 +4,7 @@ import { userRouter } from '../modules/user/user.route';
 import { permissionRouter } from '../modules/permission/permission.route';
 import { profileRouter } from '../modules/profile/profile.route';
 import { driverRouter } from '../modules/driver/driver.route';
+import { adminDriverAccountRouter } from '../modules/driver/admin-driver-account.route';
 import {
   adminAssociationRouter,
   driverAssociationRouter,
@@ -63,6 +64,7 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/profile', route: profileRouter },
   { path: '/customers', route: customerRouter },
   { path: '/admin/customers', route: adminCustomerRouter },
+  { path: '/admin/drivers', route: adminDriverAccountRouter },
   // More specific mounts come before /drivers and /operator so they are matched first.
   { path: '/drivers/me', route: driverAssociationRouter },
   { path: '/drivers', route: driverRouter },

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { EligibilityResult } from '../driver/eligibility.service';
+import { driverUser } from '../driver/driver.identity';
 
 export const LIVE_ASSOCIATION_STATUSES = [
   'ACTIVE',
@@ -114,11 +115,11 @@ export const presentEligibilityProfile = (profile: EligibilityProfileRow) => {
   return {
     driverProfileId: profile.id,
     userId: profile.userId,
-    firstName: profile.user.firstName,
-    lastName: profile.user.lastName,
-    email: profile.user.email,
-    phone: profile.user.phone,
-    accountStatus: profile.user.status,
+    firstName: driverUser(profile).firstName,
+    lastName: driverUser(profile).lastName,
+    email: driverUser(profile).email,
+    phone: driverUser(profile).phone,
+    accountStatus: driverUser(profile).status,
     kycStatus: profile.kycStatus,
     licenseNumber: profile.licenseNumber,
     licenseExpiresAt: profile.licenseExpiresAt,

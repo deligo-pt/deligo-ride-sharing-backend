@@ -953,6 +953,13 @@ async function run(): Promise<void> {
       false,
     );
 
+    // Started before the revocation: a suspended Driver may finish a ride, never start one
+    // (ADR-005, Part 4 addendum §4A.5).
+    for (const status of ['DRIVER_ARRIVED', 'IN_PROGRESS'] as const) {
+      const { ride: updated } = await RideService.updateRideStatus(d.userId, ride.id, { status });
+      assert.equal(updated.status, status);
+    }
+
     // revoke everything that can be revoked
     await prisma.driverProfile.update({
       where: { id: d.profileId },
@@ -965,15 +972,11 @@ async function run(): Promise<void> {
     });
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } })).status,
-      'DRIVER_ASSIGNED',
+      'IN_PROGRESS',
       'nothing cancelled it',
     );
 
     // the driver can still run the ride to the end
-    for (const status of ['DRIVER_ARRIVED', 'IN_PROGRESS'] as const) {
-      const { ride: updated } = await RideService.updateRideStatus(d.userId, ride.id, { status });
-      assert.equal(updated.status, status);
-    }
     const done = await RideService.updateRideStatus(d.userId, ride.id, {
       status: 'COMPLETED',
       actualDistanceKm: 3,

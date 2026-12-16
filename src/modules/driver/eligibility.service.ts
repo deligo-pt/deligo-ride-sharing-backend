@@ -26,6 +26,7 @@ import {
   markDriverAvailable,
 } from '../dispatch/dispatch.redis';
 import { recordDispatchAudit, syncEligibilityDispatchState } from '../dispatch/dispatch.audit';
+import { driverUserId } from './driver.identity';
 
 type Db = TransactionClient;
 
@@ -53,6 +54,11 @@ const REASONS = {
     message: 'Driver eligibility is blocked by an administrator',
   },
   KYC_NOT_APPROVED: { scope: 'DRIVER', message: 'Driver KYC verification is not approved' },
+  DRIVER_ACCOUNT_NOT_ACTIVE: { scope: 'DRIVER', message: 'Driver account is not active' },
+  DRIVER_REVERIFICATION_REQUIRED: {
+    scope: 'DRIVER',
+    message: 'Changed profile details are awaiting reverification',
+  },
   DRIVER_DOCUMENTS_MISSING: {
     scope: 'DOCUMENTS',
     message: 'Required driver documents are missing',
@@ -253,6 +259,8 @@ const snapshotSelect = {
     select: {
       id: true,
       kycStatus: true,
+      accountStatus: true,
+      reverificationRequired: true,
       isDeleted: true,
       isAvailable: true,
       licenseNumber: true,
@@ -795,13 +803,19 @@ const buildCanonicalReasons = (
   }
 
   if (!snapshot) {
-    add('DRIVER_ACCOUNT_INACTIVE', 'BLOCKING');
+    add('USER_ACCOUNT_INACTIVE', 'BLOCKING');
     return [...reasons.values()];
   }
 
-  if (snapshot.role !== 'DRIVER' || snapshot.status !== 'ACTIVE' || snapshot.isDeleted) {
-    add('DRIVER_ACCOUNT_INACTIVE', 'BLOCKING');
+  if (snapshot.status !== 'ACTIVE' || snapshot.isDeleted) {
+    add('USER_ACCOUNT_INACTIVE', 'BLOCKING');
   }
+  if (snapshot.role !== 'DRIVER') add('DRIVER_ACCOUNT_INACTIVE', 'BLOCKING');
+  if (profile && profile.accountStatus !== 'ACTIVE') {
+    // Part 4 addendum: a suspension blocks temporarily; every other status is simply not eligible.
+    add('DRIVER_ACCOUNT_INACTIVE', profile.accountStatus === 'SUSPENDED' ? 'TEMPORARY' : 'BLOCKING');
+  }
+  if (profile?.reverificationRequired) add('PROFILE_REVERIFICATION_REQUIRED', 'REVIEW');
 
   if (!profile) {
     add('REGISTRATION_INCOMPLETE', 'BLOCKING');
@@ -1080,6 +1094,12 @@ const evaluateSnapshot = (
     } else {
       if (profile.kycStatus === 'SUSPENDED') reasons.push(reason('DRIVER_SUSPENDED'));
       else if (profile.kycStatus !== 'APPROVED') reasons.push(reason('KYC_NOT_APPROVED'));
+
+      // A User who is not ACTIVE is already reported above; this is the Driver-scoped gate.
+      if (snapshot.status === 'ACTIVE' && profile.accountStatus !== 'ACTIVE') {
+        reasons.push(reason('DRIVER_ACCOUNT_NOT_ACTIVE'));
+      }
+      if (profile.reverificationRequired) reasons.push(reason('DRIVER_REVERIFICATION_REQUIRED'));
 
       evaluateDocuments(findings, profile.document, profile.licenseExpiresAt, now);
 
@@ -1475,13 +1495,13 @@ const observeDriverProfiles = async (
 
   try {
     const profiles = await prisma.driverProfile.findMany({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, userId: { not: null } },
       select: { userId: true },
     });
     if (profiles.length === 0) return;
     const results = await evaluate(
       prisma,
-      profiles.map((profile) => profile.userId),
+      profiles.map(driverUserId),
     );
     await observe([...results.values()], trigger);
   } catch (err) {

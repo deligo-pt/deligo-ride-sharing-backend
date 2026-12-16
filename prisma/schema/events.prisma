@@ -1,0 +1,34 @@
+/// Platform transactional outbox (Platform Event Catalogue §3). A row is written in the same
+/// transaction as the change it reports; a relay delivers it at least once.
+
+enum OutboxEventStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model OutboxEvent {
+  /// The stable `eventId` consumers de-duplicate on.
+  id            String            @id @default(dbgenerated("(gen_random_uuid())::text"))
+  /// `lowercase.dotted`, from the Platform Event Catalogue.
+  eventName     String
+  eventVersion  Int               @default(1)
+  aggregateType String
+  aggregateId   String
+  /// Identifiers and codes only, never personal data.
+  payload       Json
+  correlationId String?
+  actorType     String?
+  actorId       String?
+  occurredAt    DateTime          @default(now())
+  status        OutboxEventStatus @default(PENDING)
+  attempts      Int               @default(0)
+  availableAt   DateTime          @default(now())
+  publishedAt   DateTime?
+  lastError     String?
+  createdAt     DateTime          @default(now())
+
+  @@index([status, availableAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
+}

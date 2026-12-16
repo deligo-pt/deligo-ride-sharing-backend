@@ -27,6 +27,7 @@ import {
   syncDispatchAfterTerminal,
   withdrawOutstandingOffersInTx,
 } from './dispatch.sync.service';
+import { driverUserId } from '../driver/driver.identity';
 
 export interface AdvanceResult {
   sessionId: string | null;
@@ -315,7 +316,7 @@ export const advanceDispatchSession = async (
     return {
       sessionId: session.id,
       status: session.status,
-      offeredDriverUserIds: refreshed.map((offer) => offer.driverProfile.userId),
+      offeredDriverUserIds: refreshed.map((offer) => driverUserId(offer.driverProfile)),
       outcome: 'WAITING',
     };
   }
@@ -589,7 +590,7 @@ export const reconcileEligibilityForActiveOffers = async (
     const qualified = await (async (): Promise<boolean> => {
       try {
         const validation = await EligibilityService.validateDriverForDispatch(
-          offer.driverProfile.userId,
+          driverUserId(offer.driverProfile),
           { vehicleType: offer.ride.vehicleType },
         );
         return validation.result?.qualified ?? validation.status === 'ELIGIBLE';

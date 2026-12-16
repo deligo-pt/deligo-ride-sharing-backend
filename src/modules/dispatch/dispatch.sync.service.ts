@@ -5,6 +5,7 @@ import { NotificationService, logNotificationFailure } from '../notification/not
 import { enqueueDispatchEvent, recordDispatchHistory } from './dispatch.events';
 import { DispatchMetrics, logDispatch } from './dispatch.observability';
 import { ACTIVE_DISPATCH_SESSION_STATUSES, transitionSession } from './dispatch.session.service';
+import { driverUserId } from '../driver/driver.identity';
 
 type Db = TransactionClient | typeof prisma;
 
@@ -93,7 +94,7 @@ export const withdrawOutstandingOffersInTx = async (
   return outstanding.map((offer) => ({
     offerId: offer.id,
     driverProfileId: offer.driverProfileId,
-    driverUserId: offer.driverProfile.userId,
+    driverUserId: driverUserId(offer.driverProfile),
   }));
 };
 
@@ -383,7 +384,7 @@ export const syncDispatchAfterAssignment = async (input: {
     return {
       sessionId: activeSessionId ?? closedSessionId,
       winningAttemptId: winningAttempt?.id ?? null,
-      withdrawnDriverUserIds: competingOffers.map((offer) => offer.driverProfile.userId),
+      withdrawnDriverUserIds: competingOffers.map((offer) => driverUserId(offer.driverProfile)),
       winningDriverUserId: winningOffer?.driverProfile.userId ?? null,
       offerIdsToClear: offers.map((offer) => ({
         offerId: offer.id,

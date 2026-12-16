@@ -11,6 +11,8 @@ import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents, rideEventKey } from './ride.events';
 import { RideMetrics, logRide } from './ride.observability';
 import { recordRideAudit } from './ride.audit';
+import { driverUserId } from '../driver/driver.identity';
+import { lockDriverAccount } from '../driver/driver-account.reader';
 
 /**
  * Part 13 §6 — Driver assignment and reassignment.
@@ -305,6 +307,9 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
         throw RideErrors.alreadyAssigned();
       }
 
+      // Serializes with a deactivation or suspension of this Driver (Part 4 addendum §4A.8).
+      await lockDriverAccount(tx, existingProfile.id);
+
       // Round 1: authoritative eligibility (fail closed, reads the database) for this ride.
       try {
         await EligibilityService.assertEligible(tx, input.driverUserId, {
@@ -434,11 +439,11 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
         if (previous) {
           await EligibilityService.resumeAvailabilityAfterRide(
             tx,
-            previous.userId,
+            driverUserId(previous),
             previousDriverProfileId,
           );
           void NotificationService.dispatch({
-            userId: previous.userId,
+            userId: driverUserId(previous),
             type: 'RIDE_UPDATE',
             title: 'Ride reassigned',
             message: 'This ride has been assigned to another driver.',
@@ -772,7 +777,7 @@ export const releaseRideAssignmentForReassignment = async (
       // Reconcile the released Driver's availability through the authoritative eligibility flow.
       await EligibilityService.resumeAvailabilityAfterRide(
         tx,
-        previousProfile.userId,
+        driverUserId(previousProfile),
         previousDriverProfileId,
       );
     }

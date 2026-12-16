@@ -8,6 +8,7 @@ import {
   type DriverAssessmentRow,
   type VehicleAssignmentAssessmentRow,
 } from './assignment.eligibility';
+import { driverUser } from '../driver/driver.identity';
 
 export const assignmentUserSummarySelect = {
   id: true,
@@ -133,10 +134,10 @@ const chainNode = (row: {
 const presentDriver = (driver: DriverAssessmentRow) => ({
   driverProfileId: driver.id,
   userId: driver.userId,
-  firstName: driver.user.firstName,
-  lastName: driver.user.lastName,
-  email: driver.user.email,
-  phone: driver.user.phone,
+  firstName: driverUser(driver).firstName,
+  lastName: driverUser(driver).lastName,
+  email: driverUser(driver).email,
+  phone: driverUser(driver).phone,
   kycStatus: driver.kycStatus,
   licenseNumber: driver.licenseNumber,
   licenseExpiresAt: driver.licenseExpiresAt,
