@@ -1,20 +1,16 @@
 import { Prisma } from '@prisma/client';
-import type { VehicleType } from '@prisma/client';
 import prisma from '../config/db';
-import { LocationService } from '../utils/redis';
 import {
   NotificationService,
   logNotificationFailure,
 } from '../modules/notification/notification.service';
-import { NEARBY_DRIVER_RADIUS_KM } from '../modules/ride/ride.constant';
-import { EligibilityService } from '../modules/driver/eligibility.service';
-import { DispatchEligibilityService } from '../modules/dispatch/dispatch.service';
 import { PromotionService } from '../modules/promotion/promotion.service';
 import { config } from '../config';
 import { addBusyRetryJob, type ScheduledRideJobData } from './ride.queue';
 import { transitionRide } from '../modules/ride/ride.lifecycle.service';
 import { enqueueRideEvent } from '../modules/ride/ride.events';
 import { RideMetrics } from '../modules/ride/ride.observability';
+import { startDispatchForRide } from '../modules/dispatch/dispatch.orchestrator.service';
 
 /** What the processor needs from a BullMQ job (so it can be run without a queue). */
 export interface ScheduledRideJob {
@@ -137,54 +133,16 @@ const expireScheduledRide = async (
   return 'EXPIRED';
 };
 
-const dispatchToEligibleDrivers = async (ride: {
-  id: string;
-  pickupLatitude: number;
-  pickupLongitude: number;
-  pickupAddress: string;
-  vehicleType: VehicleType;
-}): Promise<void> => {
-  const candidateUserIds = await LocationService.findNearbyDrivers(
-    ride.pickupLongitude,
-    ride.pickupLatitude,
-    NEARBY_DRIVER_RADIUS_KM,
-  );
-
-  if (candidateUserIds.length === 0) {
-    console.warn(
-      `[RideWorker] No drivers in Redis geo-set near ride ${ride.id}. Dispatch queued but no candidates found.`,
-    );
-    return;
-  }
-
-  // Redis only proposes; eligibility is decided from the database.
-  const discoveredDriverIds = await EligibilityService.filterEligible(
-    candidateUserIds,
-    'SCHEDULED_DISPATCH',
-    { vehicleType: ride.vehicleType },
-  );
-
-  // Part 10 — Dispatch Integration: final live eligibility validation immediately before sending
-  // the scheduled ride request. Ineligible candidates are removed from Redis, audited and skipped.
-  const { eligibleUserIds: dispatchedDriverIds } = await DispatchEligibilityService.gateCandidates(
-    discoveredDriverIds,
-    { vehicleType: ride.vehicleType, rideId: ride.id },
-  );
-
-  await DispatchEligibilityService.recordOffers(ride.id, dispatchedDriverIds);
-
+/**
+ * Part 14 — the scheduled Ride was committed into SEARCHING (or an older REQUESTED row is being
+ * retried). Start/resume the durable Part 14 dispatch session instead of running a local discovery
+ * loop inside the processor.
+ */
+const startScheduledDispatch = async (rideId: string): Promise<void> => {
+  const result = await startDispatchForRide(rideId);
   console.info(
-    `[RideWorker] Ride ${ride.id} dispatched to ${dispatchedDriverIds.length} driver(s)`,
+    `[RideWorker] Ride ${rideId} dispatched through Part 14 to ${result.offeredDriverUserIds.length} driver(s)`,
   );
-
-  if (dispatchedDriverIds.length > 0) {
-    await NotificationService.sendToUsers(dispatchedDriverIds, {
-      type: 'RIDE_REQUEST',
-      title: 'New ride request',
-      message: `Pickup: ${ride.pickupAddress}`,
-      data: { rideId: ride.id, vehicleType: ride.vehicleType, pickupAddress: ride.pickupAddress },
-    }).catch(logNotificationFailure('scheduled-ride-request'));
-  }
 };
 
 /**
@@ -228,7 +186,30 @@ export async function processScheduledRide(
 
   if (ride.status !== 'SCHEDULED') {
     if (job.attemptsMade > 0 && ride.status === 'REQUESTED' && ride.driverProfileId === null) {
-      await dispatchToEligibleDrivers(ride);
+      await prisma.$transaction(async (tx) => {
+        const current = await tx.ride.findUnique({
+          where: { id: rideId },
+          select: { id: true, status: true, version: true, isDeleted: true, rideReference: true },
+        });
+        if (!current || current.isDeleted || current.status !== 'REQUESTED') return;
+        const started = await transitionRide({
+          tx,
+          ride: current,
+          action: 'START_SEARCH',
+          actor: { id: null, role: 'SYSTEM' },
+          source: 'SCHEDULER',
+          reason: 'Scheduled ride retry moved to driver search',
+          idempotent: true,
+        });
+        if (started.changed) {
+          await enqueueRideEvent(tx, {
+            rideId,
+            eventType: 'RIDE_SEARCH_STARTED',
+            payload: { rideId, rideReference: current.rideReference },
+          });
+        }
+      });
+      await startScheduledDispatch(rideId);
       return 'REDISPATCHED';
     }
     console.info(
@@ -255,18 +236,59 @@ export async function processScheduledRide(
       });
       if (!current || current.isDeleted || current.status !== 'SCHEDULED') return false;
 
-      const result = await transitionRide({
-        tx,
-        ride: current,
-        action: 'ACTIVATE',
-        actor: { id: null, role: 'SYSTEM' },
-        source: 'SCHEDULER',
-        reason: 'Scheduled pickup window reached',
-        metadata: { scheduledAt: ride.scheduledAt?.toISOString() ?? null },
-        data: { requestedAt: now },
-        idempotent: true,
-      });
-      return result.changed;
+      try {
+        const activated = await transitionRide({
+          tx,
+          ride: current,
+          action: 'ACTIVATE',
+          actor: { id: null, role: 'SYSTEM' },
+          source: 'SCHEDULER',
+          reason: 'Scheduled pickup window reached',
+          metadata: { scheduledAt: ride.scheduledAt?.toISOString() ?? null },
+          data: { requestedAt: now },
+          idempotent: true,
+        });
+        if (!activated.changed) return false;
+
+        // Part 14 §5: Part 13 commits the Ride in SEARCHING before handing off to dispatch.
+        const searching = await transitionRide({
+          tx,
+          ride: activated.ride,
+          action: 'START_SEARCH',
+          actor: { id: null, role: 'SYSTEM' },
+          source: 'SCHEDULER',
+          reason: 'Scheduled ride activated; driver search started',
+          idempotent: true,
+        });
+        await enqueueRideEvent(tx, {
+          rideId,
+          eventType: 'RIDE_SEARCH_STARTED',
+          payload: {
+            rideId,
+            rideReference: activated.ride.rideReference,
+            vehicleType: activated.ride.vehicleType,
+            pickup: {
+              lat: activated.ride.pickupLatitude,
+              lng: activated.ride.pickupLongitude,
+            },
+          },
+        });
+        return searching.changed || activated.changed;
+      } catch (err) {
+        // A concurrent duplicate job already moved the Ride out of SCHEDULED; this run loses
+        // cleanly instead of surfacing a conflict from the guarded transition.
+        if (
+          err &&
+          typeof err === 'object' &&
+          'code' in err &&
+          ['RIDE_OPERATION_CONFLICT', 'INVALID_RIDE_TRANSITION'].includes(
+            String((err as { code?: string }).code),
+          )
+        ) {
+          return false;
+        }
+        throw err;
+      }
     });
   } catch (err) {
     // rides_customerId_active_key: the customer already has a ride in progress or waiting.
@@ -289,7 +311,7 @@ export async function processScheduledRide(
 
   if (activated) {
     try {
-      await dispatchToEligibleDrivers(ride);
+      await startScheduledDispatch(ride.id);
     } catch (err) {
       RideMetrics.increment('dispatchIntegrationFailures');
       throw err;

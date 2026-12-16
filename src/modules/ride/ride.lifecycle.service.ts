@@ -37,6 +37,7 @@ export type RideTransitionAction =
   | 'CREATE'
   | 'ACTIVATE'
   | 'START_SEARCH'
+  | 'RELEASE_DRIVER'
   | 'ASSIGN_DRIVER'
   | 'NO_DRIVER_FOUND'
   | 'EXPIRE'
@@ -55,6 +56,7 @@ const ACTION_TARGET: Record<Exclude<RideTransitionAction, 'CORRECT'>, RideStatus
   // through SEARCHING -> DRIVER_ASSIGNED as usual.
   ACTIVATE: 'REQUESTED',
   START_SEARCH: 'SEARCHING',
+  RELEASE_DRIVER: 'SEARCHING',
   ASSIGN_DRIVER: 'DRIVER_ASSIGNED',
   NO_DRIVER_FOUND: 'NO_DRIVER_FOUND',
   EXPIRE: 'EXPIRED',
@@ -71,6 +73,10 @@ const ACTION_ROLES: Record<RideTransitionAction, readonly (UserRole | RideSystem
   CREATE: ['CUSTOMER', 'SYSTEM', 'ADMIN', 'SUPER_ADMIN'],
   ACTIVATE: ['SYSTEM', 'ADMIN', 'SUPER_ADMIN'],
   START_SEARCH: ['SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],
+  // Explicit, authorized pre-pickup release for a new dispatch round (including configured
+  // Driver-cancellation reassignment). Normal Driver acceptance cannot use this action and
+  // IN_PROGRESS is never transitionable here.
+  RELEASE_DRIVER: ['DRIVER', 'SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],
   // A Driver may assign only themself, and only by accepting an offer (enforced by the
   // assignment service); ADMIN/SYSTEM/DISPATCH assign or reassign operationally.
   ASSIGN_DRIVER: ['DRIVER', 'SYSTEM', 'DISPATCH', 'ADMIN', 'SUPER_ADMIN'],

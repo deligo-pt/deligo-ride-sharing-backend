@@ -63,6 +63,7 @@ async function main(): Promise<void> {
   const part9 = await createPart9Fixtures(prisma, OWNER_EMAIL);
   const part10 = await createPart10Fixtures(prisma, OWNER_EMAIL, SEED_DRIVER_PASSWORD);
   const part13 = await createPart13Fixtures(prisma);
+  const part14 = await createPart13Fixtures(prisma);
 
   try {
     const tokens = {
@@ -101,6 +102,17 @@ async function main(): Promise<void> {
         part13.password,
       ),
       part13AdminToken: await login('/auth/admin/login', part13.adminEmail, part13.password),
+      part14CustomerToken: await customerToken(`part14.customer.${stamp}@deligo.test`),
+      part14DriverToken: await login('/auth/driver/login', part14.driverEmail, part14.password),
+      part14SecondDriverToken: await login(
+        '/auth/driver/login',
+        part14.secondDriverEmail,
+        part14.password,
+      ),
+      part14AdminToken: await login('/auth/admin/login', part14.adminEmail, part14.password),
+      part14DriverProfileId: part14.driverProfileId,
+      part14SecondDriverProfileId: part14.secondDriverProfileId,
+      part14UnknownOfferId: '00000000-0000-4000-8000-000000000000',
     };
     console.log(JSON.stringify(tokens, null, 2));
   } finally {

@@ -1,6 +1,6 @@
 import type { Server } from 'socket.io';
 import { canAccessRideRoom } from '../modules/ride/ride.access';
-import { sessionRoom, userRoom } from './socket.control';
+import { driverDispatchRoom, sessionRoom, userRoom } from './socket.control';
 import { isAdminRole } from '../utils/roles';
 import type {
   AuthenticatedSocket,
@@ -21,11 +21,17 @@ const rideRoom = (rideId: string) => `ride_${rideId}`;
 
 export function registerSocketHandlers(io: IoServer): void {
   io.on('connection', (socket: AuthenticatedSocket) => {
-    const { id: userId, role, sessionId } = socket.data.user;
+    const { id: userId, role, sessionId, driverProfileId } = socket.data.user;
 
     void socket.join(userRoom(userId));
 
     void socket.join(sessionRoom(sessionId));
+
+    // Server-derived authenticated Driver dispatch room: a Driver can only ever join their own
+    // room because the room id comes from the verified session's DriverProfile, never the client.
+    if (role === 'DRIVER' && driverProfileId) {
+      void socket.join(driverDispatchRoom(driverProfileId));
+    }
 
     if (isAdminRole(role)) {
       void socket.join('admin_security_desk');

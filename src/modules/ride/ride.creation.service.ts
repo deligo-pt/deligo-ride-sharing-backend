@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import { Prisma, type Ride, type VehicleType } from '@prisma/client';
 import prisma from '../../config/db';
 import { rideRuntimeConfig } from './ride.config';
-import { redis, LocationService } from '../../utils/redis';
+import { redis } from '../../utils/redis';
 import { getMultiStopRouteData } from '../../utils/map.service';
 import { isPointInPolygon, parsePolygon } from '../../utils/geo.utils';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
@@ -10,15 +10,13 @@ import { addScheduledRideJob } from '../../queues/ride.queue';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { PromotionService } from '../promotion/promotion.service';
 import { PricingService } from './pricing.service';
-import { DispatchEligibilityService } from '../dispatch/dispatch.service';
-import { EligibilityService } from '../driver/eligibility.service';
+import { startDispatchForRide } from '../dispatch/dispatch.orchestrator.service';
 import type { FareBreakdown } from './pricing.interface';
 import type { CreateRideDto } from './ride.validation';
 import {
   FARE_MATCH_TOLERANCE,
   FLOAT_COMPARISON_EPSILON,
   MIN_TRIP_DISTANCE_METERS,
-  NEARBY_DRIVER_RADIUS_KM,
   RIDE_IDEMPOTENCY_RETENTION_HOURS,
 } from './ride.constant';
 import { generateRideReference } from './ride.reference';
@@ -630,16 +628,16 @@ export const createRide = async (
 
   let dispatchedDriverIds: string[] = [];
   try {
-    dispatchedDriverIds = await dispatchToEligibleDrivers({
-      rideId: ride.id,
-      pickupLat: dto.pickupLat,
-      pickupLng: dto.pickupLng,
-      pickupAddress: dto.pickupAddress,
-      vehicleType: dto.vehicleType,
+    // Durable Part 14 dispatch start: the Ride is already committed in SEARCHING and the
+    // RIDE_SEARCH_STARTED outbox row is committed with it. If this call crashes, the dispatch
+    // recovery worker consumes the outbox event/scan and starts/resumes the search idempotently.
+    const started = await startDispatchForRide(ride.id, {
+      correlationId: options.correlationId ?? null,
     });
+    dispatchedDriverIds = started.offeredDriverUserIds;
   } catch (err) {
     // The ride is already committed and SEARCHING. A dispatch outage must not turn a successful
-    // booking into a 500; the maintenance sweep will expire the ride if nobody can be found.
+    // booking into a 500; durable recovery will resume/expire the dispatch session.
     RideMetrics.increment('dispatchIntegrationFailures');
     logRide('error', {
       operation: 'dispatch',
@@ -680,45 +678,4 @@ export const createRide = async (
   return { ride, dispatchedDriverIds, scheduled: false, replayed: false };
 };
 
-/** Part 10/14 dispatch discovery. The Ride module coordinates; eligibility remains authoritative. */
-export const dispatchToEligibleDrivers = async (ride: {
-  rideId: string;
-  pickupLat: number;
-  pickupLng: number;
-  pickupAddress: string;
-  vehicleType: VehicleType;
-}): Promise<string[]> => {
-  const candidateUserIds = await LocationService.findNearbyDrivers(
-    ride.pickupLng,
-    ride.pickupLat,
-    NEARBY_DRIVER_RADIUS_KM,
-  );
 
-  const discovered = await EligibilityService.filterEligible(
-    candidateUserIds,
-    'DISPATCH_DISCOVERY',
-    { vehicleType: ride.vehicleType },
-  );
-
-  const { eligibleUserIds } = await DispatchEligibilityService.gateCandidates(discovered, {
-    vehicleType: ride.vehicleType,
-    rideId: ride.rideId,
-  });
-
-  await DispatchEligibilityService.recordOffers(ride.rideId, eligibleUserIds);
-
-  if (eligibleUserIds.length > 0) {
-    void NotificationService.sendToUsers(eligibleUserIds, {
-      type: 'RIDE_REQUEST',
-      title: 'New ride request',
-      message: `Pickup: ${ride.pickupAddress}`,
-      data: {
-        rideId: ride.rideId,
-        vehicleType: ride.vehicleType,
-        pickupAddress: ride.pickupAddress,
-      },
-    }).catch(logNotificationFailure('ride-request'));
-  }
-
-  return eligibleUserIds;
-};

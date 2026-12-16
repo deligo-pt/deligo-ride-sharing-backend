@@ -4,6 +4,7 @@ import { EligibilityService } from '../driver/eligibility.service';
 import type { CanonicalEligibilityReason } from '../eligibility/eligibility.reason';
 import { clearDriverDispatchState } from './dispatch.redis';
 import { recordDispatchAudit } from './dispatch.audit';
+import { dispatchRuntimeConfig } from './dispatch.config';
 
 /**
  * Part 10 — Dispatch Integration service.
@@ -136,11 +137,7 @@ const recordOffers = async (rideId: string, driverUserIds: readonly string[]): P
     where: { id: rideId },
     select: { status: true, isDeleted: true },
   });
-  if (
-    !ride ||
-    ride.isDeleted ||
-    !['REQUESTED', 'SEARCHING'].includes(ride.status)
-  ) {
+  if (!ride || ride.isDeleted || !['REQUESTED', 'SEARCHING'].includes(ride.status)) {
     return;
   }
 
@@ -149,14 +146,37 @@ const recordOffers = async (rideId: string, driverUserIds: readonly string[]): P
     select: { id: true },
   });
   const driverProfileIds = profiles.map((profile) => profile.id);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + dispatchRuntimeConfig.offerTimeoutSeconds * 1_000);
+  // Legacy Part 10 compatibility helper. Part 14 owns the durable offer lifecycle; this helper
+  // keeps older callers/tests able to record an immediately-sent, time-limited offer.
   await prisma.rideOffer.createMany({
-    data: driverProfileIds.map((driverProfileId) => ({ rideId, driverProfileId })),
+    data: driverProfileIds.map((driverProfileId) => ({
+      rideId,
+      driverProfileId,
+      status: 'SENT' as const,
+      sentAt: now,
+      expiresAt,
+      deliveryStatus: 'DELIVERED' as const,
+      deliveredAt: now,
+    })),
     skipDuplicates: true,
   });
   // A re-dispatch after a recoverable withdrawal must make the offer acceptable again.
   await prisma.rideOffer.updateMany({
-    where: { rideId, driverProfileId: { in: driverProfileIds }, status: 'WITHDRAWN' },
-    data: { status: 'ACTIVE', withdrawnAt: null },
+    where: {
+      rideId,
+      driverProfileId: { in: driverProfileIds },
+      status: { in: ['WITHDRAWN', 'PENDING'] },
+    },
+    data: {
+      status: 'SENT',
+      sentAt: now,
+      expiresAt,
+      withdrawnAt: null,
+      respondedAt: null,
+      rejectionReason: null,
+    },
   });
 };
 

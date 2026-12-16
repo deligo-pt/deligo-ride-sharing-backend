@@ -9,6 +9,7 @@ import type {
 import { registerSocketHandlers } from './socket.handlers';
 import { assertSessionActive, verifyAccessToken } from '../middlewares/auth';
 import { config } from '../config';
+import prisma from '../config/db';
 import { UnauthorizedError } from '../utils/errors';
 
 function extractHandshakeToken(socket: AuthenticatedSocket): string | undefined {
@@ -35,11 +36,24 @@ async function authenticateSocket(socket: AuthenticatedSocket): Promise<void> {
   }
   await assertSessionActive(payload.sessionId, payload.sub);
 
+  let driverProfileId: string | undefined;
+  if (payload.role === 'DRIVER') {
+    const profile = await prisma.driverProfile.findUnique({
+      where: { userId: payload.sub },
+      select: { id: true, isDeleted: true },
+    });
+    if (!profile || profile.isDeleted) {
+      throw new UnauthorizedError('Driver profile is not active');
+    }
+    driverProfileId = profile.id;
+  }
+
   socket.data.user = {
     id: payload.sub,
     role: payload.role,
     email: payload.email ?? undefined,
     sessionId: payload.sessionId,
+    driverProfileId,
   };
 }
 

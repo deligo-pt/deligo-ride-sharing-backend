@@ -73,9 +73,11 @@ model DriverProfile {
   documentRecords DriverDocumentRecord[]
   address         DriverAddress?
   registration    DriverRegistration?
-  rides           Ride[]                 @relation("DriverRides")
-  rideOffers      RideOffer[]
-  rideAssignments RideAssignment[]       @relation("DriverRideAssignments")
+  rides                    Ride[]                 @relation("DriverRides")
+  rideOffers               RideOffer[]
+  rideAssignments          RideAssignment[]       @relation("DriverRideAssignments")
+  dispatchAttempts         DispatchAttempt[]
+  previousDispatchSessions DispatchSession[]      @relation("PreviousDispatchDriver")
 
   operatorAssociations DriverOperatorAssociation[]
   vehicleAssignments   DriverVehicleAssignment[]

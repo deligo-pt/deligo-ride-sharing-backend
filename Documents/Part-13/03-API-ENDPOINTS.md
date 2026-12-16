@@ -82,7 +82,8 @@ neither). For `arrived`, the submitted point is validated against the ride picku
 location is used; if neither exists the request is `400 RIDE_ARRIVAL_LOCATION_REQUIRED`. A point
 outside the radius is `400 RIDE_DRIVER_NOT_AT_PICKUP`.
 
-Accepting a dispatch offer (`PATCH /rides/:id/accept`) can never replace an existing active Driver:
+Accepting a dispatch offer (`PATCH /rides/:id/accept`, compatibility adapter to the Part 14 Driver
+offer flow) can never replace an existing active Driver:
 a second Driver gets `409 RIDE_ALREADY_ASSIGNED`. Only the authorised Admin/Dispatch reassignment
 flow may replace an assignment.
 

@@ -56,6 +56,37 @@ export const config = {
       env.NODE_ENV === 'production' || env.REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH === true,
     requireOperatorLicenceExpiry:
       env.NODE_ENV === 'production' || env.REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH === true,
+    // Part 14 — Ride Matching & Dispatch System matching parameters.
+    initialRadiusKm: env.DISPATCH_INITIAL_RADIUS_KM,
+    radiusStepKm: env.DISPATCH_RADIUS_STEP_KM,
+    maxRadiusKm: env.DISPATCH_MAX_RADIUS_KM,
+    maxRounds: env.DISPATCH_MAX_ROUNDS,
+    offerTimeoutSeconds: env.DISPATCH_OFFER_TIMEOUT_SECONDS,
+    retryDelaySeconds: env.DISPATCH_RETRY_DELAY_SECONDS,
+    maxDurationSeconds: env.DISPATCH_MAX_DURATION_SECONDS ?? env.RIDE_DISPATCH_EXPIRY_MINUTES * 60,
+    maxSearchRounds: env.DISPATCH_MAX_SEARCH_ROUNDS,
+    offerBatchSize: env.DISPATCH_OFFER_BATCH_SIZE,
+    maxOffersPerDriver: env.DISPATCH_MAX_OFFERS_PER_DRIVER,
+    locationFreshnessSeconds: env.DISPATCH_LOCATION_FRESHNESS_SECONDS,
+    reservationTtlSeconds:
+      env.DISPATCH_RESERVATION_TTL_SECONDS ??
+      env.DISPATCH_OFFER_TIMEOUT_SECONDS + env.DISPATCH_RESERVATION_GRACE_SECONDS,
+    reservationGraceSeconds: env.DISPATCH_RESERVATION_GRACE_SECONDS,
+    rankingMode: env.DISPATCH_RANKING_MODE,
+    autoReassignCases: (env.DISPATCH_AUTO_REASSIGN_CASES ?? '')
+      .split(',')
+      .map((value) => value.trim().toUpperCase())
+      .filter(Boolean),
+    redisFailureMode: env.DISPATCH_REDIS_FAILURE_MODE,
+    pushFallbackEnabled: env.DISPATCH_PUSH_FALLBACK_ENABLED === true,
+    offerDisclosure: env.DISPATCH_OFFER_DISCLOSURE,
+    persistentReservationsEnabled: env.DISPATCH_PERSISTENT_RESERVATIONS_ENABLED === true,
+    maintenanceIntervalSeconds: env.DISPATCH_MAINTENANCE_INTERVAL_SECONDS,
+    stuckSessionGraceSeconds: env.DISPATCH_STUCK_SESSION_GRACE_SECONDS,
+    outboxMaxAttempts: env.DISPATCH_OUTBOX_MAX_ATTEMPTS,
+    outboxRetryBaseMs: env.DISPATCH_OUTBOX_RETRY_BASE_MS,
+    outboxRetryMaxMs: env.DISPATCH_OUTBOX_RETRY_MAX_MS,
+    outboxFailedRequeueMs: env.DISPATCH_OUTBOX_FAILED_REQUEUE_MS,
   },
 
   association: {
