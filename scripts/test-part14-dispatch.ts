@@ -475,6 +475,19 @@ const cleanup = async (): Promise<void> => {
   await prisma.vehicleDocument.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
   await prisma.vehicleHistory.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
   await prisma.vehicle.deleteMany({ where: { id: { in: vehicleIds } } });
+  const adminProfiles = await prisma.adminProfile.findMany({
+    where: { userId: { in: userIds } },
+    select: { id: true },
+  });
+  await prisma.adminAuditLog.deleteMany({
+    where: {
+      OR: [
+        { actorUserId: { in: userIds } },
+        { targetUserId: { in: userIds } },
+        { actorAdminProfileId: { in: adminProfiles.map((profile) => profile.id) } },
+      ],
+    },
+  });
   await prisma.adminProfile.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
