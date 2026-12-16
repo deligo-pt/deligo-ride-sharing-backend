@@ -11,6 +11,7 @@ import { startEligibilitySweepWorker } from './queues/eligibility-sweep.worker';
 import { startRideMaintenanceWorker } from './queues/ride-maintenance.worker';
 import { startDispatchMaintenanceWorker } from './queues/dispatch-maintenance.worker';
 import { registerDomainEventTransports } from './modules/dispatch/dispatch.outbox.runtime';
+import { initializeSettings } from './modules/settings/settings.startup';
 
 async function bootstrapWorker(): Promise<void> {
   console.info('🛠️  Starting Deligo Dedicated BullMQ Worker Service...');
@@ -23,6 +24,8 @@ async function bootstrapWorker(): Promise<void> {
     console.error('❌ Failed to connect to the database (Worker):', err);
     process.exit(1);
   }
+
+  await initializeSettings(config.isProduction);
 
   // ── 2. Verify Redis connectivity ───────────────────────────────────────────
   const redisProbe = new Redis(config.redis.url, {

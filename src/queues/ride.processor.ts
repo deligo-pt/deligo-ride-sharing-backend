@@ -1,11 +1,11 @@
 import { Prisma } from '@prisma/client';
+import { loadScheduledRideConfig } from '../modules/ride/ride.config';
 import prisma from '../config/db';
 import {
   NotificationService,
   logNotificationFailure,
 } from '../modules/notification/notification.service';
 import { PromotionService } from '../modules/promotion/promotion.service';
-import { config } from '../config';
 import { addBusyRetryJob, type ScheduledRideJobData } from './ride.queue';
 import { transitionRide } from '../modules/ride/ride.lifecycle.service';
 import { enqueueRideEvent } from '../modules/ride/ride.events';
@@ -152,7 +152,7 @@ const startScheduledDispatch = async (rideId: string): Promise<void> => {
  * drivers are only notified by the run that made the transition.
  *
  * Customer busy: the ride stays SCHEDULED and the next attempt is queued (bounded by the retry
- * limit and by the pickup window, config.scheduledRides). When the window has passed or the
+ * limit and by the pickup window, the rides.scheduled.* settings). When the window has passed or the
  * retries are used up, the ride is cancelled and the customer told: it is never dispatched late.
  *
  * A retry after a FAILED attempt (attemptsMade > 0) may notify again for a ride that is still
@@ -219,7 +219,7 @@ export async function processScheduledRide(
   }
 
   const now = deps.now();
-  const { dispatchGraceMs, busyRetryDelayMs, maxBusyRetries } = config.scheduledRides;
+  const { dispatchGraceMs, busyRetryDelayMs, maxBusyRetries } = await loadScheduledRideConfig();
   const deadline = ride.scheduledAt ? ride.scheduledAt.getTime() + dispatchGraceMs : null;
   const expiring = { id: ride.id, customerUserId: ride.customerProfile.userId };
 

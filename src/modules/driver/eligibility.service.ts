@@ -1,6 +1,6 @@
 import type { DriverEligibilityStatus, Prisma, VehicleType } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
-import { config } from '../../config';
+import { loadEligibilityPolicyDefaults } from '../eligibility/eligibility.policy-config';
 import { AppError } from '../../utils/errors';
 import { ACTIVE_DRIVER_RIDE_STATUSES } from '../ride/ride.constant';
 import { MANDATORY_VEHICLE_DOCUMENT_CATEGORIES } from '../vehicle/vehicle.constant';
@@ -364,11 +364,10 @@ const snapshotSelect = {
 
 type Snapshot = Prisma.UserGetPayload<{ select: typeof snapshotSelect }>;
 
-const currentPolicy = (override?: Partial<EligibilityPolicy>): EligibilityPolicy => ({
-  requireApprovedOperator: config.dispatch.requireApprovedOperator,
-  requireVehicleDocuments: config.dispatch.requireVehicleDocuments,
-  requireVehicleDocumentExpiry: config.dispatch.requireVehicleDocumentExpiry,
-  requireOperatorLicenceExpiry: config.dispatch.requireOperatorLicenceExpiry,
+const currentPolicy = async (
+  override?: Partial<EligibilityPolicy>,
+): Promise<EligibilityPolicy> => ({
+  ...(await loadEligibilityPolicyDefaults()),
   ...override,
 });
 
@@ -1059,8 +1058,8 @@ const evaluateSnapshot = (
   driverUserId: string,
   snapshot: Snapshot | undefined,
   options: EligibilityOptions,
+  policy: EligibilityPolicy,
 ): EligibilityResult => {
-  const policy = currentPolicy(options.policy);
   const now = options.now ?? new Date();
   const findings: Findings = { reasons: [], warnings: [] };
   const { reasons } = findings;
@@ -1164,13 +1163,14 @@ const evaluate = async (
   const results = new Map<string, EligibilityResult>();
   if (ids.length === 0) return results;
 
+  const policy = await currentPolicy(options.policy);
   const snapshots = await db.user.findMany({
     where: { id: { in: ids } },
     select: snapshotSelect,
   });
   const byId = new Map(snapshots.map((s) => [s.id, s]));
 
-  for (const id of ids) results.set(id, evaluateSnapshot(id, byId.get(id), options));
+  for (const id of ids) results.set(id, evaluateSnapshot(id, byId.get(id), options, policy));
   return results;
 };
 
@@ -1548,7 +1548,6 @@ const observeDriversForVehicle = async (
 export const EligibilityService = {
   evaluate,
   evaluateOne,
-  evaluateSnapshot,
   assertEligible,
   validateDriverForDispatch,
   filterEligible,

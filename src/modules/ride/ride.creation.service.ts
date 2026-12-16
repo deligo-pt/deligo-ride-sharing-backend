@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { Prisma, type Ride, type VehicleType } from '@prisma/client';
 import prisma from '../../config/db';
-import { rideRuntimeConfig } from './ride.config';
+import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
 import { redis } from '../../utils/redis';
 import { getMultiStopRouteData } from '../../utils/map.service';
 import { isPointInPolygon, parsePolygon } from '../../utils/geo.utils';
@@ -17,7 +17,6 @@ import {
   FARE_MATCH_TOLERANCE,
   FLOAT_COMPARISON_EPSILON,
   MIN_TRIP_DISTANCE_METERS,
-  RIDE_IDEMPOTENCY_RETENTION_HOURS,
 } from './ride.constant';
 import { generateRideReference } from './ride.reference';
 import { RideErrors } from './ride.errors';
@@ -140,11 +139,14 @@ const assertDistinctLocations = (dto: CreateRideDto): void => {
   }
 };
 
-const assertServiceArea = async (dto: CreateRideDto): Promise<void> => {
+const assertServiceArea = async (
+  dto: CreateRideDto,
+  rideConfig: RideRuntimeConfig,
+): Promise<void> => {
   if (
     dto.serviceArea &&
-    rideRuntimeConfig.supportedServiceAreas.length > 0 &&
-    !rideRuntimeConfig.supportedServiceAreas.some(
+    rideConfig.supportedServiceAreas.length > 0 &&
+    !rideConfig.supportedServiceAreas.some(
       (area) => area.toLowerCase() === dto.serviceArea!.toLowerCase(),
     )
   ) {
@@ -153,7 +155,7 @@ const assertServiceArea = async (dto: CreateRideDto): Promise<void> => {
     );
   }
 
-  if (!rideRuntimeConfig.serviceAreaEnforced) return;
+  if (!rideConfig.serviceAreaEnforced) return;
 
   const zones = await prisma.zone.findMany({
     where: { isActive: true },
@@ -179,13 +181,14 @@ const assertPaymentReady = async (
   customerUserId: string,
   dto: CreateRideDto,
   estimatedFare: number,
+  rideConfig: RideRuntimeConfig,
 ): Promise<void> => {
   const method = dto.paymentMethod ?? (dto.paymentMethodReference ? 'CARD' : 'CASH');
 
   if (method === 'CARD' && !dto.paymentMethodReference) {
     throw RideErrors.paymentMethodRequired();
   }
-  if (rideRuntimeConfig.requirePaymentMethod && !dto.paymentMethod && !dto.paymentMethodReference) {
+  if (rideConfig.requirePaymentMethod && !dto.paymentMethod && !dto.paymentMethodReference) {
     throw RideErrors.paymentMethodRequired();
   }
 
@@ -397,10 +400,11 @@ export const createRide = async (
   }
 
   assertDistinctLocations(dto);
-  await assertServiceArea(dto);
+  const rideConfig = await loadRideConfig();
+  await assertServiceArea(dto, rideConfig);
 
   const { estimate, promo } = await resolveQuote(customerUserId, dto);
-  await assertPaymentReady(customerUserId, dto, estimate.grandTotal);
+  await assertPaymentReady(customerUserId, dto, estimate.grandTotal, rideConfig);
 
   const intermediateStops = dto.stops ?? [];
   const coordinates = [
@@ -576,7 +580,7 @@ export const createRide = async (
               rideReference: created.rideReference,
               status: ride.status,
             },
-            expiresAt: new Date(Date.now() + RIDE_IDEMPOTENCY_RETENTION_HOURS * 60 * 60 * 1_000),
+            expiresAt: new Date(Date.now() + rideConfig.idempotencyRetentionHours * 60 * 60 * 1_000),
           },
         });
       }

@@ -14,7 +14,7 @@ import { RideErrors } from '../ride/ride.errors';
 import { ACTIVE_DRIVER_RIDE_STATUSES } from '../ride/ride.constant';
 import { NotFoundError } from '../../utils/errors';
 import { driverDispatchRoom } from '../../sockets/socket.control';
-import { dispatchRuntimeConfig } from './dispatch.config';
+import { loadDispatchConfig } from './dispatch.config';
 import { DispatchErrors } from './dispatch.errors';
 import {
   enqueueDispatchEvent,
@@ -83,6 +83,7 @@ export const serializeOfferForDriver = (
     | 'rejectionReason'
   >,
   ride: Ride,
+  disclosure: 'MINIMAL' | 'STANDARD',
 ): SerializedDispatchOffer => {
   const base = {
     offerId: offer.id,
@@ -115,7 +116,7 @@ export const serializeOfferForDriver = (
       currency: ride.currency,
     },
   };
-  if (dispatchRuntimeConfig.offerDisclosure === 'STANDARD') {
+  if (disclosure === 'STANDARD') {
     (base.ride as Record<string, unknown>).pickupPlaceReference = ride.pickupPlaceReference;
     (base.ride as Record<string, unknown>).dropoffPlaceReference = ride.dropoffPlaceReference;
     (base.ride as Record<string, unknown>).pickupMetadata = ride.pickupMetadata;
@@ -178,6 +179,7 @@ export const createPendingDispatchOffer = async (input: {
   driverProfileId: string;
   driverUserId: string;
 } | null> => {
+  const dispatchConfig = await loadDispatchConfig();
   const now = new Date();
   const result = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`dispatch:ride:${input.ride.id}`}))`;
@@ -235,7 +237,7 @@ export const createPendingDispatchOffer = async (input: {
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
     });
-    if (liveOffersForDriver >= dispatchRuntimeConfig.maxOffersPerDriver) return null;
+    if (liveOffersForDriver >= dispatchConfig.maxOffersPerDriver) return null;
 
     const existingOffer = await tx.rideOffer.findUnique({
       where: {
@@ -295,7 +297,7 @@ export const createPendingDispatchOffer = async (input: {
             : null,
           metadata: {
             etaSeconds: input.candidate.etaSeconds,
-            rankingMode: dispatchRuntimeConfig.rankingMode,
+            rankingMode: dispatchConfig.rankingMode,
           },
         },
       });
@@ -427,6 +429,7 @@ export const deliverDispatchOffer = async (
   offerId: string,
   options: { now?: Date; correlationId?: string | null } = {},
 ): Promise<SerializedDispatchOffer | null> => {
+  const dispatchConfig = await loadDispatchConfig();
   const offer = await prisma.rideOffer.findUnique({
     where: { id: offerId },
     include: {
@@ -438,14 +441,14 @@ export const deliverDispatchOffer = async (
   });
   if (!offer) return null;
   if (offer.status !== 'PENDING') {
-    return serializeOfferForDriver(offer, offer.ride);
+    return serializeOfferForDriver(offer, offer.ride, dispatchConfig.offerDisclosure);
   }
 
   const now = options.now ?? new Date();
-  const payload = serializeOfferForDriver(offer, offer.ride);
+  const payload = serializeOfferForDriver(offer, offer.ride, dispatchConfig.offerDisclosure);
   const delivery = await emitDriverOfferSocket(offer.driverProfileId, payload);
 
-  const expiresAt = new Date(now.getTime() + dispatchRuntimeConfig.offerTimeoutSeconds * 1_000);
+  const expiresAt = new Date(now.getTime() + dispatchConfig.offerTimeoutSeconds * 1_000);
   const deliveryStatus = delivery.acknowledged
     ? 'ACKNOWLEDGED'
     : delivery.delivered
@@ -535,8 +538,8 @@ export const deliverDispatchOffer = async (
   if (delivery.failed) DispatchMetrics.increment('offerDeliveryFailures');
 
   const ttl = Math.max(
-    dispatchRuntimeConfig.reservationTtlSeconds,
-    dispatchRuntimeConfig.offerTimeoutSeconds + dispatchRuntimeConfig.reservationGraceSeconds,
+    dispatchConfig.reservationTtlSeconds,
+    dispatchConfig.offerTimeoutSeconds + dispatchConfig.reservationGraceSeconds,
   );
   try {
     await Promise.all([
@@ -561,7 +564,7 @@ export const deliverDispatchOffer = async (
   }
 
   const driverUser = offer.driverProfile.userId;
-  const channels: Array<'IN_APP' | 'WEBSOCKET' | 'PUSH'> = dispatchRuntimeConfig.pushFallbackEnabled
+  const channels: Array<'IN_APP' | 'WEBSOCKET' | 'PUSH'> = dispatchConfig.pushFallbackEnabled
     ? ['IN_APP', 'WEBSOCKET', 'PUSH']
     : ['IN_APP', 'WEBSOCKET'];
   void NotificationService.dispatch(
@@ -592,12 +595,13 @@ export const deliverDispatchOffer = async (
     newStatus: 'SENT',
     metadata: { deliveryStatus },
   });
-  return serializeOfferForDriver(updated, updated.ride);
+  return serializeOfferForDriver(updated, updated.ride, dispatchConfig.offerDisclosure);
 };
 
 export const listOwnActiveDispatchOffers = async (
   driverUserId: string,
 ): Promise<SerializedDispatchOffer[]> => {
+  const dispatchConfig = await loadDispatchConfig();
   const profile = await activeDriverProfile(driverUserId);
   const now = new Date();
   const offers = await prisma.rideOffer.findMany({
@@ -609,7 +613,7 @@ export const listOwnActiveDispatchOffers = async (
     include: { ride: true },
     orderBy: { offeredAt: 'desc' },
   });
-  return offers.map((offer) => serializeOfferForDriver(offer, offer.ride));
+  return offers.map((offer) => serializeOfferForDriver(offer, offer.ride, dispatchConfig.offerDisclosure));
 };
 
 const findOfferForDriver = async (input: {
@@ -852,12 +856,13 @@ export const acceptDispatchOffer = async (input: {
   rideId?: string;
   correlationId?: string | null;
 }): Promise<{ ride: Ride; offer: SerializedDispatchOffer | null; alreadyAccepted: boolean }> => {
+  const dispatchConfig = await loadDispatchConfig();
   const { profile, offer } = await findOfferForDriver(input);
 
   if (offer.status === 'ACCEPTED' && offer.ride.driverProfileId === profile.id) {
     return {
       ride: offer.ride,
-      offer: serializeOfferForDriver(offer, offer.ride),
+      offer: serializeOfferForDriver(offer, offer.ride, dispatchConfig.offerDisclosure),
       alreadyAccepted: true,
     };
   }
@@ -868,7 +873,7 @@ export const acceptDispatchOffer = async (input: {
   ) {
     return {
       ride: offer.ride,
-      offer: serializeOfferForDriver(offer, offer.ride),
+      offer: serializeOfferForDriver(offer, offer.ride, dispatchConfig.offerDisclosure),
       alreadyAccepted: true,
     };
   }
@@ -909,7 +914,7 @@ export const acceptDispatchOffer = async (input: {
     if (currentOffer.status === 'ACCEPTED') {
       return {
         ride: currentOffer.ride,
-        offer: serializeOfferForDriver(currentOffer, currentOffer.ride),
+        offer: serializeOfferForDriver(currentOffer, currentOffer.ride, dispatchConfig.offerDisclosure),
         alreadyAccepted: true,
       };
     }
@@ -967,8 +972,8 @@ export const acceptDispatchOffer = async (input: {
   return {
     ride,
     offer: acceptedOffer
-      ? serializeOfferForDriver(acceptedOffer, ride)
-      : serializeOfferForDriver(currentOffer, ride),
+      ? serializeOfferForDriver(acceptedOffer, ride, dispatchConfig.offerDisclosure)
+      : serializeOfferForDriver(currentOffer, ride, dispatchConfig.offerDisclosure),
     alreadyAccepted: false,
   };
 };
@@ -983,6 +988,7 @@ export const rejectDispatchOffer = async (input: {
   rideId: string;
   alreadyRejected: boolean;
 }> => {
+  const dispatchConfig = await loadDispatchConfig();
   const { profile, offer } = await findOfferForDriver({
     driverUserId: input.driverUserId,
     offerId: input.offerId,
@@ -990,7 +996,7 @@ export const rejectDispatchOffer = async (input: {
 
   if (offer.status === 'REJECTED') {
     return {
-      offer: serializeOfferForDriver(offer, offer.ride),
+      offer: serializeOfferForDriver(offer, offer.ride, dispatchConfig.offerDisclosure),
       rideId: offer.rideId,
       alreadyRejected: true,
     };
@@ -1095,7 +1101,7 @@ export const rejectDispatchOffer = async (input: {
     });
     if (latest?.status === 'REJECTED') {
       return {
-        offer: serializeOfferForDriver(latest, latest.ride),
+        offer: serializeOfferForDriver(latest, latest.ride, dispatchConfig.offerDisclosure),
         rideId: latest.rideId,
         alreadyRejected: true,
       };
@@ -1111,7 +1117,7 @@ export const rejectDispatchOffer = async (input: {
   }
   void flushDispatchEvents({ rideId: offer.rideId }).catch(() => undefined);
   return {
-    offer: serializeOfferForDriver(updated, updated.ride),
+    offer: serializeOfferForDriver(updated, updated.ride, dispatchConfig.offerDisclosure),
     rideId: offer.rideId,
     alreadyRejected: false,
   };
@@ -1130,6 +1136,7 @@ export const getOrCreateOfferForReassignment = (offerId: string) =>
 export const isActiveSessionStatus = (status: string): boolean =>
   ACTIVE_DISPATCH_SESSION_STATUSES.includes(status as never);
 
-export const computeInitialSessionRadius = (round = 1): number => computeRadiusForRound(round);
+export const computeInitialSessionRadius = async (round = 1): Promise<number> =>
+  computeRadiusForRound(round, await loadDispatchConfig());
 
 export type { DispatchAttemptStatus, Db, SerializedDispatchOffer as OfferView };

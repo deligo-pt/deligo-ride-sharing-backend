@@ -284,6 +284,7 @@ const INTEGRATION = new Set([
   'test-vehicle-eligibility',
   'test-identity-contract',
   'test-admin-primitives',
+  'test-config-provider',
   'diagnose-legacy-eligibility',
 ]);
 

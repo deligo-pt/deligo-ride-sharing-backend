@@ -39,7 +39,6 @@ export const MAX_PASSENGERS = 8;
 
 /** Idempotency records are kept for this long; a request that reuses the key within the window is
  * a replay, and after the window the record is ignored/swept. Documented in Part 13 docs. */
-export const RIDE_IDEMPOTENCY_RETENTION_HOURS = 24;
 
 /** How long a driver location is considered fresh for the customer tracking endpoint. */
 export const RIDE_TRACKING_STALE_SECONDS = 120;

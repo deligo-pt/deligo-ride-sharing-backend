@@ -9,7 +9,6 @@ import type { RideTransitionActor } from './ride.lifecycle.service';
 import { transitionRide } from './ride.lifecycle.service';
 import { closeActiveRideAssignment } from './ride.assignment.service';
 import { canonicalRideStatus } from './ride.constant';
-import { rideRuntimeConfig } from './ride.config';
 import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
 import { recordRideAudit } from './ride.audit';
@@ -50,8 +49,8 @@ export interface CancelRideResult {
 }
 
 const customerCancellable = (status: Ride['status']): boolean => {
+  // ADR-015: a Customer cannot cancel a Ride once it is IN_PROGRESS.
   const canonical = canonicalRideStatus(status);
-  if (canonical === 'IN_PROGRESS') return rideRuntimeConfig.allowCustomerCancelInProgress;
   return [
     'SCHEDULED',
     'REQUESTED',

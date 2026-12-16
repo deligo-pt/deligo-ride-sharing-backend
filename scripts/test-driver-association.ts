@@ -69,9 +69,6 @@ if (remoteHosts.length > 0 && process.env.ALLOW_HOSTED_DB_TEST !== 'true') {
   );
 }
 
-// The suite tests both modes by toggling the live config object; start with driver-initiated
-// associations enabled so that flow can be exercised.
-process.env.ALLOW_DRIVER_INITIATED_ASSOCIATION = 'true';
 // Keep the run offline/deterministic.
 process.env.SMTP_USER = '';
 process.env.SMTP_PASS = '';
@@ -87,7 +84,8 @@ installFakeRedis();
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { createApp } = require('../src/app') as typeof import('../src/app');
 const prisma = (require('../src/config/db') as typeof import('../src/config/db')).default;
-const { config } = require('../src/config') as typeof import('../src/config');
+const { ConfigProvider } =
+  require('../src/modules/settings/config.provider') as typeof import('../src/modules/settings/config.provider');
 const { EligibilityService } = require('../src/modules/driver/eligibility.service') as typeof import('../src/modules/driver/eligibility.service');
 const { OperatorService } = require('../src/modules/operator/operator.service') as typeof import('../src/modules/operator/operator.service');
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -135,27 +133,33 @@ const test = async (name: string, fn: () => Promise<void>): Promise<void> => {
   }
 };
 
-const settings = config.association as {
-  allowDriverInitiated: boolean;
-  requireTerminationConfirmation: boolean;
-  requireContractOnActivation: boolean;
+const ASSOCIATION_SETTINGS = {
+  allowDriverInitiated: 'associations.driver_initiation.enabled',
+  requireTerminationConfirmation: 'associations.termination.confirmation_required',
+  requireContractOnActivation: 'associations.contract.required_on_activation',
+} as const;
+
+/** The suite tests both modes; driver-initiated associations are on unless a test says otherwise. */
+const pinDefaults = (): void => {
+  ConfigProvider.clearOverrides();
+  ConfigProvider.setOverride(ASSOCIATION_SETTINGS.allowDriverInitiated, true);
 };
 
-const withSetting = async <K extends keyof typeof settings>(
-  key: K,
-  value: (typeof settings)[K],
+const withSetting = async (
+  name: keyof typeof ASSOCIATION_SETTINGS,
+  value: boolean,
   fn: () => Promise<void>,
 ): Promise<void> => {
-  const previous = settings[key];
-  settings[key] = value;
+  ConfigProvider.setOverride(ASSOCIATION_SETTINGS[name], value);
   try {
     await fn();
   } finally {
-    settings[key] = previous;
+    pinDefaults();
   }
 };
 
 async function main(): Promise<void> {
+  pinDefaults();
   const server = http.createServer(createApp());
   await new Promise<void>((resolve) => server.listen(0, () => resolve()));
   const address = server.address();

@@ -7,7 +7,8 @@ import {
   type OperatorStatus,
 } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
-import { config } from '../../config';
+import { AssociationConfig } from './association.config';
+import { loadOperatorLicenceExpiryRequired } from '../eligibility/eligibility.policy-config';
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
@@ -273,10 +274,12 @@ const assertContractForActivation = (contract: {
   contractDocumentUrl: string | null;
   contractStatus: AssociationContractStatus;
   contractSignedAt: Date | null;
-}): void => {
+},
+  required: boolean,
+): void => {
   assertContractDates(contract);
 
-  if (!config.association.requireContractOnActivation) return;
+  if (!required) return;
 
   const missing = contractIsComplete(contract);
   if (missing.length > 0) {
@@ -361,7 +364,7 @@ const detailById = async (id: string) => {
     select: associationDetailSelect,
   });
   if (!row) throw new NotFoundError('Association');
-  return presentAssociationDetail(row);
+  return presentAssociationDetail(row, await loadOperatorLicenceExpiryRequired());
 };
 
 const findForOperator = async (
@@ -538,7 +541,7 @@ const createInvitation = async (actor: AssociationActor, input: CreateInvitation
 };
 
 const requestAssociation = async (actor: AssociationActor, input: DriverRequestInput) => {
-  if (!config.association.allowDriverInitiated) {
+  if (!(await AssociationConfig.allowDriverInitiated())) {
     throw new AppError(
       'Driver-initiated associations are disabled. Wait for an Operator invitation.',
       403,
@@ -619,6 +622,8 @@ const requestAssociation = async (actor: AssociationActor, input: DriverRequestI
 const acceptInvitation = async (actor: AssociationActor, id: string) => {
   const driver = await getDriverProfile(actor.id);
 
+  const contractRequired = await AssociationConfig.requireContractOnActivation();
+
   const result = await prisma.$transaction(async (tx) => {
     const row = await findForDriver(driver.id, id, tx);
     const allowed = applicableDriverStatuses(row);
@@ -628,7 +633,7 @@ const acceptInvitation = async (actor: AssociationActor, id: string) => {
 
     const operator = await getOperatorRow(tx, row.tvdeOperatorId);
     assertOperatorReadyForActivation(operator);
-    assertContractForActivation(row);
+    assertContractForActivation(row, contractRequired);
 
     const now = new Date();
     const activates = row.operatorApprovedAt !== null;
@@ -724,13 +729,15 @@ const confirmAssociation = async (
   const ctx = await AssociationAccess.getOperatorContext(actor);
   AssociationAccess.requirePermission(ctx, 'ASSOCIATION_REVIEW');
 
+  const contractRequired = await AssociationConfig.requireContractOnActivation();
+
   const result = await prisma.$transaction(async (tx) => {
     const row = await findForOperator(ctx, id, tx);
     if (row.status !== 'PENDING_REVIEW') throw invalidState(row.status, 'confirm');
 
     const operator = await getOperatorRow(tx, ctx.operatorId);
     assertOperatorReadyForActivation(operator);
-    assertContractForActivation(row);
+    assertContractForActivation(row, contractRequired);
 
     const now = new Date();
     const needsDriverConsent = row.initiatedBy === 'DRIVER' && row.driverConsentAt === null;
@@ -1069,6 +1076,8 @@ const requestTermination = async (params: {
 }) => {
   const { actor, row, party, reason } = params;
 
+  const needsConfirmation = await AssociationConfig.requireTerminationConfirmation();
+
   const result = await prisma.$transaction(async (tx) => {
     const current = await tx.driverOperatorAssociation.findUnique({
       where: { id: row.id },
@@ -1081,7 +1090,7 @@ const requestTermination = async (params: {
 
     const now = new Date();
 
-    if (!config.association.requireTerminationConfirmation) {
+    if (!needsConfirmation) {
       const updated = await tx.driverOperatorAssociation.updateMany({
         where: { id: current.id, status: current.status },
         data: {
@@ -1437,8 +1446,9 @@ const adminListAssociations = async (
     }),
   ]);
 
+  const requireLicenceExpiry = await loadOperatorLicenceExpiryRequired();
   return {
-    items: rows.map(presentAssociation),
+    items: rows.map((row) => presentAssociation(row, requireLicenceExpiry)),
     meta: buildPaginationMeta(total, page, limit),
   };
 };
@@ -1593,8 +1603,9 @@ const listOperatorAssociations = async (actor: AssociationActor, query: ListAsso
     }),
   ]);
 
+  const requireLicenceExpiry = await loadOperatorLicenceExpiryRequired();
   return {
-    items: rows.map(presentAssociation),
+    items: rows.map((row) => presentAssociation(row, requireLicenceExpiry)),
     meta: buildPaginationMeta(total, page, limit),
   };
 };
@@ -1626,8 +1637,9 @@ const listDriverAssociations = async (actor: AssociationActor, query: ListAssoci
     }),
   ]);
 
+  const requireLicenceExpiry = await loadOperatorLicenceExpiryRequired();
   return {
-    items: rows.map(presentAssociation),
+    items: rows.map((row) => presentAssociation(row, requireLicenceExpiry)),
     meta: buildPaginationMeta(total, page, limit),
   };
 };

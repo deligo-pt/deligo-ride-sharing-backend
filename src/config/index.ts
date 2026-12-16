@@ -102,7 +102,6 @@ export const config = {
       .split(',')
       .map((area) => area.trim())
       .filter(Boolean),
-    allowCustomerCancelInProgress: env.RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS ?? false,
     requirePaymentMethod: env.RIDE_REQUIRE_PAYMENT_METHOD ?? false,
     dispatchExpiryMinutes: env.RIDE_DISPATCH_EXPIRY_MINUTES,
     driverArrivalRadiusKm: env.RIDE_DRIVER_ARRIVAL_RADIUS_KM,

@@ -1,6 +1,6 @@
 import { Prisma, type DispatchEventType } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
-import { dispatchRuntimeConfig } from './dispatch.config';
+import { dispatchWorkerConfig } from './dispatch.config';
 import { DispatchMetrics, logDispatch } from './dispatch.observability';
 
 type Db = TransactionClient | typeof prisma;
@@ -107,8 +107,8 @@ const CLAIM_LEASE_MS = 30_000;
 
 const retryDelayMs = (attempts: number): number =>
   Math.min(
-    dispatchRuntimeConfig.outboxRetryBaseMs * 2 ** Math.max(0, attempts - 1),
-    dispatchRuntimeConfig.outboxRetryMaxMs,
+    dispatchWorkerConfig.outboxRetryBaseMs * 2 ** Math.max(0, attempts - 1),
+    dispatchWorkerConfig.outboxRetryMaxMs,
   );
 
 const outboxSelect = {
@@ -136,7 +136,7 @@ const claimRow = async (id: string, now: Date): Promise<boolean> => {
         { status: 'PENDING' },
         {
           status: 'FAILED',
-          attempts: { lt: dispatchRuntimeConfig.outboxMaxAttempts },
+          attempts: { lt: dispatchWorkerConfig.outboxMaxAttempts },
         },
       ],
       AND: [{ OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] }],
@@ -182,7 +182,7 @@ const deliverRow = async (raw: DispatchOutboxRow, now: Date): Promise<void> => {
   } catch (err) {
     DispatchMetrics.increment('outboxPublishingFailures');
     const attempts = raw.attempts + 1;
-    const failed = attempts >= dispatchRuntimeConfig.outboxMaxAttempts;
+    const failed = attempts >= dispatchWorkerConfig.outboxMaxAttempts;
     await prisma.dispatchEventOutbox
       .update({
         where: { id: raw.id },
@@ -192,7 +192,7 @@ const deliverRow = async (raw: DispatchOutboxRow, now: Date): Promise<void> => {
           availableAt: new Date(
             Date.now() +
               (failed
-                ? dispatchRuntimeConfig.outboxFailedRequeueMs
+                ? dispatchWorkerConfig.outboxFailedRequeueMs
                 : retryDelayMs(attempts)),
           ),
           lockedUntil: null,
@@ -220,7 +220,7 @@ export const flushDispatchEvents = async (
     availableAt: { lte: now },
     OR: [
       { status: 'PENDING' },
-      { status: 'FAILED', attempts: { lt: dispatchRuntimeConfig.outboxMaxAttempts } },
+      { status: 'FAILED', attempts: { lt: dispatchWorkerConfig.outboxMaxAttempts } },
     ],
   };
   if (options.rideId) where.rideId = options.rideId;

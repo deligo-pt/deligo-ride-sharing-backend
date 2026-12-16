@@ -1,4 +1,3 @@
-import { rideRuntimeConfig } from './ride.config';
 import { flushPendingRideEvents, requeueFailedRideEvents } from './ride.events';
 import { logRide } from './ride.observability';
 import { finalizeStaleDispatchSearches } from '../dispatch/dispatch.orchestrator.service';
@@ -35,7 +34,6 @@ export const sweepStaleSearches = async (
 ): Promise<StaleSearchSweepResult> => {
   // Part 14 §10/§13 — delegated to the single Part 14 dispatch exhaustion authority. Part 13 keeps
   // this compatibility export so existing maintenance jobs and callers do not compete with dispatch.
-  void rideRuntimeConfig;
   return finalizeStaleDispatchSearches(options);
 };
 

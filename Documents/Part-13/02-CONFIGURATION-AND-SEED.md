@@ -7,7 +7,6 @@
 | `RIDE_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a creation idempotency record is honoured. |
 | `RIDE_SERVICE_AREA_ENFORCED` | `false` | Require the pickup to fall inside an active `Zone` polygon. |
 | `RIDE_SUPPORTED_SERVICE_AREAS` | empty | Comma-separated allow-list for the optional `serviceArea` request field. |
-| `RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS` | `false` | Business/legal switch for customer cancellation during a trip. |
 | `RIDE_REQUIRE_PAYMENT_METHOD` | `false` | Require a payment method or method reference before creation. |
 | `RIDE_DRIVER_ARRIVAL_RADIUS_KM` | `0.2` | Approved pickup radius for Driver arrival confirmation (200 m). |
 | `RIDE_REQUIRE_ARRIVAL_LOCATION` | `true` | Reject arrival when neither submitted coordinates nor the last recorded Driver location are available. |
@@ -81,3 +80,14 @@ All Part 13 database tests require:
 - local `REDIS_URL`
 
 The guard in `scripts/helpers/local-only-env.ts` refuses anything else.
+
+## Platform settings (M3)
+
+The `RIDE_*`, `DISPATCH_*`, `ALLOW_DRIVER_INITIATED_ASSOCIATION`, `ASSOCIATION_*` and `REQUIRE_*_FOR_DISPATCH`
+variables are only the **initial values** of the settings in `system_settings`. The first start copies them;
+after that the database row is authoritative and changing the variable has no effect (ADR-012). Keys, bounds
+and visibility are in `src/modules/settings/setting.definitions.ts`.
+
+`RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS` was removed (ADR-015). Worker settings (`DISPATCH_OUTBOX_*`,
+`DISPATCH_MAINTENANCE_INTERVAL_SECONDS`, `DISPATCH_REDIS_FAILURE_MODE`) and `LOCAL_TEST_BYPASS_OPERATOR_RULES`
+are still read from the environment.

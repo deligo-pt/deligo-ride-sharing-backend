@@ -1,6 +1,6 @@
 import type { DispatchSession, DispatchSessionStatus, Prisma } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
-import { dispatchRuntimeConfig } from './dispatch.config';
+import { loadDispatchConfig, type DispatchRuntimeConfig } from './dispatch.config';
 import { DispatchErrors } from './dispatch.errors';
 import { RideErrors } from '../ride/ride.errors';
 import {
@@ -27,11 +27,11 @@ export const TERMINAL_DISPATCH_SESSION_STATUSES: readonly DispatchSessionStatus[
   'FAILED',
 ];
 
-export const computeRadiusForRound = (round: number): number =>
+export const computeRadiusForRound = (round: number, dispatchConfig: DispatchRuntimeConfig): number =>
   Math.min(
-    dispatchRuntimeConfig.initialRadiusKm +
-      dispatchRuntimeConfig.radiusStepKm * Math.max(0, round - 1),
-    dispatchRuntimeConfig.maxRadiusKm,
+    dispatchConfig.initialRadiusKm +
+      dispatchConfig.radiusStepKm * Math.max(0, round - 1),
+    dispatchConfig.maxRadiusKm,
   );
 
 export interface SessionTransitionOptions {
@@ -155,6 +155,8 @@ export const ensureDispatchSessionForRide = async (
     throw DispatchErrors.notRetryable(`Ride is ${ride.status}; dispatch requires SEARCHING.`);
   }
 
+  const dispatchConfig = await loadDispatchConfig();
+
   const result = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`dispatch:ride:${input.rideId}`}))`;
 
@@ -175,7 +177,7 @@ export const ensureDispatchSessionForRide = async (
         rideId: input.rideId,
         status: 'SEARCHING',
         searchRound: 1,
-        currentRadiusKm: computeRadiusForRound(1),
+        currentRadiusKm: computeRadiusForRound(1, dispatchConfig),
         startedAt: now,
         lastActionAt: now,
         nextActionAt: now,

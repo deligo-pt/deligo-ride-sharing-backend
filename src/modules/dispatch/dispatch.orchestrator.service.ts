@@ -4,7 +4,7 @@ import { DispatchRedis } from '../../utils/redis';
 import { EligibilityService } from '../driver/eligibility.service';
 import { DispatchEligibilityService } from './dispatch.service';
 import { markExpired, markNoDriverFound } from '../ride/ride.assignment.service';
-import { dispatchRuntimeConfig } from './dispatch.config';
+import { loadDispatchConfig } from './dispatch.config';
 import { DispatchErrors } from './dispatch.errors';
 import { discoverCandidatesForRide } from './dispatch.discovery.service';
 import { createPendingDispatchOffer, deliverDispatchOffer } from './dispatch.offer.service';
@@ -51,10 +51,11 @@ const scheduleNextRoundOrFinalize = async (
   now: Date,
   reason: string,
 ): Promise<AdvanceResult> => {
+  const dispatchConfig = await loadDispatchConfig();
   const startedAt = session.startedAt ?? session.createdAt;
   const timedOut =
-    now.getTime() - startedAt.getTime() >= dispatchRuntimeConfig.maxDurationSeconds * 1_000;
-  const roundsExhausted = session.searchRound >= dispatchRuntimeConfig.maxSearchRounds;
+    now.getTime() - startedAt.getTime() >= dispatchConfig.maxDurationSeconds * 1_000;
+  const roundsExhausted = session.searchRound >= dispatchConfig.maxSearchRounds;
 
   if (timedOut || roundsExhausted) {
     const outcome = await finalizeExhaustedSession(
@@ -73,8 +74,8 @@ const scheduleNextRoundOrFinalize = async (
   }
 
   const nextRound = session.searchRound + 1;
-  const radius = computeRadiusForRound(nextRound);
-  const nextActionAt = new Date(now.getTime() + dispatchRuntimeConfig.retryDelaySeconds * 1_000);
+  const radius = computeRadiusForRound(nextRound, dispatchConfig);
+  const nextActionAt = new Date(now.getTime() + dispatchConfig.retryDelaySeconds * 1_000);
   const updated = await prisma.$transaction(async (tx) => {
     const fresh = await tx.dispatchSession.findUnique({ where: { id: session.id } });
     if (!fresh || !ACTIVE_DISPATCH_SESSION_STATUSES.includes(fresh.status)) return null;
@@ -240,6 +241,7 @@ export const advanceDispatchSession = async (
   sessionId: string,
   options: { now?: Date; correlationId?: string | null } = {},
 ): Promise<AdvanceResult> => {
+  const dispatchConfig = await loadDispatchConfig();
   const now = options.now ?? new Date();
   const session = await prisma.dispatchSession.findUnique({ where: { id: sessionId } });
   if (!session)
@@ -285,7 +287,7 @@ export const advanceDispatchSession = async (
 
   // Max duration guard applies even when an offer is still outstanding.
   const startedAt = session.startedAt ?? session.createdAt;
-  if (now.getTime() - startedAt.getTime() >= dispatchRuntimeConfig.maxDurationSeconds * 1_000) {
+  if (now.getTime() - startedAt.getTime() >= dispatchConfig.maxDurationSeconds * 1_000) {
     const outcome = await finalizeExhaustedSession(
       session,
       ride,
@@ -333,7 +335,7 @@ export const advanceDispatchSession = async (
   } catch (err) {
     if (err instanceof Error && (err as { code?: string }).code === 'DISPATCH_REDIS_UNAVAILABLE') {
       const nextActionAt = new Date(
-        now.getTime() + dispatchRuntimeConfig.retryDelaySeconds * 1_000,
+        now.getTime() + dispatchConfig.retryDelaySeconds * 1_000,
       );
       await prisma.dispatchSession.updateMany({
         where: { id: session.id, status: { in: [...ACTIVE_DISPATCH_SESSION_STATUSES] } },
@@ -381,7 +383,7 @@ export const advanceDispatchSession = async (
   const offeredDriverUserIds: string[] = [];
   let createdCount = 0;
   for (const candidate of eligibleCandidates) {
-    if (createdCount >= dispatchRuntimeConfig.offerBatchSize) break;
+    if (createdCount >= dispatchConfig.offerBatchSize) break;
     const created = await createPendingDispatchOffer({
       ride,
       session: {
@@ -473,9 +475,10 @@ export const startDispatchForRide = async (
 export const reconcileStuckDispatchSessions = async (
   options: { now?: Date; limit?: number } = {},
 ): Promise<{ scanned: number; advanced: number }> => {
+  const dispatchConfig = await loadDispatchConfig();
   const now = options.now ?? new Date();
   const staleBefore = new Date(
-    now.getTime() - dispatchRuntimeConfig.stuckSessionGraceSeconds * 1_000,
+    now.getTime() - dispatchConfig.stuckSessionGraceSeconds * 1_000,
   );
   const sessions = await prisma.dispatchSession.findMany({
     where: {
@@ -692,9 +695,10 @@ export interface StaleSearchFinalizationResult {
 export const finalizeStaleDispatchSearches = async (
   options: { now?: Date; limit?: number } = {},
 ): Promise<StaleSearchFinalizationResult> => {
+  const dispatchConfig = await loadDispatchConfig();
   const now = options.now ?? new Date();
   const limit = options.limit ?? 100;
-  const cutoff = new Date(now.getTime() - dispatchRuntimeConfig.maxDurationSeconds * 1_000);
+  const cutoff = new Date(now.getTime() - dispatchConfig.maxDurationSeconds * 1_000);
 
   const rides = await prisma.ride.findMany({
     where: {

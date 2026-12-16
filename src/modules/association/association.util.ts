@@ -1,5 +1,4 @@
 import type { OperatorStatus, Prisma } from '@prisma/client';
-import { config } from '../../config';
 
 export const userSummarySelect = {
   id: true,
@@ -130,10 +129,11 @@ export interface OperatorLicenceInfo {
 
 export const isOperatorOperational = (
   operator: OperatorLicenceInfo,
+  requireLicenceExpiry: boolean,
   now: Date = new Date(),
 ): boolean => {
   if (operator.status !== 'APPROVED' || !operator.imtLicenceNumber) return false;
-  if (!operator.licenceExpiresAt) return !config.dispatch.requireOperatorLicenceExpiry;
+  if (!operator.licenceExpiresAt) return !requireLicenceExpiry;
   return operator.licenceExpiresAt.getTime() > now.getTime();
 };
 
@@ -146,14 +146,14 @@ export const isOperatorReadyForActivation = (
   operator.licenceExpiresAt !== null &&
   operator.licenceExpiresAt.getTime() > now.getTime();
 
-const presentCommon = (row: AssociationBaseRow) => {
+const presentCommon = (row: AssociationBaseRow, requireLicenceExpiry: boolean) => {
   const { driverProfile, tvdeOperator, ...scalars } = row;
 
   return {
     ...scalars,
     driver: driverProfile,
     operator: tvdeOperator,
-    operatorOperational: isOperatorOperational(tvdeOperator),
+    operatorOperational: isOperatorOperational(tvdeOperator, requireLicenceExpiry),
     contract: {
       type: row.contractType,
       reference: row.contractReference,
@@ -187,10 +187,14 @@ const presentCommon = (row: AssociationBaseRow) => {
   };
 };
 
-export const presentAssociation = (row: AssociationBaseRow) => presentCommon(row);
+export const presentAssociation = (row: AssociationBaseRow, requireLicenceExpiry: boolean) =>
+  presentCommon(row, requireLicenceExpiry);
 
-export const presentAssociationDetail = (row: AssociationDetailRow) => ({
-  ...presentCommon(row),
+export const presentAssociationDetail = (
+  row: AssociationDetailRow,
+  requireLicenceExpiry: boolean,
+) => ({
+  ...presentCommon(row, requireLicenceExpiry),
   history: row.history.map((entry) => ({
     id: entry.id,
     action: entry.action,

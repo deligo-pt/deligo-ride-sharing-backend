@@ -104,7 +104,6 @@ const envObject = z.object({
   RIDE_IDEMPOTENCY_RETENTION_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   RIDE_SERVICE_AREA_ENFORCED: boolOptIn,
   RIDE_SUPPORTED_SERVICE_AREAS: z.string().optional(),
-  RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS: boolOptIn,
   RIDE_REQUIRE_PAYMENT_METHOD: boolOptIn,
   RIDE_DRIVER_ARRIVAL_RADIUS_KM: z.coerce.number().min(0.01).max(50).default(0.2),
   RIDE_REQUIRE_ARRIVAL_LOCATION: z
@@ -258,6 +257,12 @@ if (process.env.REQUIRE_OPERATOR_FOR_DISPATCH !== undefined) {
   console.warn(
     '⚠️  REQUIRE_OPERATOR_FOR_DISPATCH is no longer supported and is ignored: Operator rules are always on. ' +
       'For local testing only, use LOCAL_TEST_BYPASS_OPERATOR_RULES=true.',
+  );
+}
+if (process.env.RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS !== undefined) {
+  console.warn(
+    '⚠️  RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS is no longer supported and is ignored: an in-progress ' +
+      'Ride cannot be cancelled by the Customer or the Driver (ADR-015).',
   );
 }
 if (env.LOCAL_TEST_BYPASS_OPERATOR_RULES) {

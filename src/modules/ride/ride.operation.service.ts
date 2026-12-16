@@ -21,7 +21,7 @@ import {
   MAX_FINAL_WAITING_MINUTES,
   canonicalRideStatus,
 } from './ride.constant';
-import { rideRuntimeConfig } from './ride.config';
+import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
 import { RideMetrics, logRide } from './ride.observability';
 
 /**
@@ -140,7 +140,8 @@ interface ArrivalRide extends Ride {
  */
 const resolveArrivalLocation = (
   ride: ArrivalRide,
-  location?: DriverLocation,
+  location: DriverLocation | undefined,
+  rideConfig: RideRuntimeConfig,
 ): { lat: number; lng: number } | null => {
   const submitted =
     location?.lat !== undefined && location?.lng !== undefined
@@ -159,7 +160,7 @@ const resolveArrivalLocation = (
   const point = submitted ?? stored;
 
   if (!point) {
-    if (rideRuntimeConfig.requireArrivalLocation) throw RideErrors.arrivalLocationRequired();
+    if (rideConfig.requireArrivalLocation) throw RideErrors.arrivalLocationRequired();
     return null;
   }
 
@@ -177,15 +178,19 @@ const resolveArrivalLocation = (
   return point;
 };
 
-const assertArrivalRadius = (ride: Ride, point: { lat: number; lng: number }): void => {
+const assertArrivalRadius = (
+  ride: Ride,
+  point: { lat: number; lng: number },
+  rideConfig: RideRuntimeConfig,
+): void => {
   const distanceKm = PricingService.haversineKm(
     point.lat,
     point.lng,
     ride.pickupLatitude,
     ride.pickupLongitude,
   );
-  if (distanceKm > rideRuntimeConfig.driverArrivalRadiusKm) {
-    throw RideErrors.driverNotAtPickup(distanceKm, rideRuntimeConfig.driverArrivalRadiusKm);
+  if (distanceKm > rideConfig.driverArrivalRadiusKm) {
+    throw RideErrors.driverNotAtPickup(distanceKm, rideConfig.driverArrivalRadiusKm);
   }
 };
 
@@ -268,8 +273,9 @@ export const markDriverArrived = async (input: {
 
   // Validate before the transaction: a far-away or unverifiable arrival must not write history,
   // change the status, publish an event or notify the Customer.
-  const arrivalLocation = resolveArrivalLocation(ride, input.location);
-  if (arrivalLocation) assertArrivalRadius(ride, arrivalLocation);
+  const rideConfig = await loadRideConfig();
+  const arrivalLocation = resolveArrivalLocation(ride, input.location, rideConfig);
+  if (arrivalLocation) assertArrivalRadius(ride, arrivalLocation, rideConfig);
 
   const result = await prisma.$transaction(async (tx) => {
     const transition = await transitionRide({

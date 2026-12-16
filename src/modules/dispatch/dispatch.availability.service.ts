@@ -4,7 +4,7 @@ import { DispatchRedis } from '../../utils/redis';
 import { asDriverId } from '../../types/identity';
 import { hasFreshDriverLocation, isDriverMarkedAvailable } from './dispatch.redis';
 import { EligibilityService } from '../driver/eligibility.service';
-import { dispatchRuntimeConfig } from './dispatch.config';
+import { loadDispatchConfig } from './dispatch.config';
 import { enqueueDispatchEvent, flushDispatchEvents } from './dispatch.events';
 import { DispatchMetrics, logDispatch } from './dispatch.observability';
 
@@ -27,6 +27,7 @@ export interface DriverDispatchStatus {
 export const getDriverDispatchStatus = async (
   driverUserId: string,
 ): Promise<DriverDispatchStatus> => {
+  const dispatchConfig = await loadDispatchConfig();
   const profile = await prisma.driverProfile.findUnique({
     where: { userId: driverUserId },
     select: { id: true, isAvailable: true },
@@ -116,7 +117,7 @@ export const getDriverDispatchStatus = async (
     redisAvailable,
     activeOfferCount,
     activeRideId: activeRide?.id ?? null,
-    offerTimeoutSeconds: dispatchRuntimeConfig.offerTimeoutSeconds,
+    offerTimeoutSeconds: dispatchConfig.offerTimeoutSeconds,
   };
 };
 

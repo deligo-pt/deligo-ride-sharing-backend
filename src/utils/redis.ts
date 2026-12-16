@@ -1,19 +1,6 @@
-import Redis from 'ioredis';
-import { config } from '../config';
+import { ConfigProvider } from '../modules/settings/config.provider';
+import redis from './redis-client';
 import type { DriverId, UserId } from '../types/identity';
-
-const redis = new Redis(config.redis.url, {
-  lazyConnect: false,
-  maxRetriesPerRequest: 3,
-});
-
-redis.on('connect', () => {
-  console.info('✅ Redis connected');
-});
-
-redis.on('error', (err: Error) => {
-  console.error('❌ Redis connection error:', err.message);
-});
 
 /**
  * Driver dispatch keys (ADR-002, M1).
@@ -81,9 +68,9 @@ export interface NearbyDriverResult {
   lat: number | null;
 }
 
-const locationFreshnessSeconds = (): number =>
-  Math.max(1, config.dispatch.locationFreshnessSeconds);
-const availabilitySeconds = (): number => Math.max(1, config.dispatch.locationFreshnessSeconds);
+/** Also the lifetime of the availability record. */
+const locationFreshnessSeconds = async (): Promise<number> =>
+  Math.max(1, await ConfigProvider.getNumber('dispatch.driver.location_freshness_seconds'));
 
 /** Parses one `GEOSEARCH ... WITHDIST WITHCOORD` row; a bare member (older reply shape) is tolerated. */
 const parseGeoEntry = (
@@ -108,7 +95,7 @@ export const LocationService = {
     lat: number,
     options: { ttlSeconds?: number } = {},
   ): Promise<void> {
-    const ttl = options.ttlSeconds ?? locationFreshnessSeconds();
+    const ttl = options.ttlSeconds ?? (await locationFreshnessSeconds());
     const now = new Date().toISOString();
     // Heartbeat and timestamped location first: a search between the writes must not treat the
     // Driver as stale.
@@ -226,7 +213,7 @@ export const LocationService = {
 
 export const DriverAvailabilityService = {
   async markAvailable(driverId: DriverId): Promise<void> {
-    await redis.set(driverAvailabilityKey(driverId), '1', 'EX', availabilitySeconds());
+    await redis.set(driverAvailabilityKey(driverId), '1', 'EX', await locationFreshnessSeconds());
   },
 
   async removeAvailability(driverId: DriverId): Promise<number> {

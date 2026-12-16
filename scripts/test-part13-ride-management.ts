@@ -27,8 +27,8 @@ import {
 const { createApp } = require('../src/app') as typeof import('../src/app');
 const prisma = (require('../src/config/db') as typeof import('../src/config/db')).default;
 const { config } = require('../src/config') as typeof import('../src/config');
-const { rideRuntimeConfig } =
-  require('../src/modules/ride/ride.config') as typeof import('../src/modules/ride/ride.config');
+const { overrideRideConfig, resetSettingOverrides } =
+  require('./helpers/setting-overrides') as typeof import('./helpers/setting-overrides');
 const { redis } = require('../src/utils/redis') as typeof import('../src/utils/redis');
 const { transitionRide } =
   require('../src/modules/ride/ride.lifecycle.service') as typeof import('../src/modules/ride/ride.lifecycle.service');
@@ -610,14 +610,8 @@ const main = async (): Promise<void> => {
 
     await test('13B enforces service area and payment readiness', async () => {
       const customer = await makeCustomer();
-      const original = {
-        serviceAreaEnforced: rideRuntimeConfig.serviceAreaEnforced,
-        supported: [...rideRuntimeConfig.supportedServiceAreas],
-        requirePayment: rideRuntimeConfig.requirePaymentMethod,
-      };
-
       try {
-        rideRuntimeConfig.serviceAreaEnforced = true;
+        overrideRideConfig({ serviceAreaEnforced: true });
         const outside = await call(
           'POST',
           '/rides',
@@ -629,8 +623,7 @@ const main = async (): Promise<void> => {
         expectStatus(outside, 400);
         expectCode(outside, 'RIDE_SERVICE_AREA_UNAVAILABLE');
 
-        rideRuntimeConfig.serviceAreaEnforced = false;
-        rideRuntimeConfig.supportedServiceAreas = ['Lisbon'];
+        overrideRideConfig({ serviceAreaEnforced: false, supportedServiceAreas: ['Lisbon'] });
         const unsupported = await call(
           'POST',
           '/rides',
@@ -640,22 +633,19 @@ const main = async (): Promise<void> => {
         expectStatus(unsupported, 400);
         expectCode(unsupported, 'RIDE_SERVICE_AREA_UNAVAILABLE');
 
-        rideRuntimeConfig.supportedServiceAreas = [];
-        rideRuntimeConfig.requirePaymentMethod = true;
+        overrideRideConfig({ supportedServiceAreas: [], requirePaymentMethod: true });
         const noMethod = await call('POST', '/rides', customer.token, requestBody());
         expectStatus(noMethod, 400);
         expectCode(noMethod, 'PAYMENT_METHOD_REQUIRED');
       } finally {
-        rideRuntimeConfig.serviceAreaEnforced = original.serviceAreaEnforced;
-        rideRuntimeConfig.supportedServiceAreas = original.supported;
-        rideRuntimeConfig.requirePaymentMethod = original.requirePayment;
+        resetSettingOverrides();
       }
 
       await cleanupCustomer(customer.user.id);
 
       const funded = await makeCustomer({ walletBalance: 0 });
       try {
-        rideRuntimeConfig.requirePaymentMethod = false;
+        overrideRideConfig({ requirePaymentMethod: false });
         const wallet = await call(
           'POST',
           '/rides',
@@ -665,7 +655,7 @@ const main = async (): Promise<void> => {
         expectStatus(wallet, 409);
         expectCode(wallet, 'PAYMENT_NOT_READY');
       } finally {
-        rideRuntimeConfig.requirePaymentMethod = false;
+        resetSettingOverrides();
       }
       await cleanupCustomer(funded.user.id);
     });

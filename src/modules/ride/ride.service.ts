@@ -22,7 +22,7 @@ import {
 } from './ride.operation.service';
 import { assignDriver } from './ride.assignment.service';
 import { acceptDispatchOffer } from '../dispatch/dispatch.offer.service';
-import { dispatchRuntimeConfig } from '../dispatch/dispatch.config';
+import { ConfigProvider } from '../settings/config.provider';
 import { reassignRideWithNewDispatch } from '../dispatch/dispatch.reassignment.service';
 import { DispatchMetrics } from '../dispatch/dispatch.observability';
 import { getDispatchEventBacklog } from '../dispatch/dispatch.events';
@@ -255,7 +255,9 @@ const cancelRide = async (
   // policy (empty DISPATCH_AUTO_REASSIGN_CASES) keeps the Part 13 cancellation workflow unchanged.
   if (
     actorType === 'DRIVER' &&
-    dispatchRuntimeConfig.autoReassignCases.includes('DRIVER_CANCELLATION')
+    (await ConfigProvider.getJson<string[]>('dispatch.reassignment.auto_cases')).includes(
+      'DRIVER_CANCELLATION',
+    )
   ) {
     const current = await prisma.ride.findFirst({
       where: { id: rideId, isDeleted: false },

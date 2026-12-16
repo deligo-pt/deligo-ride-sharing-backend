@@ -4,14 +4,14 @@ import { redis, DispatchKeys, type NearbyDriverResult } from '../../utils/redis'
 import { asDriverId } from '../../types/identity';
 import { isPointInPolygon, parsePolygon } from '../../utils/geo.utils';
 import { PricingService } from '../ride/pricing.service';
-import { rideRuntimeConfig } from '../ride/ride.config';
+import { ConfigProvider } from '../settings/config.provider';
 import { ACTIVE_DRIVER_RIDE_STATUSES } from '../ride/ride.constant';
 import { EligibilityService } from '../driver/eligibility.service';
 import { DriverIdentity } from '../driver/driver.identity';
 import { DispatchEligibilityService } from './dispatch.service';
 import { searchDispatchCandidates } from './dispatch.redis';
 import { getRouteData } from '../../utils/map.service';
-import { dispatchRuntimeConfig } from './dispatch.config';
+import { loadDispatchConfig } from './dispatch.config';
 import { DispatchErrors } from './dispatch.errors';
 import { DispatchMetrics, logDispatch } from './dispatch.observability';
 import { computeRadiusForRound } from './dispatch.session.service';
@@ -31,7 +31,7 @@ type DiscoveryRide = Pick<
 >;
 
 const assertServiceArea = async (ride: DiscoveryRide): Promise<boolean> => {
-  if (!rideRuntimeConfig.serviceAreaEnforced) return true;
+  if (!(await ConfigProvider.getBoolean('rides.service_area.enforced'))) return true;
   const zones = await prisma.zone.findMany({
     where: { isActive: true },
     select: { polygon: true },
@@ -54,6 +54,7 @@ export const discoverCandidatesForRide = async (input: {
   now?: Date;
 }): Promise<DispatchCandidate[]> => {
   const now = input.now ?? new Date();
+  const dispatchConfig = await loadDispatchConfig();
 
   if (!(await assertServiceArea(input.ride))) {
     return [];
@@ -62,7 +63,7 @@ export const discoverCandidatesForRide = async (input: {
   const radiusKm =
     input.session.currentRadiusKm > 0
       ? input.session.currentRadiusKm
-      : computeRadiusForRound(Math.max(1, input.session.searchRound));
+      : computeRadiusForRound(Math.max(1, input.session.searchRound), dispatchConfig);
 
   let nearby: NearbyDriverResult[];
   try {
@@ -242,7 +243,7 @@ export const discoverCandidatesForRide = async (input: {
     };
   });
 
-  if (dispatchRuntimeConfig.rankingMode === 'DISTANCE_ETA') {
+  if (dispatchConfig.rankingMode === 'DISTANCE_ETA') {
     candidates = await Promise.all(
       candidates.slice(0, 20).map(async (candidate) => {
         if (candidate.lat === null || candidate.lng === null) return candidate;

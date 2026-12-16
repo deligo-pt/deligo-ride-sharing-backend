@@ -1,0 +1,91 @@
+/// Platform settings (Global Settings spec §6.1, §6.2; ADR-006, ADR-012).
+///
+/// The definition of a setting (type, bounds, visibility, criticality) lives in code, in
+/// `src/modules/settings/setting.definitions.ts`. These tables hold the current value and the history.
+/// Feature modules never read them directly; they go through `ConfigProvider`.
+
+enum SettingValueType {
+  STRING
+  INTEGER
+  DECIMAL
+  BOOLEAN
+  ENUM
+  STRING_LIST
+  INTEGER_LIST
+  JSON
+}
+
+enum ConfigChangeKind {
+  SETTING_VALUE_SET
+  SETTING_VALUE_UPDATED
+  SETTING_RESET_TO_DEFAULT
+  SEED
+}
+
+enum ConfigChangeStatus {
+  PENDING_APPROVAL
+  APPLIED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+model SystemSetting {
+  id              String           @id @default(uuid())
+  /// Lowercase dotted, 2 to 5 segments. Enforced by a CHECK constraint.
+  key             String           @unique
+  namespace       String
+  valueType       SettingValueType
+  value           Json?
+  isConfigured    Boolean          @default(false)
+  /// Served by GET /config/public.
+  isPublic        Boolean          @default(false)
+  /// Must be set and valid; reads fail closed with CONFIG_UNSET_CRITICAL otherwise.
+  isCritical      Boolean          @default(false)
+  /// A change needs a second administrator (maker-checker).
+  requiresApproval Boolean         @default(false)
+  ownerModule     String
+  description     String
+  isActive        Boolean          @default(true)
+  /// Optimistic lock, incremented on every value change.
+  version         Int              @default(0)
+  updatedByUserId String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([namespace])
+  @@index([isPublic, isActive])
+  @@map("system_settings")
+}
+
+/// Append-only ledger of attempted and applied setting changes. Only the decision columns of a
+/// PENDING_APPROVAL row may change (database trigger).
+model SettingChangeHistory {
+  id                    String             @id @default(uuid())
+  settingKey            String
+  changeKind            ConfigChangeKind
+  status                ConfigChangeStatus
+  previousValue         Json?
+  newValue              Json?
+  previousVersion       Int
+  newVersion            Int?
+  reason                String
+  /// Null only for a system change, which then names `sourceModule`.
+  requestedByUserId     String?
+  approvedByUserId      String?
+  /// The Admin MakerCheckerRequest that governs this change (ADR-006).
+  makerCheckerRequestId String?
+  sourceModule          String?
+  requestId             String?
+  correlationId         String?
+  requestedAt           DateTime           @default(now())
+  decidedAt             DateTime?
+  appliedAt             DateTime?
+  expiresAt             DateTime?
+  createdAt             DateTime           @default(now())
+
+  @@index([settingKey, createdAt])
+  @@index([status, requestedAt])
+  @@index([makerCheckerRequestId])
+  @@map("setting_change_history")
+}

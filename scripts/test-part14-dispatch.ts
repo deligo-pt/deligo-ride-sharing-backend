@@ -33,8 +33,7 @@ const prisma = (require('../src/config/db') as typeof import('../src/config/db')
 const { config } = require('../src/config') as typeof import('../src/config');
 const { redis, LocationService, DispatchKeys, ACTIVE_DRIVERS_GEO_KEY } = require('../src/utils/redis') as typeof import('../src/utils/redis');
 const { asDriverId } = require('../src/types/identity') as typeof import('../src/types/identity');
-const { rideRuntimeConfig } = require('../src/modules/ride/ride.config') as typeof import('../src/modules/ride/ride.config');
-const { dispatchRuntimeConfig, resetDispatchRuntimeConfig } = require('../src/modules/dispatch/dispatch.config') as typeof import('../src/modules/dispatch/dispatch.config');
+const { overrideDispatchConfig, overrideRideConfig, resetSettingOverrides } = require('./helpers/setting-overrides') as typeof import('./helpers/setting-overrides');
 const { EligibilityService } = require('../src/modules/driver/eligibility.service') as typeof import('../src/modules/driver/eligibility.service');
 const { NotificationService } = require('../src/modules/notification/notification.service') as typeof import('../src/modules/notification/notification.service');
 const { initSocketServer } = require('../src/sockets') as typeof import('../src/sockets');
@@ -84,10 +83,9 @@ const socketsToClose: ClientSocket[] = [];
 
 const next = (prefix: string): string => `${prefix}-${RUN}-${++seq}`.toUpperCase();
 const test = async (name: string, body: () => Promise<void>): Promise<void> => {
-  resetDispatchRuntimeConfig();
-  Object.assign(rideRuntimeConfig, {
+  resetSettingOverrides();
+  overrideRideConfig({
     serviceAreaEnforced: false,
-    allowCustomerCancelInProgress: false,
     requireArrivalLocation: false,
     requirePaymentMethod: false,
   });
@@ -104,7 +102,7 @@ const test = async (name: string, body: () => Promise<void>): Promise<void> => {
   try {
     await body();
   } finally {
-    resetDispatchRuntimeConfig();
+    resetSettingOverrides();
   }
   passed += 1;
   console.log(`✓ ${name}`);
@@ -495,7 +493,7 @@ async function main(): Promise<void> {
 
     // ------------------------------------------------------------------ 14B discovery
     await test('14B discovers nearby online Driver and cleans stale/offline Redis presence', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 1,
         radiusStepKm: 5,
         maxRadiusKm: 15,
@@ -532,7 +530,7 @@ async function main(): Promise<void> {
     });
 
     await test('14B expands search radius in bounded rounds to find a farther Driver', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 1,
         radiusStepKm: 5,
         maxRadiusKm: 15,
@@ -563,7 +561,7 @@ async function main(): Promise<void> {
     });
 
     await test('14B applies eligibility, Operator, association, Vehicle, category and capacity filters', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -607,7 +605,7 @@ async function main(): Promise<void> {
     });
 
     await test('14B enforces service area filter when configured', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -632,7 +630,7 @@ async function main(): Promise<void> {
           isActive: true,
         },
       });
-      rideRuntimeConfig.serviceAreaEnforced = true;
+      overrideRideConfig({ serviceAreaEnforced: true });
       const ride = await prisma.ride.create({
         data: {
           rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
@@ -654,12 +652,12 @@ async function main(): Promise<void> {
       rideIds.push(ride.id);
       await startDispatchForRide(ride.id);
       assert.equal(await findOfferForRide(ride.id, driver.driverProfileId), null, 'pickup outside zone has no candidates');
-      rideRuntimeConfig.serviceAreaEnforced = false;
+      overrideRideConfig({ serviceAreaEnforced: false });
     });
 
     // ------------------------------------------------------------------ 14C offers & driver APIs
     await test('14C own-offer authorization, reject, duplicate response and availability APIs', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -732,7 +730,7 @@ async function main(): Promise<void> {
     });
 
     await test('14C offer timeout marks TIMED_OUT, releases reservation and continues dispatch', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -765,7 +763,7 @@ async function main(): Promise<void> {
     });
 
     await test('14C duplicate expiry is idempotent', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -794,7 +792,7 @@ async function main(): Promise<void> {
 
     // ------------------------------------------------------------------ 14D assignment & races
     await test('14D two simultaneous accepts produce exactly one assignment', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -846,7 +844,7 @@ async function main(): Promise<void> {
     });
 
     await test('14D second Driver cannot take over Ride in DRIVER_ASSIGNED / ARRIVING / ARRIVED', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -896,7 +894,7 @@ async function main(): Promise<void> {
     });
 
     await test('14D Driver becoming ineligible between offer and accept blocks assignment; ongoing ride is never cancelled', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -956,7 +954,7 @@ async function main(): Promise<void> {
     });
 
     await test('14D authorized reassignment clears arrival state, reconciles previous Driver and starts new round; IN_PROGRESS protected', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1066,7 +1064,7 @@ async function main(): Promise<void> {
     });
 
     await test('14D optional configured DRIVER_CANCELLATION starts a new dispatch round instead of cancelling', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1102,7 +1100,7 @@ async function main(): Promise<void> {
     });
 
     await test('14D cancellation withdraws offers, marks session cancelled and rejects late accept; cancel/accept race is safe', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1175,7 +1173,7 @@ async function main(): Promise<void> {
 
     // ------------------------------------------------------------------ 14E reliability
     await test('14E worker crash after Ride commit before dispatch start is recovered idempotently', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1248,7 +1246,7 @@ async function main(): Promise<void> {
     });
 
     await test('14E Redis failure fails safely and recovers; Socket delivery failure leaves offer durable/acceptable', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1289,7 +1287,7 @@ async function main(): Promise<void> {
     });
 
     await test('14E dispatch outbox never falsely publishes, retries recoverable failures and requeues failed rows', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1341,7 +1339,7 @@ async function main(): Promise<void> {
 
     // ------------------------------------------------------------------ Socket.IO
     await test('14F authenticated Socket.IO Driver room delivers offer with ack; unauthorized room join is denied', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1401,7 +1399,7 @@ async function main(): Promise<void> {
 
     // ------------------------------------------------------------------ 14F/admin & strict outcomes
     await test('14F admin APIs enforce RBAC, history, retry strictly for active SEARCHING rides, and stop dispatch only', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1501,7 +1499,7 @@ async function main(): Promise<void> {
     });
 
     await test('14F exhaustion produces NO_DRIVER_FOUND or EXPIRED through Part 13 authoritative transitions', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,
@@ -1556,7 +1554,7 @@ async function main(): Promise<void> {
     });
 
     await test('14E dispatch maintenance runs end-to-end idempotently and sweeps stale sessions/presence', async () => {
-      Object.assign(dispatchRuntimeConfig, {
+      overrideDispatchConfig({
         initialRadiusKm: 5,
         radiusStepKm: 5,
         maxRadiusKm: 20,

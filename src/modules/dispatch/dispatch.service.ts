@@ -4,7 +4,7 @@ import { EligibilityService } from '../driver/eligibility.service';
 import type { CanonicalEligibilityReason } from '../eligibility/eligibility.reason';
 import { clearDriverDispatchState } from './dispatch.redis';
 import { recordDispatchAudit } from './dispatch.audit';
-import { dispatchRuntimeConfig } from './dispatch.config';
+import { loadDispatchConfig } from './dispatch.config';
 
 export interface DispatchRejection {
   userId: string;
@@ -96,6 +96,7 @@ const reconcileRedis = async (
 };
 
 const recordOffers = async (rideId: string, driverUserIds: readonly string[]): Promise<void> => {
+  const dispatchConfig = await loadDispatchConfig();
   if (driverUserIds.length === 0) return;
 
   const ride = await prisma.ride.findUnique({
@@ -112,7 +113,7 @@ const recordOffers = async (rideId: string, driverUserIds: readonly string[]): P
   });
   const driverProfileIds = profiles.map((profile) => profile.id);
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + dispatchRuntimeConfig.offerTimeoutSeconds * 1_000);
+  const expiresAt = new Date(now.getTime() + dispatchConfig.offerTimeoutSeconds * 1_000);
   await prisma.rideOffer.createMany({
     data: driverProfileIds.map((driverProfileId) => ({
       rideId,

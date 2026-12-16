@@ -21,6 +21,7 @@ import { ensureRustFSBucketExists } from './utils/rustfs.util';
 import { ensurePrivateBucketExists } from './utils/private-storage.util';
 import { seedSuperAdmin } from './seed/superadmin';
 import { initializeAdminAccessControl } from './modules/admin/admin-access-control.startup';
+import { initializeSettings } from './modules/settings/settings.startup';
 
 // Server Entry Point
 
@@ -41,6 +42,9 @@ async function bootstrap(): Promise<void> {
   // 3. Admin access control: register the permission catalogue, refuse to start on an unregistered
   //    or unclassified admin permission code, make sure the audit partitions exist.
   await initializeAdminAccessControl(prisma, { strict: config.isProduction });
+
+  // 3a. Platform settings: create missing rows and refuse to run production without a critical value.
+  await initializeSettings(config.isProduction);
 
   // 3b. Seed Super Admin
   await seedSuperAdmin(prisma, config);

@@ -40,6 +40,7 @@ import {
   referralRouter,
 } from '../modules/referral/referral.route';
 import { walletRouter } from '../modules/wallet/wallet.route';
+import { configRouter } from '../modules/settings/setting.route';
 import {
   adminEligibilityRouter,
   operatorEligibilityRouter,
@@ -53,6 +54,7 @@ interface ModuleRoute {
 
 const moduleRoutes: ModuleRoute[] = [
   { path: '/auth', route: authRouter },
+  { path: '/config', route: configRouter },
   { path: '/users', route: userRouter },
   { path: '/profile', route: profileRouter },
   // More specific mounts come before /drivers and /operator so they are matched first.
