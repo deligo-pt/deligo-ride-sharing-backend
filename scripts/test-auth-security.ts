@@ -2589,7 +2589,7 @@ async function contactLinkingTests(): Promise<void> {
     assert.equal(await claimsOn({ email }), 0);
   });
 
-  await test('only signed-in customers can use the contact endpoints', async () => {
+  await test('a driver can add only a phone number through the contact endpoints', async () => {
     const body = { type: 'EMAIL', email: newEmail('d-auth') };
     expectStatus(await requestContact(undefined, body), 401, 'anonymous');
     const driver = ok(
@@ -2600,9 +2600,10 @@ async function contactLinkingTests(): Promise<void> {
       'driver login',
     );
     expectStatus(await requestContact(driver.tokens.accessToken, body), 403, 'driver');
+    // The route admits drivers for their phone; a session that is not theirs is still not found.
     expectStatus(
       await verifyContact(driver.tokens.accessToken, crypto.randomUUID()),
-      403,
+      404,
       'driver verify',
     );
   });

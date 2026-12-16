@@ -1,7 +1,8 @@
 /**
- * Adding a missing email or phone to a signed-in customer. Both are sign-in identifiers, so each is
- * saved only after a code sent to it comes back. A verified one cannot be replaced here: otherwise
- * anyone holding a session could move the account to contacts of their own.
+ * Adding a missing email or phone to a signed-in customer, or a missing phone to a driver. Both are
+ * sign-in identifiers, so each is saved only after a code sent to it comes back. A verified one
+ * cannot be replaced here: otherwise anyone holding a session could move the account to contacts of
+ * their own.
  */
 import crypto from 'crypto';
 import { Prisma } from '@prisma/client';

@@ -297,6 +297,13 @@ Ask the Driver to check these values before the first save: no endpoint corrects
 
 Go online with `PATCH /profile/me` `{ "isAvailable": true }`. If refused: `403 DRIVER_NOT_ELIGIBLE`, with reason codes in `errorSources[].path`.
 
+Going online also needs a phone number. Sign-up is by e-mail, so add one once, with the Driver's token:
+
+1. `POST /profile/me/contact/request-otp` `{ "type": "PHONE", "phone": "+351912345678" }` returns `authSessionId`.
+2. `POST /profile/me/contact/verify-otp` `{ "authSessionId", "otp" }`.
+
+Drivers can add only a phone here (`type: "EMAIL"` is `403`), and a verified number cannot be replaced. A number already verified on another account, including a customer account, is refused (`409`).
+
 An approved Driver also needs an active Operator association and an approved, assigned vehicle. No API creates the association yet, so a newly registered Driver stays at `OPERATOR_ASSOCIATION_MISSING`.
 
 | Area | Reason codes |
