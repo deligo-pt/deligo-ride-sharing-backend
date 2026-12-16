@@ -1,4 +1,4 @@
-# Complete Backend Architecture & Implementation Roadmap
+# 00 – Complete Backend Architecture & Implementation Roadmap
 
 ## Portugal TVDE Ride-Sharing Platform
 
@@ -7,6 +7,53 @@
 **Scope:** Complete Backend System  
 **Architecture Approach:** Modular Monolith  
 **Status:** Proposed Implementation Roadmap
+
+---
+
+# Document Index
+
+Part numbers identify specifications. They are not the implementation order, which is in §8.
+
+| No. | Document |
+| --- | --- |
+| 00 | [Complete Backend Architecture & Implementation Roadmap](<00 – Complete Backend Architecture & Implementation Roadmap.md>) |
+| 00A | [Master Development Checklist](<00A – Master Development Checklist.md>) |
+| 00B | [Architecture Decision Log (ADR) – TVDE Backend](<00B – Architecture Decision Log (ADR) – TVDE Backend.md>) |
+| 00C | [Platform Event Catalogue – TVDE Backend](<00C – Platform Event Catalogue – TVDE Backend.md>) |
+| Part 1 | [Basic Backend Setup](<Part 1 – Basic Backend Setup.md>) |
+| Part 2 | [TVDE Operator Management](<Part 2 – TVDE Operator Management.md>) |
+| Part 3 | [Fleet Manager Management](<Part 3 – Fleet Manager Management.md>) |
+| Part 4 | [Driver Registration](<Part 4 – Driver Registration.md>) |
+| Part 5 | [Driver Document Management](<Part 5 – Driver Document Management.md>) |
+| Part 6 | [Driver-Operator Association](<Part 6 – Driver-Operator Association.md>) |
+| Part 7 | [Vehicle Management](<Part 7 – Vehicle Management.md>) |
+| Part 8 | [Driver-Vehicle Assignment](<Part 8 – Driver-Vehicle Assignment.md>) |
+| Part 9 | [Driver Eligibility](<Part 9 – Driver Eligibility.md>) |
+| Part 10 | [Dispatch Integration](<Part 10 – Dispatch Integration.md>) |
+| Part 11 | [Notifications & Expiry Monitoring](<Part 11 – Notifications & Expiry Monitoring.md>) |
+| Part 12 | [IMT Integration](<Part 12 – IMT Integration.md>) |
+| Part 13 | [Ride Management](<Part 13 – Ride Management.md>) |
+| Part 14 | [Ride Matching & Dispatch System](<Part 14 – Ride Matching & Dispatch System.md>) |
+| Part 15 | [Real-Time Location Tracking System](<Part 15 – Real-Time Location Tracking System.md>) |
+| Part 16 | [Fare Calculation & Pricing System](<Part 16 – Fare Calculation & Pricing System.md>) |
+| Part 17 | [Payment Management System](<Part 17 – Payment Management System.md>) |
+| Part 18 | [Wallet & Transaction Management System](<Part 18 – Wallet & Transaction Management System.md>) |
+| Part 19 | [Driver Earnings & Payout System](<Part 19 – Driver Earnings & Payout System.md>) |
+| Part 20 | [Operator Revenue & Settlement](<Part 20 – Operator Revenue & Settlement.md>) |
+| Part 21 | [Cancellation & Refund Management](<Part 21 – Cancellation & Refund Management.md>) |
+| Part 22 | [System Architecture & Infrastructure](<Part 22 – System Architecture & Infrastructure.md>) |
+| Part 23 | [Authentication, Users & RBAC Management](<Part 23 – Authentication, Users & RBAC Management.md>) |
+| Part 24 | [Admin & Super Admin Management](<Part 24 – Admin & Super Admin Management.md>) |
+| Part 25 | [Global Settings & Platform Configuration](<Part 25 – Global Settings & Platform Configuration.md>) |
+| Part 26 | [Customer Management](<Part 26 – Customer Management.md>) |
+| Part 27 | [Security & GDPR Management](<Part 27 – Security & GDPR Management.md>) |
+| Part 28 | [Notification Management](<Part 28 – Notification Management.md>) |
+| Part 29 | [Promo Code & Discount Management](<Part 29 – Promo Code & Discount Management.md>) |
+| Part 30 | [Rating & Review Management](<Part 30 – Rating & Review Management.md>) |
+| Part 31 | [Support & Dispute Management](<Part 31 – Support & Dispute Management.md>) |
+| Part 32 | [Reporting & Analytics](<Part 32 – Reporting & Analytics.md>) |
+| Part 33 | [Background Jobs & Scheduler](<Part 33 – Background Jobs & Scheduler.md>) |
+| Part 34 | [External API & Third-Party Integrations](<Part 34 – External API & Third-Party Integrations.md>) |
 
 ---
 
@@ -199,8 +246,8 @@ The following dependency structure determines the recommended development order.
 
 | Module | Depends On |
 | --- | --- |
-| Authentication | User, Database |
-| Authorization / RBAC | Authentication, User |
+| Part 23 (Authentication) | User, Database |
+| Part 23 (Authorization / RBAC) | Authentication, User |
 | Operator Management | User, RBAC |
 | Fleet Manager Management | User, Operator, RBAC |
 | Driver Management | User, Operator |
@@ -209,7 +256,7 @@ The following dependency structure determines the recommended development order.
 | Driver-Operator Association | Driver, Operator |
 | Driver-Vehicle Assignment | Driver, Vehicle |
 | Driver Eligibility | Driver, Documents, Association, Assignment |
-| Customer Management | User, Authentication |
+| Part 26 (Customer Management) | User, Authentication |
 | Location Tracking | Driver, Redis. Linked to Ride through events (ADR-010) |
 | Driver Availability | Driver Eligibility, Location |
 | Ride Management | Customer, Driver, Fare Quote (ADR-010) |
@@ -221,15 +268,15 @@ The following dependency structure determines the recommended development order.
 | Driver Earnings | Ride, Payment, Earnings Policy |
 | Driver Payout | Driver Earnings, Payment Provider |
 | Operator Settlement | Operator, Ledger, Earnings, Settlement Policy |
-| Notification Management | Business Events, Notification Providers |
-| Rating & Review | Ride, Customer, Driver |
-| Promo & Discount | Customer, Ride, Pricing, Payment |
-| Support & Dispute | Customer, Driver, Ride, Payment |
-| Admin Management | Authentication, RBAC, Audit. Audit log, permission registry, admin provisioning and the approval gate are P0 (ADR-011) |
-| Reporting & Analytics | All relevant business modules |
-| Security & GDPR | All modules |
+| Part 28 (Notification Management) | Business Events, Notification Providers |
+| Part 30 (Rating & Review) | Ride, Customer, Driver |
+| Part 29 (Promo & Discount) | Customer, Ride, Pricing, Payment |
+| Part 31 (Support & Dispute) | Customer, Driver, Ride, Payment |
+| Part 24 (Admin Management) | Authentication, RBAC, Audit. Audit log, permission registry, admin provisioning and the approval gate are P0 (ADR-011) |
+| Part 32 (Reporting & Analytics) | All relevant business modules |
+| Part 27 (Security & GDPR) | All modules |
 | External Integrations | Provider adapters, relevant business modules |
-| Background Jobs | Redis, Queue Workers, relevant business modules |
+| Part 33 (Background Jobs) | Redis, Queue Workers, relevant business modules |
 
 **Important:** Security, authorization, logging, auditing, and testing are cross-cutting requirements. They must be implemented from the beginning, not postponed until the final phase.
 
@@ -290,11 +337,11 @@ The following dependency structure determines the recommended development order.
 ### Modules
 
 1. User Management
-2. Authentication
-3. Authorization / RBAC
+2. Part 23 (Authentication)
+3. Part 23 (Authorization / RBAC)
 4. Operator Management
 5. Fleet Manager Management
-6. Admin & Super Admin Management — foundational capabilities
+6. Part 24 (Admin & Super Admin Management) — foundational capabilities
 
 ### Implementation Tasks
 
@@ -399,7 +446,7 @@ Eligibility should be centrally calculated from the required business conditions
 
 **Dependency (ADR-010).** The pricing configuration and fare quote part of Fare Calculation & Pricing (Phase 4, module 1) must exist before Ride creation. The final fare calculation runs after `ride.completed`, so it does not need to precede Ride. Location Tracking is linked to Ride through events.
 
-**Configuration (ADR-012).** The read-only `ConfigProvider` with seeded values must exist before Dispatch (Global Settings §1.4 row 21).
+**Configuration (ADR-012).** The read-only `ConfigProvider` with seeded values must exist before Dispatch (Part 25 (Global Settings) §1.4 row 21).
 
 ### Implementation Tasks
 
@@ -574,10 +621,10 @@ The platform's commercial model must determine who is responsible for paying Dri
 
 ### Modules
 
-1. Notification Management
-2. Rating & Review Management
-3. Support & Dispute Management
-4. Promo Code & Discount Management
+1. Part 28 (Notification Management)
+2. Part 30 (Rating & Review Management)
+3. Part 31 (Support & Dispute Management)
+4. Part 29 (Promo Code & Discount Management)
 
 ### Implementation Tasks
 
@@ -639,8 +686,8 @@ The platform's commercial model must determine who is responsible for paying Dri
 
 ### Modules
 
-1. Admin Management
-2. Reporting & Analytics
+1. Part 24 (Admin Management)
+2. Part 32 (Reporting & Analytics)
 3. Operational Monitoring
 4. Financial Reporting
 5. Audit Management
@@ -687,9 +734,9 @@ This phase represents final production hardening, but security, GDPR, and observ
 
 ### Modules
 
-1. Security & GDPR Management
-2. External API Integration Management
-3. Background Jobs & Scheduler Management
+1. Part 27 (Security & GDPR Management)
+2. Part 34 (External API Integration Management)
+3. Part 33 (Background Jobs & Scheduler Management)
 4. Infrastructure & Deployment
 5. Monitoring & Reliability
 
@@ -790,8 +837,8 @@ The following is the recommended practical sequence for development.
 | 1   | Project Setup & Architecture | P0  |
 | 2   | Database & Infrastructure | P0  |
 | 3   | User Management | P0  |
-| 4   | Authentication | P0  |
-| 5   | RBAC & Authorization | P0  |
+| 4   | Part 23 (Authentication) | P0  |
+| 5   | Part 23 (RBAC & Authorization) | P0  |
 | 6   | Operator Management | P0  |
 | 7   | Fleet Manager Management | P0  |
 | 8   | Driver Management | P0  |
@@ -800,7 +847,7 @@ The following is the recommended practical sequence for development.
 | 11  | Driver-Operator Association | P0  |
 | 12  | Driver-Vehicle Assignment | P0  |
 | 13  | Driver Eligibility Management | P0  |
-| 14  | Customer Management | P0  |
+| 14  | Part 26 (Customer Management) | P0  |
 | 15  | Location Tracking | P0  |
 | 16  | Driver Availability | P0  |
 | 17  | Fare Calculation & Pricing (configuration and quotes first, ADR-010) | P0  |
@@ -813,15 +860,15 @@ The following is the recommended practical sequence for development.
 | 24  | Driver Payout | P1  |
 | 25  | Operator Revenue | P1  |
 | 26  | Operator Settlement | P1  |
-| 27  | Notification Management | P1  |
-| 28  | Rating & Review | P1  |
-| 29  | Support & Dispute | P1  |
-| 30  | Promo & Discount | P1  |
-| 31  | Admin Management | P1 (the primitives in Admin §1.5 are P0, ADR-011) |
-| 32  | Reporting & Analytics | P1  |
-| 33  | External API Integrations | P0 / P1 |
-| 34  | Security & GDPR Hardening | P0 / P1 |
-| 35  | Background Jobs & Scheduler | P0 / P1 |
+| 27  | Part 28 (Notification Management) | P1  |
+| 28  | Part 30 (Rating & Review) | P1  |
+| 29  | Part 31 (Support & Dispute) | P1  |
+| 30  | Part 29 (Promo & Discount) | P1  |
+| 31  | Part 24 (Admin Management) | P1 (the primitives in Part 24 (Admin) §1.5 are P0, ADR-011) |
+| 32  | Part 32 (Reporting & Analytics) | P1  |
+| 33  | Part 34 (External API Integrations) | P0 / P1 |
+| 34  | Part 27 (Security & GDPR) Hardening | P0 / P1 |
+| 35  | Part 33 (Background Jobs & Scheduler) | P0 / P1 |
 | 36  | Production Infrastructure Hardening | P0  |
 
 This is a dependency-aware sequence. Some modules can be developed in parallel after their dependencies and contracts are established.
@@ -917,7 +964,7 @@ Prisma should manage schema definitions, migrations, and database access.
 - SupportMessage
 - PromoCode
 - DiscountRedemption
-- AdminAuditLog (defined in Admin §8.4, P0 in Phase 1, ADR-011)
+- AdminAuditLog (defined in Part 24 (Admin) §8.4, P0 in Phase 1, ADR-011)
 - PrivacyRequest
 - OutboxEvent
 - BackgroundJobReference
@@ -1183,7 +1230,7 @@ Focus on the minimum operational ride-sharing journey.
 - Wallet and ledger (Part 18, ADR-007)
 - Cancellation and refund (Part 21, ADR-007)
 - Read-only configuration provider with seeded values (ADR-012)
-- Admin audit log, permission registry and approval gate (Admin §1.5, ADR-011)
+- Admin audit log, permission registry and approval gate (Part 24 (Admin) §1.5, ADR-011)
 - Core notifications
 - Admin monitoring
 

@@ -1,4 +1,4 @@
-# Global Settings & Platform Configuration – Master Backend Specification
+# Part 25 – Global Settings & Platform Configuration
 
 ## 1. Introduction & Architectural Scope
 
@@ -24,10 +24,10 @@ A value belongs in Global Settings only if it is a **platform-wide scalar or sma
 
 | Question | If yes |
 |---|---|
-| Is it a secret, key, token, password, signing key or provider credential? | **Never** a setting. Environment variables or key management only (System Architecture §16, §25). See 9.1 |
+| Is it a secret, key, token, password, signing key or provider credential? | **Never** a setting. Environment variables or key management only (Part 22 (System Architecture) §16, §25). See 9.1 |
 | Is it a versioned business policy that must be snapshotted onto financial records (pricing, cancellation fees, earning policies, commercial agreements)? | Domain-owned table. Not here |
-| Is it a retention period or deletion rule? | Security & GDPR `DataRetentionPolicy`. Not here |
-| Is it a per-provider integration setting (endpoint, timeout, retry, circuit breaker, webhook)? | External API Integration Management. Not here |
+| Is it a retention period or deletion rule? | Part 27 (Security & GDPR) `DataRetentionPolicy`. Not here |
+| Is it a per-provider integration setting (endpoint, timeout, retry, circuit breaker, webhook)? | Part 34 (External API Integration Management). Not here |
 | Is it infrastructure tuning (worker concurrency, pool sizes, ports)? | Environment configuration. Not here |
 | Is it a platform-wide tunable that several modules read and nobody else owns? | **Here** (a `SystemSetting`) |
 | Is it an on/off or gradual-rollout decision for a behaviour? | **Here** (a `FeatureFlag`) |
@@ -45,18 +45,18 @@ A value belongs in Global Settings only if it is a **platform-wide scalar or sma
 | `PricingConfig` and pricing versions, effective dates, activation | Part 16 | **Not owned.** Part 16 §5.4 and §18 own it |
 | Cancellation policies, fees, waiting periods, no-show rules | Part 21 §6 | **Not owned** |
 | Driver earning policies, Operator commercial agreements, approval thresholds | Parts 19, 20 | **Not owned** |
-| `DataRetentionPolicy`, retention periods | Security & GDPR §23.6 | **Not owned** (includes location history retention, Part 15) |
-| Provider configuration and credentials | External API Integration Management §4 | **Not owned** |
+| `DataRetentionPolicy`, retention periods | Part 27 (Security & GDPR) §23.6 | **Not owned** (includes location history retention, Part 15) |
+| Provider configuration and credentials | Part 34 (External API Integration Management) §4 | **Not owned** |
 | Secrets, signing keys, KMS keys | Environment / key management | **Never stored here** |
-| Notification templates, categories, preferences | Notification Management | **Not owned** |
-| Rating scale, tags, support categories and SLAs, promo eligibility | Rating, Support, Promo modules | **Not owned** (see 2.6) |
-| Roles, permissions, step-up, `protect()` pipeline | Authentication, Users & RBAC spec | Consumed. Registers new permission codes there |
-| `SecurityAuditLog`, `AdminAuditLog` | Security & GDPR §21, Admin & Super Admin Management | Written to on every change |
-| Admin UI and dashboards | Admin & Super Admin Management | Calls this module's endpoints |
+| Notification templates, categories, preferences | Part 28 (Notification Management) | **Not owned** |
+| Rating scale, tags, support categories and SLAs, promo eligibility | Part 30 (Rating), Part 31 (Support), Part 29 (Promo) modules | **Not owned** (see 2.6) |
+| Roles, permissions, step-up, `protect()` pipeline | Part 23 (Authentication, Users & RBAC) spec | Consumed. Registers new permission codes there |
+| `SecurityAuditLog`, `AdminAuditLog` | Part 27 (Security & GDPR) §21, Part 24 (Admin & Super Admin Management) | Written to on every change |
+| Admin UI and dashboards | Part 24 (Admin & Super Admin Management) | Calls this module's endpoints |
 
 ### 1.4 Consistency Verification Against Existing Documents
 
-References inspected across `docs/tvde/`: Parts 11, 13, 14, 15, 16, 18, 19, 20, 21, Security & GDPR, System Architecture, External API Integration, Notification, Rating, Support, Roadmap, Checklist and the Authentication, Users & RBAC specification. No existing file was modified.
+References inspected across `docs/tvde/`: Parts 11, 13, 14, 15, 16, 18, 19, 20, 21, Part 27 (Security & GDPR), Part 22 (System Architecture), Part 34 (External API Integration), Notification, Rating, Support, Roadmap, Checklist and the Part 23 (Authentication, Users & RBAC) specification. No existing file was modified.
 
 | # | Source | What it says | How this spec treats it |
 |---|---|---|---|
@@ -70,17 +70,17 @@ References inspected across `docs/tvde/`: Parts 11, 13, 14, 15, 16, 18, 19, 20, 
 | 8 | Part 18 §7.4 | Currency "must follow existing platform settings and business approval" | `platform.default_currency` (2.4). Financial records still store currency explicitly (Part 16, Part 18) |
 | 9 | Part 15 §6.3, §14.1 | Update intervals and accuracy thresholds "configurable from backend settings or application configuration" | Keys in 2.4. Geofence records stay with Part 15 |
 | 10 | Part 15 §13.5 | Geofence rules are configurable records | Domain-owned geofence records. Only the arrival-distance threshold is a setting |
-| 11 | Part 15 L1070, L1468 | "Configurable retention" for location history | Retention belongs to `DataRetentionPolicy` (Security & GDPR §16, §23.6). Not a setting |
-| 12 | Security & GDPR §5 | Step-up list includes "Changing global pricing configuration" and "Changing account security settings". No generic configuration scope | Reuses `GLOBAL_PRICING_CONFIG_CHANGE` and `ACCOUNT_SECURITY_CHANGE`. **Proposes one additive scope `PLATFORM_CONFIG_CHANGE`** for other sensitive keys. The Authentication spec §4.8 `StepUpScope` and Security & GDPR §5 must adopt it |
-| 13 | Security & GDPR §21 | "Security configuration changes" are audited events | `auth.*` changes also write `SecurityAuditLog` (9.3) |
-| 14 | Roadmap §9.2 and §10.6 | `AdminAuditLog` is a model, and "Admin configuration changes" are audited | Every change writes `SettingChangeHistory` and an `AdminAuditLog` entry. `AdminAuditLog` has no definition in the docs. Its shape belongs to Admin & Super Admin Management |
-| 15 | System Architecture §6.1, §16 | Configuration records are stored in PostgreSQL. "Configuration must be validated at application startup" | Section 5.6 |
-| 16 | System Architecture §8 | Redis namespaces, "exact key formats and TTLs should be defined by the owning modules" | `config:*` keys in 5.2 |
-| 17 | System Architecture §16, §25 | Separate environments, separate secrets, secrets never in images | Settings are per environment. No cross-environment sync of values. Secrets never here |
-| 18 | External API Integration §4 | "Sensitive credentials must not be stored directly in ordinary configuration records" | Hard prohibition in 9.1 |
-| 19 | Authentication spec Q-AU-8, §10.1, §4.8 | OTP, invitation and rate-limit values are proposals. `admin:pricing-config:manage` exists | `auth.*` keys in 2.4 host those values. The Authentication spec reads them through `ConfigProvider`. Its defaults become the seed defaults only after approval |
-| 20 | Authentication spec §6.1, Q-AU-14 | No authorization cache in the baseline | **No authorization data (status, roles, permissions, membership) is ever stored as a setting or served from the config cache** |
-| 21 | Roadmap §8, Checklist Phase 19 | Admin & Super Admin Management is item 31, P1. "Implement platform configuration" sits in that phase | This module is P1. But Parts 14, 15 and 18 depend on configurable values earlier. Sequencing: the read-side `ConfigProvider` with seeded values must exist before Part 14 implementation. The admin write endpoints can follow (Q-GS-12). **Accepted (ADR-012):** the read-only `ConfigProvider` with seeded values ships first in P0, before Part 14 and before the approval engine. Until then, governed keys keep their seeded values and a change needs a controlled seed or migration |
+| 11 | Part 15 L1070, L1468 | "Configurable retention" for location history | Retention belongs to `DataRetentionPolicy` (Part 27 (Security & GDPR) §16, §23.6). Not a setting |
+| 12 | Part 27 (Security & GDPR) §5 | Step-up list includes "Changing global pricing configuration" and "Changing account security settings". No generic configuration scope | Reuses `GLOBAL_PRICING_CONFIG_CHANGE` and `ACCOUNT_SECURITY_CHANGE`. **Proposes one additive scope `PLATFORM_CONFIG_CHANGE`** for other sensitive keys. The Part 23 (Authentication) spec §4.8 `StepUpScope` and Part 27 (Security & GDPR) §5 must adopt it |
+| 13 | Part 27 (Security & GDPR) §21 | "Security configuration changes" are audited events | `auth.*` changes also write `SecurityAuditLog` (9.3) |
+| 14 | Roadmap §9.2 and §10.6 | `AdminAuditLog` is a model, and "Admin configuration changes" are audited | Every change writes `SettingChangeHistory` and an `AdminAuditLog` entry. `AdminAuditLog` has no definition in the docs. Its shape belongs to Part 24 (Admin & Super Admin Management) |
+| 15 | Part 22 (System Architecture) §6.1, §16 | Configuration records are stored in PostgreSQL. "Configuration must be validated at application startup" | Section 5.6 |
+| 16 | Part 22 (System Architecture) §8 | Redis namespaces, "exact key formats and TTLs should be defined by the owning modules" | `config:*` keys in 5.2 |
+| 17 | Part 22 (System Architecture) §16, §25 | Separate environments, separate secrets, secrets never in images | Settings are per environment. No cross-environment sync of values. Secrets never here |
+| 18 | Part 34 (External API Integration) §4 | "Sensitive credentials must not be stored directly in ordinary configuration records" | Hard prohibition in 9.1 |
+| 19 | Part 23 (Authentication) spec Q-AU-8, §10.1, §4.8 | OTP, invitation and rate-limit values are proposals. `admin:pricing-config:manage` exists | `auth.*` keys in 2.4 host those values. The Part 23 (Authentication) spec reads them through `ConfigProvider`. Its defaults become the seed defaults only after approval |
+| 20 | Part 23 (Authentication) spec §6.1, Q-AU-14 | No authorization cache in the baseline | **No authorization data (status, roles, permissions, membership) is ever stored as a setting or served from the config cache** |
+| 21 | Roadmap §8, Checklist Phase 19 | Part 24 (Admin & Super Admin Management) is item 31, P1. "Implement platform configuration" sits in that phase | This module is P1. But Parts 14, 15 and 18 depend on configurable values earlier. Sequencing: the read-side `ConfigProvider` with seeded values must exist before Part 14 implementation. The admin write endpoints can follow (Q-GS-12). **Accepted (ADR-012):** the read-only `ConfigProvider` with seeded values ships first in P0, before Part 14 and before the approval engine. Until then, governed keys keep their seeded values and a change needs a controlled seed or migration |
 | 22 | Part 13 §3.6, Part 14 §4 | SUPER_ADMIN manages "authorized global ride configurations" and "global dispatch settings" | `rides.*` and `dispatch.*` writes: `SUPER_ADMIN`, or `ADMIN` with an explicitly granted permission (4.3) |
 
 ---
@@ -115,13 +115,13 @@ enum SettingValueType {
 |---|---|---|
 | `STRING` | JSON string | `maxLength` mandatory |
 | `INTEGER` | JSON number, integer | `min` and `max` mandatory |
-| `DECIMAL` | JSON **string** (for example `"0.15"`) | Never a floating-point number (System Architecture §6.3). Precision and scale in the definition |
+| `DECIMAL` | JSON **string** (for example `"0.15"`) | Never a floating-point number (Part 22 (System Architecture) §6.3). Precision and scale in the definition |
 | `BOOLEAN` | JSON boolean | |
 | `ENUM` | JSON string from `allowedValues` | |
 | `STRING_LIST`, `INTEGER_LIST` | JSON array | `maxItems`, element bounds, uniqueness and ordering rules in the definition |
 | `JSON` | Object validated by a strict schema | Allowed only when a structure is unavoidable. `additionalProperties` is rejected. Not allowed for `CONFIDENTIAL` keys |
 
-Money: a setting that carries an amount must declare how it is stored (decimal string or integer minor units, which is still undecided in System Architecture §6.3) and which currency it is in. Money-valued settings need explicit owner approval (Q-GS-4).
+Money: a setting that carries an amount must declare how it is stored (decimal string or integer minor units, which is still undecided in Part 22 (System Architecture) §6.3) and which currency it is in. Money-valued settings need explicit owner approval (Q-GS-4).
 
 ### 2.3 Namespaces
 
@@ -140,7 +140,7 @@ Money: a setting that carries an amount must declare how it is stored (decimal s
 | `ratings` | Reserved. Open (2.6) | n/a | n/a |
 | `associations` | Driver-Operator association rules (Part 6). Added in M3 | `SUPER_ADMIN` | `INTERNAL`, or `PUBLIC` where clients need it |
 | `eligibility` | Dispatch eligibility switches (Part 9). Added in M3 | `SUPER_ADMIN`, maker-checker | `INTERNAL` |
-| `customers` | Customer limits and booking readiness (Customer Management 1.6). Added in M5 | `SUPER_ADMIN` | `INTERNAL` |
+| `customers` | Customer limits and booking readiness (Part 26 (Customer Management) 1.6). Added in M5 | `SUPER_ADMIN` | `INTERNAL` |
 
 New namespaces require a change to this specification.
 
@@ -167,17 +167,17 @@ Every key below has a basis in an existing document. Values, bounds and defaults
 | `location.update.max_age_seconds` | INTEGER | Part 15 §14.1 ("Timestamp is too old") | |
 | `location.arrival.distance_meters` | INTEGER | Part 15 §13, Part 13 L509 ("configurable distance threshold through Part 15") | Never the only arrival signal (Part 15 §13.4) |
 | `documents.expiry.warning_days` | INTEGER_LIST | Part 11 "Notification Schedule" (example 30, 15, 7, 3, 0) | Example schedule only, not approved |
-| `auth.otp.ttl_seconds` | INTEGER | Authentication spec §5.1, Q-AU-8 | Hard bounds enforced even for `SUPER_ADMIN` |
-| `auth.otp.max_attempts_count` | INTEGER | Authentication spec §5.1 | |
-| `auth.otp.resend_cooldown_seconds` | INTEGER | Authentication spec §5.1 | |
-| `auth.invitation.ttl_seconds` | INTEGER | Authentication spec §5.2, Q-AU-8 | Applies to new invitations only |
-| `auth.invitation.max_resends_count` | INTEGER | Authentication spec §5.2 | |
-| `auth.invitation.max_lifetime_seconds` | INTEGER | Authentication spec §5.2 | |
-| `auth.access_token.ttl_seconds` | INTEGER | Authentication spec §4.6, Q-AU-1 | Applies to newly issued tokens |
-| `auth.refresh_token.ttl_seconds` | INTEGER | Authentication spec §4.6, Q-AU-2 | |
-| `auth.refresh.grace_seconds` | INTEGER | Authentication spec §11.2, Q-AU-2 | |
-| `auth.password.min_length_count` | INTEGER | Authentication spec §4.3, Q-AU-5 | |
-| `auth.ratelimit.*` | INTEGER | Authentication spec §10.1 | Limits per scope, each its own key |
+| `auth.otp.ttl_seconds` | INTEGER | Part 23 (Authentication) spec §5.1, Q-AU-8 | Hard bounds enforced even for `SUPER_ADMIN` |
+| `auth.otp.max_attempts_count` | INTEGER | Part 23 (Authentication) spec §5.1 | |
+| `auth.otp.resend_cooldown_seconds` | INTEGER | Part 23 (Authentication) spec §5.1 | |
+| `auth.invitation.ttl_seconds` | INTEGER | Part 23 (Authentication) spec §5.2, Q-AU-8 | Applies to new invitations only |
+| `auth.invitation.max_resends_count` | INTEGER | Part 23 (Authentication) spec §5.2 | |
+| `auth.invitation.max_lifetime_seconds` | INTEGER | Part 23 (Authentication) spec §5.2 | |
+| `auth.access_token.ttl_seconds` | INTEGER | Part 23 (Authentication) spec §4.6, Q-AU-1 | Applies to newly issued tokens |
+| `auth.refresh_token.ttl_seconds` | INTEGER | Part 23 (Authentication) spec §4.6, Q-AU-2 | |
+| `auth.refresh.grace_seconds` | INTEGER | Part 23 (Authentication) spec §11.2, Q-AU-2 | |
+| `auth.password.min_length_count` | INTEGER | Part 23 (Authentication) spec §4.3, Q-AU-5 | |
+| `auth.ratelimit.*` | INTEGER | Part 23 (Authentication) spec §10.1 | Limits per scope, each its own key |
 
 Signing algorithms, key identifiers, peppers and any key material are **not settings** (9.1).
 
@@ -206,19 +206,19 @@ enum SettingApprovalState {
 | Cancellation policies, fees, waiting period, no-show windows | Part 21 §6, §8.1 ("The waiting period must be configurable") | Part 21 versioned policy |
 | Earning policies, approval permissions | Part 19 L514, L925 | Part 19 |
 | Commercial agreements, approval rules | Part 20 L463, L1049 | Part 20 |
-| Retention periods incl. location history | Part 15 L1070, Security & GDPR §16 | `DataRetentionPolicy` |
+| Retention periods incl. location history | Part 15 L1070, Part 27 (Security & GDPR) §16 | `DataRetentionPolicy` |
 | Geofence definitions and service areas | Part 15 §13.5 | Part 15 records |
 | Notification intervals for documents | Part 11 | `documents.expiry.warning_days` (here) |
-| Notification channels, templates, categories, retry policy | Notification L141, L194, L558 | Notification Management. A platform-wide SMS switch is a flag (3.7) |
-| Provider timeout, retry, circuit breaker, rate limits | External API L632, L666 | External API Integration |
-| Worker concurrency, backoff defaults | Background Jobs §23, L499 | Environment / job definitions |
-| Rating scale, tags, submission window | Rating L87, L151, L171 | **Open.** Rating spec says "configurable" without naming a store (Q-GS-10) |
-| Support categories, priority rules, SLAs | Support L110, L291, L527 | Support module. Categories "configurable through Admin Management" |
-| Promo eligibility | Promo L227 | Promo module |
+| Notification channels, templates, categories, retry policy | Part 28 (Notification) L141, L194, L558 | Part 28 (Notification Management). A platform-wide SMS switch is a flag (3.7) |
+| Provider timeout, retry, circuit breaker, rate limits | Part 34 (External API) L632, L666 | Part 34 (External API Integration) |
+| Worker concurrency, backoff defaults | Part 33 (Background Jobs) §23, L499 | Environment / job definitions |
+| Rating scale, tags, submission window | Part 30 (Rating) L87, L151, L171 | **Open.** Part 30 (Rating) spec says "configurable" without naming a store (Q-GS-10) |
+| Support categories, priority rules, SLAs | Part 31 (Support) L110, L291, L527 | Support module. Categories "configurable through Part 24 (Admin Management)" |
+| Promo eligibility | Part 29 (Promo) L227 | Part 29 (Promo) module |
 
 ### 2.7 Sensitivity and Exposure
 
-Sensitivity reuses the Security & GDPR §9 classes. Settings must never hold Highly Sensitive data.
+Sensitivity reuses the Part 27 (Security & GDPR) §9 classes. Settings must never hold Highly Sensitive data.
 
 ```ts
 enum SettingSensitivity { PUBLIC, INTERNAL, CONFIDENTIAL }
@@ -328,7 +328,7 @@ Evaluation order (first match wins):
 - `safeValue` is the value returned when a flag is killed, missing or unevaluable. It is declared in the definition. For a new capability it is `false`.
 - Percentage bucketing is deterministic and sticky: `bucket = uint32(first 4 bytes of SHA-256(rolloutSalt ‖ ":" ‖ flagKey ‖ ":" ‖ subjectId)) mod 10000`. Raising the percentage only adds subjects. Lowering it only removes subjects. The salt is fixed for the life of the flag.
 - A `PERCENTAGE` flag requires a subject (`FlagSubjectKind`). If the context has no subject for that kind, the result is `false` with reason `NO_SUBJECT`.
-- `ALLOWLIST` by role uses the **acting role** resolved by the authorization pipeline (Authentication spec §2.3), not a client-supplied role. An allowlist never grants authorization. It only gates a behaviour for callers who already passed the authorization pipeline.
+- `ALLOWLIST` by role uses the **acting role** resolved by the authorization pipeline (Part 23 (Authentication) spec §2.3), not a client-supplied role. An allowlist never grants authorization. It only gates a behaviour for callers who already passed the authorization pipeline.
 - Allowlisting individual User IDs is not supported by default (Q-GS-7).
 - Evaluation is pure and side-effect free. Reasons are returned for diagnostics and are never shown to end users.
 
@@ -376,7 +376,7 @@ Part 21 (L535) forbids enabling an in-progress cancellation flag before the Part
 | Flag key | Type | Category | Basis |
 |---|---|---|---|
 | `rides.in_progress_cancellation.enabled` | BOOLEAN | RELEASE | Part 21 §4.1. Name is illustrative. `NEW_ENTITIES_ONLY`. Required capabilities: Part 13 transition and financial handling. **ADR-015:** the flag governs only the exceptional Admin force-cancel or force-complete path. It never enables Customer or Driver self-cancellation in `IN_PROGRESS` |
-| `notifications.sms.enabled` | BOOLEAN | OPERATIONAL | Notification Management ("SMS delivery should be configurable because of provider cost and regional availability"). `STATELESS` |
+| `notifications.sms.enabled` | BOOLEAN | OPERATIONAL | Part 28 (Notification Management) ("SMS delivery should be configurable because of provider cost and regional availability"). `STATELESS` |
 
 Other flags and kill switches are registered by the owning modules as they are specified. Names above are proposals until those specifications adopt them.
 
@@ -397,19 +397,19 @@ The public endpoint never returns `INTERNAL`, `ADMIN` or `CONFIDENTIAL` values, 
 
 ### 4.2 Authorization Pipeline
 
-All admin routes use `protect()` from the Authentication, Users & RBAC specification (§6.8):
+All admin routes use `protect()` from the Part 23 (Authentication, Users & RBAC) specification (§6.8):
 
 ```ts
 protect({ roles: ['ADMIN', 'SUPER_ADMIN'], permission: '<code>', ownership: 'NONE', stepUp: '<scope>' })
 ```
 
 - `ownership: 'NONE'` is declared explicitly because these are platform-level resources.
-- Layer 1 requires an `ACTIVE` account, layer 2 requires role plus permission code, and `ADMIN` accounts need an explicit `UserPermission` grant. `SUPER_ADMIN` passes layer 2 for any code but remains subject to step-up on sensitive codes (Authentication spec §6.3).
+- Layer 1 requires an `ACTIVE` account, layer 2 requires role plus permission code, and `ADMIN` accounts need an explicit `UserPermission` grant. `SUPER_ADMIN` passes layer 2 for any code but remains subject to step-up on sensitive codes (Part 23 (Authentication) spec §6.3).
 - Authorization is never read from the config cache.
 
 ### 4.3 Permission Codes
 
-New codes registered through `PermissionService.registerPermissions` (Authentication spec §6.6). All have `scopeType = PLATFORM`.
+New codes registered through `PermissionService.registerPermissions` (Part 23 (Authentication) spec §6.6). All have `scopeType = PLATFORM`.
 
 | Code | Purpose | Sensitive |
 |---|---|---|
@@ -423,21 +423,21 @@ New codes registered through `PermissionService.registerPermissions` (Authentica
 | `admin:feature-flag:kill-switch` | Activate and release kill switches | Yes |
 | `admin:pricing-config:manage` | Already defined. Required for every `pricing.*` setting | Yes |
 
-Default grant: `SUPER_ADMIN` implicitly. `ADMIN` accounts only through explicit grants (Authentication spec §6.7). A definition's `governance.requiredPermission` overrides the default for its key (for example `pricing.*` uses `admin:pricing-config:manage`).
+Default grant: `SUPER_ADMIN` implicitly. `ADMIN` accounts only through explicit grants (Part 23 (Authentication) spec §6.7). A definition's `governance.requiredPermission` overrides the default for its key (for example `pricing.*` uses `admin:pricing-config:manage`).
 
 ### 4.4 Step-Up Authentication
 
 | Change | Step-up scope |
 |---|---|
-| `pricing.*` setting | `GLOBAL_PRICING_CONFIG_CHANGE` (Security & GDPR §5) |
-| `auth.*` setting | `ACCOUNT_SECURITY_CHANGE` (Security & GDPR §5, "changing account security settings") |
+| `pricing.*` setting | `GLOBAL_PRICING_CONFIG_CHANGE` (Part 27 (Security & GDPR) §5) |
+| `auth.*` setting | `ACCOUNT_SECURITY_CHANGE` (Part 27 (Security & GDPR) §5, "changing account security settings") |
 | `financial.*`, `platform.*`, any `CONFIDENTIAL` key | `PLATFORM_CONFIG_CHANGE` (**proposed new scope**, 1.4 item 12) |
 | Any flag toggle, rollout or allowlist change | `PLATFORM_CONFIG_CHANGE` |
 | Kill switch activate or release | `PLATFORM_CONFIG_CHANGE` |
 | Approving or rejecting a pending change | The same scope as the underlying change |
-| Non-sensitive `INTERNAL` settings (for example `documents.expiry.warning_days`) | None required. MFA is already mandatory for admin accounts (Authentication spec Q-AU-3) |
+| Non-sensitive `INTERNAL` settings (for example `documents.expiry.warning_days`) | None required. MFA is already mandatory for admin accounts (Part 23 (Authentication) spec Q-AU-3) |
 
-Step-up is verified through `requireStepUp(scope)` and `X-Step-Up-Token`. Step-up fails closed if Redis is unavailable (Authentication spec §4.8).
+Step-up is verified through `requireStepUp(scope)` and `X-Step-Up-Token`. Step-up fails closed if Redis is unavailable (Part 23 (Authentication) spec §4.8).
 
 ### 4.5 Maker-Checker Approval
 
@@ -452,11 +452,11 @@ When a change targets a key whose governance has `makerChecker = true`:
 7. If fewer than two eligible, active, MFA-enrolled administrators exist, a maker-checker change cannot be submitted (`CONFIG_APPROVER_UNAVAILABLE`). There is no "approve your own change" fallback.
 8. Which keys are maker-checker is a **business decision** (Q-GS-1). Proposed initial set: `platform.default_currency`, `financial.*`, `pricing.*`, and release of money-moving kill switches.
 
-**Accepted (ADR-006).** Admin `MakerCheckerRequest` (Admin §5.5, §5.9) is the only approval record and state machine. Steps 2 to 6 above are performed by that engine:
+**Accepted (ADR-006).** Admin `MakerCheckerRequest` (Part 24 (Admin) §5.5, §5.9) is the only approval record and state machine. Steps 2 to 6 above are performed by that engine:
 
 - Submitting a governed change creates a `MakerCheckerRequest` with action type `SETTING_CHANGE` (or `FEATURE_FLAG_RELEASE` for a flag) and a linked `SettingChangeHistory` row.
 - The endpoints `/admin/settings/changes/:changeId/approve|reject|cancel` are facades that call `MakerCheckerService`.
-- The checker, self-approval, stale-snapshot and expiry rules are those of Admin §5. Expiry runs as `admin.approval.expire`. This module's error codes `CONFIG_SELF_APPROVAL_FORBIDDEN`, `CONFIG_CHANGE_STALE` and `CONFIG_APPROVER_UNAVAILABLE` stay as aliases of `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN`, `ADMIN_APPROVAL_STALE` and `ADMIN_APPROVER_UNAVAILABLE`.
+- The checker, self-approval, stale-snapshot and expiry rules are those of Part 24 (Admin) §5. Expiry runs as `admin.approval.expire`. This module's error codes `CONFIG_SELF_APPROVAL_FORBIDDEN`, `CONFIG_CHANGE_STALE` and `CONFIG_APPROVER_UNAVAILABLE` stay as aliases of `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN`, `ADMIN_APPROVAL_STALE` and `ADMIN_APPROVER_UNAVAILABLE`.
 - The step-up scope stays `PLATFORM_CONFIG_CHANGE` (§4.4).
 
 ### 4.6 Reasons and Audit Trail
@@ -475,7 +475,7 @@ Every write requires a human-readable `reason` (3–500 characters). Missing rea
 | L2 | Redis `config:setting:{key}` and `config:flag:{key}` | No |
 | L3 | PostgreSQL `SystemSetting` and `FeatureFlag` | **Yes** |
 
-Redis is never the authority (System Architecture §8.3). Authorization data is never cached here (1.4 item 20).
+Redis is never the authority (Part 22 (System Architecture) §8.3). Authorization data is never cached here (1.4 item 20).
 
 ### 5.2 Redis Keys and Channel
 
@@ -486,7 +486,7 @@ Redis is never the authority (System Architecture §8.3). Authorization data is 
 | `config:public:snapshot` | JSON `{ etag, generatedAt, settings: { public: {...}, authenticated: {...} }, clientFlags: [...] }` | No TTL. Rebuilt on change and by reconciliation |
 | Pub/Sub channel `config:invalidate` | Messages `{ type: 'SETTING' \| 'FLAG' \| 'SNAPSHOT', key, version }` | n/a (not a key) |
 
-Keys contain only the setting key, never values or identifiers of people. `CONFIDENTIAL` values live in Redis because Redis is a private, internal store (System Architecture §25), but they are excluded from the public snapshot.
+Keys contain only the setting key, never values or identifiers of people. `CONFIDENTIAL` values live in Redis because Redis is a private, internal store (Part 22 (System Architecture) §25), but they are excluded from the public snapshot.
 
 ### 5.3 Read Path
 
@@ -539,7 +539,7 @@ Rules:
 
 ### 5.6 Startup Validation
 
-System Architecture §16: "Configuration must be validated at application startup." Two distinct kinds of configuration are validated:
+Part 22 (System Architecture) §16: "Configuration must be validated at application startup." Two distinct kinds of configuration are validated:
 
 **A. Bootstrap (environment) configuration.** Database URL, Redis URL, key-management references, provider credentials and so on come from environment variables or key management. They are validated by the application's config loader with a typed schema (Zod or class-validator, Q-GS-11). This module does not store or manage them. Startup fails on any missing or malformed required value.
 
@@ -553,19 +553,19 @@ System Architecture §16: "Configuration must be validated at application startu
 6. Mark database keys that are no longer in the registry `isActive = false`. Never delete them. Log a warning.
 7. Warm L1 and L2 for all `critical` keys and all flags.
 8. Register this instance's capabilities (3.5).
-9. Expose the result on the readiness endpoint (System Architecture §23): configuration state is ready, degraded (non-critical warnings) or failed.
+9. Expose the result on the readiness endpoint (Part 22 (System Architecture) §23): configuration state is ready, degraded (non-critical warnings) or failed.
 
 Type changes to an existing key require a new `definitionVersion` and a migration step. Startup refuses a type change that would invalidate the stored value.
 
 ### 5.7 Environments
 
-Settings live in each environment's own database. There is no automatic copy between environments (System Architecture §16). Promotion of a value from staging to production is a deliberate governed change in production (Q-GS-13).
+Settings live in each environment's own database. There is no automatic copy between environments (Part 22 (System Architecture) §16). Promotion of a value from staging to production is a deliberate governed change in production (Q-GS-13).
 
 ---
 
 ## 6. Data Models
 
-Conceptual Prisma models. Names are PascalCase singular, fields are `camelCase`, enums are `UPPER_SNAKE_CASE`, timestamps are UTC. The docs define no ID type or `@map` convention, so `id` means "primary key per the project's ID convention" (Authentication spec Q-AU-1). Nothing here claims these models already exist.
+Conceptual Prisma models. Names are PascalCase singular, fields are `camelCase`, enums are `UPPER_SNAKE_CASE`, timestamps are UTC. The docs define no ID type or `@map` convention, so `id` means "primary key per the project's ID convention" (Part 23 (Authentication) spec Q-AU-1). Nothing here claims these models already exist.
 
 ### 6.1 SystemSetting
 
@@ -606,7 +606,7 @@ Constraints and indexes:
 
 ### 6.2 SettingChangeHistory
 
-Append-only ledger of **every attempted and applied change** to a setting or a flag. **ADR-006:** it is no longer the maker-checker request record. It links to the Admin `MakerCheckerRequest` through a new field `makerCheckerRequestId` (ID, nullable, set when the change needs approval). The only columns that change after insert are the approval and status columns on a `PENDING_APPROVAL` row, and they mirror the request: `PENDING_APPROVAL` is `PENDING`, `APPLIED` is `APPROVED`, `REJECTED` is `REJECTED`, `EXPIRED` is `EXPIRED`, `CANCELLED` is `CANCELLED`. Both rows change in the same transaction (Admin §5.9).
+Append-only ledger of **every attempted and applied change** to a setting or a flag. **ADR-006:** it is no longer the maker-checker request record. It links to the Admin `MakerCheckerRequest` through a new field `makerCheckerRequestId` (ID, nullable, set when the change needs approval). The only columns that change after insert are the approval and status columns on a `PENDING_APPROVAL` row, and they mirror the request: `PENDING_APPROVAL` is `PENDING`, `APPLIED` is `APPROVED`, `REJECTED` is `REJECTED`, `EXPIRED` is `EXPIRED`, `CANCELLED` is `CANCELLED`. Both rows change in the same transaction (Part 24 (Admin) §5.9).
 
 | Field | Type | Constraints |
 |---|---|---|
@@ -648,7 +648,7 @@ Constraints and indexes:
 - Unique `(requestedByUserId, idempotencyKey)` where the key is present.
 - `CHECK (approvedByUserId IS NULL OR approvedByUserId <> requestedByUserId)`.
 - Indexes: `(targetType, targetKey, createdAt DESC)`, `(status, requestedAt)`, `(requestedByUserId)`, `(expiresAt) WHERE status = 'PENDING_APPROVAL'`.
-- Rows are never deleted by application code. Retention is governed by the audit-log retention decision in Security & GDPR §28.
+- Rows are never deleted by application code. Retention is governed by the audit-log retention decision in Part 27 (Security & GDPR) §28.
 
 ### 6.3 FeatureFlag
 
@@ -700,18 +700,18 @@ Constraints and indexes:
 
 | Model | Owner |
 |---|---|
-| `User`, `UserRole` | Authentication, Users & RBAC §7 |
-| `Permission`, `UserPermission` | Authentication, Users & RBAC §7 |
-| `SecurityAuditLog` | Security & GDPR §23.8 |
-| `AdminAuditLog` | Roadmap §9.2. Definition belongs to Admin & Super Admin Management |
+| `User`, `UserRole` | Part 23 (Authentication, Users & RBAC) §7 |
+| `Permission`, `UserPermission` | Part 23 (Authentication, Users & RBAC) §7 |
+| `SecurityAuditLog` | Part 27 (Security & GDPR) §23.8 |
+| `AdminAuditLog` | Roadmap §9.2. Definition belongs to Part 24 (Admin & Super Admin Management) |
 | `PricingConfig` | Part 16 §23.1 |
-| `DataRetentionPolicy` | Security & GDPR §23.6 |
+| `DataRetentionPolicy` | Part 27 (Security & GDPR) §23.6 |
 
 ---
 
 ## 7. API Endpoints & Internal Service Contracts
 
-All routes are under `/api/v1` and use the `ApiResponse<T>` envelope (System Architecture §12.2; error shape proposed in Authentication spec §8):
+All routes are under `/api/v1` and use the `ApiResponse<T>` envelope (Part 22 (System Architecture) §12.2; error shape proposed in Part 23 (Authentication) spec §8):
 
 ```ts
 interface ApiResponse<T> { success: boolean; message?: string; data?: T;
@@ -736,7 +736,7 @@ interface PublicConfigResponse {
 - Unauthenticated callers receive `exposure = PUBLIC` settings. Authenticated callers also receive `AUTHENTICATED` settings.
 - Flags are evaluated for the caller (acting role and Operator context if present). Percentage flags with no subject are `false`.
 - Supports `If-None-Match` with the snapshot `etag` and returns `304`. Settings are cached with `Cache-Control: public, max-age=60` for anonymous callers, and `private, must-revalidate` for authenticated callers.
-- Rate limit key follows the Authentication spec pattern: `ratelimit:config-public:{ipHash}`.
+- Rate limit key follows the Part 23 (Authentication) spec pattern: `ratelimit:config-public:{ipHash}`.
 - The endpoint never returns reasons, percentages, allowlists, kill-switch internals, `CONFIDENTIAL` or `INTERNAL` values.
 
 ### 7.2 Admin Settings
@@ -867,7 +867,7 @@ interface ConfigDefinitionRegistry {
   registerCapability(name: string): void;
 }
 
-interface ConfigAdminService {            // used by Admin & Super Admin Management, not by feature modules
+interface ConfigAdminService {            // used by Part 24 (Admin & Super Admin Management), not by feature modules
   changeSetting(ctx: AuthContext, input: { key: string; value: unknown; expectedVersion: number; reason: string;
                                            idempotencyKey?: string }): Promise<ChangeResult>;
   updateFlag(ctx: AuthContext, input: { key: string; patch: Partial<FlagMutable>; expectedVersion: number;
@@ -890,7 +890,7 @@ Contract rules:
 
 ## 8. Domain Events & Background Jobs
 
-Events use `lowercase.dotted` names (segments may contain underscores) and go through the transactional outbox in the same transaction as the change (System Architecture §10.3). Payloads carry identifiers and versions, **never values**, so `CONFIDENTIAL` data cannot leak through the event bus (System Architecture §10.2: minimize sensitive information). Consumers read the new value through `ConfigProvider` with `minVersion`.
+Events use `lowercase.dotted` names (segments may contain underscores) and go through the transactional outbox in the same transaction as the change (Part 22 (System Architecture) §10.3). Payloads carry identifiers and versions, **never values**, so `CONFIDENTIAL` data cannot leak through the event bus (Part 22 (System Architecture) §10.2: minimize sensitive information). Consumers read the new value through `ConfigProvider` with `minVersion`.
 
 ### 8.1 Published Events
 
@@ -910,17 +910,17 @@ The flag event carries booleans and the change kind because they are not sensiti
 
 | Event | Producer | Reaction |
 |---|---|---|
-| `user.anonymized` | Authentication, Users & RBAC §9 | If `allowedUserIds` support is ever added (Q-GS-7), remove that user from allowlists. No action in the default design |
+| `user.anonymized` | Part 23 (Authentication, Users & RBAC) §9 | If `allowedUserIds` support is ever added (Q-GS-7), remove that user from allowlists. No action in the default design |
 | `operator.status.changed` | Part 2 (proposed name, not defined in the docs) | None required. Allowlists may contain Operator IDs that become inactive. Evaluation never grants authorization, so no action is needed |
 
 ### 8.3 Background Jobs (BullMQ)
 
-Jobs follow Background Jobs & Scheduler §7–§8: `BaseJobPayload { jobId; jobType; correlationId?; requestedAt; sourceModule; version }`, IDs preferred over snapshots, no secrets in payloads, idempotent, safe under multiple workers. Names must be registered in the Background Jobs specification.
+Jobs follow Part 33 (Background Jobs & Scheduler) §7–§8: `BaseJobPayload { jobId; jobType; correlationId?; requestedAt; sourceModule; version }`, IDs preferred over snapshots, no secrets in payloads, idempotent, safe under multiple workers. Names must be registered in the Part 33 (Background Jobs) specification.
 
 | Job | Trigger and proposed schedule | Payload | Behaviour |
 |---|---|---|---|
 | `config.cache.sync` | Repeatable, every 60 seconds (Q-GS-2) | `ConfigCacheSyncJob { sinceVersionWatermark?: string; fullScan?: boolean }` | Compare `(key, version)` from PostgreSQL with Redis. Repair missing or older Redis entries with a version-guarded write. Rebuild `config:public:snapshot` if any public key changed. Publish invalidations for repaired entries. A full scan runs hourly |
-| ~~`config.change.expire`~~ | **Removed (ADR-006).** Replaced by `admin.approval.expire` (Admin §10.3), which expires the request and calls this module's `onClosed` executor to mark the `SettingChangeHistory` row `EXPIRED` | | |
+| ~~`config.change.expire`~~ | **Removed (ADR-006).** Replaced by `admin.approval.expire` (Part 24 (Admin) §10.3), which expires the request and calls this module's `onClosed` executor to mark the `SettingChangeHistory` row `EXPIRED` | | |
 | `config.snapshot.rebuild` | Event driven, after a public-exposure change | `ConfigSnapshotRebuildJob { triggeringChangeId: string }` | Rebuild `config:public:snapshot` and its `etag`. Idempotent |
 
 ```ts
@@ -934,7 +934,7 @@ interface ConfigSnapshotRebuildJob extends BaseJobPayload { triggeringChangeId: 
 
 ### 9.1 Secret Prohibition Rule
 
-**Secrets must never be stored in settings, flags, change history, events, logs or caches managed by this module.** This includes passwords, API keys, tokens, webhook secrets, signing and encryption keys, private keys, database and Redis connection strings, and provider credentials. They live in environment variables or the approved key management service (System Architecture §16, §25; External API §4; Security & GDPR §10.3).
+**Secrets must never be stored in settings, flags, change history, events, logs or caches managed by this module.** This includes passwords, API keys, tokens, webhook secrets, signing and encryption keys, private keys, database and Redis connection strings, and provider credentials. They live in environment variables or the approved key management service (Part 22 (System Architecture) §16, §25; Part 34 (External API) §4; Part 27 (Security & GDPR) §10.3).
 
 Enforcement at three points:
 
@@ -948,19 +948,19 @@ A setting may hold a **reference** to a secret (a secret name or key alias) only
 
 - Settings and flags contain no personal data. Allowlists contain role names and Operator IDs only, which are business identifiers. Per-User allowlists are not supported by default because User IDs are personal data (Q-GS-7).
 - `reason` and `decisionNote` are free text. They must not contain personal data. The admin UI warns, and logs and reports treat them as internal.
-- `CONFIDENTIAL` values are masked (`"***"`) in admin lists, detail and history unless the caller holds `admin:setting:view-confidential`. The masking function follows Security & GDPR §10.4: masking never replaces access control.
+- `CONFIDENTIAL` values are masked (`"***"`) in admin lists, detail and history unless the caller holds `admin:setting:view-confidential`. The masking function follows Part 27 (Security & GDPR) §10.4: masking never replaces access control.
 - `CONFIDENTIAL` values never appear in logs, events, error responses, metrics labels or the public snapshot.
-- Exports of configuration history are permission-controlled and audited (Security & GDPR §21).
+- Exports of configuration history are permission-controlled and audited (Part 27 (Security & GDPR) §21).
 
 ### 9.3 Audit Trail
 
 Every attempted and applied change writes, in the same transaction as the change:
 
 1. A `SettingChangeHistory` row (authoritative ledger).
-2. An `AdminAuditLog` entry (Roadmap §9.2, §10.6: "Admin configuration changes"). Its shape is defined by Admin & Super Admin Management.
-3. For `auth.*` keys and kill switches, a `SecurityAuditLog` entry as well (Security & GDPR §21: "Security configuration changes").
+2. An `AdminAuditLog` entry (Roadmap §9.2, §10.6: "Admin configuration changes"). Its shape is defined by Part 24 (Admin & Super Admin Management).
+3. For `auth.*` keys and kill switches, a `SecurityAuditLog` entry as well (Part 27 (Security & GDPR) §21: "Security configuration changes").
 
-Audit event types (dotted, matching the Authentication spec §10.3 style):
+Audit event types (dotted, matching the Part 23 (Authentication) spec §10.3 style):
 
 `config.setting.updated`, `config.setting.change_requested`, `config.setting.change_approved`, `config.setting.change_rejected`, `config.setting.change_cancelled`, `config.setting.reset`, `config.feature_flag.updated`, `config.feature_flag.kill_switch_activated`, `config.feature_flag.kill_switch_released`, `config.setting.read_confidential` (unmasked reads), `config.change.denied` (authorization or step-up failure, rate limited).
 
@@ -968,7 +968,7 @@ Each entry includes `actorUserId`, `actorRole`, `resourceType` (`SETTING` or `FE
 
 ### 9.4 Monitoring Signals
 
-Supplied to Security & GDPR §22: repeated denied change attempts, kill-switch activations, changes to `auth.*` keys, changes outside business hours, a burst of changes by one actor, any self-approval attempt, any secret-prohibition hit, reconciliation repair counts, and use of fallback policies.
+Supplied to Part 27 (Security & GDPR) §22: repeated denied change attempts, kill-switch activations, changes to `auth.*` keys, changes outside business hours, a burst of changes by one actor, any self-approval attempt, any secret-prohibition hit, reconciliation repair counts, and use of fallback policies.
 
 ### 9.5 Availability and Abuse
 
@@ -982,7 +982,7 @@ Supplied to Security & GDPR §22: repeated denied change attempts, kill-switch a
 
 ### 10.1 Error Codes
 
-Domain-prefixed `UPPER_SNAKE_CASE`. Authorization and step-up failures use the existing `RBAC_*` and `AUTH_STEP_UP_*` codes from the Authentication spec.
+Domain-prefixed `UPPER_SNAKE_CASE`. Authorization and step-up failures use the existing `RBAC_*` and `AUTH_STEP_UP_*` codes from the Part 23 (Authentication) spec.
 
 | Code | HTTP | When |
 |---|---|---|
@@ -1150,10 +1150,10 @@ Defaults shown are **proposals** from this spec, not decisions recorded in the d
 | Q-GS-8 | Whether `dispatch.session.max_duration_seconds` is also the Ride request expiry, and which document owns Part 13's open "Dispatch timeout" question (Part 13 Q24) | One shared key, or separate Ride and dispatch keys | One shared key, with Part 13 reading it through `ConfigProvider` |
 | Q-GS-9 | Home of central rounding rules (Part 18 §7: "Define rounding rules centrally") | `financial.money.rounding_mode` here, or the financial core | The financial core owns rounding. This module only holds the key if the Wallet module adopts it |
 | Q-GS-10 | Where rating scale, submission window and tags live | Settings here, or the Rating module | Rating module (domain-owned) |
-| Q-GS-11 | Validation library for definitions (Zod or class-validator) | Same open decision as System Architecture §4 and Authentication spec Q-AU-1 | Follow the project decision. The `SettingValidator<T>` contract is neutral |
+| Q-GS-11 | Validation library for definitions (Zod or class-validator) | Same open decision as Part 22 (System Architecture) §4 and Part 23 (Authentication) spec Q-AU-1 | Follow the project decision. The `SettingValidator<T>` contract is neutral |
 | Q-GS-12 | Delivery sequencing (**decided by ADR-012**). This module is P1, but Parts 14, 15 and 18 need configurable values earlier. Also who runs post-deploy deactivation of removed keys | Read-side `ConfigProvider` and definitions first, admin write API later | Read-side contract with seeded values must precede Part 14 implementation. Admin write API and flags can follow. Deactivation runs in a controlled post-deploy step |
 | Q-GS-13 | Promotion of settings between environments | Manual re-entry, a signed export and import, or none | Manual governed change in each environment. No automatic copy |
-| Q-GS-14 | Retention of `SettingChangeHistory` | Part of the audit-log retention decision in Security & GDPR §28 | Follow that decision. History is never deleted by application code |
+| Q-GS-14 | Retention of `SettingChangeHistory` | Part of the audit-log retention decision in Part 27 (Security & GDPR) §28 | Follow that decision. History is never deleted by application code |
 | Q-GS-15 | Whether a pre-existing Global Settings implementation exists in the codebase and must be migrated (Part 15 §23.3 item 10, Part 16 §29.1) | Reconcile, or replace | Reconcile. Do not create a second store. The implementation audit decides |
 
 ---
@@ -1161,7 +1161,7 @@ Defaults shown are **proposals** from this spec, not decisions recorded in the d
 ## 13. Final Architecture Rules
 
 - Global Settings owns platform-wide runtime settings and feature flags. It does not own versioned business policies, retention periods, provider integration settings, infrastructure tuning or secrets.
-- `PricingConfig` stays with Part 16. `DataRetentionPolicy` stays with Security & GDPR. Provider configuration stays with External API Integration.
+- `PricingConfig` stays with Part 16. `DataRetentionPolicy` stays with Part 27 (Security & GDPR). Provider configuration stays with Part 34 (External API Integration).
 - **Secrets, keys, tokens and credentials are never stored here.** They live in environment variables or key management.
 - Definitions live in code and are the authority for existence, type, bounds, sensitivity, exposure and governance. The database holds values and history. No API can change a definition.
 - Keys are lowercase, dotted, namespaced, carry unit suffixes, and are never renamed or deleted.
@@ -1188,8 +1188,8 @@ Defaults shown are **proposals** from this spec, not decisions recorded in the d
 This module integrates with:
 
 - Basic Backend Setup (Part 1).
-- Authentication, Users & RBAC Management.
-- Admin & Super Admin Management.
+- Part 23 (Authentication, Users & RBAC Management).
+- Part 24 (Admin & Super Admin Management).
 - Driver Document Management (Part 5) and Notifications & Expiry Monitoring (Part 11).
 - Ride Management (Part 13).
 - Ride Matching & Dispatch (Part 14).
@@ -1200,15 +1200,15 @@ This module integrates with:
 - Driver Earnings & Payout (Part 19).
 - Operator Revenue & Settlement (Part 20).
 - Cancellation & Refund Management (Part 21).
-- Notification Management.
-- Rating & Review Management.
-- Support & Dispute Management.
-- Promo Code & Discount Management.
-- Reporting & Analytics.
-- Security & GDPR Management.
-- System Architecture & Infrastructure.
-- Background Jobs & Scheduler Management.
-- External API Integration Management.
+- Part 28 (Notification Management).
+- Part 30 (Rating & Review Management).
+- Part 31 (Support & Dispute Management).
+- Part 29 (Promo Code & Discount Management).
+- Part 32 (Reporting & Analytics).
+- Part 27 (Security & GDPR Management).
+- Part 22 (System Architecture & Infrastructure).
+- Part 33 (Background Jobs & Scheduler Management).
+- Part 34 (External API Integration Management).
 
 **Priority:** P1 – Platform Configuration and Runtime Control
 

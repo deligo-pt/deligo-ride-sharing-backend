@@ -1,6 +1,6 @@
-# Part 16 — Fare Calculation & Pricing System
+# Part 16 – Fare Calculation & Pricing System
 
-# Part 16 — Fare Calculation & Pricing System
+# Part 16 – Fare Calculation & Pricing System
 
 **Priority:** P0  
 **Module:** Fare Calculation & Pricing  
@@ -59,7 +59,7 @@ It must integrate with the existing Ride Management, Real-Time Location Tracking
 
 Part 16 must integrate with the existing architecture instead of duplicating responsibilities already implemented in previous modules.
 
-### 2.1 Part 13 — Ride Management
+### 2.1 Part 13 – Ride Management
 
 Part 13 owns:
 
@@ -88,7 +88,7 @@ Part 16 must not directly change Ride status.
 
 Part 16 must not independently mark a Ride as completed.
 
-### 2.2 Part 14 — Ride Matching & Dispatch
+### 2.2 Part 14 – Ride Matching & Dispatch
 
 Part 14 owns:
 
@@ -110,7 +110,7 @@ However, Part 16 must not:
 - Assign Drivers.
 - Duplicate dispatch pricing or reservation logic.
 
-### 2.3 Part 15 — Real-Time Location Tracking
+### 2.3 Part 15 – Real-Time Location Tracking
 
 Part 15 owns:
 
@@ -130,7 +130,7 @@ Part 16 must not implement a separate GPS tracking system.
 
 Part 16 must not blindly trust Driver-submitted distance or duration.
 
-### 2.4 Part 16 — Fare Calculation & Pricing
+### 2.4 Part 16 – Fare Calculation & Pricing
 
 Part 16 owns:
 
@@ -1323,16 +1323,16 @@ Payment Management performs the actual payment or refund operation.
 | Ride Management (Part 13) | Ride lifecycle, completion, and final fare calculation trigger |
 | Ride Matching & Dispatch (Part 14) | Estimated pricing context where required |
 | Real-Time Location Tracking (Part 15) | Verified distance, duration, and tracking information |
-| Customer Management | Customer information and ownership |
+| Part 26 (Customer Management) | Customer information and ownership |
 | Vehicle Management | Vehicle category |
 | Coupon & Offer Management | Discount and promotion validation |
 | Payment Management | Final payable amount and fare adjustment requests |
 | Wallet & Transaction Management | Required fare information for financial workflows |
 | Driver Earnings & Payout | Fare information required for earnings calculations |
 | Operator Revenue & Settlement | Fare information required for settlement calculations |
-| Notification Management | Fare and payment notifications |
-| Admin Management | Pricing configuration and adjustments |
-| Global Settings | Approved pricing-related configuration |
+| Part 28 (Notification Management) | Fare and payment notifications |
+| Part 24 (Admin Management) | Pricing configuration and adjustments |
+| Part 25 (Global Settings) | Approved pricing-related configuration |
 
 Each module must maintain its own responsibilities.
 
@@ -1993,8 +1993,8 @@ Before implementation, the developer must inspect the existing codebase and iden
 
 ### 29.1 Existing Modules to Reuse
 
-- Authentication and RBAC.
-- Customer Management.
+- Part 23 (Authentication and RBAC).
+- Part 26 (Customer Management).
 - Driver Management.
 - Vehicle Management.
 - Ride Management.
@@ -2225,7 +2225,7 @@ Part 16 will be considered complete only when:
 This module depends on:
 
 1. Basic Backend Setup
-2. Customer Management
+2. Part 26 (Customer Management)
 3. TVDE Operator Management
 4. Fleet Manager Management
 5. Driver Registration
@@ -2243,8 +2243,8 @@ This module depends on:
 
 ### Next Recommended Specifications
 
-- **Part 17 — Payment Management System**
-- **Part 18 — Wallet & Transaction Management System**
+- **Part 17 – Payment Management System**
+- **Part 18 – Wallet & Transaction Management System**
 - **Cancellation & Refund Management System**
 - **Driver Earnings & Payout**
 - **Operator Revenue & Settlement**

@@ -1,6 +1,6 @@
-# Part 20 — Operator Revenue & Settlement
+# Part 20 – Operator Revenue & Settlement
 
-# Part 20 — Operator Revenue & Settlement
+# Part 20 – Operator Revenue & Settlement
 
 **Priority:** P1 — Operator Financial Operations and Settlement (Release 2, ADR-007)
 
@@ -72,8 +72,8 @@ This module integrates with:
 - Part 18: Wallet & Transaction Management
 - Part 19: Driver Earnings & Payout
 - Part 21: Cancellation & Refund Management
-- Notification Management
-- Admin Management
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
 
 ---
 
@@ -101,7 +101,7 @@ Part 20 is the authoritative owner of:
 - Operator settlement reconciliation.
 - Operator financial statements and reports.
 
-## 2.2 Part 13 — Ride Management
+## 2.2 Part 13 – Ride Management
 
 Part 13 remains the authoritative owner of:
 
@@ -124,7 +124,7 @@ Part 20 must not:
 
 A Ride completion event must be processed idempotently.
 
-## 2.3 Part 14 — Ride Matching & Dispatch
+## 2.3 Part 14 – Ride Matching & Dispatch
 
 Part 14 owns:
 
@@ -137,7 +137,7 @@ Part 14 owns:
 
 Part 20 does not own Driver dispatch eligibility or availability.
 
-## 2.4 Part 15 — Real-Time Location Tracking
+## 2.4 Part 15 – Real-Time Location Tracking
 
 Part 15 owns:
 
@@ -152,7 +152,7 @@ Part 20 must not calculate Operator revenue from raw GPS data.
 
 It must consume finalized financial information produced using the appropriate verified trip data and Part 16 pricing result.
 
-## 2.5 Part 16 — Fare Calculation & Pricing
+## 2.5 Part 16 – Fare Calculation & Pricing
 
 Part 16 is the authoritative owner of:
 
@@ -177,7 +177,7 @@ The Operator commercial agreement determines how the finalized financial amount 
 
 It does not replace Part 16 pricing logic.
 
-## 2.6 Part 17 — Payment Management
+## 2.6 Part 17 – Payment Management
 
 Part 17 owns:
 
@@ -203,7 +203,7 @@ Customer payment status and Operator settlement status are separate lifecycles.
 
 A customer payment may be successful while Operator revenue is still pending validation or held for settlement.
 
-## 2.7 Part 18 — Wallet & Transaction Management
+## 2.7 Part 18 – Wallet & Transaction Management
 
 Part 18 owns the shared wallet and transaction infrastructure, including:
 
@@ -230,7 +230,7 @@ However:
 
 The exact ledger posting and liability-account mapping must be agreed with the accountant during implementation, within the Part 18 chart of accounts (ADR-013).
 
-## 2.8 Part 19 — Driver Earnings & Payout
+## 2.8 Part 19 – Driver Earnings & Payout
 
 Part 19 owns:
 
@@ -262,7 +262,7 @@ If an Operator is legally responsible for paying its Drivers, Part 20 may provid
 
 The actual legal and contractual payment responsibility must be confirmed before implementation.
 
-## 2.9 Part 21 — Cancellation & Refund Management
+## 2.9 Part 21 – Cancellation & Refund Management
 
 Part 21 owns:
 
@@ -1288,7 +1288,7 @@ If the Operator payable has already been settled, the system must record an appr
 
 # 19\. Driver Earnings Integration
 
-Operator Revenue & Settlement must integrate with Part 19 — Driver Earnings & Payout.
+Operator Revenue & Settlement must integrate with Part 19 – Driver Earnings & Payout.
 
 The system must distinguish:
 
@@ -2223,8 +2223,8 @@ This module depends on:
 - Part 18: Wallet & Transaction Management
 - Part 19: Driver Earnings & Payout
 - Part 21: Cancellation & Refund Management
-- Notification Management
-- Admin Management
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
 
 **Priority:** P1 — Operator Financial Operations and Settlement
 

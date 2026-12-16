@@ -1,4 +1,4 @@
-# Reporting & Analytics – Master Backend Specification
+# Part 32 – Reporting & Analytics
 
 ## 1\. Introduction
 
@@ -643,7 +643,7 @@ Suggested metrics:
 - Customer acquisition through campaigns.
 - Campaign conversion rate.
 
-Discount funding allocation must follow the approved Promo Code & Discount Management policy.
+Discount funding allocation must follow the approved Part 29 (Promo Code & Discount Management) policy.
 
 Analytics must not automatically deduct promotional costs from Driver earnings or Operator revenue.
 
@@ -961,7 +961,7 @@ Examples:
 
 | Metric | Authoritative Source |
 | --- | --- |
-| Total Customers | Customer Management |
+| Total Customers | Part 26 (Customer Management) |
 | Driver eligibility | Driver Eligibility Management |
 | Completed rides | Ride Management |
 | Dispatch success | Dispatch Management |
@@ -969,9 +969,9 @@ Examples:
 | Refund volume | Refund Management |
 | Driver earnings | Driver Earnings & Payout |
 | Operator revenue | Operator Revenue & Settlement |
-| Ratings | Rating & Review Management |
-| Support tickets | Support & Dispute Management |
-| Promotion redemptions | Promo Code & Discount Management |
+| Ratings | Part 30 (Rating & Review Management) |
+| Support tickets | Part 31 (Support & Dispute Management) |
+| Promotion redemptions | Part 29 (Promo Code & Discount Management) |
 
 ### Important Rules
 
@@ -1127,8 +1127,8 @@ The following decisions must be confirmed:
 
 This module integrates with:
 
-- Authentication & Authorization.
-- Customer Management.
+- Part 23 (Authentication & Authorization).
+- Part 26 (Customer Management).
 - Driver Management.
 - TVDE Operator Management.
 - Fleet Manager Management.
@@ -1143,10 +1143,10 @@ This module integrates with:
 - Cancellation & Refund Management.
 - Driver Earnings & Payout.
 - Operator Revenue & Settlement.
-- Rating & Review Management.
-- Notification Management.
-- Promo Code & Discount Management.
-- Support & Dispute Management.
-- Admin & Super Admin Management.
+- Part 30 (Rating & Review Management).
+- Part 28 (Notification Management).
+- Part 29 (Promo Code & Discount Management).
+- Part 31 (Support & Dispute Management).
+- Part 24 (Admin & Super Admin Management).
 
 **Priority:** P1 – Business Intelligence, Operational Visibility, and Financial Reporting

@@ -1,6 +1,6 @@
-# Part 17 — Payment Management System
+# Part 17 – Payment Management System
 
-# Part 17 — Payment Management System
+# Part 17 – Payment Management System
 
 **Priority:** P0  
 **Module:** Payment Management  
@@ -22,8 +22,8 @@ It acts as the payment coordination layer between:
 - Fare Calculation & Pricing (Part 16)
 - Wallet & Transaction Management (Part 18)
 - External Payment Gateway providers
-- Notification Management
-- Admin Management
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
 
 The module must ensure that payment operations are secure, reliable, idempotent, traceable, and financially consistent.
 
@@ -82,7 +82,7 @@ The final implementation design must be based on the actual codebase audit, not 
 
 Payment Management must have clearly defined ownership boundaries with Parts 13–16 and future financial modules.
 
-## 2.1 Part 13 — Ride Management
+## 2.1 Part 13 – Ride Management
 
 Part 13 owns:
 
@@ -100,7 +100,7 @@ When a Ride reaches the appropriate lifecycle state, Part 13 or its domain event
 
 Payment Management processes the financial operation and publishes payment events.
 
-## 2.2 Part 14 — Ride Matching & Dispatch
+## 2.2 Part 14 – Ride Matching & Dispatch
 
 Part 14 owns:
 
@@ -115,7 +115,7 @@ Payment Management must not implement Driver matching or dispatch logic.
 
 Payment status must not become an alternative source of truth for Driver availability.
 
-## 2.3 Part 15 — Real-Time Location Tracking
+## 2.3 Part 15 – Real-Time Location Tracking
 
 Part 15 owns:
 
@@ -129,7 +129,7 @@ Part 15 owns:
 
 Payment Management does not independently collect GPS data or calculate trip distance.
 
-## 2.4 Part 16 — Fare Calculation & Pricing
+## 2.4 Part 16 – Fare Calculation & Pricing
 
 Part 16 is the authoritative source for:
 
@@ -146,7 +146,7 @@ It must never independently recalculate the ride fare.
 
 The payment record must preserve the amount and currency used for the actual payment operation.
 
-## 2.5 Part 17 — Payment Management
+## 2.5 Part 17 – Payment Management
 
 Part 17 owns:
 
@@ -164,7 +164,7 @@ Part 17 owns:
 - Payment-related audit records.
 - Payment domain events.
 
-## 2.6 Part 18 — Wallet & Transaction Management
+## 2.6 Part 18 – Wallet & Transaction Management
 
 Part 18 owns:
 
@@ -183,8 +183,8 @@ However, Part 17 must not maintain a second wallet balance or duplicate wallet l
 
 | Module | Responsibility |
 | --- | --- |
-| Part 17 — Payment Management | Gateway payment processing and payment lifecycle |
-| Part 18 — Wallet & Transaction Management | Wallet balances and wallet ledger |
+| Part 17 – Payment Management | Gateway payment processing and payment lifecycle |
+| Part 18 – Wallet & Transaction Management | Wallet balances and wallet ledger |
 | Driver Earnings & Payout | Driver earnings, payable balances and payouts |
 | Operator Revenue & Settlement | Operator financial balances and settlement |
 | Cancellation & Refund Management | Cancellation policy, refund eligibility and refund orchestration |
@@ -1417,16 +1417,16 @@ Improve the existing implementation rather than creating a parallel reconciliati
 
 | Module | Integration |
 | --- | --- |
-| Part 13 — Ride Management | Ride lifecycle events and completion triggers |
-| Part 14 — Ride Matching & Dispatch | No direct ownership; only indirect operational dependencies |
-| Part 15 — Real-Time Location Tracking | No direct payment responsibility |
-| Part 16 — Fare Calculation & Pricing | Authoritative final payable amount and fare reference |
-| Part 18 — Wallet & Transaction Management | Approved wallet payment integration |
+| Part 13 – Ride Management | Ride lifecycle events and completion triggers |
+| Part 14 – Ride Matching & Dispatch | No direct ownership; only indirect operational dependencies |
+| Part 15 – Real-Time Location Tracking | No direct payment responsibility |
+| Part 16 – Fare Calculation & Pricing | Authoritative final payable amount and fare reference |
+| Part 18 – Wallet & Transaction Management | Approved wallet payment integration |
 | Cancellation & Refund Management | Refund eligibility and orchestration |
 | Driver Earnings & Payout | Payment-related financial events |
 | Operator Revenue & Settlement | Payment-related financial events |
-| Notification Management | Payment status notifications |
-| Admin Management | Payment investigation and authorized operations |
+| Part 28 (Notification Management) | Payment status notifications |
+| Part 24 (Admin Management) | Payment investigation and authorized operations |
 | External Payment Gateway | Actual payment processing |
 
 ## 20.1 Part 16 Integration
@@ -2155,21 +2155,21 @@ The Payment Management module must follow these principles:
 This module depends on:
 
 1. Basic Backend Setup
-2. Customer Management
-3. Part 13 — Ride Management
-4. Part 14 — Ride Matching & Dispatch
-5. Part 15 — Real-Time Location Tracking
-6. Part 16 — Fare Calculation & Pricing
-7. Part 18 — Wallet & Transaction Management
+2. Part 26 (Customer Management)
+3. Part 13 – Ride Management
+4. Part 14 – Ride Matching & Dispatch
+5. Part 15 – Real-Time Location Tracking
+6. Part 16 – Fare Calculation & Pricing
+7. Part 18 – Wallet & Transaction Management
 8. Cancellation & Refund Management
 9. Driver Earnings & Payout
 10. Operator Revenue & Settlement
-11. Notification Management
-12. Admin Management
+11. Part 28 (Notification Management)
+12. Part 24 (Admin Management)
 
 ## Next Recommended Specifications
 
-1. Part 18 — Wallet & Transaction Management
+1. Part 18 – Wallet & Transaction Management
 2. Driver Earnings & Payout
 3. Operator Revenue & Settlement
 4. Cancellation & Refund Management

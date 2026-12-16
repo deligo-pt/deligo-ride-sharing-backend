@@ -1,6 +1,6 @@
-# Part 18 — Wallet & Transaction Management System
+# Part 18 – Wallet & Transaction Management System
 
-# Part 18 — Wallet & Transaction Management System
+# Part 18 – Wallet & Transaction Management System
 
 **Priority:** P0 (Release 1, ADR-007)  
 **Module:** Wallet & Transaction Management  
@@ -60,7 +60,7 @@ Driver earnings, Operator revenue, settlements, payment processing, and ride far
 
 Part 18 depends on the financial and operational infrastructure established by Parts 13–17.
 
-## 2.1 Part 13 — Ride Management
+## 2.1 Part 13 – Ride Management
 
 Part 13 owns:
 
@@ -80,7 +80,7 @@ Part 18 must not:
 
 Part 13 or the appropriate orchestration layer may request a wallet payment or reservation using an authorized payment instruction.
 
-## 2.2 Part 14 — Ride Matching & Dispatch
+## 2.2 Part 14 – Ride Matching & Dispatch
 
 Part 14 owns:
 
@@ -93,7 +93,7 @@ Part 14 owns:
 
 Part 18 has no responsibility for Driver discovery, availability, matching, or dispatch.
 
-## 2.3 Part 15 — Real-Time Location Tracking
+## 2.3 Part 15 – Real-Time Location Tracking
 
 Part 15 owns:
 
@@ -106,7 +106,7 @@ Part 15 owns:
 
 Part 18 does not consume raw GPS data to calculate earnings or wallet balances.
 
-## 2.4 Part 16 — Fare Calculation & Pricing
+## 2.4 Part 16 – Fare Calculation & Pricing
 
 Part 16 is the authoritative owner of:
 
@@ -127,7 +127,7 @@ Part 18 must not:
 - Calculate Driver entitlement.
 - Determine Operator revenue.
 
-## 2.5 Part 17 — Payment Management
+## 2.5 Part 17 – Payment Management
 
 Part 17 owns:
 
@@ -873,7 +873,7 @@ The actual schema must be reconciled with existing models.
 
 # 13\. Driver Earnings Integration
 
-Driver earning calculation and entitlement belong to Part 19 — Driver Earnings & Payout.
+Driver earning calculation and entitlement belong to Part 19 – Driver Earnings & Payout.
 
 Part 18 must not independently calculate how much a Driver earns from a Ride.
 
@@ -933,7 +933,7 @@ The decision must be made before implementing Driver wallet functionality.
 
 # 14\. Operator & Fleet Financial Integration
 
-Operator revenue and settlement belong to Part 20 — Operator Revenue & Settlement.
+Operator revenue and settlement belong to Part 20 – Operator Revenue & Settlement.
 
 Part 18 must not calculate:
 
@@ -997,7 +997,7 @@ These values must not be combined into a generic wallet balance without an appro
 
 # 15\. Refund & Reversal Integration
 
-Refund policy and refund orchestration belong to Part 21 — Cancellation & Refund Management.
+Refund policy and refund orchestration belong to Part 21 – Cancellation & Refund Management.
 
 External gateway refund execution belongs to Part 17.
 
@@ -1894,7 +1894,7 @@ The Wallet & Transaction Management module must follow these principles:
 This module depends on:
 
 1. Basic Backend Setup
-2. Customer Management
+2. Part 26 (Customer Management)
 3. Ride Management — Part 13
 4. Ride Matching & Dispatch — Part 14
 5. Real-Time Location Tracking — Part 15
@@ -1903,15 +1903,15 @@ This module depends on:
 8. Driver Earnings & Payout — Part 19
 9. Operator Revenue & Settlement — Part 20
 10. Cancellation & Refund Management — Part 21
-11. Notification Management
-12. Admin Management
+11. Part 28 (Notification Management)
+12. Part 24 (Admin Management)
 
 ## Next Recommended Specifications
 
-- Part 19 — Driver Earnings & Payout
-- Part 20 — Operator Revenue & Settlement
-- Part 21 — Cancellation & Refund Management
-- Rating & Review Management
+- Part 19 – Driver Earnings & Payout
+- Part 20 – Operator Revenue & Settlement
+- Part 21 – Cancellation & Refund Management
+- Part 30 (Rating & Review Management)
 
 ---
 

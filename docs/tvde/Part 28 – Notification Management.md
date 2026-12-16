@@ -1,4 +1,4 @@
-# Notification Management – Master Backend Specification
+# Part 28 – Notification Management
 
 ## 1\. Introduction
 
@@ -23,8 +23,8 @@ The module must support:
 
 The module must integrate with:
 
-- Authentication & Authorization
-- Customer Management
+- Part 23 (Authentication & Authorization)
+- Part 26 (Customer Management)
 - Driver Management
 - Operator Management
 - Fleet Manager Management
@@ -35,9 +35,9 @@ The module must integrate with:
 - Driver Earnings & Payout
 - Operator Revenue & Settlement
 - Cancellation & Refund Management
-- Rating & Review Management
-- Support & Dispute Management
-- Admin Management
+- Part 30 (Rating & Review Management)
+- Part 31 (Support & Dispute Management)
+- Part 24 (Admin Management)
 
 ## 2\. User Roles
 
@@ -1047,8 +1047,8 @@ These decisions should be confirmed with the business and relevant legal advisor
 This module depends on:
 
 - Part 1: Basic Backend Setup
-- Authentication & Authorization
-- Customer Management
+- Part 23 (Authentication & Authorization)
+- Part 26 (Customer Management)
 - Driver Management
 - TVDE Operator Management
 - Fleet Manager Management
@@ -1059,9 +1059,9 @@ This module depends on:
 - Driver Earnings & Payout
 - Operator Revenue & Settlement
 - Cancellation & Refund Management
-- Rating & Review Management
-- Support & Dispute Management
-- Admin Management
+- Part 30 (Rating & Review Management)
+- Part 31 (Support & Dispute Management)
+- Part 24 (Admin Management)
 
 **Priority:** P1 – Platform-Wide Communication Infrastructure
 

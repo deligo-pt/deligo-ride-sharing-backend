@@ -1,4 +1,4 @@
-# Background Jobs & Scheduler Management – Master Backend Specification
+# Part 33 – Background Jobs & Scheduler
 
 ## 1\. Introduction
 
@@ -256,7 +256,7 @@ Job names should be versioned or evolved carefully when their payload contracts 
 
 | Job | Queue | Source decision |
 | --- | --- | --- |
-| `admin.approval.expire` | `maintenance-queue` | ADR-006. Replaces `config.change.expire` from Global Settings. Defined in Admin §10.3 |
+| `admin.approval.expire` | `maintenance-queue` | ADR-006. Replaces `config.change.expire` from Part 25 (Global Settings). Defined in Part 24 (Admin) §10.3 |
 | `driver.data.anonymize` | `security-queue` | ADR-009. Part 4 addendum §4A.9 |
 | `driver.account.reconcile` | `maintenance-queue` | ADR-009. Part 4 addendum §4A.9 |
 
@@ -750,7 +750,7 @@ Potential jobs:
 
 ## 21\. Notification Jobs
 
-Notification Management should use background jobs for asynchronous delivery.
+Part 28 (Notification Management) should use background jobs for asynchronous delivery.
 
 Potential jobs:
 
@@ -765,7 +765,7 @@ Potential jobs:
 ### Notification Rules
 
 - Business modules create notification events.
-- Notification Management owns notification records and preferences.
+- Part 28 (Notification Management) owns notification records and preferences.
 - Workers handle provider delivery.
 - Provider failures must not roll back the original business transaction.
 - Transactional and promotional notifications must remain separate.
@@ -1177,8 +1177,8 @@ The following decisions must be confirmed:
 This module integrates with:
 
 - Basic Backend Setup.
-- Authentication & Authorization.
-- Customer Management.
+- Part 23 (Authentication & Authorization).
+- Part 26 (Customer Management).
 - Driver Management.
 - TVDE Operator Management.
 - Fleet Manager Management.
@@ -1193,14 +1193,14 @@ This module integrates with:
 - Cancellation & Refund Management.
 - Driver Earnings & Payout.
 - Operator Revenue & Settlement.
-- Rating & Review Management.
-- Notification Management.
-- Promo Code & Discount Management.
-- Support & Dispute Management.
-- Admin & Super Admin Management.
-- Reporting & Analytics.
-- Security & GDPR Management.
-- External API Integration Management.
-- System Architecture & Infrastructure.
+- Part 30 (Rating & Review Management).
+- Part 28 (Notification Management).
+- Part 29 (Promo Code & Discount Management).
+- Part 31 (Support & Dispute Management).
+- Part 24 (Admin & Super Admin Management).
+- Part 32 (Reporting & Analytics).
+- Part 27 (Security & GDPR Management).
+- Part 34 (External API Integration Management).
+- Part 22 (System Architecture & Infrastructure).
 
 **Priority:** P0 – Core Asynchronous Processing and Operational Reliability

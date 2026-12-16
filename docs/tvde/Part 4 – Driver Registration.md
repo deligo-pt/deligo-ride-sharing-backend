@@ -95,7 +95,7 @@ The invitation must be associated with the Operator that initiated it. If a Flee
 
 ### Completing a Registration (ADR-008)
 
-`REGISTRATION_SUBMITTED` moves to `REGISTRATION_COMPLETED` only through the manual approval of an authorized Admin reviewer. The reviewer holds the permission `admin:driver:registration-review` (Admin & Super Admin Management §4.2). No automatic completion exists.
+`REGISTRATION_SUBMITTED` moves to `REGISTRATION_COMPLETED` only through the manual approval of an authorized Admin reviewer. The reviewer holds the permission `admin:driver:registration-review` (Part 24 (Admin & Super Admin Management) §4.2). No automatic completion exists.
 
 When the reviewer approves:
 
@@ -136,12 +136,12 @@ The system will support Driver registration, contact verification, profile compl
 # Driver Account Status & Lifecycle (Part 4 Addendum)
 
 **Priority:** P0
-**Dependency:** Part 4 (above), Authentication, Users & RBAC Management, Part 9, Part 10
+**Dependency:** Part 4 (above), Part 23 (Authentication, Users & RBAC Management), Part 9, Part 10
 **Module:** Driver Management
 
 This addendum extends Part 4. Nothing above this line has changed. The registration statuses, workflows and notes of Part 4 remain valid exactly as written.
 
-Part 4 defines **how a Driver registers**. It does not define the Driver's **administrative standing on the platform**. Parts 9, 10, 13 and 14 all depend on an "active" or "suspended" Driver account, and the Authentication specification (§1.4 item 7) records that no document defines it. The Roadmap ("Driver account lifecycle") and the Master Development Checklist ("Implement Driver account status", "Check Driver account status") list it as required work. This addendum defines it.
+Part 4 defines **how a Driver registers**. It does not define the Driver's **administrative standing on the platform**. Parts 9, 10, 13 and 14 all depend on an "active" or "suspended" Driver account, and the Part 23 (Authentication) specification (§1.4 item 7) records that no document defines it. The Roadmap ("Driver account lifecycle") and the Master Development Checklist ("Implement Driver account status", "Check Driver account status") list it as required work. This addendum defines it.
 
 Section numbers use the prefix `4A` so that they do not collide with the numbered lists in the existing Part 4. Field and model names are proposals. They must be reconciled with the existing schema before implementation (the application code was not inspected for this document).
 
@@ -149,7 +149,7 @@ Section numbers use the prefix `4A` so that they do not collide with the numbere
 
 ### Documents inspected before writing
 
-Part 6, Part 9, Part 10, Part 13, Part 14, the Authentication, Users & RBAC specification, the Admin & Super Admin specification and the Security & GDPR specification. The Roadmap, the Checklist, Part 5, Part 15, Part 19 and the Customer specification were read for supporting facts.
+Part 6, Part 9, Part 10, Part 13, Part 14, the Part 23 (Authentication, Users & RBAC) specification, the Part 24 (Admin & Super Admin) specification and the Part 27 (Security & GDPR) specification. The Roadmap, the Checklist, Part 5, Part 15, Part 19 and the Part 26 (Customer) specification were read for supporting facts.
 
 ### What this addendum owns
 
@@ -164,15 +164,15 @@ Part 6, Part 9, Part 10, Part 13, Part 14, the Authentication, Users & RBAC spec
 
 | Concern | Owner |
 |---|---|
-| Credentials, sessions, MFA, `UserAccountStatus`, role bindings, invitation tokens | Authentication |
+| Credentials, sessions, MFA, `UserAccountStatus`, role bindings, invitation tokens | Part 23 (Authentication) |
 | Driver eligibility calculation, eligibility status and reason codes | Part 9 |
 | Dispatch exclusion, Redis availability, offers | Parts 10 and 14 |
 | Ride state machine and the definition of an active ride | Part 13 |
 | Driver documents and their verification | Part 5 |
 | Driver-Operator association and its statuses | Part 6 |
 | Earnings, payouts, payout destinations | Part 19 |
-| Privacy request workflow and retention policy | Security & GDPR |
-| Admin accounts, permission catalogue, maker-checker, `AdminAuditLog` | Admin & Super Admin Management |
+| Privacy request workflow and retention policy | Part 27 (Security & GDPR) |
+| Admin accounts, permission catalogue, maker-checker, `AdminAuditLog` | Part 24 (Admin & Super Admin Management) |
 
 ## 4A.2 The Three Status Dimensions
 
@@ -275,9 +275,9 @@ enum DriverStatusReasonCode {
 ### Actors
 
 - **Driver**: the owner of the profile, acting through their own session.
-- **Admin**: an `ADMIN` holding the named permission, or a `SUPER_ADMIN`. Admin accounts are isolated from business roles (Authentication §2), so an administrator can never act on their own Driver profile. They have none.
+- **Admin**: an `ADMIN` holding the named permission, or a `SUPER_ADMIN`. Admin accounts are isolated from business roles (Part 23 (Authentication) §2), so an administrator can never act on their own Driver profile. They have none.
 - **System**: the provisioner, an event consumer or a job.
-- **Privacy erasure job**: the job that runs after an approved `DATA_ERASURE` request (Security & GDPR §15, Authentication §3.5).
+- **Privacy erasure job**: the job that runs after an approved `DATA_ERASURE` request (Part 27 (Security & GDPR) §15, Part 23 (Authentication) §3.5).
 
 ### Matrix
 
@@ -285,7 +285,7 @@ enum DriverStatusReasonCode {
 |---|---|---|---|---|
 | D1 | none → `PENDING_ACTIVATION` | System: `RoleProfileProvisioner` for `DRIVER` (self-registration, role grant, or Part 4 invitation) | `DRIVER` binding exists or the invitation is `PENDING`. No `Driver` exists for this `userId` (Part 4 task 14) | Create `Driver` with `registrationStatus` `REGISTRATION_PENDING` (or `INVITED`). Write history. Emit `driver.account.status.changed` |
 | D2 | `PENDING_ACTIVATION` → `ACTIVE` | System (on `REGISTRATION_COMPLETED`, or on `user.status.changed` when the `User` becomes `ACTIVE`) | `registrationStatus = REGISTRATION_COMPLETED`. The `User` is **currently** `ACTIVE` (re-read). `DRIVER` binding is active. Not `ERASURE` | Emit `driver.account.status.changed` (Part 9 recalculates, it does **not** become `ELIGIBLE` by this). Notify the Driver |
-| D3 | `PENDING_ACTIVATION`, `ACTIVE` → `SUSPENDED` | Admin with `admin:driver:suspend`, or `SUPER_ADMIN` | `statusReasonCode` required. Step-up satisfied (Admin spec §4). Optimistic version matches. (An administrator holds no Driver profile, so self-action cannot occur) | `statusSource = ADMIN`. Emit `driver.account.status.changed`. Part 9 recalculates, Part 10 removes dispatch availability and invalidates offers, `AdminAuditLog` entry (same transaction). **An active ride is not cancelled** (Part 10 note, Part 13 open question 13). Do not revoke sessions. Notify the Driver |
+| D3 | `PENDING_ACTIVATION`, `ACTIVE` → `SUSPENDED` | Admin with `admin:driver:suspend`, or `SUPER_ADMIN` | `statusReasonCode` required. Step-up satisfied (Part 24 (Admin) spec §4). Optimistic version matches. (An administrator holds no Driver profile, so self-action cannot occur) | `statusSource = ADMIN`. Emit `driver.account.status.changed`. Part 9 recalculates, Part 10 removes dispatch availability and invalidates offers, `AdminAuditLog` entry (same transaction). **An active ride is not cancelled** (Part 10 note, Part 13 open question 13). Do not revoke sessions. Notify the Driver |
 | D4 | `SUSPENDED` → `ACTIVE` | Admin with `admin:driver:reactivate`, or `SUPER_ADMIN` | `statusSource = ADMIN`. `User` is `ACTIVE`. Reason required. `registrationStatus = REGISTRATION_COMPLETED` (otherwise D5) | `statusSource = ADMIN`. Emit event. Part 9 recalculates. The Driver is **not** put online. `AdminAuditLog` entry. Notify the Driver |
 | D5 | `SUSPENDED` → `PENDING_ACTIVATION` | Admin (same permission as D4) | As D4, but `registrationStatus` is not `REGISTRATION_COMPLETED` | As D4 |
 | D6 | `PENDING_ACTIVATION`, `ACTIVE` → `SUSPENDED` | System (consumes `user.status.changed` to `SUSPENDED`) | `User` is **currently** `SUSPENDED` (re-read) | `statusSource = USER_CASCADE`, `statusReasonCode = USER_SUSPENDED`. Emit event. Dispatch exclusion as D3 |
@@ -297,7 +297,7 @@ enum DriverStatusReasonCode {
 | D12 | `DEACTIVATED` → `ACTIVE` or `PENDING_ACTIVATION` | Admin with `admin:driver:reactivate`, or `SUPER_ADMIN` | `statusSource = ADMIN`. `User` is `ACTIVE`. Reason required | As D4 |
 | D13 | `PENDING_ACTIVATION`, `ACTIVE`, `SUSPENDED` → `DEACTIVATED` | System (consumes `user.role.revoked` for `DRIVER`) | The binding is revoked | `statusSource = ROLE_REVOKED`. Emit event. Data kept. Open obligations continue under their owners' rules |
 | D14 | `DEACTIVATED` → `ACTIVE` or `PENDING_ACTIVATION` | System (consumes `user.role.granted` for `DRIVER`) | `statusSource = ROLE_REVOKED`. `User` is `ACTIVE` | Emit event |
-| D15 | any non-terminal → `DEACTIVATED` | System (consumes `user.anonymization.requested`) | Authentication already cleared the blockers (Authentication §3.5 step 3) | `statusSource = ERASURE`, `ERASURE_PENDING`. Revoke socket rooms, remove Redis keys. Enqueue `driver.data.anonymize`. Emit event |
+| D15 | any non-terminal → `DEACTIVATED` | System (consumes `user.anonymization.requested`) | Authentication already cleared the blockers (Part 23 (Authentication) §3.5 step 3) | `statusSource = ERASURE`, `ERASURE_PENDING`. Revoke socket rooms, remove Redis keys. Enqueue `driver.data.anonymize`. Emit event |
 | D16 | any non-terminal → `DELETED_ANONYMIZED` | **Privacy erasure job** `driver.data.anonymize`, or consumption of `user.anonymized` | Erasure handshake reached the Driver step, or the `User` is already `DELETED_ANONYMIZED` | Anonymization routine (4A.8). Emit `driver.account.status.changed`, `driver.erasure.completed` and `user.anonymization.acknowledged` |
 
 **Restoration target rule.** Wherever a transition restores a Driver (D4, D7, D11, D12, D14), the target is `ACTIVE` if `registrationStatus = REGISTRATION_COMPLETED`, otherwise `PENDING_ACTIVATION`. Restoration never changes `registrationStatus`.
@@ -310,7 +310,7 @@ Forbidden transitions return `DRIVER_ACCOUNT_STATUS_TRANSITION_INVALID`. In part
 - A Driver cannot suspend themself or lift their own suspension.
 - A `SUSPENDED` Driver cannot deactivate themself. An administrator resolves the suspension first. This prevents a Driver from escaping a suspension by closing the profile.
 - A Driver cannot reactivate an account that an administrator deactivated or suspended.
-- An administrator cannot reactivate a Driver whose `statusSource` is `USER_CASCADE` while the `User` is not `ACTIVE`. The `User` must be reactivated first (Authentication T7, T9).
+- An administrator cannot reactivate a Driver whose `statusSource` is `USER_CASCADE` while the `User` is not `ACTIVE`. The `User` must be reactivated first (Part 23 (Authentication) T7, T9).
 - A `DEACTIVATED` Driver with `statusSource = ERASURE` cannot be reactivated by anyone.
 - No transition goes back to `PENDING_ACTIVATION` except through the restoration target rule.
 
@@ -319,7 +319,7 @@ Forbidden transitions return `DRIVER_ACCOUNT_STATUS_TRANSITION_INVALID`. In part
 | Current state | May be reversed by |
 |---|---|
 | `SUSPENDED`, source `ADMIN` | Administrator with `admin:driver:reactivate` |
-| `SUSPENDED` or `DEACTIVATED`, source `USER_CASCADE` | The `User` becoming `ACTIVE` again (Authentication T7, T9). Nobody reverses it at Driver level |
+| `SUSPENDED` or `DEACTIVATED`, source `USER_CASCADE` | The `User` becoming `ACTIVE` again (Part 23 (Authentication) T7, T9). Nobody reverses it at Driver level |
 | `DEACTIVATED`, source `SELF` | The Driver (D11) |
 | `DEACTIVATED`, source `ADMIN` | Administrator only |
 | `DEACTIVATED`, source `ROLE_REVOKED` | Re-grant of the `DRIVER` role (D14) |
@@ -334,10 +334,10 @@ An Operator or Fleet Manager has authority over **their own association** with a
 |---|---|---|---|
 | Suspend or terminate a `DriverOperatorAssociation` (Part 6: `SUSPENDED`, `TERMINATION_REQUESTED`, `TERMINATED`) | The TVDE Operator, or a Fleet Manager with the granted association permission, within their Operator | That one association | **None.** The Driver stays `ACTIVE`. Part 9 recalculates and reports `DRIVER_OPERATOR_ASSOCIATION_INACTIVE` for dispatch under that Operator. The Driver may still use the `CUSTOMER` role, keep other permitted associations, and keep their profile (Part 6, "Association termination or suspension must not delete the Driver account") |
 | Suspend, deactivate or reactivate the Driver account | Admin only (D3, D4, D10, D12), or the Driver for self-deactivation (D9, D11) | Platform-wide, every Operator | The status changes |
-| Report a safety or compliance concern about a Driver to the platform | Operator or Fleet Manager | Through the Support & Dispute escalation path, not by changing the status | None until an administrator decides |
+| Report a safety or compliance concern about a Driver to the platform | Operator or Fleet Manager | Through the Part 31 (Support & Dispute) escalation path, not by changing the status | None until an administrator decides |
 | Edit the Driver's personal or regulatory profile fields | Nobody except the Driver (4A.7) and the reviewed correction path | Not Operator-scoped data | Not applicable |
 
-The following **never** change `DriverAccountStatus`: Operator suspension or licence expiry, vehicle suspension, document rejection or expiry, association termination, assignment termination, and a rating dispute (Rating & Review: "A rating dispute must not automatically change Driver status"). They change eligibility only.
+The following **never** change `DriverAccountStatus`: Operator suspension or licence expiry, vehicle suspension, document rejection or expiry, association termination, assignment termination, and a rating dispute (Part 30 (Rating & Review): "A rating dispute must not automatically change Driver status"). They change eligibility only.
 
 ## 4A.5 Status-to-Capability Matrix
 
@@ -357,11 +357,11 @@ This matrix is the contract behind `DriverAccountReader.assertCapability` (4A.9)
 | `VIEW_EARNINGS_AND_STATEMENTS` (Part 19) | Y | Y | Y | Y | N |
 | `RECEIVE_PAYOUT_OF_EXISTING_EARNINGS` (Part 19, system initiated) | Y | Y | Y | Y | N |
 | `CHANGE_PAYOUT_DESTINATION` (Part 19, step-up) | N | Y | N | N | N |
-| `OPEN_SUPPORT_REQUEST` (Support & Dispute) | Y | Y | Y | N | N |
+| `OPEN_SUPPORT_REQUEST` (Part 31 (Support & Dispute)) | Y | Y | Y | N | N |
 | `REQUEST_PROFILE_CORRECTION` (4A.7) | Y | Y | Y | N | N |
 | `REQUEST_DEACTIVATION` (D9) | Y | Y | N | N | N |
 | `REACTIVATE_SELF` (D11) | N | N | N | Y (source `SELF`) | N |
-| `SUBMIT_PRIVACY_REQUEST` (Security & GDPR §14) | Y | Y | Y | Y | N |
+| `SUBMIT_PRIVACY_REQUEST` (Part 27 (Security & GDPR) §14) | Y | Y | Y | Y | N |
 | Act as `CUSTOMER` | Governed only by `CustomerAccountStatus` and the `User` gate | Same | Same | Same | N |
 
 Design reasoning:
@@ -370,18 +370,18 @@ Design reasoning:
 - Privacy rights are never blocked by an account status.
 - A suspended Driver may still upload and correct documents, so that the cause of a compliance suspension can be fixed. This does not lift the suspension.
 - Changing the payout destination is the typical account-takeover payload. It is allowed only for `ACTIVE`.
-- This matrix is a proposal. The owners of Parts 5, 6, 13, 14 and 19 and of Support & Dispute must confirm each row (Q-DA-3, Q-DA-4, Q-DA-8).
+- This matrix is a proposal. The owners of Parts 5, 6, 13, 14 and 19 and of Part 31 (Support & Dispute) must confirm each row (Q-DA-3, Q-DA-4, Q-DA-8).
 
 ## 4A.6 Interaction with the Global `UserAccountStatus`
 
-`UserAccountStatus` is the outermost gate (Authentication §3.1). `DriverAccountStatus` is a second, Driver-scoped gate.
+`UserAccountStatus` is the outermost gate (Part 23 (Authentication) §3.1). `DriverAccountStatus` is a second, Driver-scoped gate.
 
-### Rules (these restate Authentication §3.3 and §1.2)
+### Rules (these restate Part 23 (Authentication) §3.3 and §1.2)
 
 1. **The `User` gate is master.** A `User` that is not `ACTIVE` is blocked at layer 1 for every role, including `DRIVER`. A `Driver` status never lifts a `User` that is not `ACTIVE`.
 2. **The `User` being `ACTIVE` never implies the Driver is `ACTIVE`.**
 3. **Suspending a Driver profile does not suspend the `User`.** A `User` holding both `CUSTOMER` and `DRIVER` roles keeps their customer access when the Driver profile is `SUSPENDED` or `DEACTIVATED`. Layer 1 reads only `UserAccountStatus`. Customer features read `CustomerAccountStatus`. Driver features read `DriverAccountStatus`. The three never write to each other.
-4. **This module never writes to `User`.** It changes `User` only through `UserLifecycleService.changeStatus`, and only in an explicit "close the whole account" flow that Authentication owns (`POST /users/me/deactivate`, Authentication T8). Driver self-deactivation (D9) affects the Driver profile only.
+4. **This module never writes to `User`.** It changes `User` only through `UserLifecycleService.changeStatus`, and only in an explicit "close the whole account" flow that Authentication owns (`POST /users/me/deactivate`, Part 23 (Authentication) T8). Driver self-deactivation (D9) affects the Driver profile only.
 5. **No Driver record is erased by a status.** `Driver`, `DriverAccountStatusHistory`, documents metadata, associations, eligibility history, rides and earnings keep their rows through `SUSPENDED`, `DEACTIVATED` and `DELETED_ANONYMIZED`. Only 4A.8 removes personal values, and it does so in place.
 6. **Events are hints.** The consumer of `user.status.changed` **re-reads** the current `UserAccountStatus` through `UserIdentityReader` and acts on that value, not on `toStatus` in the payload. This makes the handler safe against late, duplicated or reordered events.
 
@@ -409,18 +409,18 @@ If an event is lost, the daily job `driver.account.reconcile` repairs the drift 
 | Driver suspended for a compliance breach | `ACTIVE` | `SUSPENDED` | `ACTIVE` | Sign in, book rides as a customer, see the reason code, upload documents, see earnings. No driver operations |
 | `User` suspended by an administrator | `SUSPENDED` | follows (D6) | follows | Nothing. Layer 1 blocks everything |
 | Driver closes only the driver profile | `ACTIVE` | `DEACTIVATED` (D9) | `ACTIVE` | Customer features. Driver features only after D11 |
-| Whole account closed | `DEACTIVATED` | follows (D8) | follows | Reactivation flow in Authentication T9, then D7 |
+| Whole account closed | `DEACTIVATED` | follows (D8) | follows | Reactivation flow in Part 23 (Authentication) T9, then D7 |
 | Erasure approved | `DEACTIVATED` then `DELETED_ANONYMIZED` | D15 then D16 | follows | Nothing. Terminal |
 
 ### Driver identifier resolution
 
-Parts 13 and 14 store `driverId` without saying whether it is `User.id` or the `Driver` profile id. This addendum fixes it: **`driverId` is `Driver.id`.** The mapping from `userId` is resolved only through `DriverAccountReader.resolveDriverId`. This mirrors the `userId` to `customerId` rule in the Customer specification. See 4A.13, item 5.
+Parts 13 and 14 store `driverId` without saying whether it is `User.id` or the `Driver` profile id. This addendum fixes it: **`driverId` is `Driver.id`.** The mapping from `userId` is resolved only through `DriverAccountReader.resolveDriverId`. This mirrors the `userId` to `customerId` rule in the Part 26 (Customer) specification. See 4A.13, item 5.
 
 ## 4A.7 Driver Profile Update Rules and Post-Verification Locks
 
 ### Principles
 
-1. Only the Driver edits their own profile (Security & GDPR §8: "A Driver can access only their own Driver profile"). An administrator, Operator or Fleet Manager never edits profile values directly.
+1. Only the Driver edits their own profile (Part 27 (Security & GDPR) §8: "A Driver can access only their own Driver profile"). An administrator, Operator or Fleet Manager never edits profile values directly.
 2. A field that a verified document or a regulator's record backs is **locked** after the registration is submitted. Changing it needs a reviewed correction.
 3. Every change writes a revision, bumps `version`, and emits `driver.profile.updated`.
 4. The event and the audit entries carry **field names only, never values**.
@@ -453,7 +453,7 @@ The legal name is the name on the identity document. A customer-facing display n
 
 - Changing a locked field does **not** change `registrationStatus` or `accountStatus`. The Driver stays `ACTIVE`. Eligibility carries the consequence.
 - If a correction cannot be approved (for example, an identity mismatch suggesting fraud), the reviewer escalates, and an administrator may suspend with `DOCUMENT_FRAUD` (D3).
-- Operators and Fleet Managers with `fleet:driver:update` (Authentication §6) may **not** use it to edit these fields. Their permission applies to association-scoped data only. This is a decision (Q-DA-6).
+- Operators and Fleet Managers with `fleet:driver:update` (Part 23 (Authentication) §6) may **not** use it to edit these fields. Their permission applies to association-scoped data only. This is a decision (Q-DA-6).
 
 ### Data model additions
 
@@ -489,13 +489,13 @@ Both models are cleared of values on anonymization (4A.8) and keep names, ids an
 
 ## 4A.8 Deactivation and GDPR Erasure Rules
 
-Account deactivation and data erasure are **separate workflows** (Security & GDPR §16, Authentication §3.5).
+Account deactivation and data erasure are **separate workflows** (Part 27 (Security & GDPR) §16, Part 23 (Authentication) §3.5).
 
 | Workflow | Reversible | Data | Who starts it |
 |---|---|---|---|
 | Suspension | Yes | Untouched | Administrator or `User` cascade |
 | Deactivation | Yes | Untouched | Driver, administrator, or system (role revoked) |
-| Erasure | **No** | Personal values removed or anonymized in place. Statutory records kept | A `PrivacyRequest` of type `DATA_ERASURE`, run by Security & GDPR |
+| Erasure | **No** | Personal values removed or anonymized in place. Statutory records kept | A `PrivacyRequest` of type `DATA_ERASURE`, run by Part 27 (Security & GDPR) |
 
 ### Deactivation preconditions (obligations)
 
@@ -524,7 +524,7 @@ interface DriverObligationProvider {
 | Earnings pending or available, payout not yet requested | Part 19 | Advisory. The money stays the Driver's and the payout process continues (Part 19 §2.2). The Driver is told so | **BLOCKING** until settled or handled under Part 19 rules |
 | Earnings `ON_HOLD` or a dispute holding earnings | Part 19, Support | Advisory | **BLOCKING** |
 | Outstanding amount the Driver owes the platform or the Operator (Part 19 payable liabilities, Part 20) | Parts 19, 20 | Advisory. Recorded, never forgiven by deactivation | **BLOCKING** |
-| Open support case or legal claim involving the Driver | Support & Dispute | Advisory | **BLOCKING** (legal hold) |
+| Open support case or legal claim involving the Driver | Part 31 (Support & Dispute) | Advisory | **BLOCKING** (legal hold) |
 | Active `DriverOperatorAssociation` | Part 6 | Advisory. See "Effects on other modules" | Advisory. The association must be `TERMINATED` before D16 |
 | Active Driver-Vehicle assignment | Part 8 | Advisory. See "Effects on other modules" | Advisory. Assignment must be ended before D16 |
 
@@ -554,13 +554,13 @@ This addendum emits the event. The owning module decides its reaction and perfor
 
 ### GDPR erasure (D15 and D16)
 
-Erasure follows the handshake in Authentication §3.5:
+Erasure follows the handshake in Part 23 (Authentication) §3.5:
 
-1. Security & GDPR verifies the requester and approves the `DATA_ERASURE` request.
+1. Part 27 (Security & GDPR) verifies the requester and approves the `DATA_ERASURE` request.
 2. `UserLifecycleService.beginErasure(userId, privacyRequestId)` queries every registered `ErasureBlockerProvider`. The Driver module registers one that returns the `BLOCKING` rows of the erasure column above.
 3. With no blocker, access locks first: D15 puts the Driver in `DEACTIVATED` with `statusSource = ERASURE`.
 4. The job `driver.data.anonymize` runs the routine below, then acknowledges (`user.anonymization.acknowledged`).
-5. D16 moves the Driver to `DELETED_ANONYMIZED`. Security & GDPR completes the request.
+5. D16 moves the Driver to `DELETED_ANONYMIZED`. Part 27 (Security & GDPR) completes the request.
 
 ### Anonymization routine
 
@@ -573,26 +573,26 @@ The routine runs in one transaction, is idempotent on `anonymizedAt`, and **neve
 | NIF, driving licence number, IMT TVDE registration number, licence, Group 2 and CMT details | Set to null in the `Driver` row. A statutory copy lives only where a law requires it (next table), never here |
 | `statusNote`, `DriverProfileChangeRequest.proposedValuesEnc`, `DriverProfileRevision.previousValuesEnc` | Cleared |
 | `registrationStatus`, `accountStatus`, timestamps, `statusReasonCode`, `DriverAccountStatusHistory` | **Kept.** They contain no personal data |
-| Driver documents (Part 5) | Files deleted or moved to restricted retention under the Security & GDPR retention policy. Metadata (type, status, timestamps, reviewer ids) kept. File keys removed once the file is gone |
+| Driver documents (Part 5) | Files deleted or moved to restricted retention under the Part 27 (Security & GDPR) retention policy. Metadata (type, status, timestamps, reviewer ids) kept. File keys removed once the file is gone |
 | `DriverOperatorAssociation` and contract data (Part 6) | Kept as compliance and contract history. Free text and the contract document follow the retention class of the contract (decision, Q-DA-11) |
 | Eligibility history (Part 9) | Kept. It stores reason codes, not personal values |
 | Sessions, push tokens, Redis keys `driver:*:{driverId}`, `cache:driver:{driverId}` | Deleted |
-| Ratings (Rating & Review) | Author and subject links anonymized. Aggregates kept |
-| Historical location data (Part 15) | Deleted or anonymized under the location retention rule (Security & GDPR §17). Period undecided |
-| `SecurityAuditLog`, `DataAccessLog`, `AdminAuditLog` | **Kept.** They reference ids only and hold no contact values (Security & GDPR §16: "Do not remove audit history simply because an account is deactivated") |
+| Ratings (Part 30 (Rating & Review)) | Author and subject links anonymized. Aggregates kept |
+| Historical location data (Part 15) | Deleted or anonymized under the location retention rule (Part 27 (Security & GDPR) §17). Period undecided |
+| `SecurityAuditLog`, `DataAccessLog`, `AdminAuditLog` | **Kept.** They reference ids only and hold no contact values (Part 27 (Security & GDPR) §16: "Do not remove audit history simply because an account is deactivated") |
 
 ### Statutory Portuguese tax and transport records
 
-Erasure does not remove records that a legal obligation requires the platform to keep. This addendum **does not state the periods or the legal basis**. Those are decisions for the privacy professional and the business (Security & GDPR §28, questions 6, 7, 18 and 20).
+Erasure does not remove records that a legal obligation requires the platform to keep. This addendum **does not state the periods or the legal basis**. Those are decisions for the privacy professional and the business (Part 27 (Security & GDPR) §28, questions 6, 7, 18 and 20).
 
 | Record class | Owner | Rule |
 |---|---|---|
 | Ride and trip records | Part 13 | Kept. The Driver is referenced by `driverId`. Any driver name shown in history is replaced by a neutral label |
 | Earnings, payout, settlement and invoice records, including the tax identifier where a tax document needs it | Parts 17, 18, 19, 20 | Kept for the statutory period. These modules **take their own snapshot when the record is written**, so nothing needs to be read back from the `Driver` row. The snapshot is held in restricted access, not in the operational `Driver` table |
 | Cancellation and refund records | Part 21 | Kept as above |
-| Audit logs | Admin, Security & GDPR | Kept |
+| Audit logs | Part 24 (Admin), Part 27 (Security & GDPR) | Kept |
 
-If a record still inside its retention period holds personal values, those values stay **inside that record**, in restricted storage, and are removed when the period ends (the Part 18 and 19 retention jobs). The `Driver` row is anonymized regardless. A Driver deactivated for cause who asks for erasure may be deferred or limited under the legal-claim exception (Security & GDPR §14.3). That is a decision for the privacy professional (Q-DA-12).
+If a record still inside its retention period holds personal values, those values stay **inside that record**, in restricted storage, and are removed when the period ends (the Part 18 and 19 retention jobs). The `Driver` row is anonymized regardless. A Driver deactivated for cause who asks for erasure may be deferred or limited under the legal-claim exception (Part 27 (Security & GDPR) §14.3). That is a decision for the privacy professional (Q-DA-12).
 
 ## 4A.9 Integration Contracts, Events, Jobs and Routes
 
@@ -627,7 +627,7 @@ Rules:
 
 1. `accountGateOpen` is deliberately not called `isEligible`, `isActive` or `canDrive`. It answers one question only (layers 1 and 2 of 4A.2). Part 9 remains the only source of eligibility.
 2. **Fail closed.** If the account state cannot be read, the caller treats the Driver as not operational. It never defaults to open (Part 9: "If an eligibility calculation fails because required information is unavailable, the system must not treat the Driver as eligible").
-3. `getAccountStates` serves dispatch discovery. A Redis cache `cache:driver:{driverId}` (System Architecture §8.2) may serve it with a short TTL and is deleted after commit on every status change. **The cache is never authoritative.** Final validation before an offer is sent (Part 10 step 7), assignment confirmation (Part 13 §6.2) and starting a ride always read the database.
+3. `getAccountStates` serves dispatch discovery. A Redis cache `cache:driver:{driverId}` (Part 22 (System Architecture) §8.2) may serve it with a short TTL and is deleted after commit on every status change. **The cache is never authoritative.** Final validation before an offer is sent (Part 10 step 7), assignment confirmation (Part 13 §6.2) and starting a ride always read the database.
 4. `assertCapability` implements the matrix in 4A.5.
 5. A redundant `Driver` status check in the application is not a replacement for the backend check. Eligibility and account checks run on the backend, not only in the frontend (Part 10).
 
@@ -662,7 +662,7 @@ Consumers de-duplicate on `eventId` and re-read state through `DriverAccountRead
 
 ### Background jobs (BullMQ)
 
-Jobs follow Background Jobs & Scheduler §7 to §8: payloads carry ids, no personal data, idempotent, authoritative data re-read at run time. The names must be registered in the Background Jobs specification.
+Jobs follow Part 33 (Background Jobs & Scheduler) §7 to §8: payloads carry ids, no personal data, idempotent, authoritative data re-read at run time. The names must be registered in the Part 33 (Background Jobs) specification.
 
 | Job | Queue (proposed) | Trigger | Behaviour |
 |---|---|---|---|
@@ -671,7 +671,7 @@ Jobs follow Background Jobs & Scheduler §7 to §8: payloads carry ids, no perso
 
 ### Routes
 
-All routes are under `/api/v1` and use the `ApiResponse<T>` envelope. Admin routes need the permission shown and, for T2 permissions, a fresh step-up (Admin spec §4).
+All routes are under `/api/v1` and use the `ApiResponse<T>` envelope. Admin routes need the permission shown and, for T2 permissions, a fresh step-up (Part 24 (Admin) spec §4).
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
@@ -719,7 +719,7 @@ Operators and Fleet Managers have **no** route that changes `DriverAccountStatus
 
 **Idempotency.** State-changing routes accept an `Idempotency-Key`. A repeated transition to the status the Driver already holds, with the same `statusSource`, returns the current state and emits nothing. Consumers de-duplicate on `eventId`. Anonymization is idempotent on `anonymizedAt`.
 
-**Audit.** Administrator transitions write an `AdminAuditLog` entry in the same transaction (Admin spec §6). Driver and system transitions write the Security audit entry (Security & GDPR §21). The history table is the module's own record. None of them stores contact values.
+**Audit.** Administrator transitions write an `AdminAuditLog` entry in the same transaction (Part 24 (Admin) spec §6). Driver and system transitions write the Security audit entry (Part 27 (Security & GDPR) §21). The history table is the module's own record. None of them stores contact values.
 
 ## 4A.11 Testing and Acceptance
 
@@ -763,8 +763,8 @@ These items were found while inspecting the documents.
 
 | # | Document | Item |
 |---|---|---|
-| 1 | Authentication | §1.3, §1.4 item 7 and §3.3 say the Driver account status is "not yet owned". Point them here. The `DRIVER` `RoleProfileProvisioner` creates `PENDING_ACTIVATION`. An invited Driver can exist before the `User` does, so `Driver.userId` must be nullable and unique when present. Register a Driver `ErasureBlockerProvider`. Part 4 has no status for expired or revoked invitations (Authentication §1.4 item 3) |
-| 2 | Admin & Super Admin | `admin:driver:suspend` and `admin:driver:reactivate` are marked "active only once Driver account status exists". They are now defined. Add `admin:driver:deactivate`, `admin:driver:profile-correct`. The events `driver.account.suspended` and `.reactivated` in §6 become `driver.account.status.changed`. Decide whether reactivation after a safety suspension needs an approval action type (Q-DA-7). Add the permissions to the right role templates (`DRIVER_VERIFIER` for profile correction) |
+| 1 | Part 23 (Authentication) | §1.3, §1.4 item 7 and §3.3 say the Driver account status is "not yet owned". Point them here. The `DRIVER` `RoleProfileProvisioner` creates `PENDING_ACTIVATION`. An invited Driver can exist before the `User` does, so `Driver.userId` must be nullable and unique when present. Register a Driver `ErasureBlockerProvider`. Part 4 has no status for expired or revoked invitations (Part 23 (Authentication) §1.4 item 3) |
+| 2 | Part 24 (Admin & Super Admin) | `admin:driver:suspend` and `admin:driver:reactivate` are marked "active only once Driver account status exists". They are now defined. Add `admin:driver:deactivate`, `admin:driver:profile-correct`. The events `driver.account.suspended` and `.reactivated` in §6 become `driver.account.status.changed`. Decide whether reactivation after a safety suspension needs an approval action type (Q-DA-7). Add the permissions to the right role templates (`DRIVER_VERIFIER` for profile correction) |
 | 3 | Part 9 | Replace "Driver account status" with a read through `DriverAccountReader`. Consider splitting `DRIVER_ACCOUNT_INACTIVE` into driver and user causes, and add `PROFILE_REVERIFICATION_REQUIRED`. Confirm the status mapping in 4A.9. Online availability is not a Part 9 input (Part 14 §7 filters it), so the "composite" in the original brief belongs partly to Part 14 |
 | 4 | Part 10 | Add `driver.account.status.changed` as a trigger next to the eligibility trigger. Part 14 uses the event name `driver.eligibility.changed`. Confirm which module emits it (Part 9) |
 | 5 | Part 13, Part 14, Part 15 | Fix the meaning of `driverId` as `Driver.id` (4A.6). Replace "Driver account is active" (Part 13 §6.2 and §7.2) and "active Driver account" (Part 14 §7) with `DriverAccountReader`. Define "active ride" for the obligation provider. Answer Part 13 open question 13 (Q-DA-3). Implement `DriverObligationProvider` |
@@ -772,11 +772,11 @@ These items were found while inspecting the documents.
 | 7 | Part 4 (this file) | Define the `REGISTRATION_SUBMITTED` to `REGISTRATION_COMPLETED` trigger (Q-DA-2). Add the `driver.registration.status.changed` event. Part 4 lists phone and email as profile fields while Authentication owns contacts, so the Driver should read them rather than store a second copy |
 | 8 | Part 5, Part 12 | Consume `driver.profile.updated` for re-verification. Document file handling at erasure. Part 12 re-check of a changed IMT number |
 | 9 | Part 19, Part 20 | Provide the obligation provider. Confirm payout continuity after deactivation and the payout-destination rule. Part 19 Q18 ("What happens when a Driver or Operator is suspended or deactivated?") is partly answered here |
-| 10 | Security & GDPR | The Driver data category in §16, the retention periods and lawful basis (§28 questions 6, 7, 11, 18, 20). Register the `driver.data.anonymize` job. §21 audit fields for Driver status changes |
-| 11 | Background Jobs | Register `driver.data.anonymize` and `driver.account.reconcile` |
-| 12 | Notification, Support, Rating | Message templates for suspension, reactivation and deactivation. Support appeal path (Q-DA-8). A rating dispute never changes status (already stated by Rating & Review) |
+| 10 | Part 27 (Security & GDPR) | The Driver data category in §16, the retention periods and lawful basis (§28 questions 6, 7, 11, 18, 20). Register the `driver.data.anonymize` job. §21 audit fields for Driver status changes |
+| 11 | Part 33 (Background Jobs) | Register `driver.data.anonymize` and `driver.account.reconcile` |
+| 12 | Part 28 (Notification), Part 31 (Support), Part 30 (Rating) | Message templates for suspension, reactivation and deactivation. Part 31 (Support) appeal path (Q-DA-8). A rating dispute never changes status (already stated by Part 30 (Rating & Review)) |
 | 13 | Roadmap, Checklist | The Roadmap's "Driver account lifecycle" and the Checklist items "Implement Driver account status" and "Check Driver account status" are now specified here |
-| 14 | All | Event naming style and route prefixes (`/admin/...` versus `/api/v1/admin/...`) still differ between documents. This addendum follows the Authentication, Customer and Admin specifications |
+| 14 | All | Event naming style and route prefixes (`/admin/...` versus `/api/v1/admin/...`) still differ between documents. This addendum follows the Part 23 (Authentication), Part 26 (Customer) and Part 24 (Admin) specifications |
 
 **Expected result of this addendum.** Drivers have an account status that is separate from both registration progress and ride eligibility. Every change of that status has a named actor, preconditions and side effects. The `User` gate stays the master gate without erasing Driver history, a Driver suspension never blocks the same person from acting as a customer, and Parts 9, 10, 13 and 14 read one contract instead of guessing.
 

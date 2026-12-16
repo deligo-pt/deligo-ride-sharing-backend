@@ -1,6 +1,6 @@
-# Part 19 — Driver Earnings & Payout System
+# Part 19 – Driver Earnings & Payout System
 
-# Part 19 — Driver Earnings & Payout System
+# Part 19 – Driver Earnings & Payout System
 
 **Priority:** P1 — Financial Operations and Driver Settlement (Release 2, ADR-007)  
 **Module:** Driver Earnings & Payout  
@@ -75,7 +75,7 @@ These responsibilities belong to their respective modules.
 
 Part 19 depends on the operational and financial architecture established by Parts 13–18.
 
-## 2.1 Part 13 — Ride Management
+## 2.1 Part 13 – Ride Management
 
 Part 13 owns:
 
@@ -117,7 +117,7 @@ Duplicate delivery must be handled through idempotency.
 
 The implementation must also account for Part 13's outbox reliability requirements. A missing or delayed event must be recoverable without generating duplicate earnings.
 
-## 2.2 Part 14 — Ride Matching & Dispatch
+## 2.2 Part 14 – Ride Matching & Dispatch
 
 Part 14 owns:
 
@@ -135,7 +135,7 @@ A Driver may have financial records requiring processing even if the Driver is c
 
 Financial processing must follow the approved legal and business rules independently of dispatch eligibility.
 
-## 2.3 Part 15 — Real-Time Location Tracking
+## 2.3 Part 15 – Real-Time Location Tracking
 
 Part 15 owns:
 
@@ -152,7 +152,7 @@ If an earning policy requires distance or duration, the system must use the auth
 
 Part 19 must not independently recalculate Ride distance or duration.
 
-## 2.4 Part 16 — Fare Calculation & Pricing
+## 2.4 Part 16 – Fare Calculation & Pricing
 
 Part 16 is the authoritative owner of:
 
@@ -189,7 +189,7 @@ This is an illustrative example only.
 
 The actual earning base, commission, deductions, and accounting treatment must follow the approved Driver earning policy and business model.
 
-## 2.5 Part 17 — Payment Management
+## 2.5 Part 17 – Payment Management
 
 Part 17 owns:
 
@@ -234,7 +234,7 @@ If the existing Part 17 payment infrastructure provides reusable provider abstra
 
 Do not assume that Customer payment and Driver payout are the same provider operation.
 
-## 2.6 Part 18 — Wallet & Transaction Management
+## 2.6 Part 18 – Wallet & Transaction Management
 
 Part 18 owns:
 
@@ -280,7 +280,7 @@ The business and accounting team must explicitly decide whether Driver funds are
 
 The implementation must not maintain two independently mutable balances representing the same Driver payable amount.
 
-## 2.7 Part 20 — Operator Revenue & Settlement
+## 2.7 Part 20 – Operator Revenue & Settlement
 
 Part 20 owns:
 
@@ -306,7 +306,7 @@ If the Operator is responsible for paying its Drivers:
 
 If the platform pays Drivers directly, the corresponding financial relationship and accounting treatment must be explicitly approved.
 
-## 2.8 Part 21 — Cancellation & Refund Management
+## 2.8 Part 21 – Cancellation & Refund Management
 
 Part 21 owns:
 
@@ -2100,26 +2100,26 @@ Part 19 is considered complete only when:
 
 This module depends on:
 
-1. Part 1 — Basic Backend Setup
+1. Part 1 – Basic Backend Setup
 2. Driver Management
 3. Operator Management
-4. Part 6 — Driver–Operator Association
-5. Part 13 — Ride Management
-6. Part 14 — Ride Matching & Dispatch
-7. Part 15 — Real-Time Location Tracking
-8. Part 16 — Fare Calculation & Pricing
-9. Part 17 — Payment Management
-10. Part 18 — Wallet & Transaction Management
-11. Part 20 — Operator Revenue & Settlement
-12. Part 21 — Cancellation & Refund Management
-13. Notification Management
-14. Admin Management
+4. Part 6 – Driver–Operator Association
+5. Part 13 – Ride Management
+6. Part 14 – Ride Matching & Dispatch
+7. Part 15 – Real-Time Location Tracking
+8. Part 16 – Fare Calculation & Pricing
+9. Part 17 – Payment Management
+10. Part 18 – Wallet & Transaction Management
+11. Part 20 – Operator Revenue & Settlement
+12. Part 21 – Cancellation & Refund Management
+13. Part 28 (Notification Management)
+14. Part 24 (Admin Management)
 
 ## Next Recommended Specifications
 
-- Part 20 — Operator Revenue & Settlement
-- Part 21 — Cancellation & Refund Management
-- Rating & Review Management
+- Part 20 – Operator Revenue & Settlement
+- Part 21 – Cancellation & Refund Management
+- Part 30 (Rating & Review Management)
 
 ---
 

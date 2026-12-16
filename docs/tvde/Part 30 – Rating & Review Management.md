@@ -1,4 +1,4 @@
-# Rating & Review Management – Master Backend Specification
+# Part 30 – Rating & Review Management
 
 ## 1\. Introduction
 
@@ -18,13 +18,13 @@ The module manages:
 
 The module must integrate with:
 
-- Customer Management
+- Part 26 (Customer Management)
 - Driver Management
 - Ride Management
 - Ride Matching & Dispatch
-- Notification Management
-- Admin Management
-- Reporting & Analytics
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
+- Part 32 (Reporting & Analytics)
 
 **Important:** Ratings and reviews are feedback records. They must not directly modify Driver eligibility, account status, or dispatch availability without an explicitly approved business policy.
 
@@ -800,13 +800,13 @@ These decisions should be confirmed with the business team and qualified legal a
 This module depends on:
 
 - Part 1: Basic Backend Setup
-- Customer Management
+- Part 26 (Customer Management)
 - Driver Management
 - Ride Management
 - Ride Matching & Dispatch
-- Notification Management
-- Admin Management
-- Reporting & Analytics
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
+- Part 32 (Reporting & Analytics)
 
 **Priority:** P1 – User Experience, Feedback, and Platform Quality
 

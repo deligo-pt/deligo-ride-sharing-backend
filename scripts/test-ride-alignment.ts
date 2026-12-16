@@ -230,9 +230,9 @@ async function main(): Promise<void> {
   await test('every published name is in the catalogue', async () => {
     const docs = path.join(__dirname, '../docs/tvde');
     const read = (file: string): string => fs.readFileSync(path.join(docs, file), 'utf8');
-    const catalogue = read('Platform Event Catalogue – TVDE Backend.md');
+    const catalogue = read('00C – Platform Event Catalogue – TVDE Backend.md');
     // Customer events are listed there as `customer.*`, named by their owning specification.
-    const customers = read('Customer Management – Master Backend Specification.md');
+    const customers = read('Part 26 – Customer Management.md');
     assert.ok(catalogue.includes('`customer.*`'));
     const names = [
       ...Object.values(RIDE_EVENT_NAMES),

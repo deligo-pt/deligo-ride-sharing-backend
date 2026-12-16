@@ -1,9 +1,9 @@
-# Platform Event Catalogue – TVDE Backend
+# 00C – Platform Event Catalogue – TVDE Backend
 
 **Platform:** Portugal TVDE Ride-Sharing Platform
 **Priority:** P0
 **Status:** Proposed. Created by ADR-004 (Phase 4). Event *names* and ownership are fixed by this catalogue. Payload field lists remain the responsibility of each owning specification, as marked below.
-**Decision source:** [Architecture Decision Log (ADR) – TVDE Backend](<Architecture Decision Log (ADR) – TVDE Backend.md>), ADR-004.
+**Decision source:** [00B – Architecture Decision Log (ADR) – TVDE Backend](<00B – Architecture Decision Log (ADR) – TVDE Backend.md>), ADR-004.
 
 ---
 
@@ -34,7 +34,7 @@ It does not define Socket.IO transport events, BullMQ job names, or Notification
 | Ownership | The module that commits the state change publishes the event. Consumers never publish on the owner's behalf |
 | Change control | A new event, a renamed event, or a breaking payload change needs an update to this catalogue in the same change |
 
-Settings keys (for example `dispatch.offer.timeout_seconds`) and permission codes (`admin:*:*`) share the dotted look but are not events. Settings keys end in a unit or type suffix and live in Global Settings.
+Settings keys (for example `dispatch.offer.timeout_seconds`) and permission codes (`admin:*:*`) share the dotted look but are not events. Settings keys end in a unit or type suffix and live in Part 25 (Global Settings).
 
 ---
 
@@ -69,7 +69,7 @@ Delivery rules (from Parts 13, 14 and 19):
 | `driverId` | `Driver.id` | `User.id` |
 | `userId` | `User.id` | — |
 | `operatorId` | `Operator.id` as defined by Part 2 | — |
-| `actorId` for staff | `User.id` of the acting admin | `AdminProfile.id` (Admin §2.1 uses `User.id` for attribution) |
+| `actorId` for staff | `User.id` of the acting admin | `AdminProfile.id` (Part 24 (Admin) §2.1 uses `User.id` for attribution) |
 
 A payload that needs both identities carries both fields.
 
@@ -124,9 +124,9 @@ Spec payload owner: Part 13 §17.4. Part 13 is the only publisher of terminal Ri
 | `driver.erasure.completed` | Part 4 addendum | Existing | Part 4 addendum §4A.9 |
 | `driver.eligibility.changed` | Part 9 | Reconciled (Part 9 now names it) | Part 9 |
 | `driver.document.verified`, `driver.document.expiring`, `driver.document.expired` | Part 5 | New names (Notification trigger `DRIVER_DOCUMENT_EXPIRING` maps to `driver.document.expiring`) | Part 5 |
-| `vehicle.document.verified` | Part 7 | New name (Admin §6.2 lists it as an audit entry type) | Part 7 |
+| `vehicle.document.verified` | Part 7 | New name (Part 24 (Admin) §6.2 lists it as an audit entry type) | Part 7 |
 
-Admin §6.2 listed the audit entry types `driver.account.suspended` and `.reactivated`. ADR-009 replaces both with `driver.account.status.changed`, which is the only Driver account event. Consumers filter on the target status (`toStatus`).
+Part 24 (Admin) §6.2 listed the audit entry types `driver.account.suspended` and `.reactivated`. ADR-009 replaces both with `driver.account.status.changed`, which is the only Driver account event. Consumers filter on the target status (`toStatus`).
 
 ### 5.4 Fare (publisher: Part 16)
 
@@ -134,7 +134,7 @@ Admin §6.2 listed the audit entry types `driver.account.suspended` and `.reacti
 | --- | --- | --- |
 | `fare.quote.created` | A fare quote is issued | New |
 | `fare.final.calculated` | Final fare calculated after `ride.completed` | New |
-| `fare.adjusted` | An authorized fare adjustment is recorded | New (Admin §6.2 lists the audit entry type `pricing.fare.adjusted`) |
+| `fare.adjusted` | An authorized fare adjustment is recorded | New (Part 24 (Admin) §6.2 lists the audit entry type `pricing.fare.adjusted`) |
 
 ### 5.5 Payment (publisher: Part 17)
 
@@ -156,7 +156,7 @@ Admin §6.2 listed the audit entry types `driver.account.suspended` and `.reacti
 | Event | Trigger | Status |
 | --- | --- | --- |
 | `cancellation.recorded` | A `RideCancellation` is recorded after Part 13 confirms the transition | New |
-| `refund.requested` | A `Refund` is created in `PENDING` (Admin §6.2 lists the audit entry type `refund.initiated`) | New |
+| `refund.requested` | A `Refund` is created in `PENDING` (Part 24 (Admin) §6.2 lists the audit entry type `refund.initiated`) | New |
 | `refund.approved` | An approval required by policy or Maker-Checker is granted | New |
 | `refund.succeeded` | Part 21 sets `SUCCEEDED` after `payment.refund.succeeded` or a wallet credit | New |
 | `refund.failed` | Part 21 sets `FAILED` after confirmation | New |
@@ -173,7 +173,7 @@ Notification trigger `REFUND_SUCCEEDED` maps to `refund.succeeded`.
 | `wallet.transaction.failed` | A wallet transaction reaches `FAILED` | New |
 | `wallet.transaction.reversed` | A wallet transaction reaches `REVERSED` | New |
 | `wallet.status.changed` | Wallet status changed (`ACTIVE`, `FROZEN`, `SUSPENDED`, `CLOSED`) | New |
-| `wallet.adjustment.requested`, `wallet.adjustment.approved` | Manual adjustment lifecycle | New names (Admin §6.2 lists them as audit entry types) |
+| `wallet.adjustment.requested`, `wallet.adjustment.approved` | Manual adjustment lifecycle | New names (Part 24 (Admin) §6.2 lists them as audit entry types) |
 | `ledger.entry.posted` | A `LedgerEntry` is posted, including entries posted for Parts 19 and 20 (ADR-013) | New |
 
 ### 5.8 Driver earnings and payouts (publisher: Part 19)
@@ -191,7 +191,7 @@ Notification trigger `PAYOUT_SUCCEEDED` maps to `payout.succeeded`.
 | Event | Trigger | Status |
 | --- | --- | --- |
 | `operator.revenue.recorded`, `operator.revenue.reversed` | Revenue entry created or reversed | New |
-| `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded`, `operator.settlement.failed` | Settlement lifecycle | New (Admin §6.2 lists the audit entry type `settlement.approved`) |
+| `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded`, `operator.settlement.failed` | Settlement lifecycle | New (Part 24 (Admin) §6.2 lists the audit entry type `settlement.approved`) |
 
 Notification trigger `OPERATOR_SETTLEMENT_SUCCEEDED` maps to `operator.settlement.succeeded`.
 
@@ -201,12 +201,12 @@ These specs already define lowercase dotted names that stay unchanged. This cata
 
 | Prefix | Owner | Where defined |
 | --- | --- | --- |
-| `auth.*`, `user.*`, `rbac.*` | Authentication | Authentication §9 |
-| `operator.status.changed`, `operator.member.status.changed`, `operator.member.removed` | Parts 2 and 3 | Authentication §9 (consumed), Parts 2 and 3 (owners) |
-| `customer.*` | Customer Management | Customer §9 |
-| `config.*` | Global Settings | Global Settings events section |
-| `admin.*` | Admin | Admin §6 |
-| `privacy.*` | Security & GDPR | Publisher not yet defined (ISSUE-024, pending) |
+| `auth.*`, `user.*`, `rbac.*` | Part 23 (Authentication) | Part 23 (Authentication) §9 |
+| `operator.status.changed`, `operator.member.status.changed`, `operator.member.removed` | Parts 2 and 3 | Part 23 (Authentication) §9 (consumed), Parts 2 and 3 (owners) |
+| `customer.*` | Part 26 (Customer Management) | Part 26 (Customer) §9 |
+| `config.*` | Part 25 (Global Settings) | Part 25 (Global Settings) events section |
+| `admin.*` | Part 24 (Admin) | Part 24 (Admin) §6 |
+| `privacy.*` | Part 27 (Security & GDPR) | Publisher not yet defined (ISSUE-024, pending) |
 
 ---
 
@@ -214,10 +214,10 @@ These specs already define lowercase dotted names that stay unchanged. This cata
 
 | Namespace | Style | Examples | Rule |
 | --- | --- | --- | --- |
-| Admin audit entry types | `lowercase.dotted` | `driver.account.status.changed`, `refund.approved`, `ride.admin.terminated` | `AdminAuditLog` entry types (Admin §6.2). They are audit records, not outbox events. They may reuse a domain event's name for the same occurrence. They are not governed by this catalogue |
+| Admin audit entry types | `lowercase.dotted` | `driver.account.status.changed`, `refund.approved`, `ride.admin.terminated` | `AdminAuditLog` entry types (Part 24 (Admin) §6.2). They are audit records, not outbox events. They may reuse a domain event's name for the same occurrence. They are not governed by this catalogue |
 | Socket.IO transport events | `colon:style` | `ride:request`, `driver:eligibility_updated` | Delivery messages to connected clients. Created by a subscriber of a domain event. Never published through the outbox |
 | Notification triggers | `UPPER_SNAKE` | `RIDE_COMPLETED`, `PAYMENT_SUCCEEDED` | Template keys. Each maps to exactly one domain event in §7 |
-| BullMQ jobs | `lowercase.dotted` | `refund.process`, `payout.process` | Registered in Background Jobs §7 |
+| BullMQ jobs | `lowercase.dotted` | `refund.process`, `payout.process` | Registered in Part 33 (Background Jobs) §7 |
 
 ---
 
@@ -273,5 +273,5 @@ Whether a ride is paid before or after `ride.completed` follows Part 17 §6.3 an
 
 1. Payload field lists for the New events must be written by the owning specs (Parts 16–21) in the follow-up edits.
 2. Rating and Support events (`NEW_REVIEW_RECEIVED`, `SUPPORT_REPLY_RECEIVED`) have no domain-event names.
-3. Security & GDPR must define its event catalogue and the publisher of `privacy.erasure.approved` (ISSUE-024).
+3. Part 27 (Security & GDPR) must define its event catalogue and the publisher of `privacy.erasure.approved` (ISSUE-024).
 4. Whether `earning.reversed` and `operator.revenue.reversed` are triggered by `refund.succeeded` or by `ride.cancelled` depends on Part 19 and Part 20 reversal rules, which remain open (Part 19 Q18).

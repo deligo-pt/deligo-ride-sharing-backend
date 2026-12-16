@@ -1,4 +1,4 @@
-# Support & Dispute Management – Master Backend Specification
+# Part 31 – Support & Dispute Management
 
 ## 1\. Introduction
 
@@ -23,7 +23,7 @@ The module is responsible for:
 
 The module must integrate with:
 
-- Customer Management
+- Part 26 (Customer Management)
 - Driver Management
 - Operator Management
 - Fleet Manager Management
@@ -31,10 +31,10 @@ The module must integrate with:
 - Payment Management
 - Wallet & Transaction Management
 - Cancellation & Refund Management
-- Rating & Review Management
-- Notification Management
-- Admin Management
-- Reporting & Analytics
+- Part 30 (Rating & Review Management)
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
+- Part 32 (Reporting & Analytics)
 
 **Important:** Support ticket resolution must not directly modify financial transactions, ride records, Driver eligibility, or account status without invoking the appropriate domain module and authorization workflow.
 
@@ -167,7 +167,7 @@ Suggested categories:
 - CONNECTIVITY_ISSUE
 - OTHER_TECHNICAL_ISSUE
 
-Categories should be configurable through Admin Management.
+Categories should be configurable through Part 24 (Admin Management).
 
 ## 4\. Support Ticket Creation
 
@@ -845,7 +845,7 @@ All endpoints must validate authentication, resource ownership, role permissions
 
 ## 22\. Notification Integration
 
-The Notification Management module should deliver notifications for:
+The Part 28 (Notification Management) module should deliver notifications for:
 
 - Ticket created.
 - Ticket assigned.
@@ -1032,7 +1032,7 @@ These decisions should be confirmed with the business team and qualified Portugu
 This module depends on:
 
 - Part 1: Basic Backend Setup
-- Customer Management
+- Part 26 (Customer Management)
 - Driver Management
 - TVDE Operator Management
 - Fleet Manager Management
@@ -1042,10 +1042,10 @@ This module depends on:
 - Cancellation & Refund Management
 - Driver Earnings & Payout
 - Operator Revenue & Settlement
-- Rating & Review Management
-- Notification Management
-- Admin Management
-- Reporting & Analytics
+- Part 30 (Rating & Review Management)
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
+- Part 32 (Reporting & Analytics)
 
 **Priority:** P1 – Customer Service, Operational Support, and Dispute Resolution
 

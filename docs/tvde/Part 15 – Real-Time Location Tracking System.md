@@ -1,6 +1,6 @@
-# Part 15 — Real-Time Location Tracking System
+# Part 15 – Real-Time Location Tracking System
 
-# **Part 15 — Real-Time Location Tracking System**
+# **Part 15 – Real-Time Location Tracking System**
 
 **Priority:** P0  
 **Module:** Real-Time Location Tracking  
@@ -45,7 +45,7 @@ The module must use efficient real-time communication and geospatial technologie
 
 Part 15 must integrate with the existing architecture instead of duplicating responsibilities already implemented in previous modules.
 
-### **2.1 Part 13 — Ride Management**
+### **2.1 Part 13 – Ride Management**
 
 Part 13 owns:
 
@@ -63,7 +63,7 @@ Part 15 must not directly change Ride status.
 
 For example, when a Driver approaches a pickup location, Part 15 may generate a verified arrival signal. However, the actual `DRIVER_ARRIVED` status transition must go through Part 13's existing Ride transition mechanism.
 
-### **2.2 Part 14 — Ride Matching & Dispatch**
+### **2.2 Part 14 – Ride Matching & Dispatch**
 
 Part 14 owns:
 
@@ -89,7 +89,7 @@ Part 14 consumes these signals for Driver discovery and matching.
 
 Part 15 must not implement a separate Driver availability or dispatch system.
 
-### **2.3 Part 15 — Location Tracking**
+### **2.3 Part 15 – Location Tracking**
 
 Part 15 owns:
 
@@ -111,9 +111,9 @@ Part 15 may provide location data to future modules, but must not duplicate thei
 
 Examples:
 
-- Part 16 — Fare Calculation & Pricing.
-- Part 17 — Payment Management.
-- Part 18 — Wallet & Transaction Management.
+- Part 16 – Fare Calculation & Pricing.
+- Part 17 – Payment Management.
+- Part 18 – Wallet & Transaction Management.
 - Cancellation & Refund Management.
 
 Part 15 may provide verified trip distance or location history as input where required. Fare calculation and financial decisions remain outside Part 15.
@@ -1364,7 +1364,7 @@ Before implementation, the developer must inspect the existing codebase and iden
 
 ### **23.1 Existing Modules to Reuse**
 
-- Authentication and RBAC.
+- Part 23 (Authentication and RBAC).
 - Driver Management.
 - Driver-Operator Association.
 - Driver-Vehicle Assignment.
@@ -1378,7 +1378,7 @@ Before implementation, the developer must inspect the existing codebase and iden
 - Existing background job infrastructure.
 - Existing event/outbox infrastructure.
 - Audit logging.
-- Global Settings and configuration.
+- Part 25 (Global Settings) and configuration.
 
 ### **23.2 Mandatory Integration Rules**
 
@@ -1532,9 +1532,9 @@ This module depends on:
 
 ### **Next Recommended Specifications**
 
-- **Part 16 — Fare Calculation & Pricing System**
-- **Part 17 — Payment Management System**
-- **Part 18 — Wallet & Transaction Management System**
+- **Part 16 – Fare Calculation & Pricing System**
+- **Part 17 – Payment Management System**
+- **Part 18 – Wallet & Transaction Management System**
 - **Cancellation & Refund Management System**
 
 ---

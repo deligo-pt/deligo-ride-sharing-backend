@@ -1,4 +1,4 @@
-# Promo Code & Discount Management – Master Backend Specification
+# Part 29 – Promo Code & Discount Management
 
 ## 1\. Introduction
 
@@ -19,15 +19,15 @@ The module is responsible for:
 
 The module must integrate with:
 
-- Customer Management
+- Part 26 (Customer Management)
 - Ride Management
 - Fare Calculation & Pricing
 - Payment Management
 - Wallet & Transaction Management
 - Operator Management
-- Notification Management
-- Admin Management
-- Reporting & Analytics
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
+- Part 32 (Reporting & Analytics)
 
 **Important:** Discount calculation, promotional funding, platform revenue, Operator revenue, and Driver earnings must remain separate financial concepts.
 
@@ -894,16 +894,16 @@ These decisions should be confirmed with the business team and qualified Portugu
 This module depends on:
 
 - Part 1: Basic Backend Setup
-- Customer Management
+- Part 26 (Customer Management)
 - Ride Management
 - Fare Calculation & Pricing
 - Payment Management
 - Wallet & Transaction Management
 - Cancellation & Refund Management
 - Operator Revenue & Settlement
-- Notification Management
-- Admin Management
-- Reporting & Analytics
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
+- Part 32 (Reporting & Analytics)
 
 **Priority:** P1 – Revenue Growth and Customer Acquisition
 

@@ -1,4 +1,4 @@
-# Admin & Super Admin Management – Master Backend Specification
+# Part 24 – Admin & Super Admin Management
 
 ## 1. Introduction & Architectural Scope
 
@@ -19,9 +19,9 @@ Core responsibilities:
 - `AdminProfile` (1:1 with a `User` that holds `ADMIN` or `SUPER_ADMIN`) and the governance of admin accounts on top of the identity lifecycle.
 - `AdminRoleTemplate` and its assignment (Operations & Compliance, Driver Verifier, Support, Finance and similar bundles).
 - The **Admin Permission Catalogue** with a risk tier, step-up scope and approval gate for every code.
-- `MakerCheckerRequest` and the `MakerCheckerService` / `ApprovalGate` contracts used by Parts 17–21, Global Settings and this module.
+- `MakerCheckerRequest` and the `MakerCheckerService` / `ApprovalGate` contracts used by Parts 17–21, Part 25 (Global Settings) and this module.
 - `AdminAuditLog`, the `AdminAuditService` contract, its append-only rules, query APIs, archival hooks and its separation from `SecurityAuditLog` and `DataAccessLog`.
-- Dashboard overview aggregation contracts (`/admin/dashboard/summary`), in coordination with Reporting & Analytics.
+- Dashboard overview aggregation contracts (`/admin/dashboard/summary`), in coordination with Part 32 (Reporting & Analytics).
 
 This module does not own credentials, sessions, MFA ceremonies, the `Permission` / `UserPermission` tables, security and data-access logs, platform settings, or any domain state machine (see 1.3).
 
@@ -29,12 +29,12 @@ This module does not own credentials, sessions, MFA ceremonies, the `Permission`
 
 `ADMIN` and `SUPER_ADMIN` are **staff identities**. They are strictly segregated from every business role.
 
-- An admin account holds exactly one of `ADMIN` or `SUPER_ADMIN`. It never holds `CUSTOMER`, `DRIVER`, `TVDE_OPERATOR` or `FLEET_MANAGER`, and the reverse (Authentication §2.2 rule 3, enforced by Authentication under a row lock).
+- An admin account holds exactly one of `ADMIN` or `SUPER_ADMIN`. It never holds `CUSTOMER`, `DRIVER`, `TVDE_OPERATOR` or `FLEET_MANAGER`, and the reverse (Part 23 (Authentication) §2.2 rule 3, enforced by Authentication under a row lock).
 - Admin accounts are never created by public registration, by self-service role add (`POST /users/me/roles`) or by invitation redemption. The only creation paths are `UserLifecycleService.createAdminUser` (through this module) and the controlled bootstrap command (3.2).
-- An administrator cannot book rides, drive, own an Operator or hold a wallet. A person who needs both a business role and an admin role has two `User` accounts. This is a deliberate exception to the "one person has one `User`" principle (Authentication §14), and it follows from the isolation rule. The two accounts are never linked by this module.
+- An administrator cannot book rides, drive, own an Operator or hold a wallet. A person who needs both a business role and an admin role has two `User` accounts. This is a deliberate exception to the "one person has one `User`" principle (Part 23 (Authentication) §14), and it follows from the isolation rule. The two accounts are never linked by this module.
 - There is **no impersonation**. No document defines it, and an administrator never acts "as" a Customer, Driver or Operator. Support investigates through permission-scoped, masked read views (11.6).
-- `SUPER_ADMIN` is not a bypass role. It passes layer 2 for any permission code (Authentication §6.3), but it remains subject to step-up, to maker-checker, to audit and to the no-self-approval rule.
-- Admin permissions are validated independently of the role (System Architecture §13). The `ADMIN` role alone grants nothing.
+- `SUPER_ADMIN` is not a bypass role. It passes layer 2 for any permission code (Part 23 (Authentication) §6.3), but it remains subject to step-up, to maker-checker, to audit and to the no-self-approval rule.
+- Admin permissions are validated independently of the role (Part 22 (System Architecture) §13). The `ADMIN` role alone grants nothing.
 
 | Aspect | `ADMIN` | `SUPER_ADMIN` |
 |---|---|---|
@@ -55,55 +55,55 @@ This module does not own credentials, sessions, MFA ceremonies, the `Permission`
 | `MakerCheckerRequest`, `MakerCheckerService`, `ApprovalGate` | **This module** | Defines the model, state machine, separation-of-duties rules and executor contract |
 | `AdminAuditLog`, `AdminAuditSeal`, `AdminAuditService` | **This module** | Defines schema, append-only rules, queries, archival and sealing |
 | Admin dashboard summary route and the `DashboardSectionProvider` contract | **This module** | Aggregates. Sections are supplied by owning modules |
-| `User`, credentials, `UserRoleBinding`, JWT, `UserAccountStatus`, four-layer `protect()` | Authentication, Users & RBAC | Calls `UserLifecycleService`, `RoleBindingService`, `PermissionService` |
-| `Permission`, `UserPermission` core tables and `StepUpScope` | Authentication §6.6, §7.1, §4.8 | Registers codes. Writes grants only through `PermissionService.setAdminPermissions` |
-| MFA ceremonies, `UserSession`, MFA enrolment endpoints | Security & GDPR §24, Authentication §4.8 | Reads enrolment state. Never stores factors |
-| `SecurityAuditLog`, `DataAccessLog`, `SecurityIncident`, `PrivacyRequest` | Security & GDPR §21, §23 | Writes through `SecurityAuditWriter`. Does not redefine tables |
-| `SystemSetting`, `FeatureFlag`, `SettingChangeHistory` | Global Settings & Platform Configuration | Provides the approval engine and `AdminAuditLog`. Reads thresholds through `ConfigProvider` |
+| `User`, credentials, `UserRoleBinding`, JWT, `UserAccountStatus`, four-layer `protect()` | Part 23 (Authentication, Users & RBAC) | Calls `UserLifecycleService`, `RoleBindingService`, `PermissionService` |
+| `Permission`, `UserPermission` core tables and `StepUpScope` | Part 23 (Authentication) §6.6, §7.1, §4.8 | Registers codes. Writes grants only through `PermissionService.setAdminPermissions` |
+| MFA ceremonies, `UserSession`, MFA enrolment endpoints | Part 27 (Security & GDPR) §24, Part 23 (Authentication) §4.8 | Reads enrolment state. Never stores factors |
+| `SecurityAuditLog`, `DataAccessLog`, `SecurityIncident`, `PrivacyRequest` | Part 27 (Security & GDPR) §21, §23 | Writes through `SecurityAuditWriter`. Does not redefine tables |
+| `SystemSetting`, `FeatureFlag`, `SettingChangeHistory` | Part 25 (Global Settings & Platform Configuration) | Provides the approval engine and `AdminAuditLog`. Reads thresholds through `ConfigProvider` |
 | Operator approval (Part 2), document verification (Part 5), eligibility (Part 9), rides (Part 13), dispatch (Part 14), pricing (Part 16), payments (Part 17), wallets (Part 18), payouts (Part 19), settlements (Part 20), refunds (Part 21), support, promotions, ratings, notifications | Each domain module | Defines the admin **authority**: permission codes, tier, step-up scope, approval gate, audit events. The domain keeps every state transition and its own history |
-| `AnalyticsEvent`, dashboards' analytical data, `ReportExport` | Reporting & Analytics | Consumes aggregates through a read contract. Owns no analytics table |
-| Notification delivery | Notification Management | Calls its contract. Never delivers messages itself |
+| `AnalyticsEvent`, dashboards' analytical data, `ReportExport` | Part 32 (Reporting & Analytics) | Consumes aggregates through a read contract. Owns no analytics table |
+| Notification delivery | Part 28 (Notification Management) | Calls its contract. Never delivers messages itself |
 
 The rule behind the table: **this module says who may do an administrative action and under which control. The owning module says what the action does.**
 
 ### 1.4 Consistency Verification Against Existing Documents
 
-Verified against the Roadmap, the Master Development Checklist, Parts 2, 13, 14, 16–21, Support & Dispute, Reporting & Analytics, Security & GDPR, System Architecture, Authentication, Users & RBAC, and Global Settings & Platform Configuration. Nothing in those files was modified. Where this specification differs from or extends them, the delta is listed so the owning document can be aligned later.
+Verified against the Roadmap, the Master Development Checklist, Parts 2, 13, 14, 16–21, Part 31 (Support & Dispute), Part 32 (Reporting & Analytics), Part 27 (Security & GDPR), Part 22 (System Architecture), Part 23 (Authentication, Users & RBAC), and Part 25 (Global Settings & Platform Configuration). Nothing in those files was modified. Where this specification differs from or extends them, the delta is listed so the owning document can be aligned later.
 
 | # | Source | What the source says | How this spec treats it |
 |---|---|---|---|
 | 1 | Roadmap §6 Phase 1, §8 item 31, Checklist Phase 19 | Phase 1 (P0) lists "Admin & Super Admin Management — foundational capabilities" and "Admin audit logging". §8 lists Admin Management as P1. Checklist Phase 19 says "P0 / P1" | Split in 1.5. The module is P1. The foundations that other P0 work depends on are named and sequenced there |
-| 2 | Roadmap §9.2 | `AdminAuditLog` is a proposed model with no fields | Defined here (6, 8.4). Global Settings §9.3 and Customer Management already point at this definition |
+| 2 | Roadmap §9.2 | `AdminAuditLog` is a proposed model with no fields | Defined here (6, 8.4). Part 25 (Global Settings) §9.3 and Part 26 (Customer Management) already point at this definition |
 | 3 | Roadmap §10.6 | Lists audited operations: role changes, Operator approval, document verification, eligibility changes, ride intervention, payment adjustments, refund, payout and settlement approval, admin configuration changes | Mapped to the event catalogue in 6.2 |
-| 4 | Roadmap §12, Part 13 §13.4 versus Parts 14, 17–21, Support, Notification, Promo, Rating, Global Settings | Roadmap and Part 13 use `/api/v1/admin/...`. The others write `/admin/...` without the prefix | The global `/api/v1` prefix applies to all of them (as Authentication §1.4 item 10 already decides). This module owns only `/api/v1/admin/accounts`, `permissions`, `role-templates`, `approvals`, `audit-logs`, `dashboard` |
-| 5 | Security & GDPR §24 | Defines `GET /admin/security/audit-logs` and `/admin/security/access-logs` | Stay with Security & GDPR and serve `SecurityAuditLog` and `DataAccessLog`. `/admin/audit-logs` here serves `AdminAuditLog`. The similar names are deliberate and the resources are different (6.1) |
-| 6 | Authentication §6.6 | The admin permission seed is "illustrative minimum" | Completed in 4. Every code already registered by another spec is kept verbatim |
-| 7 | Authentication §6.7 | An `ADMIN` actor holding `admin:permission:manage` may change Admin permissions | This spec marks `admin:permission:manage` as `SUPER_ADMIN`-only and adds the no-escalation rule (4.5). **Authentication must confirm** (Q-AD-4) |
-| 8 | Authentication §8.2 | `GET/PUT /users/:userId/permissions`, `PATCH /users/:userId/status`, `POST /users/:userId/roles` already exist | The routes under `/admin/accounts` and `/admin/permissions` are the admin-facing surface and call the **same** contracts. There is never a second code path that writes `UserPermission` or `User.accountStatus` |
-| 9 | Authentication §8.4 | `createAdminUser(input)` takes no transaction handle and creates no profile | Proposed extension: it accepts `tx`, calls an `AdminProfileProvisioner` registered here, and returns in one transaction (3.2) |
-| 10 | Authentication §8.4 | `RoleProfileProvisioner.role` lists `CUSTOMER`, `DRIVER`, `TVDE_OPERATOR` | Extended with `ADMIN` and `SUPER_ADMIN`, callable only from `createAdminUser` and the bootstrap command |
-| 11 | Authentication §2.2 rule 3 | `ADMIN` and `SUPER_ADMIN` are mutually exclusive on one `User` | Promotion or demotion needs an atomic revoke-and-grant. Proposed contract `RoleBindingService.changeAdminTier` (3.5) |
-| 12 | Authentication §3.2 T3, T4 | T3 says the admin becomes `ACTIVE` only after password set **and** MFA enrolled. T4 says one verified contact activates | Resolved with `AdminOnboardingStatus` (3.1). `User` becomes `ACTIVE` at password set. Admin routes stay closed until MFA is enrolled |
-| 13 | Authentication §3.2 T5, T7, T10 | An `ADMIN` with `admin:user:suspend` may suspend a user. A `SUPER_ADMIN` target needs a `SUPER_ADMIN` actor | Tightened: admin accounts (both tiers) are managed only by `SUPER_ADMIN` (rule R1) |
-| 14 | Authentication §3.2 T8, §8.2 | Self-deactivation by the user | Not available to admin accounts (rule R5). **Authentication's `POST /users/me/deactivate` must reject admin accounts** |
-| 15 | Authentication §4.8, Global Settings §4.4 | Eight `StepUpScope` values. Global Settings proposes `PLATFORM_CONFIG_CHANGE` | This spec proposes three more: `PAYOUT_SETTLEMENT_APPROVAL`, `AUDIT_LOG_EXPORT` and `SENSITIVE_DATA_ACCESS` (11.2). Four proposals in total, none present in the current docs |
-| 16 | Authentication Q-AU-4 | First `SUPER_ADMIN` bootstrap and explicit grants for the most sensitive codes | Bootstrap and quorum-restoration command in 3.2. `SUPER_ADMIN` keeps implicit layer-2 authority and gets no exemption from maker-checker |
-| 17 | Authentication §6.8 | `requireStepUp(scope)` takes a fixed scope | Approval routes need the scope of the underlying action, which varies per request. Proposed `StepUpService.assert(ctx, scope)` for use inside services (9.7) |
-| 18 | Security & GDPR §21, §23.8 | `SecurityAuditLog` fields include IP address and user agent | `AdminAuditLog` stores neither (6.5). They stay in `SecurityAuditLog` and `UserSession`, joined by `correlationId` and `sessionId` |
-| 19 | Security & GDPR §16, §28 Q20 | Audit history is not removed on deactivation. The audit retention period is undecided | No purge job exists. Archival only (6.8). Retention is `UNSET` until decided (Q-AD-12) |
-| 20 | Security & GDPR §5 | MFA is "strongly considered mandatory" for `ADMIN` and `SUPER_ADMIN` | Mandatory here, adopting the Authentication default (Q-AU-3) |
-| 21 | Global Settings §4.5, §6.2 | `SettingChangeHistory` already doubles as the maker-checker request. It has its own endpoints, statuses and expiry job | Reconciled in 5.9: one approval engine. `SettingChangeHistory` keeps the payload and history and links to `MakerCheckerRequest`. **Global Settings needs an alignment edit** |
-| 22 | Global Settings §2.3 | New namespaces require a change to its specification | An `admin` namespace and three `auth.session.admin_*` keys are proposed (1.6) |
-| 23 | Support & Dispute Q3 | "Will support agents have a separate role or use ADMIN permissions?" | Proposed: **`ADMIN` role plus the `SUPPORT_AGENT` template**. No seventh primary role (the Roadmap §2 says exactly six). Support's `assignedAgentId` and Rating's `assignedAdminId` should reference `AdminProfile.id` |
+| 4 | Roadmap §12, Part 13 §13.4 versus Parts 14, 17–21, Part 31 (Support), Part 28 (Notification), Part 29 (Promo), Part 30 (Rating), Part 25 (Global Settings) | Roadmap and Part 13 use `/api/v1/admin/...`. The others write `/admin/...` without the prefix | The global `/api/v1` prefix applies to all of them (as Part 23 (Authentication) §1.4 item 10 already decides). This module owns only `/api/v1/admin/accounts`, `permissions`, `role-templates`, `approvals`, `audit-logs`, `dashboard` |
+| 5 | Part 27 (Security & GDPR) §24 | Defines `GET /admin/security/audit-logs` and `/admin/security/access-logs` | Stay with Part 27 (Security & GDPR) and serve `SecurityAuditLog` and `DataAccessLog`. `/admin/audit-logs` here serves `AdminAuditLog`. The similar names are deliberate and the resources are different (6.1) |
+| 6 | Part 23 (Authentication) §6.6 | The admin permission seed is "illustrative minimum" | Completed in 4. Every code already registered by another spec is kept verbatim |
+| 7 | Part 23 (Authentication) §6.7 | An `ADMIN` actor holding `admin:permission:manage` may change Admin permissions | This spec marks `admin:permission:manage` as `SUPER_ADMIN`-only and adds the no-escalation rule (4.5). **Authentication must confirm** (Q-AD-4) |
+| 8 | Part 23 (Authentication) §8.2 | `GET/PUT /users/:userId/permissions`, `PATCH /users/:userId/status`, `POST /users/:userId/roles` already exist | The routes under `/admin/accounts` and `/admin/permissions` are the admin-facing surface and call the **same** contracts. There is never a second code path that writes `UserPermission` or `User.accountStatus` |
+| 9 | Part 23 (Authentication) §8.4 | `createAdminUser(input)` takes no transaction handle and creates no profile | Proposed extension: it accepts `tx`, calls an `AdminProfileProvisioner` registered here, and returns in one transaction (3.2) |
+| 10 | Part 23 (Authentication) §8.4 | `RoleProfileProvisioner.role` lists `CUSTOMER`, `DRIVER`, `TVDE_OPERATOR` | Extended with `ADMIN` and `SUPER_ADMIN`, callable only from `createAdminUser` and the bootstrap command |
+| 11 | Part 23 (Authentication) §2.2 rule 3 | `ADMIN` and `SUPER_ADMIN` are mutually exclusive on one `User` | Promotion or demotion needs an atomic revoke-and-grant. Proposed contract `RoleBindingService.changeAdminTier` (3.5) |
+| 12 | Part 23 (Authentication) §3.2 T3, T4 | T3 says the admin becomes `ACTIVE` only after password set **and** MFA enrolled. T4 says one verified contact activates | Resolved with `AdminOnboardingStatus` (3.1). `User` becomes `ACTIVE` at password set. Admin routes stay closed until MFA is enrolled |
+| 13 | Part 23 (Authentication) §3.2 T5, T7, T10 | An `ADMIN` with `admin:user:suspend` may suspend a user. A `SUPER_ADMIN` target needs a `SUPER_ADMIN` actor | Tightened: admin accounts (both tiers) are managed only by `SUPER_ADMIN` (rule R1) |
+| 14 | Part 23 (Authentication) §3.2 T8, §8.2 | Self-deactivation by the user | Not available to admin accounts (rule R5). **Part 23 (Authentication)'s `POST /users/me/deactivate` must reject admin accounts** |
+| 15 | Part 23 (Authentication) §4.8, Part 25 (Global Settings) §4.4 | Eight `StepUpScope` values. Part 25 (Global Settings) proposes `PLATFORM_CONFIG_CHANGE` | This spec proposes three more: `PAYOUT_SETTLEMENT_APPROVAL`, `AUDIT_LOG_EXPORT` and `SENSITIVE_DATA_ACCESS` (11.2). Four proposals in total, none present in the current docs |
+| 16 | Part 23 (Authentication) Q-AU-4 | First `SUPER_ADMIN` bootstrap and explicit grants for the most sensitive codes | Bootstrap and quorum-restoration command in 3.2. `SUPER_ADMIN` keeps implicit layer-2 authority and gets no exemption from maker-checker |
+| 17 | Part 23 (Authentication) §6.8 | `requireStepUp(scope)` takes a fixed scope | Approval routes need the scope of the underlying action, which varies per request. Proposed `StepUpService.assert(ctx, scope)` for use inside services (9.7) |
+| 18 | Part 27 (Security & GDPR) §21, §23.8 | `SecurityAuditLog` fields include IP address and user agent | `AdminAuditLog` stores neither (6.5). They stay in `SecurityAuditLog` and `UserSession`, joined by `correlationId` and `sessionId` |
+| 19 | Part 27 (Security & GDPR) §16, §28 Q20 | Audit history is not removed on deactivation. The audit retention period is undecided | No purge job exists. Archival only (6.8). Retention is `UNSET` until decided (Q-AD-12) |
+| 20 | Part 27 (Security & GDPR) §5 | MFA is "strongly considered mandatory" for `ADMIN` and `SUPER_ADMIN` | Mandatory here, adopting the Authentication default (Q-AU-3) |
+| 21 | Part 25 (Global Settings) §4.5, §6.2 | `SettingChangeHistory` already doubles as the maker-checker request. It has its own endpoints, statuses and expiry job | Reconciled in 5.9: one approval engine. `SettingChangeHistory` keeps the payload and history and links to `MakerCheckerRequest`. **Part 25 (Global Settings) needs an alignment edit** |
+| 22 | Part 25 (Global Settings) §2.3 | New namespaces require a change to its specification | An `admin` namespace and three `auth.session.admin_*` keys are proposed (1.6) |
+| 23 | Part 31 (Support & Dispute) Q3 | "Will support agents have a separate role or use ADMIN permissions?" | Proposed: **`ADMIN` role plus the `SUPPORT_AGENT` template**. No seventh primary role (the Roadmap §2 says exactly six). Support's `assignedAgentId` and Rating's `assignedAdminId` should reference `AdminProfile.id` |
 | 24 | Part 18 §16.3 and Q28, Part 19 §12, §25.2, Part 20 §14.1 and Q26, Part 21 §21.1 | Maker-checker and thresholds "require business confirmation" | Gates are defined, thresholds are `UNSET`, and an unset threshold **fails safe by requiring approval** (5.4) |
 | 25 | Part 19 §12.1 | "Approval and payout execution must remain separate state transitions" | The executor's `onApproved` performs only the domain's approval transition. Money movement stays in the domain's own later step |
 | 26 | Part 20 §14.1 | Approval is bound to the exact settlement snapshot. A material change invalidates it | `payloadHash` binding and the `SUBJECT_CHANGED` close reason (5.6) |
 | 27 | Part 13 §11 | Ride history and the platform-wide audit log "serve related but distinct purposes. Avoid duplicating" | `AdminAuditLog` records administrative **interventions** only, not ordinary ride transitions |
 | 28 | Part 9 | "Do not depend on a manually editable `isEligible` boolean" | No permission code that overrides eligibility exists in 4. Admins see blocking reasons only |
-| 29 | Reporting §19, §22.6, Q22 | Admin activity analytics for `SUPER_ADMIN`. `ReportExport`. Which reports need approval before export | Reporting reads `AdminAuditLog` only through a bounded aggregate contract (6.10). Audit export reuses `ReportExport` and is gated (5.5) |
-| 30 | Reporting §23, Roadmap §12 | Reporting uses `/analytics/...`. The Roadmap lists `/api/v1/reports` | Outside this module. The dashboard stays at `/admin/dashboard/summary` |
-| 31 | System Architecture §8.2, §10 | Redis key prefixes list only `cache:driver:` and `cache:operator:`. Event examples are PascalCase | `cache:admin:dashboard:` added as an extension (9.9). Dotted lowercase is used for events, as in the other specs |
-| 32 | Notification Q11 | Whether Admin may send bulk notifications | Code `admin:notification-campaign:manage` is Tier 2. Any gate is Notification's decision (Q-AD-17) |
+| 29 | Part 32 (Reporting) §19, §22.6, Q22 | Admin activity analytics for `SUPER_ADMIN`. `ReportExport`. Which reports need approval before export | Reporting reads `AdminAuditLog` only through a bounded aggregate contract (6.10). Audit export reuses `ReportExport` and is gated (5.5) |
+| 30 | Part 32 (Reporting) §23, Roadmap §12 | Reporting uses `/analytics/...`. The Roadmap lists `/api/v1/reports` | Outside this module. The dashboard stays at `/admin/dashboard/summary` |
+| 31 | Part 22 (System Architecture) §8.2, §10 | Redis key prefixes list only `cache:driver:` and `cache:operator:`. Event examples are PascalCase | `cache:admin:dashboard:` added as an extension (9.9). Dotted lowercase is used for events, as in the other specs |
+| 32 | Part 28 (Notification) Q11 | Whether Admin may send bulk notifications | Code `admin:notification-campaign:manage` is Tier 2. Any gate is Notification's decision (Q-AD-17) |
 | 33 | Part 4 addendum §4A.4, §4A.7 (ADR-009) | Defines Driver account status transitions D1–D16 and a reviewed profile-correction flow | `admin:driver:suspend` and `admin:driver:reactivate` are now active. `admin:driver:deactivate` and `admin:driver:profile-correct` are added (4.2). The audit entry types `driver.account.suspended` and `.reactivated` become `driver.account.status.changed` (6.2) |
 | 34 | Part 4 registration status (ADR-008) | `REGISTRATION_SUBMITTED` to `REGISTRATION_COMPLETED` was undefined | An Admin approval with `admin:driver:registration-review` performs it (4.2). Added to the `DRIVER_VERIFIER` template |
 | 35 | Part 13 §5.3, §5.4 (ADR-015) | Cancellation during `IN_PROGRESS` was "Pending Decision" | New action type `RIDE_EXCEPTIONAL_TERMINATION`, codes `admin:ride:terminate` and `admin:ride:terminate-approve` (4.2, 5.5). `admin:ride:cancel` is limited to Rides before `IN_PROGRESS` |
@@ -130,11 +130,11 @@ The module's priority is **P1** (Roadmap §8, item 31). Some of its primitives a
 
 ### 1.6 Configuration Used by This Module
 
-Values the docs leave undecided are read through `ConfigProvider` (Global Settings & Platform Configuration). They are never hardcoded. Proposed keys (an `admin` namespace must be added to Global Settings §2.3, and the three `auth.session.admin_*` keys to the `auth` namespace):
+Values the docs leave undecided are read through `ConfigProvider` (Part 25 (Global Settings & Platform Configuration)). They are never hardcoded. Proposed keys (an `admin` namespace must be added to Part 25 (Global Settings) §2.3, and the three `auth.session.admin_*` keys to the `auth` namespace):
 
 | Key | Type | Proposed status and value | Used in |
 |---|---|---|---|
-| `admin.approval.expiry_hours` | INTEGER | `PROVISIONAL`, 72 (matches the Global Settings proposal for pending changes) | 5.2 |
+| `admin.approval.expiry_hours` | INTEGER | `PROVISIONAL`, 72 (matches the Part 25 (Global Settings) proposal for pending changes) | 5.2 |
 | `admin.approval.wallet_adjustment.threshold` | MONEY | `UNSET` | 5.4 |
 | `admin.approval.earning_adjustment.threshold` | MONEY | `UNSET` | 5.4 |
 | `admin.approval.operator_financial_adjustment.threshold` | MONEY | `UNSET` | 5.4 |
@@ -143,7 +143,7 @@ Values the docs leave undecided are read through `ConfigProvider` (Global Settin
 | `admin.approval.settlement.threshold` | MONEY | `UNSET` | 5.4 |
 | `admin.approval.sensitive_export.mode` | ENUM (`ALWAYS`, `NEVER`) | `UNSET` (fails safe to `ALWAYS`) | 5.4 |
 | `admin.audit.online_retention_days` | INTEGER | `PROVISIONAL`, 365 (how long partitions stay in the primary database) | 6.8 |
-| `admin.audit.retention_months` | INTEGER | `UNSET` (legal decision, Security & GDPR §28 Q20) | 6.8, Q-AD-12 |
+| `admin.audit.retention_months` | INTEGER | `UNSET` (legal decision, Part 27 (Security & GDPR) §28 Q20) | 6.8, Q-AD-12 |
 | `admin.audit.seal_interval_minutes` | INTEGER | `PROVISIONAL`, 60 | 6.4 |
 | `admin.access.ip_allowlist_mode` | ENUM (`OFF`, `MONITOR`, `ENFORCE`) | `PROVISIONAL`, `OFF` | 11.4 |
 | `admin.account.activation_link_ttl_hours` | INTEGER | `PROVISIONAL`, 48 | 3.2 |
@@ -154,7 +154,7 @@ Values the docs leave undecided are read through `ConfigProvider` (Global Settin
 | `auth.session.admin_absolute_lifetime_hours` | INTEGER | `PROVISIONAL`, 8 | 11.3 |
 | `auth.session.admin_refresh_enabled` | BOOLEAN | `PROVISIONAL`, true. When false an admin session cannot be refreshed past the absolute lifetime | 11.3 |
 
-Money-valued keys follow the Global Settings money rule (storage format undecided, System Architecture §6.3, Q-GS-4). A `PROVISIONAL` value is a proposal for the business to approve. An `UNSET` value makes the dependent behaviour fail safe and never falls back to an invented number.
+Money-valued keys follow the Part 25 (Global Settings) money rule (storage format undecided, Part 22 (System Architecture) §6.3, Q-GS-4). A `PROVISIONAL` value is a proposal for the business to approve. An `UNSET` value makes the dependent behaviour fail safe and never falls back to an invented number.
 
 **There is no setting or feature flag that disables the audit log or the maker-checker gate.** Thresholds can only decide whether a gate applies to an amount. They cannot switch the mechanism off (5.4).
 
@@ -168,13 +168,13 @@ An administrator is represented by three records with three owners.
 
 | Record | Owner | Holds |
 |---|---|---|
-| `User` + `UserRoleBinding` (`ADMIN` or `SUPER_ADMIN`) | Authentication | Contact, credential, `UserAccountStatus`, role |
-| `UserPermission` rows with `scopeType = PLATFORM` | Authentication | The **enforced** permission grants |
+| `User` + `UserRoleBinding` (`ADMIN` or `SUPER_ADMIN`) | Part 23 (Authentication) | Contact, credential, `UserAccountStatus`, role |
+| `UserPermission` rows with `scopeType = PLATFORM` | Part 23 (Authentication) | The **enforced** permission grants |
 | `AdminProfile` | This module | Display name, department, job title, onboarding status, creator and approval references, template assignments, extra permission codes |
 
 Rules:
 
-1. `AdminProfile.userId` is unique and immutable. `AdminProfile.id` is the identifier used by other modules for **assignment** (`assignedAgentId`, `assignedAdminId`). `User.id` is used for **actor attribution** (`actorUserId`, `requestedByUserId`, `decidedByUserId`). The two are never interchanged. This is the same resolution rule that Customer Management §1.5 applies to `customerId`.
+1. `AdminProfile.userId` is unique and immutable. `AdminProfile.id` is the identifier used by other modules for **assignment** (`assignedAgentId`, `assignedAdminId`). `User.id` is used for **actor attribution** (`actorUserId`, `requestedByUserId`, `decidedByUserId`). The two are never interchanged. This is the same resolution rule that Part 26 (Customer Management) §1.5 applies to `customerId`.
 2. `AdminProfile` stores no contact data and no credential. The contact lives on `User`, so one change point exists and anonymization is simple.
 3. `UserPermission` is the only source of enforcement. The profile holds the **desired** set (templates plus extras), and this module writes it through `PermissionService.setAdminPermissions` (replace semantics). It never reads the profile to authorize a request.
 4. An `AdminProfile` exists for every admin `User` and is created in the same transaction as the `User` (3.2). An admin `User` without a profile is a defect, and the daily reconciliation in 3.7 reports it.
@@ -214,22 +214,22 @@ Semantics, all deliberate:
 
 ### 2.4 Preset System Templates
 
-The permission lists below are **proposals**, derived only from the capabilities each source document grants to Admin (Parts 2, 5, 13, 14, 17–21, Support, Reporting, Security & GDPR). The business must confirm them (Q-AD-3). Codes are defined in 4. `view` codes that a bundle needs for the dashboard are included.
+The permission lists below are **proposals**, derived only from the capabilities each source document grants to Admin (Parts 2, 5, 13, 14, 17–21, Part 31 (Support), Part 32 (Reporting), Part 27 (Security & GDPR)). The business must confirm them (Q-AD-3). Codes are defined in 4. `view` codes that a bundle needs for the dashboard are included.
 
 | Template code | Department | Purpose | Permission codes |
 |---|---|---|---|
 | `OPERATIONS_COMPLIANCE` | OPERATIONS / COMPLIANCE | Operator onboarding and compliance oversight (Part 2, Part 3, Part 5, Part 9) | `admin:user:view`, `admin:customer:view`, `admin:operator:view`, `admin:operator:review`, `admin:operator:request-info`, `admin:operator:approve`, `admin:operator:reject`, `admin:operator:suspend`, `admin:operator:reactivate`, `admin:operator:deactivate`, `admin:fleet-manager:view`, `admin:fleet-manager:suspend`, `admin:fleet-manager:reactivate`, `admin:driver:view`, `admin:driver-eligibility:view`, `admin:driver-document:view`, `admin:driver-document:download`, `admin:driver-document:verify`, `admin:vehicle:view`, `admin:vehicle-document:view`, `admin:vehicle-document:download`, `admin:vehicle-document:verify`, `admin:ride:view`, `admin:dispatch:view`, `admin:dashboard:view`, `admin:approval:view`, `admin:report:view` |
 | `DRIVER_VERIFIER` | COMPLIANCE | Document verification only (Part 5, Part 11) | `admin:driver:view`, `admin:driver:registration-review`, `admin:driver:profile-correct`, `admin:driver-eligibility:view`, `admin:driver-document:view`, `admin:driver-document:download`, `admin:driver-document:verify`, `admin:vehicle:view`, `admin:vehicle-document:view`, `admin:vehicle-document:download`, `admin:vehicle-document:verify`, `admin:dashboard:view` |
-| `SUPPORT_AGENT` | SUPPORT | First-line ticket handling. Cannot touch money (Support §11, §28) | `admin:customer:view`, `admin:driver:view`, `admin:ride:view`, `admin:payment:view`, `admin:refund:view`, `admin:cancellation:view`, `admin:support-ticket:view`, `admin:support-ticket:update`, `admin:support-ticket:internal-note`, `admin:support-ticket:escalate`, `admin:support-ticket:resolve`, `admin:review:view`, `admin:dashboard:view` |
+| `SUPPORT_AGENT` | SUPPORT | First-line ticket handling. Cannot touch money (Part 31 (Support) §11, §28) | `admin:customer:view`, `admin:driver:view`, `admin:ride:view`, `admin:payment:view`, `admin:refund:view`, `admin:cancellation:view`, `admin:support-ticket:view`, `admin:support-ticket:update`, `admin:support-ticket:internal-note`, `admin:support-ticket:escalate`, `admin:support-ticket:resolve`, `admin:review:view`, `admin:dashboard:view` |
 | `SUPPORT_SUPERVISOR` | SUPPORT | Assignment, escalation policy, moderation | Everything in `SUPPORT_AGENT`, plus `admin:support-ticket:assign`, `admin:support-ticket:close`, `admin:support-ticket:reopen`, `admin:support-category:manage`, `admin:support-report:view`, `admin:review:moderate`, `admin:no-show:review`, `admin:refund-dispute:resolve` |
 | `FINANCE_ADMIN` | FINANCE | **Maker** side of financial operations. Cannot approve | `admin:payment:view`, `admin:payment-reconciliation:view`, `admin:wallet:view`, `admin:wallet-ledger:view`, `admin:wallet-reconciliation:view`, `admin:earning:view`, `admin:earning:hold`, `admin:payout:view`, `admin:payout:retry`, `admin:operator-finance:view`, `admin:settlement:view`, `admin:settlement:retry`, `admin:operator-hold:create`, `admin:refund:view`, `admin:refund:initiate`, `admin:cancellation:view`, `admin:financial-adjustment:create`, `admin:report:view`, `admin:dashboard:view`, `admin:approval:view` |
 | `FINANCE_APPROVER` | FINANCE | **Checker** side. Reviews and approves. Cannot create | The read codes of `FINANCE_ADMIN`, plus `admin:financial-adjustment:approve`, `admin:refund:approve`, `admin:refund:reject`, `admin:payout:approve`, `admin:payout:reject`, `admin:earning:release`, `admin:operator-hold:release`, `admin:settlement:approve`, `admin:settlement:reject` |
-| `SECURITY_PRIVACY_ADMIN` | SECURITY_PRIVACY | Privacy requests, incidents, security and audit review (Security & GDPR §15, §20, §21) | `admin:user:view`, `admin:user:suspend`, `admin:user:reactivate`, `admin:session:revoke`, `admin:privacy-request:view`, `admin:privacy-request:process`, `admin:security-incident:view`, `admin:security-incident:manage`, `admin:security-audit-log:view`, `admin:data-access-log:view`, `admin:legal-document:manage`, `admin:audit-log:view`, `admin:audit-log:verify`, `admin:dashboard:view`, `admin:approval:view` |
-| `PLATFORM_CONFIG_ADMIN` | PLATFORM_ADMINISTRATION | **Maker** for configuration (Global Settings §4.3) | `admin:setting:view`, `admin:setting:update`, `admin:setting:update-sensitive`, `admin:feature-flag:view`, `admin:feature-flag:toggle`, `admin:feature-flag:kill-switch`, `admin:pricing-config:view`, `admin:dashboard:view`, `admin:approval:view` |
+| `SECURITY_PRIVACY_ADMIN` | SECURITY_PRIVACY | Privacy requests, incidents, security and audit review (Part 27 (Security & GDPR) §15, §20, §21) | `admin:user:view`, `admin:user:suspend`, `admin:user:reactivate`, `admin:session:revoke`, `admin:privacy-request:view`, `admin:privacy-request:process`, `admin:security-incident:view`, `admin:security-incident:manage`, `admin:security-audit-log:view`, `admin:data-access-log:view`, `admin:legal-document:manage`, `admin:audit-log:view`, `admin:audit-log:verify`, `admin:dashboard:view`, `admin:approval:view` |
+| `PLATFORM_CONFIG_ADMIN` | PLATFORM_ADMINISTRATION | **Maker** for configuration (Part 25 (Global Settings) §4.3) | `admin:setting:view`, `admin:setting:update`, `admin:setting:update-sensitive`, `admin:feature-flag:view`, `admin:feature-flag:toggle`, `admin:feature-flag:kill-switch`, `admin:pricing-config:view`, `admin:dashboard:view`, `admin:approval:view` |
 
 Notes:
 
-- Approving configuration changes (`admin:setting:approve`) is in **no** template. It is granted individually as an extra (Global Settings §4.3: "`SUPER_ADMIN` implicitly, `ADMIN` only through explicit grants").
+- Approving configuration changes (`admin:setting:approve`) is in **no** template. It is granted individually as an extra (Part 25 (Global Settings) §4.3: "`SUPER_ADMIN` implicitly, `ADMIN` only through explicit grants").
 - Hold releases (`admin:earning:release`, `admin:operator-hold:release`) are both requested and approved by holders of `FINANCE_APPROVER`, so two different people holding that bundle are needed (5.5).
 - `FINANCE_ADMIN` and `FINANCE_APPROVER` are separate bundles on purpose. One person holding both is allowed but flagged (2.3 rule 8). The runtime rule still blocks self-approval.
 - No template contains `admin:user:create-admin`, `admin:permission:manage`, `admin:role-template:manage`, `admin:account:change-tier`, `admin:ip-allowlist:manage` or `admin:audit-log:export`. These are `SA` codes.
@@ -253,7 +253,7 @@ desiredPermissions(admin) =
 
 ### 3.1 Effective Account State
 
-An admin account has **no status of its own** that duplicates `UserAccountStatus`. The authoritative gate is `User.accountStatus` (Authentication §3). This module adds one governance field.
+An admin account has **no status of its own** that duplicates `UserAccountStatus`. The authoritative gate is `User.accountStatus` (Part 23 (Authentication) §3). This module adds one governance field.
 
 ```ts
 enum AdminOnboardingStatus {
@@ -265,8 +265,8 @@ enum AdminOnboardingStatus {
 
 | `User.accountStatus` | `onboardingStatus` | May reach admin routes? | Notes |
 |---|---|---|---|
-| `PENDING_VERIFICATION` | `INVITED` | No | Only the activation endpoints (Authentication §5, §8.1) |
-| `ACTIVE` | `MFA_PENDING` | No | Receives a limited `mfaEnrollmentToken` accepted only by the Security & GDPR enrolment endpoints (Authentication §4.8) |
+| `PENDING_VERIFICATION` | `INVITED` | No | Only the activation endpoints (Part 23 (Authentication) §5, §8.1) |
+| `ACTIVE` | `MFA_PENDING` | No | Receives a limited `mfaEnrollmentToken` accepted only by the Part 27 (Security & GDPR) enrolment endpoints (Part 23 (Authentication) §4.8) |
 | `ACTIVE` | `ACTIVATED` | **Yes**, subject to the access policy (11.1) | |
 | `SUSPENDED` | any | No | Layer 1 denies. Sessions revoked |
 | `DEACTIVATED` | any | No | Layer 1 denies |
@@ -276,7 +276,7 @@ enum AdminOnboardingStatus {
 
 ### 3.2 Creation by a `SUPER_ADMIN`
 
-1. A `SUPER_ADMIN` calls `POST /admin/accounts` with `{ email, role, displayName, department, templateCodes, extraPermissionCodes?, reason }`. Required: permission `admin:user:create-admin`, step-up `ADMIN_PERMISSION_CHANGE`. Admin accounts are created **by `SUPER_ADMIN` only** (Authentication §2.1).
+1. A `SUPER_ADMIN` calls `POST /admin/accounts` with `{ email, role, displayName, department, templateCodes, extraPermissionCodes?, reason }`. Required: permission `admin:user:create-admin`, step-up `ADMIN_PERMISSION_CHANGE`. Admin accounts are created **by `SUPER_ADMIN` only** (Part 23 (Authentication) §2.1).
 2. Validation: the actor holds the permission, the e-mail is not in use (Authentication's uniform handling still applies to the response), every template exists, is active and holds no `SA` code (for `role = ADMIN`), `extraPermissionCodes` pass the no-escalation rule, and a `reason` is present.
 3. **If `role = ADMIN`:** execute immediately (step 5). **If `role = SUPER_ADMIN`:** submit a `MakerCheckerRequest` of type `ADMIN_SUPER_ADMIN_CREATE` and return `202`. A second `SUPER_ADMIN` must approve (5.5). If no eligible second `SUPER_ADMIN` exists, return `ADMIN_APPROVER_UNAVAILABLE`.
 4. On approval the executor runs step 5 in the checker's transaction.
@@ -285,14 +285,14 @@ enum AdminOnboardingStatus {
    2. Template assignments are inserted. For `ADMIN`, `PermissionService.setAdminPermissions` writes the grants.
    3. `AdminAuditLog` entry (`admin.account.created`) and, because it is a security-relevant change, a `SecurityAuditLog` entry.
    4. Outbox event `admin.account.created`.
-6. After commit, Authentication issues the **activation link** through Notification (TTL `admin.account.activation_link_ttl_hours`). The creator never sees or sets a password. The link leads to password setup, then to MFA enrolment (Authentication §4.8).
+6. After commit, Authentication issues the **activation link** through Notification (TTL `admin.account.activation_link_ttl_hours`). The creator never sees or sets a password. The link leads to password setup, then to MFA enrolment (Part 23 (Authentication) §4.8).
 7. `AdminProfile.onboardingStatus` moves to `MFA_PENDING` when the `User` becomes `ACTIVE`, and to `ACTIVATED` when the first factor is enrolled. Event `admin.account.activated` is emitted at that point.
 
-**Bootstrap and quorum restoration.** The first `SUPER_ADMIN` cannot be created through the API because no approver exists. A one-time controlled command (Authentication Q-AU-4) creates it. This spec adds:
+**Bootstrap and quorum restoration.** The first `SUPER_ADMIN` cannot be created through the API because no approver exists. A one-time controlled command (Part 23 (Authentication) Q-AU-4) creates it. This spec adds:
 
 - The command must also create the `AdminProfile` (through the provisioner). A bootstrapped account without a profile is a defect.
 - The command may be used again **only while fewer than two eligible `SUPER_ADMIN` accounts exist** (eligible = `ACTIVE`, `ACTIVATED`). It exists to restore the quorum that maker-checker needs.
-- It requires production access control (System Architecture §25: "Production access must be controlled and audited"), a mandatory `--reason`, and writes an `AdminAuditLog` entry with `actorType = SYSTEM`, `severity = CRITICAL`, and a deployment identity string that contains no personal data.
+- It requires production access control (Part 22 (System Architecture) §25: "Production access must be controlled and audited"), a mandatory `--reason`, and writes an `AdminAuditLog` entry with `actorType = SYSTEM`, `severity = CRITICAL`, and a deployment identity string that contains no personal data.
 - It never sets a password. The new account follows the same activation link and MFA enrolment.
 - The proposal is to run bootstrap twice at go-live so that two `SUPER_ADMIN` accounts exist before any financial feature is enabled (Q-AD-1).
 
@@ -315,7 +315,7 @@ enum AdminOnboardingStatus {
 | **R3** | At least one `ACTIVE` `SUPER_ADMIN` always exists (Authentication `USER_LAST_SUPER_ADMIN`). This spec adds a second line: see 3.6 |
 | **R4** | Every Tier 2 or Tier 3 admin account action requires a reason (3–500 characters, no personal data), a fresh step-up and an `AdminAuditLog` entry in the same transaction |
 | **R5** | Admin accounts cannot self-deactivate. Leaving the organisation is an administrative event handled by a `SUPER_ADMIN` (3.8) |
-| **R6** | Protective actions are immediate. Privilege-restoring or privilege-widening actions are dual-controlled (the principle also used by the Global Settings kill switch) |
+| **R6** | Protective actions are immediate. Privilege-restoring or privilege-widening actions are dual-controlled (the principle also used by the Part 25 (Global Settings) kill switch) |
 
 ### 3.5 Lifecycle Transitions
 
@@ -323,33 +323,33 @@ enum AdminOnboardingStatus {
 |---|---|---|---|---|
 | A1 | none → `ADMIN` (`INVITED`) | `SUPER_ADMIN` | Step-up `ADMIN_PERMISSION_CHANGE`. Direct | 3.2 |
 | A2 | none → `SUPER_ADMIN` (`INVITED`) | `SUPER_ADMIN` | Maker-checker `ADMIN_SUPER_ADMIN_CREATE`, checker is a second `SUPER_ADMIN` | 3.2 |
-| A3 | `INVITED` → `MFA_PENDING` → `ACTIVATED` | The admin | MFA enrolment owned by Security & GDPR | Driven by events |
-| A4 | `ACTIVE` → `SUSPENDED` (`ADMIN` target) | `SUPER_ADMIN` | Step-up `PRIVILEGED_ACCOUNT_DEACTIVATION`. Direct | Reason required. Sessions revoked (Authentication T5) |
+| A3 | `INVITED` → `MFA_PENDING` → `ACTIVATED` | The admin | MFA enrolment owned by Part 27 (Security & GDPR) | Driven by events |
+| A4 | `ACTIVE` → `SUSPENDED` (`ADMIN` target) | `SUPER_ADMIN` | Step-up `PRIVILEGED_ACCOUNT_DEACTIVATION`. Direct | Reason required. Sessions revoked (Part 23 (Authentication) T5) |
 | A5 | `ACTIVE` → `SUSPENDED` (`SUPER_ADMIN` target), **emergency** | A different `SUPER_ADMIN` | Step-up `PRIVILEGED_ACCOUNT_DEACTIVATION`. **Direct, no checker**, so a compromised account can be contained at once | Severity `CRITICAL`. Event `admin.account.suspended` with `emergency = true`. Notifies all other `SUPER_ADMIN` accounts. Blocked by the last-`SUPER_ADMIN` rule |
 | A6 | `SUSPENDED` → `ACTIVE` (`ADMIN` target) | `SUPER_ADMIN` | Step-up `ADMIN_PERMISSION_CHANGE`. Direct | Reason required. No sessions are restored. MFA must still be enrolled |
 | A7 | `SUSPENDED` → `ACTIVE` (`SUPER_ADMIN` target) | `SUPER_ADMIN` | Maker-checker `ADMIN_SUPER_ADMIN_REACTIVATE` | Privilege-restoring, so dual control |
 | A8 | `ACTIVE` or `SUSPENDED` → `DEACTIVATED` (`ADMIN` target) | `SUPER_ADMIN` | Step-up `PRIVILEGED_ACCOUNT_DEACTIVATION`. Direct | Offboarding (3.8) |
 | A9 | `ACTIVE` or `SUSPENDED` → `DEACTIVATED` (`SUPER_ADMIN` target) | `SUPER_ADMIN` | Maker-checker `ADMIN_SUPER_ADMIN_DEACTIVATE` | Last-`SUPER_ADMIN` rule applies at submission and again at approval |
-| A10 | `DEACTIVATED` → `ACTIVE` | `SUPER_ADMIN` (Authentication T9: an administrator may reactivate only what an administrator deactivated) | As A6 or A7 by target tier | Fresh verification of a contact (Authentication T9) |
+| A10 | `DEACTIVATED` → `ACTIVE` | `SUPER_ADMIN` (Part 23 (Authentication) T9: an administrator may reactivate only what an administrator deactivated) | As A6 or A7 by target tier | Fresh verification of a contact (Part 23 (Authentication) T9) |
 | A11 | Tier change `ADMIN` ↔ `SUPER_ADMIN` | `SUPER_ADMIN` | Maker-checker `ADMIN_TIER_CHANGE` | Atomic swap through `RoleBindingService.changeAdminTier(tx, …)` (proposed). Demotion also re-applies the template permissions. Promotion clears the explicit grants as redundant but keeps the profile assignments |
-| A12 | `ACTIVE`, `SUSPENDED`, `DEACTIVATED` → `DELETED_ANONYMIZED` | System, after an approved erasure request | Authentication §3.5 handshake. Blocked while the account holds pending approvals (3.8) | `AdminProfile` is anonymized (11.7) |
+| A12 | `ACTIVE`, `SUSPENDED`, `DEACTIVATED` → `DELETED_ANONYMIZED` | System, after an approved erasure request | Part 23 (Authentication) §3.5 handshake. Blocked while the account holds pending approvals (3.8) | `AdminProfile` is anonymized (11.7) |
 
 All transitions go through `UserLifecycleService.changeStatus` with `expectedVersion`. This module never writes `User.accountStatus` directly. Forbidden transitions return Authentication's `USER_STATUS_TRANSITION_INVALID`.
 
 ### 3.6 Last `SUPER_ADMIN` Protection and Quorum
 
-Authentication enforces the hard floor: the count of `ACTIVE` `SUPER_ADMIN` accounts never drops below one (`USER_LAST_SUPER_ADMIN`), under concurrency, by locking all active `SUPER_ADMIN` bindings in a fixed order (Authentication §11.3). This module adds the **operational quorum** that maker-checker needs.
+Authentication enforces the hard floor: the count of `ACTIVE` `SUPER_ADMIN` accounts never drops below one (`USER_LAST_SUPER_ADMIN`), under concurrency, by locking all active `SUPER_ADMIN` bindings in a fixed order (Part 23 (Authentication) §11.3). This module adds the **operational quorum** that maker-checker needs.
 
 1. Operations that reduce the eligible `SUPER_ADMIN` count: A5, A9, A11 (demotion) and A12 (erasure), plus loss of MFA enrolment. Each re-counts inside the locked transaction. The check runs **again at approval time** for maker-checker types, not only at submission.
 2. The eligible count counts only accounts that are `ACTIVE`, `ACTIVATED`, and not the actor or subject of the operation being checked.
-3. When fewer than **two** eligible `SUPER_ADMIN` accounts exist, the module emits `admin.quorum.low` (a signal for Security & GDPR §22, shown on the dashboard in 7.3). Maker-checker requests that need a `SUPER_ADMIN` checker return `ADMIN_APPROVER_UNAVAILABLE`. There is **no fallback in which an administrator approves their own request**.
+3. When fewer than **two** eligible `SUPER_ADMIN` accounts exist, the module emits `admin.quorum.low` (a signal for Part 27 (Security & GDPR) §22, shown on the dashboard in 7.3). Maker-checker requests that need a `SUPER_ADMIN` checker return `ADMIN_APPROVER_UNAVAILABLE`. There is **no fallback in which an administrator approves their own request**.
 4. Quorum is restored by the bootstrap command (3.2), not by the API.
 5. Demoting or suspending the second-to-last `SUPER_ADMIN` is allowed, but the response carries `quorumWarning = true` and the event is `CRITICAL`.
 
 ### 3.7 Mandatory MFA, Dormancy and Reconciliation
 
-- **MFA is mandatory** for `ADMIN` and `SUPER_ADMIN` (Security & GDPR §5, Authentication Q-AU-3). Allowed methods are TOTP and WebAuthn/passkeys. SMS OTP is never the only method.
-- **MFA reset** of another admin is the most dangerous account-takeover path, so it is a maker-checker action (`ADMIN_MFA_RESET`) performed by a `SUPER_ADMIN`, never self-service, via `POST /admin/accounts/:adminProfileId/mfa-reset`. The reset itself is executed by a Security & GDPR contract (`MfaAdminService.reset`, proposed). The reset returns the account to `MFA_PENDING`, revokes all sessions and notifies the owner at their registered contact.
+- **MFA is mandatory** for `ADMIN` and `SUPER_ADMIN` (Part 27 (Security & GDPR) §5, Part 23 (Authentication) Q-AU-3). Allowed methods are TOTP and WebAuthn/passkeys. SMS OTP is never the only method.
+- **MFA reset** of another admin is the most dangerous account-takeover path, so it is a maker-checker action (`ADMIN_MFA_RESET`) performed by a `SUPER_ADMIN`, never self-service, via `POST /admin/accounts/:adminProfileId/mfa-reset`. The reset itself is executed by a Part 27 (Security & GDPR) contract (`MfaAdminService.reset`, proposed). The reset returns the account to `MFA_PENDING`, revokes all sessions and notifies the owner at their registered contact.
 - **Dormancy.** When `admin.account.inactivity_review_days` is set, the job `admin.account.review.dormant` flags admin accounts with no login for that period (from `User.lastLoginAt`) and emits `admin.account.dormant`. It **never suspends automatically** (Q-AD-11). While the setting is `UNSET`, the job does nothing.
 - **Reconciliation.** The same daily job reports: an admin `User` without an `AdminProfile`, an `AdminProfile` whose `User` lost the admin role, permission drift (2.5), template drift (`appliedVersion` behind), and admins holding both a maker and a checker bundle.
 
@@ -357,12 +357,12 @@ Authentication enforces the hard floor: the count of `ACTIVE` `SUPER_ADMIN` acco
 
 When an admin is deactivated (A8, A9), the following happen in order.
 
-1. Authentication revokes all sessions and refresh families (Authentication T8, T10).
+1. Authentication revokes all sessions and refresh families (Part 23 (Authentication) T8, T10).
 2. `PermissionService.setAdminPermissions` is called with an empty set. Rows are revoked with `revokedAt`, not deleted.
 3. Pending `MakerCheckerRequest` rows where the admin is the **maker** move to `CANCELLED` with `closeReason = MAKER_DEACTIVATED`. Requests where the admin is a potential checker are untouched.
 4. The event `admin.account.deactivated` is emitted. Support and Rating consume it to reassign `assignedAgentId` and `assignedAdminId`. This module never writes to those tables.
-5. The `AdminProfile` and every `AdminAuditLog` row are **retained**. Security & GDPR §16: audit history is not removed because an account is deactivated.
-6. For erasure (A12), `AdminProfile` is anonymized by the `ErasureBlockerProvider` / acknowledgement flow of Authentication §3.5. The provider reports the blocker `PENDING_APPROVALS` while the admin is the maker or checker of a `PENDING` request.
+5. The `AdminProfile` and every `AdminAuditLog` row are **retained**. Part 27 (Security & GDPR) §16: audit history is not removed because an account is deactivated.
+6. For erasure (A12), `AdminProfile` is anonymized by the `ErasureBlockerProvider` / acknowledgement flow of Part 23 (Authentication) §3.5. The provider reports the blocker `PENDING_APPROVALS` while the admin is the maker or checker of a `PENDING` request.
 
 ---
 
@@ -370,9 +370,9 @@ When an admin is deactivated (A8, A9), the following happen in order.
 
 ### 4.1 Conventions
 
-- Format: `<domain>:<resource>:<action>`, lowercase, hyphenated words, three segments (Authentication §6.6). For every code in this catalogue the `domain` is **`admin`** and the scope is `PLATFORM`. Fleet Manager codes (`fleet:*`, scope `OPERATOR`) belong to Part 3 and are not part of this catalogue.
+- Format: `<domain>:<resource>:<action>`, lowercase, hyphenated words, three segments (Part 23 (Authentication) §6.6). For every code in this catalogue the `domain` is **`admin`** and the scope is `PLATFORM`. Fleet Manager codes (`fleet:*`, scope `OPERATOR`) belong to Part 3 and are not part of this catalogue.
 - The **Area** headings below (Users, Customers, Rides and so on) group codes for the admin UI and for templates. They are not part of the code.
-- `resource` is a noun from the owning module. `action` is a verb (`view`, `create`, `update`, `manage`, `approve`, `reject`, `suspend`, `reactivate`, `deactivate`, `verify`, `download`, `release`, and similar). Wildcards are never stored (Authentication §6.6).
+- `resource` is a noun from the owning module. `action` is a verb (`view`, `create`, `update`, `manage`, `approve`, `reject`, `suspend`, `reactivate`, `deactivate`, `verify`, `download`, `release`, and similar). Wildcards are never stored (Part 23 (Authentication) §6.6).
 - Codes registered by another specification are marked **EXT** in the Basis column and are kept verbatim. Codes proposed by this specification are marked **NEW**.
 - Codes are never deleted. They are deactivated (`isActive = false`), so history stays valid.
 
@@ -388,21 +388,21 @@ When an admin is deactivated (A8, A9), the following happen in order.
 
 | Abbreviation | `StepUpScope` | Origin |
 |---|---|---|
-| `ASC` | `ACCOUNT_SECURITY_CHANGE` | Authentication §4.8 |
-| `SPU` | `SENSITIVE_PROFILE_UPDATE` | Authentication §4.8 |
-| `HVR` | `HIGH_VALUE_REFUND_APPROVAL` | Authentication §4.8 |
-| `FA` | `FINANCIAL_ADJUSTMENT` | Authentication §4.8 |
-| `GPC` | `GLOBAL_PRICING_CONFIG_CHANGE` | Authentication §4.8 |
-| `APC` | `ADMIN_PERMISSION_CHANGE` | Authentication §4.8 |
-| `PAD` | `PRIVILEGED_ACCOUNT_DEACTIVATION` | Authentication §4.8 |
-| `PCC` | `PLATFORM_CONFIG_CHANGE` | Proposed by Global Settings §4.4 |
+| `ASC` | `ACCOUNT_SECURITY_CHANGE` | Part 23 (Authentication) §4.8 |
+| `SPU` | `SENSITIVE_PROFILE_UPDATE` | Part 23 (Authentication) §4.8 |
+| `HVR` | `HIGH_VALUE_REFUND_APPROVAL` | Part 23 (Authentication) §4.8 |
+| `FA` | `FINANCIAL_ADJUSTMENT` | Part 23 (Authentication) §4.8 |
+| `GPC` | `GLOBAL_PRICING_CONFIG_CHANGE` | Part 23 (Authentication) §4.8 |
+| `APC` | `ADMIN_PERMISSION_CHANGE` | Part 23 (Authentication) §4.8 |
+| `PAD` | `PRIVILEGED_ACCOUNT_DEACTIVATION` | Part 23 (Authentication) §4.8 |
+| `PCC` | `PLATFORM_CONFIG_CHANGE` | Proposed by Part 25 (Global Settings) §4.4 |
 | `PSA` | `PAYOUT_SETTLEMENT_APPROVAL` | **Proposed here** (11.2) |
 | `ALE` | `AUDIT_LOG_EXPORT` | **Proposed here** (11.2) |
-| `SDA` | `SENSITIVE_DATA_ACCESS` | **Proposed here** (11.2). Closes a gap: Customer Management (`admin:customer:view-pii`) and Global Settings (`admin:setting:view-confidential`) already mark read codes as sensitive, but no scope exists for reads |
+| `SDA` | `SENSITIVE_DATA_ACCESS` | **Proposed here** (11.2). Closes a gap: Part 26 (Customer Management) (`admin:customer:view-pii`) and Part 25 (Global Settings) (`admin:setting:view-confidential`) already mark read codes as sensitive, but no scope exists for reads |
 
 ### 4.2 The Catalogue
 
-Existing spec bases: **Auth** = Authentication §6.6, **Cust** = Customer Management §9, **GS** = Global Settings §4.3.
+Existing spec bases: **Auth** = Part 23 (Authentication) §6.6, **Cust** = Part 26 (Customer Management) §9, **GS** = Part 25 (Global Settings) §4.3.
 
 Coverage of the requested areas: Users (Users and Roles), Customers, Operators and Fleet Managers (one table), Drivers, Documents and Vehicles (one table), Rides and Dispatch (one table), Pricing, Payments, Wallets and Refunds (one table), Payouts and Settlements (one table), Support and Promos (with Reviews and Communication), Privacy and Security, Settings, Admin Management, plus Reports. Each code carries its own resource name, so the grouping never affects enforcement.
 
@@ -411,12 +411,12 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 | Code | Purpose | Tier | Gate / Scope | Basis |
 |---|---|---|---|---|
 | `admin:user:view` | Search and read `User` identity summaries (masked contacts) | T1 | | EXT Auth |
-| `admin:user:view-pii` | Unmask contact values of a `User` | T2 | SDA, DAL | NEW. Authentication §10.6 requires a "dedicated sensitive-read permission" without naming it |
-| `admin:user:suspend` | Suspend a **non-admin** user (Authentication T5, T6) | T1 | | EXT Auth. Limited to non-admin targets by rule R1 |
+| `admin:user:view-pii` | Unmask contact values of a `User` | T2 | SDA, DAL | NEW. Part 23 (Authentication) §10.6 requires a "dedicated sensitive-read permission" without naming it |
+| `admin:user:suspend` | Suspend a **non-admin** user (Part 23 (Authentication) T5, T6) | T1 | | EXT Auth. Limited to non-admin targets by rule R1 |
 | `admin:user:reactivate` | Reactivate a non-admin user (T7) | T1 | | EXT Auth |
 | `admin:user:deactivate` | Deactivate a non-admin user (T8, T10) | T2 | PAD | EXT Auth |
 | `admin:user-role:manage` | Grant or revoke a non-admin role on a user | T2 | APC | EXT Auth |
-| `admin:session:revoke` | Force logout of a user's sessions | T2 | ASC | NEW. Security & GDPR §6 "Session revocation" |
+| `admin:session:revoke` | Force logout of a user's sessions | T2 | ASC | NEW. Part 27 (Security & GDPR) §6 "Session revocation" |
 
 #### Customers
 
@@ -424,7 +424,7 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 |---|---|---|---|---|
 | `admin:customer:view` | Search and read Customer profiles (masked) | T1 | | EXT Cust |
 | `admin:customer:view-pii` | Read unmasked Customer data | T2 | SDA, DAL | EXT Cust |
-| `admin:customer:suspend` | Suspend a Customer (Customer §3) | T2 | `ASC` | EXT Cust. The scope is assigned here (Customer Management names none) |
+| `admin:customer:suspend` | Suspend a Customer (Part 26 (Customer) §3) | T2 | `ASC` | EXT Cust. The scope is assigned here (Part 26 (Customer Management) names none) |
 | `admin:customer:reactivate` | Reactivate a Customer | T1 | | EXT Cust |
 | `admin:customer:deactivate` | Deactivate a Customer | T2 | `ASC` | EXT Cust. The scope is assigned here |
 
@@ -456,7 +456,7 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 | `admin:driver:registration-review` | Approve or reject a submitted Driver registration. Approval moves `REGISTRATION_SUBMITTED` to `REGISTRATION_COMPLETED` | T2 | `SPU` | NEW. ADR-008. Tier and scope follow `admin:operator:approve` and are a proposal |
 | `admin:driver-eligibility:view` | Read eligibility and blocking reasons (Part 10) | T1 | | NEW. There is **no** eligibility override code, by design (Part 9) |
 | `admin:driver-document:view` | Read document metadata and verification status | T1 | | NEW. Part 5 |
-| `admin:driver-document:download` | Open the private document file | T2 | SDA, DAL | NEW. Security & GDPR §18, §21 "Document download" |
+| `admin:driver-document:download` | Open the private document file | T2 | SDA, DAL | NEW. Part 27 (Security & GDPR) §18, §21 "Document download" |
 | `admin:driver-document:verify` | Approve, reject or request resubmission of a Driver document | T1 | | EXT Auth |
 | `admin:vehicle:view` | Read Vehicle records (monitoring) | T1 | | NEW. Roadmap Phase 7 |
 | `admin:vehicle-document:view` | Read Vehicle document metadata | T1 | | NEW. Part 7 |
@@ -535,30 +535,30 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 | `admin:support-ticket:escalate` | Escalate | T1 | | NEW |
 | `admin:support-ticket:resolve` | Resolve | T1 | | NEW |
 | `admin:support-ticket:close`, `admin:support-ticket:reopen` | Close or reopen | T1 | | NEW |
-| `admin:support-category:manage` | Manage categories and priorities | T1 | | NEW. Support §3 |
+| `admin:support-category:manage` | Manage categories and priorities | T1 | | NEW. Part 31 (Support) §3 |
 | `admin:support-report:view` | Support overview, SLA and category reports | T1 | | NEW. Support endpoints |
-| `admin:review:view` | Read ratings and reviews | T1 | | NEW. Rating & Review |
+| `admin:review:view` | Read ratings and reviews | T1 | | NEW. Part 30 (Rating & Review) |
 | `admin:review:moderate` | Moderate a review | T1 | | NEW |
-| `admin:promotion:view` | Read promotions and their usage | T1 | | NEW. Promo |
+| `admin:promotion:view` | Read promotions and their usage | T1 | | NEW. Part 29 (Promo) |
 | `admin:promotion:manage` | Create and edit promotions | T1 | | NEW |
 | `admin:promotion:activate` | Activate a promotion (it creates a financial liability) | T2 | `FA` | NEW |
 | `admin:promotion:pause` | Pause or cancel a promotion (protective) | T1 | | NEW |
 | `admin:notification:view` | Read notifications and deliveries | T1 | | NEW. Notification |
 | `admin:notification-template:manage` | Manage templates | T1 | | NEW |
-| `admin:notification-campaign:manage` | Schedule bulk campaigns | T1 | | NEW. Notification Q11. The tier is provisional and any gate is left to Notification |
+| `admin:notification-campaign:manage` | Schedule bulk campaigns | T1 | | NEW. Part 28 (Notification) Q11. The tier is provisional and any gate is left to Notification |
 
 #### Privacy and Security
 
 | Code | Purpose | Tier | Gate / Scope | Basis |
 |---|---|---|---|---|
-| `admin:privacy-request:view` | Read privacy requests | T1 | | NEW. Security & GDPR §15 |
+| `admin:privacy-request:view` | Read privacy requests | T1 | | NEW. Part 27 (Security & GDPR) §15 |
 | `admin:privacy-request:process` | Process a privacy request | T1 | | EXT Auth |
-| `admin:privacy-erasure:execute` | Approve execution of an erasure | T3 | SPU, MC: `PRIVACY_ERASURE_APPROVAL` | NEW. Security & GDPR §14.3, §15 |
-| `admin:security-incident:view` | Read incidents | T1 | | NEW. Security & GDPR §20 |
+| `admin:privacy-erasure:execute` | Approve execution of an erasure | T3 | SPU, MC: `PRIVACY_ERASURE_APPROVAL` | NEW. Part 27 (Security & GDPR) §14.3, §15 |
+| `admin:security-incident:view` | Read incidents | T1 | | NEW. Part 27 (Security & GDPR) §20 |
 | `admin:security-incident:manage` | Manage incidents | T1 | | EXT Auth |
-| `admin:security-audit-log:view` | Read `SecurityAuditLog` (`/admin/security/audit-logs`) | T2 | SDA, DAL | NEW. Security & GDPR §24 |
-| `admin:data-access-log:view` | Read `DataAccessLog` (`/admin/security/access-logs`) | T2 | SDA, DAL | NEW. Security & GDPR §24 |
-| `admin:legal-document:manage` | Publish legal document versions | T2 | `SPU` | NEW. Security & GDPR §13, §24 |
+| `admin:security-audit-log:view` | Read `SecurityAuditLog` (`/admin/security/audit-logs`) | T2 | SDA, DAL | NEW. Part 27 (Security & GDPR) §24 |
+| `admin:data-access-log:view` | Read `DataAccessLog` (`/admin/security/access-logs`) | T2 | SDA, DAL | NEW. Part 27 (Security & GDPR) §24 |
+| `admin:legal-document:manage` | Publish legal document versions | T2 | `SPU` | NEW. Part 27 (Security & GDPR) §13, §24 |
 
 #### Settings and Configuration
 
@@ -583,7 +583,7 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 | `admin:account:change-tier` | Promote or demote between `ADMIN` and `SUPER_ADMIN` | T3 | SA, APC, MC: `ADMIN_TIER_CHANGE` | NEW |
 | `admin:account:manage-status` | Suspend, reactivate or deactivate an **admin** account | T3 | SA, PAD or APC. MC for `SUPER_ADMIN` targets (3.5) | NEW |
 | `admin:account:mfa-reset` | Reset another admin's MFA | T3 | SA, ASC, MC: `ADMIN_MFA_RESET` | NEW |
-| `admin:permission:view` | Read the catalogue and an admin's grants | T1 | | NEW. Authentication §8.2 uses "`admin:permission:manage` or `admin:user:view`" |
+| `admin:permission:view` | Read the catalogue and an admin's grants | T1 | | NEW. Part 23 (Authentication) §8.2 uses "`admin:permission:manage` or `admin:user:view`" |
 | `admin:permission:manage` | Set an admin's extra permissions | T3 | SA, APC, MC: `ADMIN_PERMISSION_CHANGE_HIGH_PRIVILEGE` when the net grant contains a T3 code | EXT Auth. Marked `SA` here (delta 7) |
 | `admin:role-template:view` | Read templates | T1 | | NEW |
 | `admin:role-template:manage` | Create, edit, apply, deactivate templates | T3 | SA, APC, MC: `ADMIN_ROLE_TEMPLATE_CHANGE` when it adds a T3 code | NEW |
@@ -600,9 +600,9 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 
 | Code | Purpose | Tier | Gate / Scope | Basis |
 |---|---|---|---|---|
-| `admin:report:view` | View analytics reports within permitted scope | T1 | | NEW. Reporting §23 |
-| `admin:report:export` | Export a report | T2 | SDA, MC: `SENSITIVE_DATA_EXPORT` when configured | NEW. Reporting §21, Q22 |
-| `admin:admin-activity-report:view` | Admin activity analytics (Reporting §19, `SUPER_ADMIN` only) | T2 | SA, SDA | NEW |
+| `admin:report:view` | View analytics reports within permitted scope | T1 | | NEW. Part 32 (Reporting) §23 |
+| `admin:report:export` | Export a report | T2 | SDA, MC: `SENSITIVE_DATA_EXPORT` when configured | NEW. Part 32 (Reporting) §21, Q22 |
+| `admin:admin-activity-report:view` | Admin activity analytics (Part 32 (Reporting) §19, `SUPER_ADMIN` only) | T2 | SA, SDA | NEW |
 
 ### 4.3 What Each Tier Demands at Runtime
 
@@ -619,7 +619,7 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 
 ### 4.4 Registration and Startup Validation
 
-1. Each owning module declares its `admin:*` codes in code (`permissions.ts`) and registers them with `PermissionService.registerPermissions` at startup (Authentication §6.6).
+1. Each owning module declares its `admin:*` codes in code (`permissions.ts`) and registers them with `PermissionService.registerPermissions` at startup (Part 23 (Authentication) §6.6).
 2. The **metadata** in this catalogue (area, tier, `SA`, scope, gate) is declared once in this module's `admin-permission-catalogue.ts` and is also exposed through `GET /admin/permissions`. Authentication's `Permission` row keeps only `isSensitive`, which is set `true` for every T2 and T3 code.
 3. At startup this module compares both sides. A code registered with Authentication but missing from the catalogue is **unclassified**. An unclassified code is treated as **T3 and `SA`** (fail safe), is not grantable to any `ADMIN`, and raises `ADMIN_PERMISSION_UNCLASSIFIED` on any attempt to put it in a template. In `STAGING` and `PRODUCTION` an unclassified code also fails the startup check.
 4. A route that declares an `admin:*` code that does not exist in the catalogue fails startup.
@@ -632,15 +632,15 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 | **G1 No escalation** | A grantor may grant only codes they hold themselves. A `SUPER_ADMIN` holds all of them |
 | **G2 `SA` codes** | A code marked `SA` can never be granted to an `ADMIN` or placed in a template. It is held only by `SUPER_ADMIN` through implicit authority. This is a permission-set rule, not a bypass: `SUPER_ADMIN` is still bound by step-up, maker-checker and audit |
 | **G3 No self-grant** | Nobody changes their own permissions, templates or tier (`RBAC_SELF_GRANT_FORBIDDEN`) |
-| **G4 Only admins** | Only `PLATFORM` codes, only to `ADMIN` users. Never to a non-admin user (Authentication §6.7) |
+| **G4 Only admins** | Only `PLATFORM` codes, only to `ADMIN` users. Never to a non-admin user (Part 23 (Authentication) §6.7) |
 | **G5 Widening is dual-controlled** | A change whose net effect adds a T3 code is an `ADMIN_PERMISSION_CHANGE_HIGH_PRIVILEGE` approval. A change that only removes codes is direct, with step-up |
 | **G6 Replace semantics** | Permission sets are written as a full replacement with a `reason` and an `expectedVersion` on `AdminProfile`. Concurrent edits return `ADMIN_ACCOUNT_VERSION_CONFLICT` |
-| **G7 Revocation takes effect on the next request** | `UserPermission` is read per request for admins (Authentication Q-AU-14: no authorization cache). No admin permission is cached beyond the request |
-| **G8 No wildcard** | There are no wildcard grants (Authentication §6.6) |
+| **G7 Revocation takes effect on the next request** | `UserPermission` is read per request for admins (Part 23 (Authentication) Q-AU-14: no authorization cache). No admin permission is cached beyond the request |
+| **G8 No wildcard** | There are no wildcard grants (Part 23 (Authentication) §6.6) |
 
-### 4.6 Relationship to the Authentication Seed
+### 4.6 Relationship to the Part 23 (Authentication) Seed
 
-Every code in Authentication §6.6 appears above with its original meaning. Two changes are proposed and are listed as deltas: `admin:user:suspend`, `admin:user:reactivate` and `admin:user:deactivate` apply to **non-admin** users only (rule R1), and `admin:permission:manage` is `SA` (delta 7). A new `admin:account:manage-status` governs suspending, reactivating and deactivating **admin** accounts.
+Every code in Part 23 (Authentication) §6.6 appears above with its original meaning. Two changes are proposed and are listed as deltas: `admin:user:suspend`, `admin:user:reactivate` and `admin:user:deactivate` apply to **non-admin** users only (rule R1), and `admin:permission:manage` is `SA` (delta 7). A new `admin:account:manage-status` governs suspending, reactivating and deactivating **admin** accounts.
 
 ---
 
@@ -699,7 +699,7 @@ Enforced in the service and again by a database trigger (8.3).
 2. The checker is never the **subject user** of the request, for example the admin whose permissions are being widened (`ADMIN_APPROVAL_SUBJECT_SELF_FORBIDDEN`). This closes the "approve my own promotion" path even when someone else submitted it.
 3. The checker holds the **checker permission** of the action type, or is a `SUPER_ADMIN` where the registry says `SUPER_ADMIN`. The permission is read fresh through `getAuthContext`, never from the request body.
 4. The checker's account is `ACTIVE`, `ACTIVATED` and passes `AdminAccessPolicy` for this session.
-5. The checker has a **fresh step-up** with the scope of the underlying action (Global Settings §4.4: "the same scope as the underlying change"). The step-up is verified inside the service through `StepUpService.assert`, because the scope depends on the request.
+5. The checker has a **fresh step-up** with the scope of the underlying action (Part 25 (Global Settings) §4.4: "the same scope as the underlying change"). The step-up is verified inside the service through `StepUpService.assert`, because the scope depends on the request.
 6. The checker approves a **specific `payloadHash`**: the decision call carries the hash the checker reviewed. A mismatch returns `ADMIN_APPROVAL_PAYLOAD_CHANGED`. This prevents approving something that changed after it was shown.
 7. **Approver availability.** At submission and again at decision time, at least one eligible approver other than the maker and the subject must exist. Otherwise the submission returns `ADMIN_APPROVER_UNAVAILABLE`. There is no fallback in which the maker approves.
 8. Because admin accounts hold no business role (1.2), an admin cannot be a beneficiary of a Customer, Driver or Operator financial request. Conflicts of interest inside the domain are the domain's concern. Conflicts between two admins are covered by rules 1 and 2.
@@ -727,7 +727,7 @@ interface GateDecision {
 | `ALWAYS` | Every occurrence needs approval | n/a |
 | `THRESHOLD` | Needed when `amount >= threshold` in the stated currency (Q-AD-2 settles inclusive or exclusive) | A threshold of `UNSET` means **every amount requires approval** (fail safe). A currency mismatch also requires approval |
 | `RULE` | A code-defined rule (for example "the net permission change adds a T3 code") | The rule is evaluated by the module. An evaluation error requires approval |
-| `DEFINITION` | The Global Settings definition says `makerChecker = true` (or a flag's `requiresMakerChecker`) | Follows the definition |
+| `DEFINITION` | The Part 25 (Global Settings) definition says `makerChecker = true` (or a flag's `requiresMakerChecker`) | Follows the definition |
 
 Rules:
 
@@ -758,12 +758,12 @@ Rules:
 | `PAYOUT_OVERRIDE` | Part 19 §12.1 | `admin:payout:override` | A `SUPER_ADMIN` (Part 19 §3.5) | `ALWAYS` | `PSA` | Payout ID, intended override, resulting state |
 | `FINANCIAL_HOLD_RELEASE` | Part 19 §18, Part 20 §21.3 | `admin:earning:release` or `admin:operator-hold:release` | A **different** holder of the same code | `ALWAYS` | `PSA` | Hold ID, held amount, hold version |
 | `SETTLEMENT_APPROVAL` | Part 20 §14 | The system (prepared calculation) | `admin:settlement:approve` | `THRESHOLD` (`settlement.threshold`) | `PSA` | Settlement ID and its **calculation snapshot hash** |
-| `SETTING_CHANGE` | Global Settings §4.5 | `admin:setting:update-sensitive` or the key's required permission | `admin:setting:approve` | `DEFINITION` | Per Global Settings §4.4 | Setting key, `previousVersion`, new value digest |
-| `FEATURE_FLAG_RELEASE` | Global Settings §3, Q-GS-1 | `admin:feature-flag:kill-switch` | `admin:setting:approve` | `DEFINITION` | `PCC` | Flag key, version. Kill-switch **activation** is never gated (immediate) |
+| `SETTING_CHANGE` | Part 25 (Global Settings) §4.5 | `admin:setting:update-sensitive` or the key's required permission | `admin:setting:approve` | `DEFINITION` | Per Part 25 (Global Settings) §4.4 | Setting key, `previousVersion`, new value digest |
+| `FEATURE_FLAG_RELEASE` | Part 25 (Global Settings) §3, Q-GS-1 | `admin:feature-flag:kill-switch` | `admin:setting:approve` | `DEFINITION` | `PCC` | Flag key, version. Kill-switch **activation** is never gated (immediate) |
 | `RIDE_EXCEPTIONAL_TERMINATION` | Part 13 §5.3 (ADR-015) | `admin:ride:terminate` | A different holder of `admin:ride:terminate-approve` | `ALWAYS` | `ASC` | Ride ID, `Ride.version`, current status, intended outcome (`CANCELLED` or `COMPLETED`) |
 | `PRICING_CONFIG_ACTIVATION` | Part 16 §18.1 | `admin:pricing-config:manage` | `admin:pricing-config:approve` | `ALWAYS` (proposed, Q-AD-8) | `GPC` | Config ID, config version, effective date |
-| `PRIVACY_ERASURE_APPROVAL` | Security & GDPR §14.3, §15 | `admin:privacy-request:process` | `admin:privacy-erasure:execute`. A different admin | `ALWAYS` (proposed, Q-AD-9) | `SPU` | Privacy request ID, subject `User.id`, request version |
-| `SENSITIVE_DATA_EXPORT` | Security & GDPR §29, Reporting Q22 | `admin:audit-log:export` or `admin:report:export` | A `SUPER_ADMIN` for audit exports. A different holder of `admin:report:export` for reports | `admin.approval.sensitive_export.mode` (`UNSET` means `ALWAYS`) | `ALE` for audit, `SDA` for reports | Export type, filter digest, row cap |
+| `PRIVACY_ERASURE_APPROVAL` | Part 27 (Security & GDPR) §14.3, §15 | `admin:privacy-request:process` | `admin:privacy-erasure:execute`. A different admin | `ALWAYS` (proposed, Q-AD-9) | `SPU` | Privacy request ID, subject `User.id`, request version |
+| `SENSITIVE_DATA_EXPORT` | Part 27 (Security & GDPR) §29, Part 32 (Reporting) Q22 | `admin:audit-log:export` or `admin:report:export` | A `SUPER_ADMIN` for audit exports. A different holder of `admin:report:export` for reports | `admin.approval.sensitive_export.mode` (`UNSET` means `ALWAYS`) | `ALE` for audit, `SDA` for reports | Export type, filter digest, row cap |
 
 Notes:
 
@@ -779,7 +779,7 @@ Submission (inside the maker's transaction, together with the domain's own pendi
 
 1. Resolve `GateDecision`. If approval is not required, proceed directly under the T2 or T3 controls and stop.
 2. Verify the maker's step-up for the action type's scope.
-3. `executor.validatePayload(payload)` and `executor.buildSnapshot(tx, input)` produce the canonical `payload`, `subjectVersion` and `payloadHash`. The hash is SHA-256 over the canonical JSON plus, for types that need personal data to execute (for example the e-mail of a new `SUPER_ADMIN`), the digest of an **encrypted** `payloadSecure` field. `payloadSecure` is envelope-encrypted (Security & GDPR §10) and set to `NULL` as soon as the request leaves `PENDING`. It is the only column that changes after the terminal state is reached, and it is excluded from the immutability trigger for that single transition.
+3. `executor.validatePayload(payload)` and `executor.buildSnapshot(tx, input)` produce the canonical `payload`, `subjectVersion` and `payloadHash`. The hash is SHA-256 over the canonical JSON plus, for types that need personal data to execute (for example the e-mail of a new `SUPER_ADMIN`), the digest of an **encrypted** `payloadSecure` field. `payloadSecure` is envelope-encrypted (Part 27 (Security & GDPR) §10) and set to `NULL` as soon as the request leaves `PENDING`. It is the only column that changes after the terminal state is reached, and it is excluded from the immutability trigger for that single transition.
 4. Check approver availability, uniqueness of the pending request and the optional `idempotencyKey`.
 5. Insert `MakerCheckerRequest` with `expiresAt = now() + admin.approval.expiry_hours`, write `AdminAuditLog`, outbox `admin.approval.requested`.
 6. The caller returns **`202 Accepted`** with `{ approvalId, status: 'PENDING', expiresAt }`. The domain record is in its own pending state (for example a refund in `REQUIRES_REVIEW`, an adjustment in a pending state), as the owning Part defines.
@@ -819,22 +819,22 @@ return db.transaction(async (tx) => {
 | Module | What it does | What it never does |
 |---|---|---|
 | Parts 18, 19, 20, 21 | Evaluates the gate, writes its own pending record, submits, registers an executor whose `onApproved` completes the domain approval transition | Approve its own gated records without a `MakerCheckerRequest`, or implement a private maker-checker |
-| Global Settings | Registers the `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE` executors (5.9) | Keep a second approval state machine |
+| Part 25 (Global Settings) | Registers the `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE` executors (5.9) | Keep a second approval state machine |
 | Authentication and this module | Register admin-management executors | Skip the gate for `SUPER_ADMIN` |
 
 Existing domain approve endpoints keep their routes (`/admin/refunds/:refundId/approve`, `/admin/payouts/:payoutId/approve`, `/admin/operator-settlements/:settlementId/approve`). For a gated record, these endpoints **resolve the linked `MakerCheckerRequest` and call `MakerCheckerService.approve`**, so the approval a user sees in the domain screen and in `/admin/approvals` is one and the same decision. For a record below its threshold, they apply the domain's ordinary approval under the permission and audit rules.
 
-### 5.9 Reconciliation With Global Settings
+### 5.9 Reconciliation With Part 25 (Global Settings)
 
-Global Settings §4.5 and §6.2 already define a maker-checker flow with `SettingChangeHistory` as the request record. To avoid two approval engines:
+Part 25 (Global Settings) §4.5 and §6.2 already define a maker-checker flow with `SettingChangeHistory` as the request record. To avoid two approval engines:
 
-1. **One engine.** `MakerCheckerRequest` is the authority for who decided what, when, and with which step-up. Global Settings registers executors for `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE`.
+1. **One engine.** `MakerCheckerRequest` is the authority for who decided what, when, and with which step-up. Part 25 (Global Settings) registers executors for `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE`.
 2. `SettingChangeHistory` stays the **change ledger** (previous and new value, versions, history per key). It gains a `makerCheckerRequestId` reference. Its `status` mirrors the request: `PENDING_APPROVAL` ↔ `PENDING`, `APPLIED` ↔ `APPROVED`, `REJECTED` ↔ `REJECTED` or `EXPIRED` ↔ `EXPIRED`, `CANCELLED` ↔ `CANCELLED`. Both rows change in the same transaction.
-3. The Global Settings endpoints `/admin/settings/changes/:changeId/approve|reject|cancel` stay as facades that call `MakerCheckerService`. A single decision exists. The job `config.change.expire` is replaced by `admin.approval.expire` calling the executor's `onClosed`.
+3. The Part 25 (Global Settings) endpoints `/admin/settings/changes/:changeId/approve|reject|cancel` stay as facades that call `MakerCheckerService`. A single decision exists. The job `config.change.expire` is replaced by `admin.approval.expire` calling the executor's `onClosed`.
 4. The partial unique index on `(targetType, targetKey) WHERE status = 'PENDING_APPROVAL'` stays. This module's index on `(actionType, subjectType, subjectId) WHERE status = 'PENDING'` is the generic equivalent.
-5. Global Settings error codes `CONFIG_SELF_APPROVAL_FORBIDDEN`, `CONFIG_CHANGE_STALE` and `CONFIG_APPROVER_UNAVAILABLE` map to `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN`, `ADMIN_APPROVAL_STALE` and `ADMIN_APPROVER_UNAVAILABLE`. Global Settings may keep its names as aliases. This needs an alignment edit in Global Settings (delta 21).
+5. Part 25 (Global Settings) error codes `CONFIG_SELF_APPROVAL_FORBIDDEN`, `CONFIG_CHANGE_STALE` and `CONFIG_APPROVER_UNAVAILABLE` map to `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN`, `ADMIN_APPROVAL_STALE` and `ADMIN_APPROVER_UNAVAILABLE`. Part 25 (Global Settings) may keep its names as aliases. This needs an alignment edit in Part 25 (Global Settings) (delta 21).
 
-**Accepted (ADR-006).** `MakerCheckerRequest` is the only approval engine. Global Settings has been aligned. The approval step-up scope for setting changes is `PLATFORM_CONFIG_CHANGE`. The action types are `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE`.
+**Accepted (ADR-006).** `MakerCheckerRequest` is the only approval engine. Part 25 (Global Settings) has been aligned. The approval step-up scope for setting changes is `PLATFORM_CONFIG_CHANGE`. The action types are `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE`.
 
 ---
 
@@ -846,25 +846,25 @@ The platform keeps three different audit records. They are **separate on purpose
 
 | | `AdminAuditLog` | `SecurityAuditLog` | `DataAccessLog` |
 |---|---|---|---|
-| Owner | **This module** | Security & GDPR §23.8 | Security & GDPR §23.9 |
+| Owner | **This module** | Part 27 (Security & GDPR) §23.8 | Part 27 (Security & GDPR) §23.9 |
 | Question it answers | What did an administrator (or the system on an administrator's behalf) **change or decide**, why, and under which approval? | Which **security-relevant event** happened (login, MFA, token reuse, authorization denial, permission change)? | Who **read** which person's personal data, and for what purpose? |
-| Written for | Business accountability. Roadmap §10.6, Part 13 §11, Part 16 §21.7, Part 18 §16.3, Part 19 §25.2, Part 20 §14, Part 21 §21.1 | Security forensics. Security & GDPR §21 | GDPR access accountability. Security & GDPR §14.1 |
+| Written for | Business accountability. Roadmap §10.6, Part 13 §11, Part 16 §21.7, Part 18 §16.3, Part 19 §25.2, Part 20 §14, Part 21 §21.1 | Security forensics. Part 27 (Security & GDPR) §21 | GDPR access accountability. Part 27 (Security & GDPR) §14.1 |
 | Typical entry | `wallet.adjustment.approved` by an admin, with the approval ID and reason | `auth.stepup.granted`, `rbac.denied` | An admin unmasked a Customer's phone number |
 | Holds IP and user agent | **No** (6.5) | Yes | No |
-| Read by | `admin:audit-log:view` through `/api/v1/admin/audit-logs` | `admin:security-audit-log:view` through Security & GDPR's `/admin/security/audit-logs` | `admin:data-access-log:view` through `/admin/security/access-logs` |
+| Read by | `admin:audit-log:view` through `/api/v1/admin/audit-logs` | `admin:security-audit-log:view` through Part 27 (Security & GDPR)'s `/admin/security/audit-logs` | `admin:data-access-log:view` through `/admin/security/access-logs` |
 
 **Dual-write rules** (all in the same transaction as the change):
 
 | Admin action | `AdminAuditLog` | `SecurityAuditLog` | `DataAccessLog` |
 |---|---|---|---|
 | Admin account created, suspended, deactivated, tier changed, MFA reset | Yes | Yes | No |
-| Permission or template change | Yes | Yes (Authentication §6.7 already writes it) | No |
+| Permission or template change | Yes | Yes (Part 23 (Authentication) §6.7 already writes it) | No |
 | Maker-checker submission, decision, expiry | Yes | Yes when the action type is an admin-management or configuration type | No |
 | Domain intervention (refund approved, payout approved, Operator approved, ride cancelled) | Yes | No | No |
 | Reading personal data (`view-pii`, `download`) | No | No | Yes |
 | Exporting data | Yes | Yes | Yes |
 | Authorization denial on an admin route | Yes, for T2 and T3 codes only, best effort | Yes (`rbac.denied`, rate limited) | No |
-| Configuration change | Yes | Yes for `auth.*` keys and kill switches (Global Settings §9.3) | No |
+| Configuration change | Yes | Yes for `auth.*` keys and kill switches (Part 25 (Global Settings) §9.3) | No |
 
 ### 6.2 What Must Be Audited
 
@@ -876,7 +876,7 @@ The list is the **minimum** derived from the Roadmap and each Part. Every T2 and
 | Permissions and templates | `admin.permissions.updated`, `admin.permissions.drift_detected`, `admin.role_template.created`, `.updated`, `.applied`, `.deactivated`, `admin.role_template.assigned`, `.revoked`, `admin.ip_allowlist.changed` | This module | `NOTICE` to `HIGH` |
 | Approvals | `admin.approval.requested`, `.approved`, `.rejected`, `.expired`, `.cancelled`, `.execution_failed` | This module | `HIGH` for money and admin types |
 | Audit meta | `admin.audit.exported`, `admin.audit.queried` (only when filtered by a person), `admin.audit.integrity_verified`, `admin.audit.integrity_failed`, `admin.audit.archived` | This module | `NOTICE`. `CRITICAL` for integrity failure |
-| Users and Customers | `user.status.changed`, `user.role.granted`, `user.role.revoked`, `customer.status.changed`, `session.revoked.by_admin` | Authentication, Customer | `NOTICE` |
+| Users and Customers | `user.status.changed`, `user.role.granted`, `user.role.revoked`, `customer.status.changed`, `session.revoked.by_admin` | Part 23 (Authentication), Part 26 (Customer) | `NOTICE` |
 | Operators, Fleet Managers | `operator.review.started`, `.info.requested`, `.approved`, `.rejected`, `.suspended`, `.reactivated`, `.deactivated`, `fleet.member.suspended`, `.reactivated` | Parts 2, 3 | `NOTICE` to `HIGH` |
 | Documents and Drivers | `driver.document.verified`, `.rejected`, `.resubmission.requested`, `vehicle.document.verified`, `.rejected`, `driver.account.status.changed` (one audit entry per administrative transition, with the target status in the detail, ADR-009), `driver.registration.status.changed` (ADR-008) | Parts 4, 5, 7 | `INFO` to `NOTICE` |
 | Rides and dispatch | `ride.admin.cancelled`, `ride.admin.reassigned`, `ride.admin.terminated` (exceptional `IN_PROGRESS` cancel or complete, ADR-015), `dispatch.admin.retried`, `dispatch.admin.stopped` | Parts 13, 14 | `NOTICE` |
@@ -887,9 +887,9 @@ The list is the **minimum** derived from the Roadmap and each Part. Every T2 and
 | Settlements | `settlement.approved`, `.rejected`, `.retried`, `operator_finance.adjusted`, `operator.hold.created`, `.released` | Part 20 | `HIGH` |
 | Refunds and cancellations | `refund.initiated`, `.approved`, `.rejected`, `cancellation.admin.performed`, `no_show.reviewed`, `refund_dispute.resolved` | Part 21 | `HIGH` |
 | Support | `support.ticket.assigned`, `.escalated`, `.resolved`, `.closed`, `.reopened`, `.note.added`, `support.category.changed` | Support | `INFO` |
-| Promotions, reviews, notifications | `promotion.created`, `.activated`, `.paused`, `review.moderated`, `notification.template.changed`, `notification.campaign.scheduled`, `.cancelled` | Promo, Rating, Notification | `INFO` to `NOTICE` |
-| Configuration | The `config.*` event types in Global Settings §9.3 | Global Settings | `NOTICE` to `HIGH` |
-| Privacy and security | `privacy.request.processed`, `privacy.erasure.approved`, `security.incident.updated`, `legal.document.published` | Security & GDPR | `NOTICE` to `HIGH` |
+| Promotions, reviews, notifications | `promotion.created`, `.activated`, `.paused`, `review.moderated`, `notification.template.changed`, `notification.campaign.scheduled`, `.cancelled` | Part 29 (Promo), Part 30 (Rating), Part 28 (Notification) | `INFO` to `NOTICE` |
+| Configuration | The `config.*` event types in Part 25 (Global Settings) §9.3 | Part 25 (Global Settings) | `NOTICE` to `HIGH` |
+| Privacy and security | `privacy.request.processed`, `privacy.erasure.approved`, `security.incident.updated`, `legal.document.published` | Part 27 (Security & GDPR) | `NOTICE` to `HIGH` |
 | Reporting | `report.exported` | Reporting | `NOTICE` |
 
 Not audited here: ordinary ride-state transitions (Part 13 §11: `RideStatusHistory` already holds them), reads of non-personal operational data, and Customer or Driver actions. Those belong to their own history tables.
@@ -911,14 +911,14 @@ Plus `occurredAt`, `correlationId`, `requestId` and the integrity fields. The ex
 
 ### 6.4 Immutability and Tamper Evidence
 
-`AdminAuditLog` is **append-only**. Security & GDPR §21 requires "immutable or tamper-resistant audit records".
+`AdminAuditLog` is **append-only**. Part 27 (Security & GDPR) §21 requires "immutable or tamper-resistant audit records".
 
 1. The application database role has `INSERT` and `SELECT` only on `AdminAuditLog`. `UPDATE`, `DELETE` and `TRUNCATE` are revoked.
 2. A trigger raises an exception for any `UPDATE` or `DELETE` as a second line of defence, including from privileged maintenance roles. Partition maintenance (archive, 6.8) uses a separate role and detaches whole partitions. It never edits rows.
 3. There is **no API** that updates or deletes an entry. A mistaken entry is corrected by a **compensating entry** whose `correctsEntryId` points to the original. The original stays.
 4. Each entry carries `entryHash`, the SHA-256 of its canonical content (all columns except `entryHash` itself, in a fixed order, with a `schemaVersion`). The hash detects row edits made with database access that bypasses the guards.
 5. The job `admin.audit.seal` (every `admin.audit.seal_interval_minutes`) groups the new, stable entries into an `AdminAuditSeal`. The seal's `rootHash` covers the entries' hashes in `seq` order and its `sealHash` covers `previousSealHash`, so the seals form a chain. Entries older than a short lag (longer than the maximum transaction duration) are sealed. The job `admin.audit.verify` recomputes hashes and seals on a rolling window and reports gaps, edits, deleted rows and unsealed late arrivals.
-6. A verification failure writes `admin.audit.integrity_failed` (`CRITICAL`), emits `admin.audit.integrity_failed` for Security & GDPR §22, and raises a `SecurityIncident` candidate. It never "repairs" data.
+6. A verification failure writes `admin.audit.integrity_failed` (`CRITICAL`), emits `admin.audit.integrity_failed` for Part 27 (Security & GDPR) §22, and raises a `SecurityIncident` candidate. It never "repairs" data.
 7. Optionally the latest `sealHash` is anchored outside the primary database (an external timestamp or a write-once object, `anchorRef`). This depends on a provider decision (Q-AD-13) and is not needed for the baseline.
 
 **Concurrency note.** A single global hash chain over every entry would serialize all writers. The design therefore chains **seals**, not entries, so audit writes stay parallel.
@@ -927,17 +927,17 @@ Plus `occurredAt`, `correlationId`, `requestId` and the integrity fields. The ex
 
 Rules (the immutable log must not become a second copy of personal data):
 
-1. **IDs, not values.** Entries refer to people only by `User.id` and to resources by ID. They never copy names, e-mail, phone, address, document contents, bank details, tokens or secrets (Security & GDPR §21 "Do not log").
-2. **No network identifiers.** `AdminAuditLog` stores **no IP address and no user agent**. They are personal data (Security & GDPR §9) and cannot be erased from an append-only table. They stay in `SecurityAuditLog` and `UserSession`, which have retention rules, and are joined through `correlationId` and `sessionId` (Q-AD-14 asks for legal confirmation).
+1. **IDs, not values.** Entries refer to people only by `User.id` and to resources by ID. They never copy names, e-mail, phone, address, document contents, bank details, tokens or secrets (Part 27 (Security & GDPR) §21 "Do not log").
+2. **No network identifiers.** `AdminAuditLog` stores **no IP address and no user agent**. They are personal data (Part 27 (Security & GDPR) §9) and cannot be erased from an append-only table. They stay in `SecurityAuditLog` and `UserSession`, which have retention rules, and are joined through `correlationId` and `sessionId` (Q-AD-14 asks for legal confirmation).
 3. **No denormalized names.** The admin's display name is not stored in the entry. The reader resolves it from `AdminProfile` at query time. After anonymization the reader shows "Former administrator".
-4. **Allow-list projections.** `beforeSummary` and `afterSummary` are produced by an `AuditProjection` registered per `resourceType`. The projection is an allow-list of field paths with a classification and a masking strategy (`NONE`, `MASK`, `HASH`, `OMIT`). Anything not on the list is dropped. A field classified `CONFIDENTIAL` or higher (Security & GDPR §9) is `HASH`ed or `OMIT`ted, for example a payout destination appears as a fingerprint.
+4. **Allow-list projections.** `beforeSummary` and `afterSummary` are produced by an `AuditProjection` registered per `resourceType`. The projection is an allow-list of field paths with a classification and a masking strategy (`NONE`, `MASK`, `HASH`, `OMIT`). Anything not on the list is dropped. A field classified `CONFIDENTIAL` or higher (Part 27 (Security & GDPR) §9) is `HASH`ed or `OMIT`ted, for example a payout destination appears as a fingerprint.
 5. **Free text.** `reason` and `decisionNote` are 3–500 characters, must not contain personal data, and are treated as internal. The admin UI warns. Server-side pattern checks reject obvious e-mail addresses, phone numbers and IBAN-like strings (`ADMIN_REASON_INVALID`).
 6. **Size cap.** A summary is limited to 8 KB. Oversized changes store only `changedFields` and a digest.
-7. **Never logged:** passwords, OTPs, access and refresh tokens, MFA secrets, private keys, full payment credentials, gateway secrets, document content (Security & GDPR §21).
+7. **Never logged:** passwords, OTPs, access and refresh tokens, MFA secrets, private keys, full payment credentials, gateway secrets, document content (Part 27 (Security & GDPR) §21).
 
 ### 6.6 Correlation
 
-- Every entry carries `requestId` and `correlationId` (System Architecture §22), set by the request middleware and propagated through outbox events and jobs.
+- Every entry carries `requestId` and `correlationId` (Part 22 (System Architecture) §22), set by the request middleware and propagated through outbox events and jobs.
 - `makerCheckerRequestId` links every entry written during an approval, including the maker's, the checker's and the executor's.
 - `correlationId` joins the entry to `SecurityAuditLog` rows (IP, user agent, step-up events) and `DataAccessLog` rows.
 - For an event-driven entry (consumer or job), `sourceEventId` and `module` identify the origin, and `actorType = SYSTEM`.
@@ -946,7 +946,7 @@ Rules (the immutable log must not become a second copy of personal data):
 
 | Rule | Statement |
 |---|---|
-| In the transaction | A state-changing admin action writes its `AdminAuditLog` entry **in the same transaction** as the change. If the audit write fails, the action fails (`ADMIN_AUDIT_WRITE_FAILED`). There is no asynchronous fallback for T2 and T3. Authentication §10.3 and Global Settings §10.3 already apply the same rule |
+| In the transaction | A state-changing admin action writes its `AdminAuditLog` entry **in the same transaction** as the change. If the audit write fails, the action fails (`ADMIN_AUDIT_WRITE_FAILED`). There is no asynchronous fallback for T2 and T3. Part 23 (Authentication) §10.3 and Part 25 (Global Settings) §10.3 already apply the same rule |
 | Contract | Modules call `AdminAuditService.record(tx, entry)` and never insert directly |
 | Denials | A denied T2 or T3 attempt is recorded by `recordDenied` **outside** a transaction, best effort and rate limited, so a flood of denials cannot slow the platform |
 | Idempotency | An entry written by a consumer or job carries `sourceEventId`. A repeat of the same `(module, sourceEventId, occurredAt)` is ignored. Direct request-path writes need no dedupe because the surrounding transaction is already idempotent |
@@ -955,12 +955,12 @@ Rules (the immutable log must not become a second copy of personal data):
 
 ### 6.8 Retention and Archival Hooks
 
-The retention period is a legal decision that is **still undecided** (Security & GDPR §28 Q20 and Q7, Authentication Q-AU-15). This module therefore defines hooks and defers numbers.
+The retention period is a legal decision that is **still undecided** (Part 27 (Security & GDPR) §28 Q20 and Q7, Part 23 (Authentication) Q-AU-15). This module therefore defines hooks and defers numbers.
 
 - The table is **range-partitioned by month** on `occurredAt` (8.4). The job `admin.audit.archive` keeps next-month partitions created.
 - Partitions older than `admin.audit.online_retention_days` (`PROVISIONAL`, 365) are exported to private, encrypted object storage with a manifest (`AdminAuditArchive`: range, `entryCount`, `firstSeq`, `lastSeq`, `contentHash`, `storageLocation`), **verified** (recomputed hashes match, seals cover the range), and only then **detached**. A detach of an unverified partition is refused.
 - Archived data stays readable through a restore request, which is itself audited (`admin.audit.queried`).
-- **No purge job exists.** Nothing is deleted until `admin.audit.retention_months` is set after legal review. When it is set, a separate, maker-checker-gated retention action drops whole expired archives. Legal holds (`AdminAuditArchive.legalHold`) block any drop (Security & GDPR §16 "Support legal holds").
+- **No purge job exists.** Nothing is deleted until `admin.audit.retention_months` is set after legal review. When it is set, a separate, maker-checker-gated retention action drops whole expired archives. Legal holds (`AdminAuditArchive.legalHold`) block any drop (Part 27 (Security & GDPR) §16 "Support legal holds").
 - Deactivating or erasing an account never removes its audit history (11.7).
 
 ### 6.9 Query and Access
@@ -975,9 +975,9 @@ The retention period is a legal decision that is **still undecided** (Security &
 
 Rules: cursor pagination (`createdAt`/`seq`, not offsets, because of volume), a hard maximum range per query (`ADMIN_AUDIT_RANGE_TOO_LARGE`), no free-text search over `reason` in the baseline, severity visible to all viewers, and `entryHash` visible only to verifiers. **No endpoint ever returns another admin's `ipAddress`**, because none is stored.
 
-### 6.10 Relationship With Reporting & Analytics
+### 6.10 Relationship With Part 32 (Reporting & Analytics)
 
-- Reporting & Analytics §19 asks for admin-activity analytics for `SUPER_ADMIN`. It **does not read the table directly**. It calls `AdminAuditService.aggregate({ groupBy, from, to, filters })`, a bounded read contract returning counts by event type, actor, day and severity. It never returns row content.
+- Part 32 (Reporting & Analytics) §19 asks for admin-activity analytics for `SUPER_ADMIN`. It **does not read the table directly**. It calls `AdminAuditService.aggregate({ groupBy, from, to, filters })`, a bounded read contract returning counts by event type, actor, day and severity. It never returns row content.
 - Admin activity analytics appear under `admin:admin-activity-report:view` (`SA`). Nothing here creates an analytics table.
 - Audit exports reuse Reporting's `ReportExport` pipeline and its statuses (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `EXPIRED`) with `reportType = ADMIN_AUDIT_LOG`. The generator reads the log in a bounded, audited job in the `report-queue`. The gate and the permission are this module's.
 
@@ -987,13 +987,13 @@ Rules: cursor pagination (`createdAt`/`seq`, not offsets, because of volume), a 
 
 ### 7.1 Principle: Work Queues, Not Analytics
 
-The dashboard summary shows **what needs an administrator's attention now**: counts of items waiting, their age and health signals. It does not compute trends, revenue or KPIs. Those belong to Reporting & Analytics.
+The dashboard summary shows **what needs an administrator's attention now**: counts of items waiting, their age and health signals. It does not compute trends, revenue or KPIs. Those belong to Part 32 (Reporting & Analytics).
 
-| | Admin dashboard summary (this module) | Reporting & Analytics |
+| | Admin dashboard summary (this module) | Part 32 (Reporting & Analytics) |
 |---|---|---|
 | Content | Pending work and health: "12 Operators awaiting review", "3 refunds awaiting approval", oldest item age | Trends, growth, revenue, performance, reconciliation reports |
 | Source | The **owning module's authoritative table**, through a cheap indexed count | Reporting's own analytics storage fed by the outbox |
-| Freshness | `LIVE` (counts) | `AGGREGATED` (periodic). Each metric exposes its freshness (Reporting §31) |
+| Freshness | `LIVE` (counts) | `AGGREGATED` (periodic). Each metric exposes its freshness (Part 32 (Reporting) §31) |
 | Contains money amounts | No. Counts and ages only | Yes, under report permissions |
 | Contains PII | Never | Per report rules |
 | Failure effect | A section degrades. The rest renders | Not affected |
@@ -1036,10 +1036,10 @@ Rules:
 | `approvals` | **This module** | `admin:approval:view` | Requests awaiting **my** decision, my pending requests, requests expiring within 24 hours, requests stuck after an execution failure | `LIVE` |
 | `compliance` | Parts 2, 5, 9, 11 | `admin:operator:review`, `admin:driver-document:view`, `admin:vehicle-document:view` | Operator submissions awaiting review, driver and vehicle documents pending verification, documents expiring soon, Drivers blocked by eligibility | `LIVE` |
 | `rides` | Parts 13, 14 | `admin:ride:view`, `admin:dispatch:view` | Active rides, rides without a Driver for longer than the dispatch window, failed dispatch sessions | `LIVE` (counts) and `AGGREGATED` (rates, from Reporting) |
-| `support` | Support & Dispute | `admin:support-ticket:view` | Open tickets, escalated tickets, tickets near or past SLA, unassigned tickets | `LIVE` |
+| `support` | Part 31 (Support & Dispute) | `admin:support-ticket:view` | Open tickets, escalated tickets, tickets near or past SLA, unassigned tickets | `LIVE` |
 | `finance` | Parts 17–21 | `admin:refund:view`, `admin:payout:view`, `admin:settlement:view`, `admin:payment-reconciliation:view` | Refunds awaiting review, payouts awaiting approval, settlements awaiting approval, failed payouts, unresolved reconciliation discrepancies (counts and oldest age only) | `LIVE` |
-| `privacy_security` | Security & GDPR | `admin:privacy-request:view`, `admin:security-incident:view` | Privacy requests due within their deadline window, open incidents by severity | `LIVE` |
-| `platform` | Global Settings, Background Jobs | `admin:setting:view` | Critical settings still `UNSET` or `PROVISIONAL`, dead-letter queue depth, failing repeatable jobs | `LIVE` |
+| `privacy_security` | Part 27 (Security & GDPR) | `admin:privacy-request:view`, `admin:security-incident:view` | Privacy requests due within their deadline window, open incidents by severity | `LIVE` |
+| `platform` | Part 25 (Global Settings), Part 33 (Background Jobs) | `admin:setting:view` | Critical settings still `UNSET` or `PROVISIONAL`, dead-letter queue depth, failing repeatable jobs | `LIVE` |
 | `admin_security` | **This module** | `admin:account:view` | Eligible `SUPER_ADMIN` count against the quorum of two, admin accounts in `MFA_PENDING`, dormant admin accounts, permission or template drift, emergency suspensions in the last 7 days, audit integrity status | `LIVE` |
 
 Each metric's route and permission are the provider's. A caller who lacks the permission for a section does not see the section (it is omitted, not an error).
@@ -1048,7 +1048,7 @@ Each metric's route and permission are the provider's. A caller who lacks the pe
 
 1. `GET /admin/dashboard/summary` runs the providers the caller may see **in parallel**, each with a timeout of `admin.dashboard.provider_timeout_ms` (`PROVISIONAL`, 800) and an `AbortSignal`.
 2. A provider that times out or throws yields `{ sectionKey, status: 'UNAVAILABLE' }`. The response is still `200`. Errors from a provider are logged with the `correlationId` and never returned.
-3. The result is cached in Redis for `admin.dashboard.cache_ttl_seconds` (`PROVISIONAL`, 30) under `cache:admin:dashboard:{permissionSetHash}`. The key depends on the **set of visible sections**, not on the user, so no personal data is cached. Redis is never authoritative (System Architecture §8.3). A cache miss or outage recomputes. The `approvals` section is **not** cached because it is personal to the caller.
+3. The result is cached in Redis for `admin.dashboard.cache_ttl_seconds` (`PROVISIONAL`, 30) under `cache:admin:dashboard:{permissionSetHash}`. The key depends on the **set of visible sections**, not on the user, so no personal data is cached. Redis is never authoritative (Part 22 (System Architecture) §8.3). A cache miss or outage recomputes. The `approvals` section is **not** cached because it is personal to the caller.
 4. Every section reports `asOf` and `freshness`. The response also carries an overall `generatedAt`.
 5. The endpoint does not write an audit entry per call. It contains no personal data and no money.
 
@@ -1069,7 +1069,7 @@ interface DashboardSummary {
 ### 7.5 What the Dashboard Must Not Do
 
 - It must not query another module's tables. It calls provider contracts.
-- It must not hold or compute financial totals, revenue or conversion KPIs (Reporting §31: payment volume must not be treated as platform revenue).
+- It must not hold or compute financial totals, revenue or conversion KPIs (Part 32 (Reporting) §31: payment volume must not be treated as platform revenue).
 - It must not perform an action. Actions go through each domain's own route with its own permission, step-up and audit.
 - It must not expose any person's identifier, name or contact.
 
@@ -1077,7 +1077,7 @@ interface DashboardSummary {
 
 ## 8. Data Models
 
-Conceptual Prisma models. Names are PascalCase singular, fields are `camelCase`, enums are `UPPER_SNAKE_CASE`, all timestamps are UTC. As in the Authentication and Customer specifications, the docs define no ID type or `@map` convention, so `ID` below means "primary key per the project's ID convention" (Authentication Q-AU-1). Nothing here claims these models already exist. Money columns follow the project money convention, which System Architecture §6.3 leaves open.
+Conceptual Prisma models. Names are PascalCase singular, fields are `camelCase`, enums are `UPPER_SNAKE_CASE`, all timestamps are UTC. As in the Part 23 (Authentication) and Part 26 (Customer) specifications, the docs define no ID type or `@map` convention, so `ID` below means "primary key per the project's ID convention" (Part 23 (Authentication) Q-AU-1). Nothing here claims these models already exist. Money columns follow the project money convention, which Part 22 (System Architecture) §6.3 leaves open.
 
 ### 8.1 Enums
 
@@ -1235,7 +1235,7 @@ Unique `(fromSeq)`, unique `(sealHash)`. Not updated or deleted by application c
 | `firstSeq`, `lastSeq` | BigInt | |
 | `contentHash` | String | Hash of the exported file |
 | `storageLocation` | String | Private, encrypted object-store key |
-| `encryptionKeyRef` | String | Reference to key metadata (Security & GDPR §23.10). Never the key |
+| `encryptionKeyRef` | String | Reference to key metadata (Part 27 (Security & GDPR) §23.10). Never the key |
 | `archivedAt` | DateTime | |
 | `verifiedAt` | DateTime | Set before the partition is detached |
 | `legalHold` | Boolean | Default false. Blocks any drop |
@@ -1316,11 +1316,11 @@ Constraints: partial unique `(scopeKey, cidr) WHERE "revokedAt" IS NULL`. Index 
 
 | Model | Owner |
 |---|---|
-| `User`, `UserRoleBinding`, `Permission`, `UserPermission`, `MfaCredential`, `VerificationToken` | Authentication, Users & RBAC §7.1 |
-| `UserSession` | Security & GDPR §23.1 |
-| `SecurityAuditLog`, `DataAccessLog`, `SecurityIncident`, `PrivacyRequest` | Security & GDPR §23 |
-| `SettingChangeHistory` (gains `makerCheckerRequestId`), `SystemSetting`, `FeatureFlag` | Global Settings §6 |
-| `ReportExport`, `AnalyticsEvent` | Reporting & Analytics §22 |
+| `User`, `UserRoleBinding`, `Permission`, `UserPermission`, `MfaCredential`, `VerificationToken` | Part 23 (Authentication, Users & RBAC) §7.1 |
+| `UserSession` | Part 27 (Security & GDPR) §23.1 |
+| `SecurityAuditLog`, `DataAccessLog`, `SecurityIncident`, `PrivacyRequest` | Part 27 (Security & GDPR) §23 |
+| `SettingChangeHistory` (gains `makerCheckerRequestId`), `SystemSetting`, `FeatureFlag` | Part 25 (Global Settings) §6 |
+| `ReportExport`, `AnalyticsEvent` | Part 32 (Reporting & Analytics) §22 |
 | `OutboxEvent`, `BackgroundJobReference` | Roadmap §9.2 |
 
 ---
@@ -1329,7 +1329,7 @@ Constraints: partial unique `(scopeKey, cidr) WHERE "revokedAt" IS NULL`. Index 
 
 ### 9.1 Conventions
 
-- Base path `/api/v1/admin`. Every response uses `ApiResponse<T>` (System Architecture §12.2). List endpoints return `meta.page`, `meta.limit`, `meta.total`, except the audit log, which uses cursors (6.9).
+- Base path `/api/v1/admin`. Every response uses `ApiResponse<T>` (Part 22 (System Architecture) §12.2). List endpoints return `meta.page`, `meta.limit`, `meta.total`, except the audit log, which uses cursors (6.9).
 - Every route is declared with the Authentication pipeline:
 
   ```ts
@@ -1339,7 +1339,7 @@ Constraints: partial unique `(scopeKey, cidr) WHERE "revokedAt" IS NULL`. Index 
   `ownership: 'NONE'` is declared explicitly because these are platform-level resources. `AdminAccessPolicy` (11.1) runs as part of layer 2 for every admin route.
 - Mutations require `reason` (T2 and T3), `expectedVersion` where the record has a `version`, and an `Idempotency-Key` header on `POST` operations that create a request or a record (Roadmap §10.5).
 - A gated action returns **`202 Accepted`** with `{ approvalId, status: 'PENDING', expiresAt }` and has not happened yet (5.6).
-- Errors use the codes in 12.1. The error body extension is the one proposed by Authentication §8 (`ApiErrorBody`).
+- Errors use the codes in 12.1. The error body extension is the one proposed by Part 23 (Authentication) §8 (`ApiErrorBody`).
 - Rate limits are applied per admin and per route class and fail **closed** if Redis is unavailable for T2 and T3 routes (`ratelimit:admin-approval-decide:{userId}`, `ratelimit:admin-audit-export:{userId}`).
 
 ### 9.2 `/api/v1/admin/accounts`
@@ -1362,7 +1362,7 @@ Constraints: partial unique `(scopeKey, cidr) WHERE "revokedAt" IS NULL`. Index 
 | POST | `/accounts/:adminProfileId/templates` | `admin:permission:manage` (`SA`) + step-up `ADMIN_PERMISSION_CHANGE` | Assign a template. `200`, or `202` when it widens a T3 code |
 | DELETE | `/accounts/:adminProfileId/templates/:templateCode` | Same | Revoke an assignment |
 | POST | `/accounts/:adminProfileId/resend-activation` | `admin:user:create-admin` + step-up | Re-issue the activation link while `INVITED` |
-| POST | `/accounts/:adminProfileId/revoke-sessions` | `admin:session:revoke` + step-up `ACCOUNT_SECURITY_CHANGE` | Force logout (delegates to Security & GDPR) |
+| POST | `/accounts/:adminProfileId/revoke-sessions` | `admin:session:revoke` + step-up `ACCOUNT_SECURITY_CHANGE` | Force logout (delegates to Part 27 (Security & GDPR)) |
 
 ```ts
 interface CreateAdminAccountRequest {
@@ -1438,7 +1438,7 @@ interface ApprovalDecisionRequest { expectedPayloadHash: string; note?: string }
 // 403 ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN | ADMIN_APPROVAL_SUBJECT_SELF_FORBIDDEN | ADMIN_APPROVAL_NOT_ELIGIBLE
 ```
 
-The policy values themselves are edited through Global Settings (`admin.approval.*`). Nothing under `/approvals` changes policy.
+The policy values themselves are edited through Part 25 (Global Settings) (`admin.approval.*`). Nothing under `/approvals` changes policy.
 
 ### 9.6 `/api/v1/admin/audit-logs`
 
@@ -1578,7 +1578,7 @@ interface StepUpService {
 interface PermissionService {
   setAdminPermissions(tx: Tx, input: { userId: string; permissionCodes: string[]; actorUserId: string; reason: string }): Promise<void>;
 }
-// Security & GDPR
+// Part 27 (Security & GDPR)
 interface MfaAdminService { reset(tx: Tx, input: { userId: string; actorUserId: string; reason: string }): Promise<void> }
 ```
 
@@ -1593,15 +1593,15 @@ interface MfaAdminService { reset(tx: Tx, input: { userId: string; actorUserId: 
 | Part 19 Earnings and Payouts | Same (`EARNING_MANUAL_ADJUSTMENT`, `PAYOUT_APPROVAL`, `PAYOUT_OVERRIDE`, `FINANCIAL_HOLD_RELEASE`) |
 | Part 20 Settlements | Same (`SETTLEMENT_APPROVAL`, `OPERATOR_FINANCIAL_ADJUSTMENT`, `FINANCIAL_HOLD_RELEASE`) |
 | Part 21 Cancellation and Refund | Same (`REFUND_APPROVAL`) |
-| Global Settings | `ApprovalExecutor` for `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE`, `AdminAuditService.record`, `ApprovalGate` |
+| Part 25 (Global Settings) | `ApprovalExecutor` for `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE`, `AdminAuditService.record`, `ApprovalGate` |
 | Support, Rating | `AdminDirectoryService` (assignment), `AdminAuditService.record` |
-| Reporting & Analytics | `AdminAuditService.aggregate`, `DashboardSectionProvider` |
-| Security & GDPR | `ApprovalExecutor` for `PRIVACY_ERASURE_APPROVAL`, `MfaAdminService` (provides), `AdminAuditService.record` |
-| Authentication | `AdminProfileProvisioner`, `AdminAccessPolicy` (hook), consumes `admin.account.*` only for audit |
+| Part 32 (Reporting & Analytics) | `AdminAuditService.aggregate`, `DashboardSectionProvider` |
+| Part 27 (Security & GDPR) | `ApprovalExecutor` for `PRIVACY_ERASURE_APPROVAL`, `MfaAdminService` (provides), `AdminAuditService.record` |
+| Part 23 (Authentication) | `AdminProfileProvisioner`, `AdminAccessPolicy` (hook), consumes `admin.account.*` only for audit |
 
 ### 9.9 Redis Usage
 
-Redis is never authoritative for roles, permissions, approvals or audit (System Architecture §8.3). Keys extend the patterns in System Architecture §8.2.
+Redis is never authoritative for roles, permissions, approvals or audit (Part 22 (System Architecture) §8.3). Keys extend the patterns in Part 22 (System Architecture) §8.2.
 
 | Key | Purpose | TTL |
 |---|---|---|
@@ -1616,7 +1616,7 @@ Identifiers in keys are hashed where they identify a person. If Redis is unavail
 
 ## 10. Domain Events & Background Jobs
 
-Event and job names use `lowercase.dotted`. Events go through the transactional outbox (System Architecture §10.3) in the same transaction as the state change. Payloads carry IDs and enums only, never contact values, reasons, amounts of a person's money or secrets (System Architecture §10.2). Every event includes `eventId`, `eventType`, `version`, `occurredAt`, `correlationId`, `aggregateType`, `aggregateId`.
+Event and job names use `lowercase.dotted`. Events go through the transactional outbox (Part 22 (System Architecture) §10.3) in the same transaction as the state change. Payloads carry IDs and enums only, never contact values, reasons, amounts of a person's money or secrets (Part 22 (System Architecture) §10.2). Every event includes `eventId`, `eventType`, `version`, `occurredAt`, `correlationId`, `aggregateType`, `aggregateId`.
 
 ### 10.1 Published Events
 
@@ -1642,7 +1642,7 @@ Event and job names use `lowercase.dotted`. Events go through the transactional 
 | `admin.audit.archived` | Archive job | `archiveId`, `partitionName`, `entryCount` |
 | `admin.audit.integrity_failed` | Verify job | `fromSeq`, `toSeq`, `findingCount` |
 
-Notes: `admin.approval.requested` and `admin.approval.decided` are what Notification Management uses to tell eligible checkers and the maker. Messages contain a link and an action type, never the payload. The `admin.account.*` and `admin.permissions.*` events do **not** replace Authentication's `user.status.changed`, `user.role.*` and `rbac.permission.*`. They add the administrative context.
+Notes: `admin.approval.requested` and `admin.approval.decided` are what Part 28 (Notification Management) uses to tell eligible checkers and the maker. Messages contain a link and an action type, never the payload. The `admin.account.*` and `admin.permissions.*` events do **not** replace Authentication's `user.status.changed`, `user.role.*` and `rbac.permission.*`. They add the administrative context.
 
 ### 10.2 Consumed Events
 
@@ -1650,18 +1650,18 @@ Names marked **proposed** are not defined in the current docs and must be confir
 
 | Event | Owner | Reaction |
 |---|---|---|
-| `user.status.changed` | Authentication | Mirror `onboardingStatus` to `MFA_PENDING` when an admin becomes `ACTIVE`. For an admin `User`, cancel pending requests of a deactivated maker (3.8). Detect a status change made outside this module and raise a reconciliation finding |
-| `user.role.granted`, `user.role.revoked` | Authentication | Detect an admin binding created or removed outside 3.2 and 3.5, and report it |
-| `auth.mfa.changed` | Authentication | Move `onboardingStatus` between `MFA_PENDING` and `ACTIVATED`. Recount the `SUPER_ADMIN` quorum |
-| `rbac.permission.granted`, `rbac.permission.revoked` | Authentication | Drift detection (2.5). Never overwrites |
-| `user.anonymization.requested` | Authentication | Anonymize `AdminProfile` (11.7) and emit `user.anonymization.acknowledged` (**payload proposed**: `{ userId, module }`, already proposed by Customer Management) |
-| `user.anonymized` | Authentication | Confirm the profile is anonymized |
-| `privacy.erasure.approved` | Security & GDPR (proposed) | Open the `PRIVACY_ERASURE_APPROVAL` flow when the request concerns an admin account, or execute the executor for others |
-| `config.setting.changed` for `admin.*` keys | Global Settings (proposed) | Refresh gate policy snapshots for future requests. Pending requests keep their snapshot |
+| `user.status.changed` | Part 23 (Authentication) | Mirror `onboardingStatus` to `MFA_PENDING` when an admin becomes `ACTIVE`. For an admin `User`, cancel pending requests of a deactivated maker (3.8). Detect a status change made outside this module and raise a reconciliation finding |
+| `user.role.granted`, `user.role.revoked` | Part 23 (Authentication) | Detect an admin binding created or removed outside 3.2 and 3.5, and report it |
+| `auth.mfa.changed` | Part 23 (Authentication) | Move `onboardingStatus` between `MFA_PENDING` and `ACTIVATED`. Recount the `SUPER_ADMIN` quorum |
+| `rbac.permission.granted`, `rbac.permission.revoked` | Part 23 (Authentication) | Drift detection (2.5). Never overwrites |
+| `user.anonymization.requested` | Part 23 (Authentication) | Anonymize `AdminProfile` (11.7) and emit `user.anonymization.acknowledged` (**payload proposed**: `{ userId, module }`, already proposed by Part 26 (Customer Management)) |
+| `user.anonymized` | Part 23 (Authentication) | Confirm the profile is anonymized |
+| `privacy.erasure.approved` | Part 27 (Security & GDPR) (proposed) | Open the `PRIVACY_ERASURE_APPROVAL` flow when the request concerns an admin account, or execute the executor for others |
+| `config.setting.changed` for `admin.*` keys | Part 25 (Global Settings) (proposed) | Refresh gate policy snapshots for future requests. Pending requests keep their snapshot |
 
 ### 10.3 Background Jobs (BullMQ)
 
-Jobs follow Background Jobs & Scheduler §7–§8: `BaseJobPayload { jobId; jobType; correlationId?; requestedAt; sourceModule; version }`, IDs preferred over snapshots, no secrets or personal data in payloads, idempotent, authoritative data re-read at execution. The names must be registered in the Background Jobs specification. Queues are chosen from the suggested list in Background Jobs §6.
+Jobs follow Part 33 (Background Jobs & Scheduler) §7–§8: `BaseJobPayload { jobId; jobType; correlationId?; requestedAt; sourceModule; version }`, IDs preferred over snapshots, no secrets or personal data in payloads, idempotent, authoritative data re-read at execution. The names must be registered in the Part 33 (Background Jobs) specification. Queues are chosen from the suggested list in Part 33 (Background Jobs) §6.
 
 | Job | Queue and schedule | Payload | Behaviour |
 |---|---|---|---|
@@ -1703,29 +1703,29 @@ A missing resolver, an unreachable allowlist store (in `ENFORCE`) or an unavaila
 
 ### 11.2 Step-Up Authentication
 
-Step-up scopes come from Authentication §4.8, which mirrors Security & GDPR §5 and lists eight values. The catalogue (4.2) assigns a scope to every T2 and T3 code. This specification proposes **three additions**, alongside the `PLATFORM_CONFIG_CHANGE` scope that Global Settings already proposes. None of the four exists in the current docs.
+Step-up scopes come from Part 23 (Authentication) §4.8, which mirrors Part 27 (Security & GDPR) §5 and lists eight values. The catalogue (4.2) assigns a scope to every T2 and T3 code. This specification proposes **three additions**, alongside the `PLATFORM_CONFIG_CHANGE` scope that Part 25 (Global Settings) already proposes. None of the four exists in the current docs.
 
 | Proposed scope | Why it is needed |
 |---|---|
 | `PAYOUT_SETTLEMENT_APPROVAL` | Approving payouts and settlements, releasing holds and overriding payouts (Part 19 §12, Part 20 §14). No existing scope covers them, and `FINANCIAL_ADJUSTMENT` is about adjustments |
-| `AUDIT_LOG_EXPORT` | Exporting `AdminAuditLog` content (Security & GDPR §29: exports permission-controlled and audited) |
-| `SENSITIVE_DATA_ACCESS` | Reads that Customer Management and Global Settings already mark sensitive (`view-pii`, `view-confidential`) and document or log access |
+| `AUDIT_LOG_EXPORT` | Exporting `AdminAuditLog` content (Part 27 (Security & GDPR) §29: exports permission-controlled and audited) |
+| `SENSITIVE_DATA_ACCESS` | Reads that Part 26 (Customer Management) and Part 25 (Global Settings) already mark sensitive (`view-pii`, `view-confidential`) and document or log access |
 
 Rules:
 
-- Step-up is bound to the **session and the scope**. It lasts 5 minutes (Authentication §10.1) and is never reusable for a different scope.
+- Step-up is bound to the **session and the scope**. It lasts 5 minutes (Part 23 (Authentication) §10.1) and is never reusable for a different scope.
 - A maker needs step-up at submission. A checker needs step-up at decision, with the scope of the underlying action (5.3 rule 5).
-- Step-up verifies a fresh second factor. SMS OTP alone is not accepted for admin step-up (Security & GDPR §5).
+- Step-up verifies a fresh second factor. SMS OTP alone is not accepted for admin step-up (Part 27 (Security & GDPR) §5).
 - `SUPER_ADMIN` is not exempt.
 
 ### 11.3 Admin Session Policy
 
-Security & GDPR §6 and Authentication §10.2 require stricter admin sessions but give no values. This module requires, and Authentication or Global Settings owns the numbers:
+Part 27 (Security & GDPR) §6 and Part 23 (Authentication) §10.2 require stricter admin sessions but give no values. This module requires, and Authentication or Part 25 (Global Settings) owns the numbers:
 
 - A shorter idle timeout and absolute lifetime than other roles (`auth.session.admin_idle_timeout_minutes`, `auth.session.admin_absolute_lifetime_hours`, both `PROVISIONAL`).
 - Re-authentication with MFA after the absolute lifetime. Refresh does not extend it when `auth.session.admin_refresh_enabled = false`.
-- Suspension, deactivation, MFA reset, permission removal and tier change **revoke all sessions** of the affected admin (Authentication T5, T8, T10).
-- Refresh-token reuse on an admin session is a `HIGH` security signal (Authentication §11.2).
+- Suspension, deactivation, MFA reset, permission removal and tier change **revoke all sessions** of the affected admin (Part 23 (Authentication) T5, T8, T10).
+- Refresh-token reuse on an admin session is a `HIGH` security signal (Part 23 (Authentication) §11.2).
 - A cap on concurrent admin sessions is a business decision (Q-AD-15).
 
 ### 11.4 IP Allowlisting (Optional)
@@ -1764,17 +1764,17 @@ Rules:
 
 ### 11.6 Admin Access to Personal Data
 
-- Admin views are **masked by default** (Security & GDPR §10.4). Unmasking needs the specific `view-pii`, `download` or `view-confidential` code, a step-up with `SENSITIVE_DATA_ACCESS`, and a **stated purpose**.
-- The purpose is a required enum on those calls: `SUPPORT_CASE`, `COMPLIANCE_REVIEW`, `FINANCIAL_INVESTIGATION`, `PRIVACY_REQUEST`, `SECURITY_INCIDENT`. It is stored as `accessPurpose` in `DataAccessLog` (Security & GDPR §23.9).
+- Admin views are **masked by default** (Part 27 (Security & GDPR) §10.4). Unmasking needs the specific `view-pii`, `download` or `view-confidential` code, a step-up with `SENSITIVE_DATA_ACCESS`, and a **stated purpose**.
+- The purpose is a required enum on those calls: `SUPPORT_CASE`, `COMPLIANCE_REVIEW`, `FINANCIAL_INVESTIGATION`, `PRIVACY_REQUEST`, `SECURITY_INCIDENT`. It is stored as `accessPurpose` in `DataAccessLog` (Part 27 (Security & GDPR) §23.9).
 - There is no impersonation and no "act as" feature.
-- Internal notes and admin-only metadata are never returned to Customers, Drivers or Operators (Part 21 §14.3, Support §24).
-- Admin exports contain the minimum fields needed, are asynchronous, expire and are audited (Reporting §21).
+- Internal notes and admin-only metadata are never returned to Customers, Drivers or Operators (Part 21 §14.3, Part 31 (Support) §24).
+- Admin exports contain the minimum fields needed, are asynchronous, expire and are audited (Part 32 (Reporting) §21).
 
 ### 11.7 Audit Retention, Redaction and Erasure
 
 | Subject | Rule |
 |---|---|
-| `AdminAuditLog` content | Retained. Not deleted when an account is deactivated or anonymized (Security & GDPR §16 "Do not remove audit history simply because an account is deactivated"). The period is undecided (Q-AD-12) |
+| `AdminAuditLog` content | Retained. Not deleted when an account is deactivated or anonymized (Part 27 (Security & GDPR) §16 "Do not remove audit history simply because an account is deactivated"). The period is undecided (Q-AD-12) |
 | Personal data inside the log | Minimized by design: IDs only, no IP, no user agent, no names, allow-listed summaries, personal-data checks on free text (6.5). Once the referenced `User` is anonymized, the IDs no longer identify a person |
 | `AdminProfile` of a person who is erased | Anonymized: `displayName` and `jobTitle` set to `NULL`, `extraPermissionCodes` cleared, `anonymizedAt` set. `id`, `userId`, `department`, `createdAt` and the references stay so history stays joinable. The profile acknowledges `user.anonymization.requested` |
 | Admin as data subject | Rights of access (their own activity, 6.9), rectification (profile) and erasure (above) apply. The lawful basis for staff data and the privacy notice for staff are legal decisions (Q-AD-14) |
@@ -1785,7 +1785,7 @@ Rules:
 
 ### 11.8 Monitoring Signals
 
-Supplied to Security & GDPR §22 ("Unusual Admin activity", "Privilege escalation attempts", "Suspicious data exports"):
+Supplied to Part 27 (Security & GDPR) §22 ("Unusual Admin activity", "Privilege escalation attempts", "Suspicious data exports"):
 
 - Repeated denials on admin routes for one admin (`rbac.denied` and `recordDenied`).
 - A burst of T2 or T3 actions by one admin, or outside configured working hours (Q-AD-15).
@@ -1798,7 +1798,7 @@ Supplied to Security & GDPR §22 ("Unusual Admin activity", "Privilege escalatio
 - Executor failures on approval (`admin.approval.execution_failed`).
 - Admin login from outside the allowlist while in `MONITOR`.
 
-### 11.9 Data Classification (Security & GDPR §9)
+### 11.9 Data Classification (Part 27 (Security & GDPR) §9)
 
 | Data | Class | Handling |
 |---|---|---|
@@ -1816,7 +1816,7 @@ Supplied to Security & GDPR §22 ("Unusual Admin activity", "Privilege escalatio
 
 ### 12.1 Error Codes
 
-All admin errors use the `ADMIN_` prefix and the central error handler. Authentication and Security & GDPR codes (`AUTH_*`, `RBAC_*`, `USER_*`) are reused where they already apply and are not redefined.
+All admin errors use the `ADMIN_` prefix and the central error handler. Authentication and Part 27 (Security & GDPR) codes (`AUTH_*`, `RBAC_*`, `USER_*`) are reused where they already apply and are not redefined.
 
 | Code | HTTP | Meaning |
 |---|---|---|
@@ -1877,7 +1877,7 @@ Authentication's `USER_LAST_SUPER_ADMIN`, `USER_VERSION_CONFLICT`, `USER_STATUS_
 | Cancel | Repeating on a terminal request returns the current state |
 | Template assign and revoke | Idempotent on `(adminProfileId, templateId)`. A repeat is a no-op that returns success |
 | Permission set | Replace semantics. Setting the same set again is a no-op |
-| Events and jobs | Outbox is at-least-once. Consumers and jobs are idempotent (System Architecture §10.2, Background Jobs §8) |
+| Events and jobs | Outbox is at-least-once. Consumers and jobs are idempotent (Part 22 (System Architecture) §10.2, Part 33 (Background Jobs) §8) |
 | Audit entries from consumers | Deduplicated by `(module, sourceEventId, occurredAt)` |
 
 ### 12.3 Concurrency and Race Conditions
@@ -1923,7 +1923,7 @@ COMMIT;
 - Any failure rolls back everything, including the status change. The request stays `PENDING` and the response is a safe error.
 - On `ADMIN_APPROVAL_STALE`, a **second** short transaction records `REJECTED` with `closeReason = EXECUTION_STALE` and a `HIGH` audit entry.
 - Notifications, Redis updates and any external call happen **after commit**, from the outbox. Nothing external is called inside the transaction.
-- Every state change, its audit entry and its outbox event commit together (Authentication §11.4, Global Settings §10.3).
+- Every state change, its audit entry and its outbox event commit together (Part 23 (Authentication) §11.4, Part 25 (Global Settings) §10.3).
 
 ---
 
@@ -1976,7 +1976,7 @@ COMMIT;
 - A threshold change does not alter a pending request's snapshot.
 - Protective actions (hold, pause, kill-switch activation, emergency suspension) are never gated.
 - No flag or setting disables the gate.
-- Domain integration: Parts 18, 19, 20, 21 and Global Settings gated records cannot be approved through the domain route without a matching approved request. The facade routes call the same service and produce one decision.
+- Domain integration: Parts 18, 19, 20, 21 and Part 25 (Global Settings) gated records cannot be approved through the domain route without a matching approved request. The facade routes call the same service and produce one decision.
 
 **Audit**
 
@@ -2021,24 +2021,24 @@ Defaults shown are **proposals** from this spec, not decisions recorded anywhere
 | Q-AD-1 | `SUPER_ADMIN` population and bootstrap | How many at go-live. Who may run the bootstrap command. Whether a break-glass account is separate | Two `SUPER_ADMIN` accounts before any financial feature is enabled. Bootstrap only while fewer than two are eligible, with production access control and a reason |
 | Q-AD-2 | Monetary thresholds triggering maker-checker in Parts 17–21 | Per type: wallet, earning, Operator adjustments, refunds, payouts, settlements. Inclusive or exclusive comparison. Per currency. Credit versus debit. Whether a high-value band needs two approvers or a `SUPER_ADMIN` | All `UNSET`, which means **every** such action needs approval. One approver in the baseline. Decide bands with Finance (Part 18 Q28, Part 19 §12, Part 20 §14 and Q26, Part 21 §21.1) |
 | Q-AD-3 | Contents of the preset templates and whether they are final | The 8 templates in 2.4. Additional bundles. Names | As listed, to be confirmed by Operations, Support, Finance and Security leads |
-| Q-AD-4 | Who may manage permissions | `SA` only (proposed here) or an `ADMIN` holding `admin:permission:manage` (Authentication §6.7) | `SA` only. Authentication adopts the rule |
-| Q-AD-5 | Support agents (Support Q3, Q2) | `ADMIN` plus `SUPPORT_AGENT` template (proposed), or a separate role, or an external support platform with no platform accounts | `ADMIN` plus template. If support is external, agents are not admin accounts and the `SUPPORT_*` templates are unused |
+| Q-AD-4 | Who may manage permissions | `SA` only (proposed here) or an `ADMIN` holding `admin:permission:manage` (Part 23 (Authentication) §6.7) | `SA` only. Authentication adopts the rule |
+| Q-AD-5 | Support agents (Part 31 (Support) Q3, Q2) | `ADMIN` plus `SUPPORT_AGENT` template (proposed), or a separate role, or an external support platform with no platform accounts | `ADMIN` plus template. If support is external, agents are not admin accounts and the `SUPPORT_*` templates are unused |
 | Q-AD-6 | Static separation of duties | Advisory warnings (proposed), or a hard block on holding maker and checker codes of the same family | Advisory only, because small teams need flexibility and the runtime rule already blocks self-approval |
 | Q-AD-7 | Creating an `ADMIN` | Direct by one `SUPER_ADMIN` (proposed), or maker-checker for every creation. Activation link lifetime. Whether a corporate e-mail domain is required | Direct with step-up. Activation link 48 hours. Corporate domain required if the business supplies one |
 | Q-AD-8 | Pricing (Part 16) gates | Whether `PRICING_CONFIG_ACTIVATION` is `ALWAYS`. Whether fare adjustments (`admin:fare-adjustment:create`) need an approval above a threshold | `ALWAYS` for activation. Fare adjustments tier 2, threshold decision pending |
-| Q-AD-9 | Privacy and export gates | `PRIVACY_ERASURE_APPROVAL` always dual-controlled (proposed). `sensitive_export.mode` for reports and audit exports. Which reports need approval before export (Reporting Q22) | Erasure `ALWAYS`. Exports `ALWAYS` until decided |
+| Q-AD-9 | Privacy and export gates | `PRIVACY_ERASURE_APPROVAL` always dual-controlled (proposed). `sensitive_export.mode` for reports and audit exports. Which reports need approval before export (Part 32 (Reporting) Q22) | Erasure `ALWAYS`. Exports `ALWAYS` until decided |
 | Q-AD-10 | IP allowlisting policy | Use it at all. Global or per admin. `MONITOR` period before `ENFORCE`. Egress ranges. Trusted proxy chain | Optional. Global ranges for office and VPN. `MONITOR` for at least two weeks. Decide with infrastructure |
 | Q-AD-11 | Dormant admin accounts | Inactivity period. Alert only or automatic suspension | Alert only. Period `UNSET` |
-| Q-AD-12 | `AdminAuditLog` retention under Portuguese law | Retention period. Legal holds. Whether accidental personal data in `reason` may be redacted, how, and whether true erasure is required. Purge approval | `UNSET`. Archive only. No purge. Read-layer redaction marker if legal agrees. Part of Security & GDPR §28 Q7, Q20 |
+| Q-AD-12 | `AdminAuditLog` retention under Portuguese law | Retention period. Legal holds. Whether accidental personal data in `reason` may be redacted, how, and whether true erasure is required. Purge approval | `UNSET`. Archive only. No purge. Read-layer redaction marker if legal agrees. Part of Part 27 (Security & GDPR) §28 Q7, Q20 |
 | Q-AD-13 | Tamper evidence level | Entry hash only. Sealing. External anchoring and provider | Entry hash plus sealing in P1. External anchoring later |
-| Q-AD-14 | Staff data and the audit log as personal data | Lawful basis and privacy notice for administrators. Whether excluding IP and user agent from the log satisfies investigations. Retention of `AdminProfile` after departure | No IP or user agent in the log (they stay in `SecurityAuditLog`). Basis and notice decided with the privacy professional (Security & GDPR §28) |
+| Q-AD-14 | Staff data and the audit log as personal data | Lawful basis and privacy notice for administrators. Whether excluding IP and user agent from the log satisfies investigations. Retention of `AdminProfile` after departure | No IP or user agent in the log (they stay in `SecurityAuditLog`). Basis and notice decided with the privacy professional (Part 27 (Security & GDPR) §28) |
 | Q-AD-15 | Admin session and working-hours policy | Idle timeout, absolute lifetime, refresh, concurrent session cap, working-hours alerting | Idle 15 min, absolute 8 h, no extension by refresh, cap undecided, alerting off until defined |
-| Q-AD-16 | Approval expiry and escalation | Expiry per action type. Reminders. What happens to a request nobody decides | 72 hours for all (aligned with Global Settings Q-GS-1). Reminder to checkers at 24 hours before expiry |
-| Q-AD-17 | Bulk notifications by Admin (Notification Q11) | Who may send. Any approval | `admin:notification-campaign:manage` tier 2, gate left to Notification |
-| Q-AD-18 | First-release dashboard | Which sections are mandatory. Real-time versus periodic (Reporting Q2). Who sees finance counts | The eight sections in 7.3, counts only, all `LIVE` except rates |
+| Q-AD-16 | Approval expiry and escalation | Expiry per action type. Reminders. What happens to a request nobody decides | 72 hours for all (aligned with Part 25 (Global Settings) Q-GS-1). Reminder to checkers at 24 hours before expiry |
+| Q-AD-17 | Bulk notifications by Admin (Part 28 (Notification) Q11) | Who may send. Any approval | `admin:notification-campaign:manage` tier 2, gate left to Notification |
+| Q-AD-18 | First-release dashboard | Which sections are mandatory. Real-time versus periodic (Part 32 (Reporting) Q2). Who sees finance counts | The eight sections in 7.3, counts only, all `LIVE` except rates |
 | Q-AD-19 | Emergency suspension follow-up | Whether a second `SUPER_ADMIN` must acknowledge within a time limit | Notification and `CRITICAL` audit only. No acknowledgement step |
 | Q-AD-20 | Staff using business accounts | Whether staff may also hold a Customer, Driver or Operator `User`, and under what controls | Allowed as a separate `User` (1.2). Not linked by this module. A policy for conflicts of interest is for the business |
-| Q-AD-21 | Authentication and Security & GDPR alignment | Whether they adopt: `createAdminUser(tx, …)`, `changeAdminTier`, `StepUpService`, the four new step-up scopes, `MfaAdminService`, rejecting admin self-deactivation, `SA`-only permission management | Yes. Each is recorded as a delta in 1.4 and 9.8 |
+| Q-AD-21 | Authentication and Part 27 (Security & GDPR) alignment | Whether they adopt: `createAdminUser(tx, …)`, `changeAdminTier`, `StepUpService`, the four new step-up scopes, `MfaAdminService`, rejecting admin self-deactivation, `SA`-only permission management | Yes. Each is recorded as a delta in 1.4 and 9.8 |
 
 ---
 
@@ -2066,7 +2066,7 @@ Defaults shown are **proposals** from this spec, not decisions recorded anywhere
 - Reporting reads audit data only through a bounded aggregate contract. This module creates no analytics table.
 - The dashboard shows work queues and health, not analytics. It reads authoritative sources through provider contracts, contains no personal data or money, and degrades per section.
 - Events and jobs are idempotent. State changes and their outbox events commit together.
-- Legal retention periods, legal bases and the lawful handling of staff data are decided through the Security & GDPR process, not here.
+- Legal retention periods, legal bases and the lawful handling of staff data are decided through the Part 27 (Security & GDPR) process, not here.
 
 ---
 
@@ -2090,17 +2090,17 @@ This module integrates with:
 - Driver Earnings & Payout (Part 19).
 - Operator Revenue & Settlement (Part 20).
 - Cancellation & Refund Management (Part 21).
-- Authentication, Users & RBAC Management.
-- Customer Management.
-- Global Settings & Platform Configuration.
-- Security & GDPR Management.
-- Support & Dispute Management.
-- Rating & Review Management.
-- Promo Code & Discount Management.
-- Notification Management.
-- Reporting & Analytics.
-- System Architecture & Infrastructure.
-- Background Jobs & Scheduler Management.
-- External API Integration Management.
+- Part 23 (Authentication, Users & RBAC Management).
+- Part 26 (Customer Management).
+- Part 25 (Global Settings & Platform Configuration).
+- Part 27 (Security & GDPR Management).
+- Part 31 (Support & Dispute Management).
+- Part 30 (Rating & Review Management).
+- Part 29 (Promo Code & Discount Management).
+- Part 28 (Notification Management).
+- Part 32 (Reporting & Analytics).
+- Part 22 (System Architecture & Infrastructure).
+- Part 33 (Background Jobs & Scheduler Management).
+- Part 34 (External API Integration Management).
 
 **Priority:** P1 – Admin Governance, Approval Control, and Audit (foundational primitives `AdminAuditLog`, the permission catalogue, admin provisioning and the approval gate are P0 per Roadmap §6)

@@ -1,4 +1,4 @@
-# Authentication, Users & RBAC Management – Master Backend Specification
+# Part 23 – Authentication, Users & RBAC Management
 
 ## 1. Introduction & Architectural Scope
 
@@ -44,22 +44,22 @@ Authentication identity stays strictly separate from role profiles.
 | `VerificationToken`, `InvitationToken` | **This module** | Defines schema, lifecycle and service contract |
 | `Permission`, `UserPermission` | **This module** | Defines catalogue model and enforcement. Individual codes are registered by owning modules |
 | Four-layer authorization pipeline | **This module** | Defines middleware contracts and error codes |
-| `UserSession`, session endpoints (`/security/sessions…`) | Security & GDPR §23.1, §24 | Reads and writes through the session contract. Adds the reuse-detection fields in 7.2 |
-| MFA endpoints (`/security/mfa/…`) | Security & GDPR §24 | Owns credential storage and verification hook. SEC owns the enrolment endpoints |
-| `UserConsent`, `UserLegalAcceptance`, `LegalDocumentVersion` | Security & GDPR §23.2–23.4 | References only. Registration records acceptance through SEC |
-| `PrivacyRequest`, retention policy, erasure workflow | Security & GDPR §15, §16, §23.5–23.6 | Executes the identity step of erasure (3.5) |
-| `SecurityAuditLog`, `DataAccessLog` | Security & GDPR §21, §23.8–23.9 | Writes events (10.3). Does not define the table |
+| `UserSession`, session endpoints (`/security/sessions…`) | Part 27 (Security & GDPR) §23.1, §24 | Reads and writes through the session contract. Adds the reuse-detection fields in 7.2 |
+| MFA endpoints (`/security/mfa/…`) | Part 27 (Security & GDPR) §24 | Owns credential storage and verification hook. SEC owns the enrolment endpoints |
+| `UserConsent`, `UserLegalAcceptance`, `LegalDocumentVersion` | Part 27 (Security & GDPR) §23.2–23.4 | References only. Registration records acceptance through SEC |
+| `PrivacyRequest`, retention policy, erasure workflow | Part 27 (Security & GDPR) §15, §16, §23.5–23.6 | Executes the identity step of erasure (3.5) |
+| `SecurityAuditLog`, `DataAccessLog` | Part 27 (Security & GDPR) §21, §23.8–23.9 | Writes events (10.3). Does not define the table |
 | `Operator`, Operator status, licence | Part 2 | Reads status. Provides the `TVDE_OPERATOR` binding |
 | `OperatorMember`, Fleet Manager status, invitation workflow | Part 3 | Consumes `InvitationToken`. Enforces membership at layer 3 |
 | `Driver`, registration status | Part 4 | Consumes `InvitationToken`. Provides the `DRIVER` binding |
 | Driver account status | Part 4 (Driver Account Status addendum, ADR-009) | Gate only: `UserAccountStatus` |
-| `Customer`, Customer account status | Customer Management (separate spec, not yet written) | Provides the `CUSTOMER` binding |
-| Admin account provisioning workflows, admin dashboards | Admin & Super Admin Management (separate spec, not yet written) | Provides identity creation contract and permission enforcement |
-| Notification delivery | Notification Management | Calls its contract. Never delivers messages itself |
+| `Customer`, Customer account status | Part 26 (Customer Management) (separate spec) | Provides the `CUSTOMER` binding |
+| Admin account provisioning workflows, admin dashboards | Part 24 (Admin & Super Admin Management) (separate spec) | Provides identity creation contract and permission enforcement |
+| Notification delivery | Part 28 (Notification Management) | Calls its contract. Never delivers messages itself |
 
 ### 1.4 Consistency Verification Against Existing Documents
 
-Verified against Part 1, Part 2, Part 3, Part 4, Security & GDPR and System Architecture & Infrastructure. Nothing in those files was modified. Where this specification differs from or extends them, the delta is listed here so the owning document can be aligned later.
+Verified against Part 1, Part 2, Part 3, Part 4, Part 27 (Security & GDPR) and Part 22 (System Architecture & Infrastructure). Nothing in those files was modified. Where this specification differs from or extends them, the delta is listed here so the owning document can be aligned later.
 
 | # | Source | What the source says | How this spec treats it |
 |---|---|---|---|
@@ -71,14 +71,14 @@ Verified against Part 1, Part 2, Part 3, Part 4, Security & GDPR and System Arch
 | 6 | Part 4, Registration Status | Registration statuses only. No account-status values | `UserAccountStatus` is the account gate. Registration status stays on `Driver` |
 | 7 | Parts 9, 10, 13, 14 | Require an "active" or "suspended" **Driver account** | **Resolved by ADR-009.** The Part 4 addendum (§4A) defines `DriverAccountStatus`. This spec still guarantees only the `User` gate. The `DRIVER` `RoleProfileProvisioner` creates the `Driver` in `PENDING_ACTIVATION`. `Driver.userId` is nullable until an invited Driver accepts, and unique when set (ADR-002). A Driver `ErasureBlockerProvider` is registered by Part 4 |
 | 8 | Part 2, Operator Status | No EXPIRED status, but notes say an expired Operator cannot operate | Layer 3 treats an expired licence as inactive (6.4). Status modelling stays with Part 2 |
-| 9 | Security & GDPR §23 | No `User`, no refresh-token model, no OTP or password-reset-token model, no MFA credential model. `UserSession` has one `refreshTokenHash` | `User`, `VerificationToken`, `MfaCredential` defined here. `UserSession` receives additive fields (7.2). Roadmap §9.2 names `RefreshToken`: it is realised as `UserSession` and not duplicated |
-| 10 | Security & GDPR §24 | Endpoints are written without `/api/v1` | This spec uses `/api/v1/…`. The global prefix applies to the SEC endpoints too |
-| 11 | System Architecture §4, §31 Q1 | "Express.js or NestJS" is undecided | Middleware contracts are written for Express.js as requested. The `AuthContext` and resolver contracts are framework-neutral so Nest guards can wrap them |
-| 12 | System Architecture §10 | Event examples are PascalCase (`CustomerRegistered`). Parts 13–15 use dotted lowercase | Dotted lowercase is used here (9) |
-| 13 | System Architecture §7 | Index on User `role` | Role is held in `UserRoleBinding`. The index moves to `(role)` on that table |
-| 14 | System Architecture §13 | "Admin permissions must be validated independently from the primary User role" | Admin permissions are checked at layer 2 against `UserPermission`, not inferred from the role |
-| 15 | Roadmap §9.2 | Names `AdminAuditLog` and SEC names `SecurityAuditLog` | Both exist in the docs. This module writes to `SecurityAuditLog`. Admin management actions are additionally logged by the Admin spec |
-| 16 | Security & GDPR §2, §3.1 | JWT alone is never sufficient. Methods include email and password, phone and OTP, social, Apple, refresh, MFA | Adopted (4, 6) |
+| 9 | Part 27 (Security & GDPR) §23 | No `User`, no refresh-token model, no OTP or password-reset-token model, no MFA credential model. `UserSession` has one `refreshTokenHash` | `User`, `VerificationToken`, `MfaCredential` defined here. `UserSession` receives additive fields (7.2). Roadmap §9.2 names `RefreshToken`: it is realised as `UserSession` and not duplicated |
+| 10 | Part 27 (Security & GDPR) §24 | Endpoints are written without `/api/v1` | This spec uses `/api/v1/…`. The global prefix applies to the SEC endpoints too |
+| 11 | Part 22 (System Architecture) §4, §31 Q1 | "Express.js or NestJS" is undecided | Middleware contracts are written for Express.js as requested. The `AuthContext` and resolver contracts are framework-neutral so Nest guards can wrap them |
+| 12 | Part 22 (System Architecture) §10 | Event examples are PascalCase (`CustomerRegistered`). Parts 13–15 use dotted lowercase | Dotted lowercase is used here (9) |
+| 13 | Part 22 (System Architecture) §7 | Index on User `role` | Role is held in `UserRoleBinding`. The index moves to `(role)` on that table |
+| 14 | Part 22 (System Architecture) §13 | "Admin permissions must be validated independently from the primary User role" | Admin permissions are checked at layer 2 against `UserPermission`, not inferred from the role |
+| 15 | Roadmap §9.2 | Names `AdminAuditLog` and SEC names `SecurityAuditLog` | Both exist in the docs. This module writes to `SecurityAuditLog`. Admin management actions are additionally logged by the Part 24 (Admin) spec |
+| 16 | Part 27 (Security & GDPR) §2, §3.1 | JWT alone is never sufficient. Methods include email and password, phone and OTP, social, Apple, refresh, MFA | Adopted (4, 6) |
 
 ---
 
@@ -104,7 +104,7 @@ enum UserRole {
 | `TVDE_OPERATOR` | Role of the person who owns an `Operator` entity (Part 2). The role is not the entity | Self-service. The `Operator` profile starts in `DRAFT` |
 | `FLEET_MANAGER` | A User with an active `OperatorMember` (Part 3). Not a business entity | **Invitation only** |
 | `ADMIN` | Platform administrator limited to assigned permissions | Provisioned by a `SUPER_ADMIN` only |
-| `SUPER_ADMIN` | Platform-wide authority, subject to security controls and audit (SEC §3.2) | Provisioned by another `SUPER_ADMIN`. The first one by a controlled bootstrap (Q-AU-4) |
+| `SUPER_ADMIN` | Platform-wide authority, subject to security controls and audit (Part 27 (SEC) §3.2) | Provisioned by another `SUPER_ADMIN`. The first one by a controlled bootstrap (Q-AU-4) |
 
 ### 2.2 Multi-Role Binding
 
@@ -131,12 +131,12 @@ The API does not use an "active role" switch. Each route declares the roles it a
 
 | Role | Profile entity | Link | Owner spec | Entry path | Scope source (layer 3/4) |
 |---|---|---|---|---|---|
-| `CUSTOMER` | `Customer` | `Customer.userId` | Customer Management | Self-signup | Own resources |
+| `CUSTOMER` | `Customer` | `Customer.userId` | Part 26 (Customer Management) | Self-signup | Own resources |
 | `DRIVER` | `Driver` | `Driver.userId` | Part 4 | Self-signup or invitation | Own resources. Eligibility from Part 9 (not here) |
 | `TVDE_OPERATOR` | `Operator` | `Operator.userId` | Part 2 | Self-signup | `Operator.id` of the owner |
 | `FLEET_MANAGER` | `OperatorMember` | `OperatorMember.userId` + `operatorId` | Part 3 | Invitation | Active membership, Operator status, granted permissions |
-| `ADMIN` | None (identity only) | `UserPermission` rows with `scopeType = PLATFORM` | Admin & Super Admin Management | Provisioned | Assigned permission codes |
-| `SUPER_ADMIN` | None (identity only) | Implicit platform authority | Admin & Super Admin Management | Provisioned | Platform-wide, step-up for sensitive codes |
+| `ADMIN` | None (identity only) | `UserPermission` rows with `scopeType = PLATFORM` | Part 24 (Admin & Super Admin Management) | Provisioned | Assigned permission codes |
+| `SUPER_ADMIN` | None (identity only) | Implicit platform authority | Part 24 (Admin & Super Admin Management) | Provisioned | Platform-wide, step-up for sensitive codes |
 
 ---
 
@@ -190,7 +190,7 @@ Every transition writes `statusChangedAt`, `statusChangedByUserId` and `statusRe
 | `OperatorMember` status (Part 3) | Part 3 | Layer 3 requires `ACTIVE`. A suspended or deactivated `User` also loses access at layer 1 |
 | Driver registration status (Part 4) | Part 4 | `REGISTRATION_COMPLETED` never overrides the account gate. Not eligibility |
 | Driver account status | Part 4 addendum (ADR-009) | Parts 9, 10, 13, 14 read it through `DriverAccountReader`. This module only provides `User` gate events |
-| Customer account status | Customer Management (not written) | Same rule |
+| Customer account status | Part 26 (Customer Management) | Same rule |
 | Driver eligibility | Part 9 | `user.status.changed` to a non-active value is a documented recalculation trigger ("Driver account suspension or activation", Part 9) |
 
 Rules:
@@ -203,19 +203,19 @@ Rules:
 
 - At least one `ACTIVE` `SUPER_ADMIN` must always exist (`USER_LAST_SUPER_ADMIN`).
 - No actor may suspend, deactivate or change the roles or permissions of their own account (`USER_SELF_ACTION_FORBIDDEN`, `RBAC_SELF_GRANT_FORBIDDEN`).
-- Changing `ADMIN` permissions and deactivating privileged accounts require step-up (SEC §5).
+- Changing `ADMIN` permissions and deactivating privileged accounts require step-up (Part 27 (SEC) §5).
 
 ### 3.5 GDPR Erasure Handshake
 
-Account deactivation and data erasure are separate workflows (SEC §16). Erasure is initiated and tracked by the Security & GDPR module (`PrivacyRequest` of type `DATA_ERASURE`). This module executes only the identity step.
+Account deactivation and data erasure are separate workflows (Part 27 (SEC) §16). Erasure is initiated and tracked by the Part 27 (Security & GDPR) module (`PrivacyRequest` of type `DATA_ERASURE`). This module executes only the identity step.
 
-1. SEC verifies the requester's identity and marks the request approved for erasure (SEC §15 workflow).
+1. SEC verifies the requester's identity and marks the request approved for erasure (Part 27 (SEC) §15 workflow).
 2. SEC calls `UserLifecycleService.beginErasure(userId, privacyRequestId)`.
 3. This module queries each registered `ErasureBlockerProvider` (Customer, Driver, Operator, Wallet, Payment, Support, and others). Blockers include open rides, unsettled balances, pending disputes, legal holds and Operator ownership. Any blocker returns `USER_ERASURE_BLOCKED` with machine-readable blocker codes and SEC decides whether to defer or reject.
 4. If there are no blockers, the access is locked first: the account moves to `DEACTIVATED` with `statusReason = ERASURE_PENDING`, all sessions are revoked, and `user.anonymization.requested` is emitted.
-5. Each module anonymizes or pseudonymizes its own data and keeps financial and legal records as required by its retention policy (SEC §16). Each acknowledges through `user.anonymization.acknowledged`.
+5. Each module anonymizes or pseudonymizes its own data and keeps financial and legal records as required by its retention policy (Part 27 (SEC) §16). Each acknowledges through `user.anonymization.acknowledged`.
 6. When all required acknowledgements are received, or the deadline passes (SEC tracks it), the job `auth.user.anonymize` runs and moves the account to `DELETED_ANONYMIZED` (T12).
-7. SEC completes the privacy request. The legal retention periods themselves are undecided (SEC §28) and not set here.
+7. SEC completes the privacy request. The legal retention periods themselves are undecided (Part 27 (SEC) §28) and not set here.
 
 Anonymization rules are in 10.5.
 
@@ -242,14 +242,14 @@ A person who already has a `User` and wants another self-service role uses `POST
 
 1. The client submits an identifier (email, phone number or both), a password (or a social credential), the requested role and the legal document versions accepted.
 2. The service normalizes the identifier (lowercased email, E.164 phone), checks the policy, and in a single transaction creates `User` (`PENDING_VERIFICATION`), `UserRoleBinding`, the role profile through `RoleProfileProvisioner`, and the `VerificationToken`.
-3. Legal acceptance is recorded through the Security & GDPR contract (`UserLegalAcceptance`). Marketing consent is separate and optional (SEC §12).
+3. Legal acceptance is recorded through the Part 27 (Security & GDPR) contract (`UserLegalAcceptance`). Marketing consent is separate and optional (Part 27 (SEC) §12).
 4. The response never reveals whether an identifier already existed. A duplicate identifier returns the same `202` shape and a notice is sent to the existing holder (anti-enumeration).
 5. No access token is issued until the account is `ACTIVE`. Verification confirmation (4.4) returns the first token pair.
 
 ### 4.3 Email and Password
 
-- Hashing: **Argon2id** (SEC §4.1). Parameters live in configuration and are stored in the PHC string so they can change. A successful login with outdated parameters triggers a rehash.
-- Passwords are never stored in plain text, never reversibly encrypted, never logged (SEC §4.1, §21).
+- Hashing: **Argon2id** (Part 27 (SEC) §4.1). Parameters live in configuration and are stored in the PHC string so they can change. A successful login with outdated parameters triggers a rehash.
+- Passwords are never stored in plain text, never reversibly encrypted, never logged (Part 27 (SEC) §4.1, §21).
 - Minimum password policy and breached-password checks: Q-AU-5.
 - A server-side pepper may be applied through the key management service (Q-AU-5).
 - Login:
@@ -268,7 +268,7 @@ A person who already has a `User` and wants another self-service role uses `POST
 
 ### 4.4 Purpose-Scoped OTPs
 
-OTPs verify contact ownership and can also act as a second step. SEC §4.2 requirements apply: cryptographically secure, short validity, attempt limits, resend throttling, single use, hashed, purpose-specific.
+OTPs verify contact ownership and can also act as a second step. Part 27 (SEC) §4.2 requirements apply: cryptographically secure, short validity, attempt limits, resend throttling, single use, hashed, purpose-specific.
 
 - An OTP is bound to **purpose** and **target**. An OTP issued for `PHONE_VERIFICATION` cannot be used for `PASSWORD_RESET` or any sensitive operation. This is checked in the verifier, not by the caller.
 - The OTP value is stored only as an HMAC (keyed with a secret held in key management), not a plain hash, because OTPs have low entropy.
@@ -276,17 +276,17 @@ OTPs verify contact ownership and can also act as a second step. SEC §4.2 requi
 - Consumption is a single conditional update (11.3). A used, expired, revoked or over-attempted token cannot be consumed again.
 - Delivery goes through the Notification contract. The code appears only in the outbound message and is never logged.
 - Confirming an OTP for `EMAIL_VERIFICATION` or `PHONE_VERIFICATION` sets the matching `emailVerifiedAt` or `phoneVerifiedAt`. If the User is `PENDING_VERIFICATION`, the transition T4 follows.
-- Phone-and-OTP login (SEC §3.1) uses purpose `LOGIN_OTP`.
+- Phone-and-OTP login (Part 27 (SEC) §3.1) uses purpose `LOGIN_OTP`.
 
 ### 4.5 Social Login and Apple Sign-In
 
-- Supported providers are configuration driven. Apple is named in SEC §3.1. Other providers are a decision (Q-AU-7).
-- The client sends a provider ID token and nonce. The server validates signature, issuer, audience, expiry and nonce, and rotates provider keys (SEC §4.4). The client's own claims are never trusted.
+- Supported providers are configuration driven. Apple is named in Part 27 (SEC) §3.1. Other providers are a decision (Q-AU-7).
+- The client sends a provider ID token and nonce. The server validates signature, issuer, audience, expiry and nonce, and rotates provider keys (Part 27 (SEC) §4.4). The client's own claims are never trusted.
 - Lookup by `(provider, providerSubject)` in `SocialIdentity`:
   - Found: log in (status gate and MFA still apply).
   - Not found, and no existing account matches: create a new User through the self-signup rules. `role` is required and limited as in 4.1.
   - Not found, but the provider email matches an existing User: **never link automatically**. Return `AUTH_SOCIAL_LINK_REQUIRED`. The user must authenticate with an existing method (password, or OTP to the matching contact) and then call the link endpoint (SEC: "accounts are linked only through verified identity workflows").
-- An unverified provider email is never treated as verified (SEC §4.4). Private relay addresses are never used to match existing accounts.
+- An unverified provider email is never treated as verified (Part 27 (SEC) §4.4). Private relay addresses are never used to match existing accounts.
 - A User cannot unlink their last remaining login method (`AUTH_LAST_LOGIN_METHOD`).
 
 ### 4.6 Access and Refresh Tokens
@@ -298,15 +298,15 @@ Access token (JWT):
 | `sub` | `userId` |
 | `sid` | `UserSession` id |
 | `roles` | Roles at issue time. **Advisory for clients only.** The server never authorizes from this claim |
-| `iss`, `aud`, `iat`, `exp`, `jti` | Standard claims. Issuer and audience are validated on every request (SEC §4.3) |
+| `iss`, `aud`, `iat`, `exp`, `jti` | Standard claims. Issuer and audience are validated on every request (Part 27 (SEC) §4.3) |
 
-- Access tokens are short lived. Signing algorithm and key rotation policy are open (Q-AU-1). Asymmetric signing with a `kid` header is recommended. Key metadata is tracked through `EncryptionKeyMetadata` (SEC §23.10).
+- Access tokens are short lived. Signing algorithm and key rotation policy are open (Q-AU-1). Asymmetric signing with a `kid` header is recommended. Key metadata is tracked through `EncryptionKeyMetadata` (Part 27 (SEC) §23.10).
 - Because authorization is read from the database on each request (6.2), role, status or membership changes take effect immediately, not at token expiry.
 - Refresh token: opaque, at least 256 bits from a CSPRNG, stored only as a hash in `UserSession.refreshTokenHash`.
 - **Rotation**: every refresh issues a new refresh token and invalidates the previous one.
 - **Reuse detection**: if a previously rotated refresh token is presented after the grace window, the whole token family is revoked and `auth.session.reuse.detected` is emitted (11.2).
 - A revoked session cannot refresh. A suspended, deactivated or anonymized User cannot refresh.
-- Logout revokes the current session. "Log out everywhere" is `POST /security/sessions/revoke-all` (SEC §24).
+- Logout revokes the current session. "Log out everywhere" is `POST /security/sessions/revoke-all` (Part 27 (SEC) §24).
 - Transport of the refresh token (response body for mobile, `HttpOnly` cookie for web) is open (Q-AU-2).
 
 ### 4.7 Tokens After Sensitive Events
@@ -322,9 +322,9 @@ Access token (JWT):
 
 ### 4.8 MFA and Step-Up Hooks
 
-Enrolment and management endpoints are owned by Security & GDPR (`/security/mfa/*`, SEC §24). This module owns the credential storage (`MfaCredential`) and the verification hook.
+Enrolment and management endpoints are owned by Part 27 (Security & GDPR) (`/security/mfa/*`, Part 27 (SEC) §24). This module owns the credential storage (`MfaCredential`) and the verification hook.
 
-- Methods: TOTP and WebAuthn/passkeys. SMS OTP is not the only method for administrative accounts (SEC §5).
+- Methods: TOTP and WebAuthn/passkeys. SMS OTP is not the only method for administrative accounts (Part 27 (SEC) §5).
 - Enforcement policy is open (Q-AU-3). SEC states MFA "should be strongly considered mandatory" for `ADMIN` and `SUPER_ADMIN`. The recommended default in this spec: mandatory for both, optional for other roles.
 - Login with MFA:
   1. `POST /auth/login` with valid credentials returns `{ mfaRequired: true, mfaChallengeToken, methods }`. No session exists yet.
@@ -348,7 +348,7 @@ enum StepUpScope {
 }
 ```
 
-These eight scopes mirror the list in SEC §5. Any `Permission` with `isSensitive = true` implies a step-up (6.6). Which refunds count as "high value" is a Payment and Refund decision, not set here.
+These eight scopes mirror the list in Part 27 (SEC) §5. Any `Permission` with `isSensitive = true` implies a step-up (6.6). Which refunds count as "high value" is a Payment and Refund decision, not set here.
 
 ---
 
@@ -509,12 +509,12 @@ Every protected route passes through four ordered layers. The first failing laye
 
 Principles:
 
-- A valid JWT is never sufficient on its own (SEC §2).
+- A valid JWT is never sufficient on its own (Part 27 (SEC) §2).
 - Roles in the token are **never** used for authorization. Layers 1–3 read current state from the database on every request.
-- There is no authorization cache in the baseline. Any future cache must invalidate immediately on status, role, permission or membership change, because removing a Fleet Manager "must immediately prevent further access" (SEC §8). See Q-AU-14.
+- There is no authorization cache in the baseline. Any future cache must invalidate immediately on status, role, permission or membership change, because removing a Fleet Manager "must immediately prevent further access" (Part 27 (SEC) §8). See Q-AU-14.
 - The pipeline is **fail closed**. A missing resolver, an unreachable Operator service or a Redis outage (for step-up) denies the request.
 - Layer 3 applies to `FLEET_MANAGER`. For `TVDE_OPERATOR`, layer 3 resolves the owner's `Operator` and checks its status. Resource ownership is then confirmed at layer 4.
-- Eligibility is **not** decided here. It comes from the central Driver Eligibility module (System Architecture §13).
+- Eligibility is **not** decided here. It comes from the central Driver Eligibility module (Part 22 (System Architecture) §13).
 
 ### 6.2 AuthContext
 
@@ -543,8 +543,8 @@ interface AuthContext {
 ### 6.3 Layer 2: Roles and Admin Permissions
 
 - `requireRole(...roles)` passes if the User holds any listed role through a non-revoked binding.
-- `ADMIN`: the route must also declare a permission code. The User passes only if there is an active `UserPermission` for that code with `scopeType = PLATFORM`. The `ADMIN` role alone grants nothing (System Architecture §13).
-- `SUPER_ADMIN`: passes layer 2 for any code, because it holds platform-wide authority (SEC §3.2). For codes marked `isSensitive`, step-up and MFA are still required, and every use is audited. Whether SUPER_ADMIN should also need explicit grants for the most sensitive codes is open (Q-AU-4).
+- `ADMIN`: the route must also declare a permission code. The User passes only if there is an active `UserPermission` for that code with `scopeType = PLATFORM`. The `ADMIN` role alone grants nothing (Part 22 (System Architecture) §13).
+- `SUPER_ADMIN`: passes layer 2 for any code, because it holds platform-wide authority (Part 27 (SEC) §3.2). For codes marked `isSensitive`, step-up and MFA are still required, and every use is audited. Whether SUPER_ADMIN should also need explicit grants for the most sensitive codes is open (Q-AU-4).
 - `CUSTOMER`, `DRIVER`, `TVDE_OPERATOR`: role only. Their limits come from layers 3 and 4.
 - Permission checks never accept client-supplied role or permission values.
 
@@ -562,7 +562,7 @@ For `TVDE_OPERATOR`: resolve the `Operator` where `Operator.userId = userId`. Ro
 
 ### 6.5 Layer 4: Resource Ownership
 
-Owning modules supply resolvers. Minimum rules follow SEC §8:
+Owning modules supply resolvers. Minimum rules follow Part 27 (SEC) §8:
 
 | Role | Rule |
 |---|---|
@@ -602,7 +602,7 @@ Registration: each module declares its codes in code (`permissions.ts`). A start
 
 Part 3 calls these groups "possible". The final list is a business decision (Q-AU-9). No document is defined for a Fleet Manager inviting Drivers apart from "within granted permissions" (Part 4), so Driver invitations map to `fleet:driver:create`.
 
-**Admin permission seed** (scope `PLATFORM`; illustrative minimum drawn from the existing specs, with `isSensitive` flagged where SEC §5 requires step-up):
+**Admin permission seed** (scope `PLATFORM`; illustrative minimum drawn from the existing specs, with `isSensitive` flagged where Part 27 (SEC) §5 requires step-up):
 
 | Code | Used for | Sensitive |
 |---|---|---|
@@ -612,13 +612,13 @@ Part 3 calls these groups "possible". The final list is a business decision (Q-A
 | `admin:permission:manage` | Modify Admin permissions | Yes (`ADMIN_PERMISSION_CHANGE`) |
 | `admin:operator:review`, `admin:operator:approve`, `admin:operator:reject`, `admin:operator:suspend` | Part 2 | No |
 | `admin:driver-document:verify` | Part 5 | No |
-| `admin:privacy-request:process` | SEC §15 | No |
-| `admin:security-incident:manage` | SEC §20 | No |
+| `admin:privacy-request:process` | Part 27 (SEC) §15 | No |
+| `admin:security-incident:manage` | Part 27 (SEC) §20 | No |
 | `admin:pricing-config:manage` | Global pricing configuration | Yes (`GLOBAL_PRICING_CONFIG_CHANGE`) |
 | `admin:refund:approve` | Refund approval | Yes above the high-value threshold |
 | `admin:financial-adjustment:create` | Part 18 adjustments | Yes (`FINANCIAL_ADJUSTMENT`) |
 
-Other modules register further codes. Whether support agents use `ADMIN` permissions or a separate role is Support & Dispute Q3 and is not decided here.
+Other modules register further codes. Whether support agents use `ADMIN` permissions or a separate role is Part 31 (Support & Dispute) Q3 and is not decided here.
 
 ### 6.7 Assigning Permissions
 
@@ -665,7 +665,7 @@ protect(spec: {
 
 Rules:
 
-- Controllers stay thin and never evaluate permissions themselves (System Architecture §5).
+- Controllers stay thin and never evaluate permissions themselves (Part 22 (System Architecture) §5).
 - Individual layer middleware must not be reordered. `protect()` is the standard entry point.
 - On failure, middleware throws an `AppError` with a code from section 11. The central error handler formats the response.
 - All checks are exercised in tests per route (12).
@@ -765,7 +765,7 @@ Constraints: unique `(userId, permissionId, scopeKey)`. Indexes: `(userId, revok
 | `channel` | VerificationChannel | |
 | `method` | VerificationMethod | |
 | `targetHash` | String | Keyed hash of the normalized target |
-| `targetMasked` | String | For display, for example `e***@example.com` (SEC §10.4) |
+| `targetMasked` | String | For display, for example `e***@example.com` (Part 27 (SEC) §10.4) |
 | `secretHash` | String | HMAC of the OTP or link secret |
 | `status` | VerificationStatus | Default `PENDING` |
 | `attemptCount` | Int | Default 0 |
@@ -834,9 +834,9 @@ Constraints: unique `(provider, providerSubject)`. Index `(userId)`.
 
 Indexes: `MfaCredential(userId, status)`, `MfaRecoveryCode(userId, usedAt)`. Secrets are encrypted with a key held in the approved key management service and never returned by any API after enrolment.
 
-### 7.2 Models Owned by Security & GDPR (Referenced, Not Redefined)
+### 7.2 Models Owned by Part 27 (Security & GDPR) (Referenced, Not Redefined)
 
-See **Security & GDPR Management §23**. This module reads or writes them only through the SEC contracts.
+See **Part 27 (Security & GDPR Management) §23**. This module reads or writes them only through the SEC contracts.
 
 | Model | SEC section | How this module uses it |
 |---|---|---|
@@ -849,7 +849,7 @@ See **Security & GDPR Management §23**. This module reads or writes them only t
 | `DataAccessLog` | §23.9 | Written for sensitive admin reads |
 | `EncryptionKeyMetadata` | §23.10 | Referenced by `MfaCredential.keyId` and token signing keys |
 
-**Additive fields this module requires on `UserSession`** (to be adopted in SEC §23.1; the model is not redefined here):
+**Additive fields this module requires on `UserSession`** (to be adopted in Part 27 (SEC) §23.1; the model is not redefined here):
 
 | Field | Purpose |
 |---|---|
@@ -859,7 +859,7 @@ See **Security & GDPR Management §23**. This module reads or writes them only t
 | `rotationCounter` | Increment on each rotation. Aids diagnostics |
 | `mfaVerifiedAt` | When MFA was satisfied in this session |
 
-SEC §23.1 has a single `refreshTokenHash`. With only one previous hash, reuse of a token older than the immediately previous one is rejected as unknown but does not trigger family revocation. Keeping a bounded history is an option (Q-AU-2).
+Part 27 (SEC) §23.1 has a single `refreshTokenHash`. With only one previous hash, reuse of a token older than the immediately previous one is rejected as unknown but does not trigger family revocation. Keeping a bounded history is an option (Q-AU-2).
 
 ### 7.3 Enums
 
@@ -869,7 +869,7 @@ SEC §23.1 has a single `refreshTokenHash`. With only one previous hash, reuse o
 
 ## 8. API Endpoints
 
-All routes are under `/api/v1`. Responses use the `ApiResponse<T>` envelope from System Architecture §12.2:
+All routes are under `/api/v1`. Responses use the `ApiResponse<T>` envelope from Part 22 (System Architecture) §12.2:
 
 ```ts
 interface ApiResponse<T> {
@@ -880,7 +880,7 @@ interface ApiResponse<T> {
 }
 ```
 
-**Error responses.** System Architecture §12.2 asks for "a consistent structure with safe public messages and internal correlation references" but defines no shape. This spec proposes extending the envelope with an `error` object, to be confirmed project-wide (Q-AU-1):
+**Error responses.** Part 22 (System Architecture) §12.2 asks for "a consistent structure with safe public messages and internal correlation references" but defines no shape. This spec proposes extending the envelope with an `error` object, to be confirmed project-wide (Q-AU-1):
 
 ```ts
 interface ApiErrorBody {
@@ -919,7 +919,7 @@ Authorization notation: **Public**, **Auth** (layer 1 only), **Role(s)**, **Perm
 
 Invitation **creation, resend and revocation** are exposed by the owning module (Part 3 for Fleet Managers, Part 4 for Drivers), which authorize the inviter and call `InvitationService`. This module deliberately has no generic "create invitation" endpoint.
 
-Session list, session revoke, revoke-all and MFA enrolment stay in `/security/sessions` and `/security/mfa` (SEC §24), under the same prefix.
+Session list, session revoke, revoke-all and MFA enrolment stay in `/security/sessions` and `/security/mfa` (Part 27 (SEC) §24), under the same prefix.
 
 Key request and response shapes:
 
@@ -979,7 +979,7 @@ interface StepUpRequest { scope: StepUpScope; method: 'TOTP' | 'WEBAUTHN' | 'PAS
 | PUT | `/users/:userId/permissions` | Perm `admin:permission:manage` + step-up `ADMIN_PERMISSION_CHANGE` | Replace the PLATFORM grants of an `ADMIN` user |
 | GET | `/users/permissions/catalogue` | Role `ADMIN`/`SUPER_ADMIN` | Registered `Permission` rows |
 
-Admin account creation (`admin:user:create-admin`) and the full Admin workflows are exposed by Admin & Super Admin Management through `UserLifecycleService.createAdminUser`. Fleet Manager permission grants are exposed by Part 3 through `PermissionService.grantOperatorPermissions`.
+Admin account creation (`admin:user:create-admin`) and the full Admin workflows are exposed by Part 24 (Admin & Super Admin Management) through `UserLifecycleService.createAdminUser`. Fleet Manager permission grants are exposed by Part 3 through `PermissionService.grantOperatorPermissions`.
 
 ```ts
 // PATCH /users/:userId/status
@@ -994,7 +994,7 @@ interface SetAdminPermissionsRequest { permissionCodes: string[]; reason: string
 
 - `202` for registration, resend and forgot-password regardless of whether the identifier exists.
 - `429` with `Retry-After` when limited.
-- Pagination: `meta.page`, `meta.limit`, `meta.total` (System Architecture §12.3).
+- Pagination: `meta.page`, `meta.limit`, `meta.total` (Part 22 (System Architecture) §12.3).
 
 ### 8.4 Internal TypeScript Module Contracts
 
@@ -1067,7 +1067,7 @@ interface ErasureBlockerProvider {
   findBlockers(userId: string): Promise<string[]>;
 }
 
-// Provided by Security & GDPR
+// Provided by Part 27 (Security & GDPR)
 interface SecurityAuditWriter {
   log(entry: { actorUserId?: string; actorRole?: UserRole; eventType: string; resourceType: string;
                resourceId?: string; action: string; result: 'SUCCESS' | 'FAILURE';
@@ -1080,15 +1080,15 @@ interface SecurityAuditWriter {
 | Part 2 Operator Management | `RoleProfileProvisioner` for `TVDE_OPERATOR`. `RoleBindingService`. Exposes `OperatorAccessService` |
 | Part 3 Fleet Manager Management | `InvitationService`, `InvitationRedemptionHandler` (`FLEET_MANAGER_MEMBERSHIP`), `PermissionService.grantOperatorPermissions` |
 | Part 4 Driver Registration | `RoleProfileProvisioner` (`DRIVER`), `InvitationService`, `InvitationRedemptionHandler` (`DRIVER_REGISTRATION`) |
-| Customer Management | `RoleProfileProvisioner` (`CUSTOMER`), `ErasureBlockerProvider` |
-| Admin & Super Admin Management | `UserLifecycleService`, `RoleBindingService`, `PermissionService.setAdminPermissions` |
+| Part 26 (Customer Management) | `RoleProfileProvisioner` (`CUSTOMER`), `ErasureBlockerProvider` |
+| Part 24 (Admin & Super Admin Management) | `UserLifecycleService`, `RoleBindingService`, `PermissionService.setAdminPermissions` |
 | All modules | `protect()`, `registerPermissions` |
 
 ---
 
 ## 9. Domain Events & Background Jobs
 
-Event and job names use `lowercase.dotted`. Events go through the transactional outbox (System Architecture §10.3) in the same transaction as the state change. Payloads carry IDs only. They never contain contact values, tokens, hashes or secrets (System Architecture §10.2).
+Event and job names use `lowercase.dotted`. Events go through the transactional outbox (Part 22 (System Architecture) §10.3) in the same transaction as the state change. Payloads carry IDs only. They never contain contact values, tokens, hashes or secrets (Part 22 (System Architecture) §10.2).
 
 ### 9.1 Published Events
 
@@ -1104,7 +1104,7 @@ Every event includes `eventId`, `eventType`, `version`, `occurredAt`, `correlati
 | `user.password.changed` | Reset or change | `userId` |
 | `user.anonymization.requested` | 3.5 step 4 | `userId`, `privacyRequestId` |
 | `user.anonymized` | T11, T12 | `userId` |
-| `auth.login.failed.threshold` | Failed-login threshold crossed | `userId?`, `ipAddress`, `count` (for security monitoring, SEC §22) |
+| `auth.login.failed.threshold` | Failed-login threshold crossed | `userId?`, `ipAddress`, `count` (for security monitoring, Part 27 (SEC) §22) |
 | `auth.session.reuse.detected` | Refresh reuse (11.2) | `userId`, `sessionId`, `tokenFamilyId` |
 | `auth.mfa.changed` | MFA enabled, disabled or reset | `userId`, `change` |
 | `auth.invitation.created` | `create` | `invitationId`, `purpose`, `operatorId`, `targetType`, `targetEntityId` |
@@ -1115,7 +1115,7 @@ Every event includes `eventId`, `eventType`, `version`, `occurredAt`, `correlati
 | `rbac.permission.granted` | Grant | `userId`, `permissionCodes`, `scopeType`, `operatorMemberId?` |
 | `rbac.permission.revoked` | Revoke | same |
 
-Note: System Architecture §10 lists `CustomerRegistered` and `DriverRegistered` as examples. Those are emitted by the Customer and Driver modules after their own provisioning. This module emits only `user.registered`. The final event naming for the whole platform is still unsettled across Parts 13–17 (dotted and upper-snake), so this spec follows the dotted convention and flags the inconsistency.
+Note: Part 22 (System Architecture) §10 lists `CustomerRegistered` and `DriverRegistered` as examples. Those are emitted by the Customer and Driver modules after their own provisioning. This module emits only `user.registered`. The final event naming for the whole platform is still unsettled across Parts 13–17 (dotted and upper-snake), so this spec follows the dotted convention and flags the inconsistency.
 
 ### 9.2 Consumed Events
 
@@ -1125,17 +1125,17 @@ These names are **proposed**. The owning specifications must confirm them. They 
 |---|---|---|
 | `operator.member.status.changed` (to `SUSPENDED`, `DEACTIVATED`) and `operator.member.removed` | Part 3 | Revoke the member's `OPERATOR` permissions. Revoke their pending invitations (5.5) |
 | `operator.status.changed` | Part 2 | No state change. Layer 3 reads current status. Used for invitation handling (5.5) |
-| `privacy.erasure.approved` | Security & GDPR | Start `UserLifecycleService.beginErasure` |
+| `privacy.erasure.approved` | Part 27 (Security & GDPR) | Start `UserLifecycleService.beginErasure` |
 | `user.anonymization.acknowledged` | Each module | Count acknowledgements for 3.5 step 5 |
 
 ### 9.3 Background Jobs (BullMQ)
 
-Jobs follow Background Jobs & Scheduler §7–§8: `BaseJobPayload { jobId; jobType; correlationId?; requestedAt; sourceModule; version }`, IDs preferred over snapshots, no secrets in payloads, idempotent, authoritative data re-read at execution. These names must be registered in the Background Jobs specification. Session cleanup and refresh-token revocation cleanup are owned by SEC §25 and are not redefined.
+Jobs follow Part 33 (Background Jobs & Scheduler) §7–§8: `BaseJobPayload { jobId; jobType; correlationId?; requestedAt; sourceModule; version }`, IDs preferred over snapshots, no secrets in payloads, idempotent, authoritative data re-read at execution. These names must be registered in the Part 33 (Background Jobs) specification. Session cleanup and refresh-token revocation cleanup are owned by Part 27 (SEC) §25 and are not redefined.
 
 | Job | Trigger and proposed schedule | Payload | Behaviour |
 |---|---|---|---|
 | `auth.invitation.expire` | Repeatable, every 5 minutes | `ExpireInvitationsJob { asOf: string; batchSize: number }` | Select `PENDING` where `expiresAt <= asOf`, set `EXPIRED` with a conditional update, emit `auth.invitation.expired`. Safe to run twice |
-| `auth.token.cleanup` | Repeatable, hourly | `TokenCleanupJob { retainTerminalDays: number }` | Mark expired `VerificationToken` as `EXPIRED`. Delete terminal tokens older than the retention period. Covers SEC §25 "OTP expiry cleanup" and "expired password-reset token cleanup" |
+| `auth.token.cleanup` | Repeatable, hourly | `TokenCleanupJob { retainTerminalDays: number }` | Mark expired `VerificationToken` as `EXPIRED`. Delete terminal tokens older than the retention period. Covers Part 27 (SEC) §25 "OTP expiry cleanup" and "expired password-reset token cleanup" |
 | `auth.user.unverified.cleanup` | Repeatable, daily | `UnverifiedUserCleanupJob { olderThanDays: number }` | Select `PENDING_VERIFICATION` older than the window with no role-profile activity, run anonymization (T11) |
 | `auth.user.anonymize` | Event driven (acknowledgements complete or deadline) | `AnonymizeUserJob { userId: string; privacyRequestId?: string }` | Run 10.5. Idempotent on `anonymizedAt` |
 
@@ -1154,7 +1154,7 @@ Outbound messages (OTP, link, invitation) are sent through the Notification cont
 
 ### 10.1 Redis Key Patterns and TTLs
 
-Keys follow System Architecture §8.2 (`otp:{purpose}:{reference}`, `ratelimit:{scope}:{identifier}`). Redis is **not** the authority for status, role or permissions (System Architecture §8.3). TTLs below are proposals and are owned by this module.
+Keys follow Part 22 (System Architecture) §8.2 (`otp:{purpose}:{reference}`, `ratelimit:{scope}:{identifier}`). Redis is **not** the authority for status, role or permissions (Part 22 (System Architecture) §8.3). TTLs below are proposals and are owned by this module.
 
 | Key | Purpose | TTL |
 |---|---|---|
@@ -1177,16 +1177,16 @@ Rules:
 
 ### 10.2 Authentication Security Controls
 
-- HTTPS only in production, secure headers, request size limits (SEC §7).
+- HTTPS only in production, secure headers, request size limits (Part 27 (SEC) §7).
 - Constant-time comparison for all secret checks.
 - Uniform responses for registration, resend, forgot-password and invitation validation (anti-enumeration).
-- Tokens, OTPs and passwords never appear in logs, errors, analytics or job payloads (SEC §21).
-- Signing keys, OTP HMAC keys and the optional password pepper are kept in key management, are rotatable, and are never committed (SEC §10.3).
-- Admin sessions are stricter: shorter lifetime and MFA (SEC §6, Q-AU-3).
+- Tokens, OTPs and passwords never appear in logs, errors, analytics or job payloads (Part 27 (SEC) §21).
+- Signing keys, OTP HMAC keys and the optional password pepper are kept in key management, are rotatable, and are never committed (Part 27 (SEC) §10.3).
+- Admin sessions are stricter: shorter lifetime and MFA (Part 27 (SEC) §6, Q-AU-3).
 
 ### 10.3 Audit Logging Triggers
 
-Written to `SecurityAuditLog` (SEC §21, §23.8) with `actorUserId`, `actorRole`, `eventType`, `resourceType`, `resourceId`, `action`, `result`, `ipAddress`, `userAgent`, `requestId`, `correlationId`. Event type strings use the same dotted style.
+Written to `SecurityAuditLog` (Part 27 (SEC) §21, §23.8) with `actorUserId`, `actorRole`, `eventType`, `resourceType`, `resourceId`, `action`, `result`, `ipAddress`, `userAgent`, `requestId`, `correlationId`. Event type strings use the same dotted style.
 
 | Group | Events |
 |---|---|
@@ -1201,7 +1201,7 @@ Part 1 task 7 requires audit logging for "important user and management actions"
 
 ### 10.4 Monitoring Signals
 
-This module supplies inputs to SEC §22 alerts: repeated failed logins, credential stuffing patterns, refresh reuse, privilege escalation attempts (`rbac.denied` spikes on admin routes), unusual admin activity, OTP abuse.
+This module supplies inputs to Part 27 (SEC) §22 alerts: repeated failed logins, credential stuffing patterns, refresh reuse, privilege escalation attempts (`rbac.denied` spikes on admin routes), unusual admin activity, OTP abuse.
 
 ### 10.5 PII Anonymization Rules (`DELETED_ANONYMIZED`)
 
@@ -1218,16 +1218,16 @@ The anonymization routine runs inside one transaction, is idempotent, and never 
 | `VerificationToken` | Deleted |
 | `InvitationToken.contactEncrypted`, `contactHash` | Set to null. Status and timestamps kept |
 | `UserRoleBinding`, `UserPermission` | Kept as non-personal history |
-| `SecurityAuditLog`, `DataAccessLog` | Kept per SEC §16 ("do not remove audit history merely because an account is deactivated"). They must not contain contact values. Records reference `userId` only |
+| `SecurityAuditLog`, `DataAccessLog` | Kept per Part 27 (SEC) §16 ("do not remove audit history merely because an account is deactivated"). They must not contain contact values. Records reference `userId` only |
 | Role profiles and business data | Anonymized or pseudonymized by their owning modules. Financial and legal records follow the retention policy |
 
-Legal retention periods, legal holds and Portuguese tax record obligations are open in SEC §28 and are not set in this spec.
+Legal retention periods, legal holds and Portuguese tax record obligations are open in Part 27 (SEC) §28 and are not set in this spec.
 
 ### 10.6 Data Minimization and Masking
 
-- API and log output masks contacts (`+351 9******123`, `e***@example.com`, SEC §10.4). Full values are returned only to the owner.
+- API and log output masks contacts (`+351 9******123`, `e***@example.com`, Part 27 (SEC) §10.4). Full values are returned only to the owner.
 - Administrative user search returns masked contacts unless the actor holds a dedicated sensitive-read permission and a `DataAccessLog` entry is written.
-- `InvitationToken.contactEncrypted` is classified as Confidential data (SEC §9).
+- `InvitationToken.contactEncrypted` is classified as Confidential data (Part 27 (SEC) §9).
 
 ---
 
@@ -1356,7 +1356,7 @@ RETURNING *;
 | Permission grant | Unique `(userId, permissionId, scopeKey)`. A repeated grant is a no-op that returns success |
 | Registration | Unique `email` and `phoneNumber`. Race losers receive the same `202` as duplicates |
 | Logout, session revoke, step-up | Idempotent. Repeated calls return success |
-| Events | Outbox, at-least-once. Consumers must be idempotent (System Architecture §10.2). Jobs are idempotent by design (9.3) |
+| Events | Outbox, at-least-once. Consumers must be idempotent (Part 22 (System Architecture) §10.2). Jobs are idempotent by design (9.3) |
 
 Registration, login and token endpoints do not require an `Idempotency-Key`. Roadmap §10.4 lists the operations that do (payments, refunds and similar), and authentication is not among them.
 
@@ -1469,13 +1469,13 @@ Defaults shown are **proposals** from this spec, not decisions recorded anywhere
 
 | ID | Decision | Options | Proposed default |
 |---|---|---|---|
-| Q-AU-1 | Web framework, validation library, ID type, error envelope | Express.js or NestJS (System Architecture §4, §31 Q1 unresolved). Zod or class-validator. UUID or CUID for IDs. Extend `ApiResponse<T>` with `error` | Express.js and Zod (matches the pipeline in 6.8). Error extension as in section 8. ID type and `@map` policy undecided in the docs. JWT signing algorithm: asymmetric with `kid`. Access token lifetime 15 min |
+| Q-AU-1 | Web framework, validation library, ID type, error envelope | Express.js or NestJS (Part 22 (System Architecture) §4, §31 Q1 unresolved). Zod or class-validator. UUID or CUID for IDs. Extend `ApiResponse<T>` with `error` | Express.js and Zod (matches the pipeline in 6.8). Error extension as in section 8. ID type and `@map` policy undecided in the docs. JWT signing algorithm: asymmetric with `kid`. Access token lifetime 15 min |
 | Q-AU-2 | Refresh token policy | Lifetime. Transport (body or `HttpOnly` cookie). Grace window. Bounded token history for reuse detection | 30 days absolute, rotation on every use, cookie for web and body for mobile, grace 10 s, history of one previous hash |
-| Q-AU-3 | MFA enforcement | Mandatory for `ADMIN` and `SUPER_ADMIN` only. Also for `TVDE_OPERATOR`. Optional for others. Allowed methods (SEC §5, SEC §28 Q17) | Mandatory for `ADMIN` and `SUPER_ADMIN` (TOTP or WebAuthn). Optional elsewhere. Step-up required for the eight scopes in 4.8 |
+| Q-AU-3 | MFA enforcement | Mandatory for `ADMIN` and `SUPER_ADMIN` only. Also for `TVDE_OPERATOR`. Optional for others. Allowed methods (Part 27 (SEC) §5, Part 27 (SEC) §28 Q17) | Mandatory for `ADMIN` and `SUPER_ADMIN` (TOTP or WebAuthn). Optional elsewhere. Step-up required for the eight scopes in 4.8 |
 | Q-AU-4 | First `SUPER_ADMIN` bootstrap, and whether `SUPER_ADMIN` needs explicit grants for the most sensitive codes | CLI seed. Migration. Manual database step | One-time controlled bootstrap command. `SUPER_ADMIN` passes layer 2 but is always subject to step-up on sensitive codes |
 | Q-AU-5 | Password policy | Minimum length. Breached-password check. Pepper. Argon2id parameters | Minimum 12 characters, breached-password check, pepper from key management, parameters tuned at deployment and stored in the PHC string |
 | Q-AU-6 | Which verification activates an account | Email only. Phone only. Either. Both | Either one verified contact is enough. Drivers also verify phone or email per Part 4 |
-| Q-AU-7 | Social providers | Apple (named in SEC §3.1) plus others | Apple plus any provider the business approves |
+| Q-AU-7 | Social providers | Apple (named in Part 27 (SEC) §3.1) plus others | Apple plus any provider the business approves |
 | Q-AU-8 | TTLs and retention | OTP, link, reset, invitation TTL, resend caps, maximum invitation lifetime, terminal token retention, unverified-account retention, rate limits (10.1) | OTP 5–15 min by purpose, reset link 30 min, invitation 7 days, resend cap 3, maximum invitation lifetime 30 days, unverified accounts anonymized after 7 days, terminal tokens kept 30 days |
 | Q-AU-9 | Fleet Manager multi-membership, final Fleet Manager permission list, and multi-role combinations such as `TVDE_OPERATOR` plus `DRIVER` | Part 3 leaves this open ("unless the business rules explicitly allow") | **ADR-014:** a Fleet Manager may belong to multiple Operators, and every request is scoped to one explicit Operator (6.4). Seed list in 6.6. Other non-admin role combinations allowed |
 | Q-AU-10 | Acting-role selection | Per-route (any-of) or explicit `X-Acting-Role` header | Per-route any-of |
@@ -1483,14 +1483,14 @@ Defaults shown are **proposals** from this spec, not decisions recorded anywhere
 | Q-AU-12 | Whether open obligations block self-deactivation | Drivers with active rides, Operators with unsettled balances | Self-deactivation blocked when the owning module reports an active obligation |
 | Q-AU-13 | Effect of a suspended `TVDE_OPERATOR` owner on the `Operator` and its Drivers | Operator continues. Operator suspended automatically. Manual decision | No automatic cascade. `user.status.changed` is consumed by Part 2 for a business decision |
 | Q-AU-14 | Authorization caching | None. Cache with immediate invalidation | None in the baseline |
-| Q-AU-15 | Legal retention of identity-adjacent records and the anonymization deadline | SEC §28 legal decisions on retention, erasure and legal holds | Follow SEC once decided. No periods are fixed here |
+| Q-AU-15 | Legal retention of identity-adjacent records and the anonymization deadline | Part 27 (SEC) §28 legal decisions on retention, erasure and legal holds | Follow SEC once decided. No periods are fixed here |
 
 ---
 
 ## 14. Final Architecture Rules
 
 - Authentication identity (`User`) is separate from role profiles. Credentials never leave the identity tables.
-- Authentication and authorization remain separate concerns (SEC §29).
+- Authentication and authorization remain separate concerns (Part 27 (SEC) §29).
 - One person has one `User`. Roles are bindings, not accounts.
 - `ADMIN` and `SUPER_ADMIN` are isolated from every non-admin role.
 - Only `ACTIVE` accounts authenticate. Account status is the outermost gate.
@@ -1508,7 +1508,7 @@ Defaults shown are **proposals** from this spec, not decisions recorded anywhere
 - Account deactivation and data erasure are separate workflows. Erasure anonymizes the `User` row and never deletes it.
 - Business state changes and their outbox events commit in one transaction. Events and jobs are idempotent.
 - This module never writes to another module's tables. Modules communicate through the contracts in 8.4.
-- Models already owned by Security & GDPR are referenced, not redefined.
+- Models already owned by Part 27 (Security & GDPR) are referenced, not redefined.
 - Legal retention periods, legal bases and breach policy are decided through the SEC process, not here.
 
 ---
@@ -1527,23 +1527,23 @@ This module integrates with:
 - Driver-Vehicle Assignment (Part 8).
 - Driver Eligibility Management (Part 9).
 - Notifications & Expiry Monitoring (Part 11).
-- Customer Management.
+- Part 26 (Customer Management).
 - Driver Management.
-- Admin & Super Admin Management.
-- Global Settings & Platform Configuration.
+- Part 24 (Admin & Super Admin Management).
+- Part 25 (Global Settings & Platform Configuration).
 - Ride Management (Part 13).
 - Ride Matching & Dispatch (Part 14).
 - Real-Time Location Tracking (Part 15).
 - Payment, Wallet, Cancellation & Refund, Earnings & Payout, Operator Revenue & Settlement (Parts 17–21).
-- Rating & Review Management.
-- Notification Management.
-- Promo Code & Discount Management.
-- Support & Dispute Management.
-- Reporting & Analytics.
-- Security & GDPR Management.
-- System Architecture & Infrastructure.
-- Background Jobs & Scheduler Management.
-- External API Integration Management.
+- Part 30 (Rating & Review Management).
+- Part 28 (Notification Management).
+- Part 29 (Promo Code & Discount Management).
+- Part 31 (Support & Dispute Management).
+- Part 32 (Reporting & Analytics).
+- Part 27 (Security & GDPR Management).
+- Part 22 (System Architecture & Infrastructure).
+- Part 33 (Background Jobs & Scheduler Management).
+- Part 34 (External API Integration Management).
 
 **Priority:** P0 – Authentication, Identity, and Authorization Foundation
 
@@ -1556,4 +1556,4 @@ This module integrates with:
 | ADR-009 | Driver account status is defined by Part 4. The `DRIVER` provisioner creates `PENDING_ACTIVATION`. A Driver `ErasureBlockerProvider` is registered by Part 4 |
 | ADR-014 | Multiple Operator memberships for a Fleet Manager (Q-AU-9) |
 
-Still open and not decided by Phase 4: admin contracts requested by the Admin spec (`createAdminUser(tx, …)`, `changeAdminTier`, `StepUpService`), the combined step-up scope list, and who publishes `privacy.erasure.approved` (ISSUE-020, ISSUE-023, ISSUE-024).
+Still open and not decided by Phase 4: admin contracts requested by the Part 24 (Admin) spec (`createAdminUser(tx, …)`, `changeAdminTier`, `StepUpService`), the combined step-up scope list, and who publishes `privacy.erasure.approved` (ISSUE-020, ISSUE-023, ISSUE-024).

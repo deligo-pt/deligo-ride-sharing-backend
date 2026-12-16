@@ -1,6 +1,6 @@
-# Part 21 — Cancellation & Refund Management
+# Part 21 – Cancellation & Refund Management
 
-# Part 21 — Cancellation & Refund Management
+# Part 21 – Cancellation & Refund Management
 
 **Priority:** P0 — Core Ride Lifecycle and Financial Reliability
 
@@ -77,10 +77,10 @@ This module integrates with:
 - Part 19: Driver Earnings & Payout
 - Part 20: Operator Revenue & Settlement
 - Driver Management
-- Customer Management
+- Part 26 (Customer Management)
 - TVDE Operator Management
-- Notification Management
-- Admin Management
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
 
 ---
 
@@ -112,7 +112,7 @@ Part 21 determines what cancellation or refund action is permitted under the app
 
 It does not independently modify another module's authoritative records.
 
-## 2.2 Part 13 — Ride Management
+## 2.2 Part 13 – Ride Management
 
 Part 13 is the authoritative owner of:
 
@@ -154,7 +154,7 @@ Part 21 implementation must not assume these issues are already resolved.
 
 They must be addressed through coordinated changes to the owning modules.
 
-## 2.3 Part 14 — Ride Matching & Dispatch
+## 2.3 Part 14 – Ride Matching & Dispatch
 
 Part 14 owns:
 
@@ -183,7 +183,7 @@ Part 21 must not implement a second dispatch cleanup system.
 
 The database and dispatch state must remain consistent under concurrent cancellation and Driver acceptance.
 
-## 2.4 Part 15 — Real-Time Location Tracking
+## 2.4 Part 15 – Real-Time Location Tracking
 
 Part 15 owns:
 
@@ -211,7 +211,7 @@ Part 21 must not:
 
 Where arrival evidence is required, Part 13 must rely on the approved Part 15 verification interface.
 
-## 2.5 Part 16 — Fare Calculation & Pricing
+## 2.5 Part 16 – Fare Calculation & Pricing
 
 Part 16 owns:
 
@@ -238,7 +238,7 @@ If a cancellation policy uses estimated fare or final fare as an input, Part 21 
 
 The cancellation fee calculation must preserve its own policy and calculation snapshot.
 
-## 2.6 Part 17 — Payment Management
+## 2.6 Part 17 – Payment Management
 
 Part 17 owns:
 
@@ -286,7 +286,7 @@ A failed or declined payment is not a refund.
 
 The appropriate action must depend on the authoritative payment state and actual provider capabilities.
 
-## 2.7 Part 18 — Wallet & Transaction Management
+## 2.7 Part 18 – Wallet & Transaction Management
 
 Part 18 owns:
 
@@ -312,7 +312,7 @@ Part 21 must not:
 
 Wallet refunds must use immutable ledger transactions and idempotency protection.
 
-## 2.8 Part 19 — Driver Earnings & Payout
+## 2.8 Part 19 – Driver Earnings & Payout
 
 Part 19 is P1 and Release 2 (ADR-007). Part 21 reaches it only through catalogue events, so Part 21 works without Part 19 deployed.
 
@@ -350,7 +350,7 @@ Examples of potential Driver earning impacts:
 
 The actual earning treatment must follow the approved Driver earning policy.
 
-## 2.9 Part 20 — Operator Revenue & Settlement
+## 2.9 Part 20 – Operator Revenue & Settlement
 
 Part 20 is P1 and Release 2 (ADR-007). Part 21 reaches it only through catalogue events, so Part 21 works without Part 20 deployed.
 
@@ -536,11 +536,11 @@ The workflow must define:
 
 The business must approve this workflow before implementation.
 
-**ADR-015.** Customers and Drivers cannot cancel a Ride once it is `IN_PROGRESS`. The only termination path is an exceptional Admin action (force-cancel or force-complete) behind a Maker-Checker approval (`RIDE_EXCEPTIONAL_TERMINATION`, Admin §5.5). The "Who can request termination" question above is answered: an authorized Admin. The remaining questions (permitted reasons, fare, payment reconciliation, refund or additional charge, Driver earnings, Operator revenue) still need business and legal approval.
+**ADR-015.** Customers and Drivers cannot cancel a Ride once it is `IN_PROGRESS`. The only termination path is an exceptional Admin action (force-cancel or force-complete) behind a Maker-Checker approval (`RIDE_EXCEPTIONAL_TERMINATION`, Part 24 (Admin) §5.5). The "Who can request termination" question above is answered: an authorized Admin. The remaining questions (permitted reasons, fare, payment reconciliation, refund or additional charge, Driver earnings, Operator revenue) still need business and legal approval.
 
 Part 13 must explicitly support the relevant lifecycle transitions.
 
-A Part 21 feature flag must not enable an in-progress cancellation unless the corresponding Part 13 transition and financial handling are implemented. The flag (`rides.in_progress_cancellation.enabled` in Global Settings) governs only the exceptional Admin path. It never enables Customer or Driver self-cancellation in `IN_PROGRESS`.
+A Part 21 feature flag must not enable an in-progress cancellation unless the corresponding Part 13 transition and financial handling are implemented. The flag (`rides.in_progress_cancellation.enabled` in Part 25 (Global Settings)) governs only the exceptional Admin path. It never enables Customer or Driver self-cancellation in `IN_PROGRESS`.
 
 **Customer account suspension (ADR-005).** A suspended Customer cannot request new rides. A Ride before `IN_PROGRESS` may still be cancelled by that Customer under the normal policy, and payment and refund settle normally. An `IN_PROGRESS` Ride finishes normally.
 
@@ -2381,10 +2381,10 @@ This module depends on:
 - Part 19: Driver Earnings & Payout
 - Part 20: Operator Revenue & Settlement
 - Driver Management
-- Customer Management
+- Part 26 (Customer Management)
 - TVDE Operator Management
-- Notification Management
-- Admin Management
+- Part 28 (Notification Management)
+- Part 24 (Admin Management)
 
 **Priority:** P0 — Core Ride Lifecycle and Financial Reliability
 

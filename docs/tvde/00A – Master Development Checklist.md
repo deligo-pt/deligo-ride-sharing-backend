@@ -1,4 +1,4 @@
-# TVDE Ride-Sharing Backend — Master Development Checklist
+# 00A – Master Development Checklist
 
 **Project:** Portugal TVDE Ride-Sharing Platform  
 **Architecture:** Modular Monolith  
@@ -55,7 +55,7 @@
 
 ---
 
-# Phase 1 — Authentication & User Management
+# Phase 1 — Authentication & User Management (Part 23)
 
 **Priority: P0**
 
@@ -234,7 +234,7 @@
 
 ---
 
-# Phase 6 — Customer Management
+# Phase 6 — Customer Management (Part 26)
 
 **Priority: P0**
 
@@ -462,7 +462,7 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 15 — Notification Management
+# Phase 15 — Notification Management (Part 28)
 
 **Priority: P1**
 
@@ -485,7 +485,7 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 16 — Rating & Review Management
+# Phase 16 — Rating & Review Management (Part 30)
 
 **Priority: P1**
 
@@ -504,7 +504,7 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 17 — Support & Dispute Management
+# Phase 17 — Support & Dispute Management (Part 31)
 
 **Priority: P1**
 
@@ -527,7 +527,7 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 18 — Promo Code & Discount Management
+# Phase 18 — Promo Code & Discount Management (Part 29)
 
 **Priority: P1**
 
@@ -549,9 +549,9 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 19 — Admin & Super Admin Management
+# Phase 19 — Admin & Super Admin Management (Part 24)
 
-**Priority: P0 / P1** (split defined in Admin §1.5, ADR-011). P0: audit log, permission registry, admin provisioning, and the approval gate before financial go-live. Everything else is P1.
+**Priority: P0 / P1** (split defined in Part 24 (Admin) §1.5, ADR-011). P0: audit log, permission registry, admin provisioning, and the approval gate before financial go-live. Everything else is P1.
 
 - Implement Admin dashboard
 - Implement Super Admin controls
@@ -577,7 +577,7 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 20 — Reporting & Analytics
+# Phase 20 — Reporting & Analytics (Part 32)
 
 **Priority: P1**
 
@@ -603,7 +603,7 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 21 — External API Integrations
+# Phase 21 — External API Integrations (Part 34)
 
 **Priority: P0 / P1**
 
@@ -626,7 +626,7 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 22 — Background Jobs & Scheduler
+# Phase 22 — Background Jobs & Scheduler (Part 33)
 
 **Priority: P0 / P1**
 
@@ -653,7 +653,7 @@ Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership
 
 ---
 
-# Phase 23 — Security, GDPR & Production Readiness
+# Phase 23 — Security, GDPR & Production Readiness (Part 27)
 
 **Priority: P0**
 

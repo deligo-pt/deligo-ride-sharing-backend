@@ -1,4 +1,4 @@
-# Security & GDPR Management – Master Backend Specification
+# Part 27 – Security & GDPR Management
 
 ## 1\. Introduction
 
@@ -829,7 +829,7 @@ Potential alerts:
 - Repeated API abuse.
 - Unusual payment behavior.
 
-Alerts should integrate with Notification Management and approved security monitoring tools.
+Alerts should integrate with Part 28 (Notification Management) and approved security monitoring tools.
 
 Security alerts must not expose unnecessary sensitive information.
 
@@ -1188,8 +1188,8 @@ These decisions must be reviewed with a qualified Portuguese privacy/legal profe
 This module integrates with:
 
 - Basic Backend Setup.
-- Authentication & Authorization.
-- Customer Management.
+- Part 23 (Authentication & Authorization).
+- Part 26 (Customer Management).
 - Driver Management.
 - TVDE Operator Management.
 - Fleet Manager Management.
@@ -1204,17 +1204,17 @@ This module integrates with:
 - Cancellation & Refund Management.
 - Driver Earnings & Payout.
 - Operator Revenue & Settlement.
-- Rating & Review Management.
-- Notification Management.
-- Promo Code & Discount Management.
-- Support & Dispute Management.
-- Admin & Super Admin Management.
-- Reporting & Analytics.
+- Part 30 (Rating & Review Management).
+- Part 28 (Notification Management).
+- Part 29 (Promo Code & Discount Management).
+- Part 31 (Support & Dispute Management).
+- Part 24 (Admin & Super Admin Management).
+- Part 32 (Reporting & Analytics).
 
 **Priority:** P0 – Security, Privacy, and Regulatory Foundations
 
 **ADR Alignment (Phase 4).**
 
-- **Driver erasure (ADR-009).** The Driver data category and its erasure routine are defined in the Part 4 addendum (§4A.8). The job `driver.data.anonymize` runs on the `security-queue` (Background Jobs §7). The Driver acknowledges erasure with `user.anonymization.acknowledged` and publishes `driver.erasure.completed`.
+- **Driver erasure (ADR-009).** The Driver data category and its erasure routine are defined in the Part 4 addendum (§4A.8). The job `driver.data.anonymize` runs on the `security-queue` (Part 33 (Background Jobs) §7). The Driver acknowledges erasure with `user.anonymization.acknowledged` and publishes `driver.erasure.completed`.
 - **Retention.** The retention periods and lawful basis in §28 (questions 6, 7, 11, 18, 20) remain open and are decisions for the privacy professional and the accountant. ADR-001 to ADR-015 do not decide them.
 - **Events (ADR-004).** Security & GDPR has no event catalogue yet. The publisher of `privacy.erasure.approved` is still undefined (ISSUE-024).

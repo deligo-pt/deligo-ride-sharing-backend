@@ -1,4 +1,4 @@
-# Customer Management – Master Backend Specification
+# Part 26 – Customer Management
 
 ## 1. Introduction & Architectural Scope
 
@@ -29,12 +29,12 @@ This module does not own credentials, sessions, consent, rides, payments, wallet
 
 ### 1.2 `User` vs. `Customer` Separation
 
-This follows the separation principle in Authentication, Users & RBAC Management §1.2.
+This follows the separation principle in Part 23 (Authentication, Users & RBAC Management) §1.2.
 
 | Concept | `User` | `Customer` |
 |---|---|---|
 | Represents | An authentication identity (a person who can log in) | The rider role of that person |
-| Owner | Authentication, Users & RBAC | This module |
+| Owner | Part 23 (Authentication, Users & RBAC) | This module |
 | Holds | Email, phone, credential hash, `UserAccountStatus`, role bindings | Name, `CustomerAccountStatus`, saved places, emergency contacts, preferences |
 | Cardinality | One per person | At most one per `User`. Exactly one for every active `CUSTOMER` role binding |
 | Identifier used in business tables | `userId` | `customerId` |
@@ -45,7 +45,7 @@ Consequences:
 
 - A person who is both a Customer and a Driver has one `User`, one `Customer` and one `Driver`. A customer-scoped suspension (for example for abusive rider behaviour) does not stop that person from driving. A `User`-level suspension stops both.
 - Contact points (email, phone) live on `User`. This module never copies them into `Customer`. It reads them through an Authentication read contract (8.4).
-- `CUSTOMER` role binding is necessary but not sufficient. Every customer resource access still requires layer 4 ownership (Authentication §6.5).
+- `CUSTOMER` role binding is necessary but not sufficient. Every customer resource access still requires layer 4 ownership (Part 23 (Authentication) §6.5).
 
 ### 1.3 Ownership Boundaries
 
@@ -54,23 +54,23 @@ Consequences:
 | `Customer` profile, `CustomerAccountStatus` and transitions | **This module** | Owns |
 | `CustomerAddress`, `EmergencyContact`, `CustomerPreference` | **This module** | Owns |
 | `CustomerValidationService`, `CustomerService` | **This module** | Provides to Parts 13, 16, 17, 18, 21 |
-| `User`, credentials, OTPs, password reset, login sessions, MFA | Authentication, Users & RBAC | Reads status and contact state through a contract. Never writes |
-| Global `UserAccountStatus` | Authentication, Users & RBAC | Consumes `user.status.changed`. Never changes it directly |
-| `UserRoleBinding` (`CUSTOMER`), `RoleProfileProvisioner` caller | Authentication, Users & RBAC | Implements `RoleProfileProvisioner` for `CUSTOMER` |
-| `UserConsent` (marketing email, SMS, push), `UserLegalAcceptance`, `LegalDocumentVersion` | Security & GDPR §12, §13, §23.2–23.4 | Never stores consent. Reads through a contract where a consent gates a feature (5.4) |
-| `PrivacyRequest` workflow, `DataRetentionPolicy`, erasure decision | Security & GDPR §14–§16, §23.5–23.6 | Executes the Customer step of erasure (7.5) |
-| `SecurityAuditLog`, `DataAccessLog` | Security & GDPR §21, §23.8–23.9 | Writes entries. Does not define the tables |
+| `User`, credentials, OTPs, password reset, login sessions, MFA | Part 23 (Authentication, Users & RBAC) | Reads status and contact state through a contract. Never writes |
+| Global `UserAccountStatus` | Part 23 (Authentication, Users & RBAC) | Consumes `user.status.changed`. Never changes it directly |
+| `UserRoleBinding` (`CUSTOMER`), `RoleProfileProvisioner` caller | Part 23 (Authentication, Users & RBAC) | Implements `RoleProfileProvisioner` for `CUSTOMER` |
+| `UserConsent` (marketing email, SMS, push), `UserLegalAcceptance`, `LegalDocumentVersion` | Part 27 (Security & GDPR) §12, §13, §23.2–23.4 | Never stores consent. Reads through a contract where a consent gates a feature (5.4) |
+| `PrivacyRequest` workflow, `DataRetentionPolicy`, erasure decision | Part 27 (Security & GDPR) §14–§16, §23.5–23.6 | Executes the Customer step of erasure (7.5) |
+| `SecurityAuditLog`, `DataAccessLog` | Part 27 (Security & GDPR) §21, §23.8–23.9 | Writes entries. Does not define the tables |
 | Ride records and Ride history | Part 13 | Provides ownership and status gates. Stores no ride data |
 | Fare quotes and final fare | Part 16 | Provides ownership and status gates |
 | Payments, payment methods, payment intents | Part 17 | Provides ownership and status gates |
 | Wallet and ledger balances | Part 18 | Provides ownership and status gates. Never touches balances |
 | Cancellation and refund records | Part 21 | Provides ownership and status gates |
-| Ratings and reviews | Rating & Review Management | Provides ownership. Stores nothing |
-| Support tickets, disputes, safety incident workflow | Support & Dispute Management | Provides ownership. Exposes emergency contacts to a safety workflow (4.9) |
-| Promotions, promo usage, referral | Promo Code & Discount Management | Provides ownership. Stores nothing |
-| Notification channels, templates, device tokens, `NotificationPreference` | Notification Management §10, §21.4 | Provides language and display name through a contract. Never stores channel preferences |
-| Admin dashboards and Admin provisioning | Admin & Super Admin Management (not yet written) | Provides the admin Customer endpoints in 9.2 |
-| Global configuration values | Global Settings & Platform Configuration | Reads values through `ConfigProvider` (1.6) |
+| Ratings and reviews | Part 30 (Rating & Review Management) | Provides ownership. Stores nothing |
+| Support tickets, disputes, safety incident workflow | Part 31 (Support & Dispute Management) | Provides ownership. Exposes emergency contacts to a safety workflow (4.9) |
+| Promotions, promo usage, referral | Part 29 (Promo Code & Discount Management) | Provides ownership. Stores nothing |
+| Notification channels, templates, device tokens, `NotificationPreference` | Part 28 (Notification Management) §10, §21.4 | Provides language and display name through a contract. Never stores channel preferences |
+| Admin dashboards and Admin provisioning | Part 24 (Admin & Super Admin Management) | Provides the admin Customer endpoints in 9.2 |
+| Global configuration values | Part 25 (Global Settings & Platform Configuration) | Reads values through `ConfigProvider` (1.6) |
 
 ### 1.4 Consistency Verification Against Existing Documents
 
@@ -86,22 +86,22 @@ The documents listed below were inspected before writing. Existing files were no
 | 6 | Part 21 §13 (refund and cancellation fields) | `customerId` is unqualified | Same as row 4 |
 | 7 | Roadmap §9 (Customer models) | Models are `Customer`, `CustomerAddress`, `EmergencyContact` | Kept. `CustomerPreference` is added because the Master Development Checklist (Phase 6) requires "Customer preferences" |
 | 8 | Master Development Checklist, Phase 6 | Lists registration, profile, verification, addresses, emergency contacts, preferences, account status, **ride history**, deactivation, privacy and deletion | "Customer ride history" is delivered by the Part 13 §13.1 endpoint under the ownership rule. No duplicate endpoint is created (6.1) |
-| 9 | Roadmap §5 and §8 (module dependencies and implementation order) | Lists Customer Management as item 14 (P0), depending on User and Authentication | The numbering conflicts with the standalone Part 14 (Ride Matching & Dispatch). Final Part numbers are not assigned. This spec carries no Part number |
-| 10 | Authentication spec §1.3, §3.3, §8.4 | Customer account status is owned by this module. This module implements `RoleProfileProvisioner` and `ErasureBlockerProvider`. A role-specific status never lifts a non-`ACTIVE` User | Followed (2, 3, 7.5). The Authentication spec's "Customer Management (not written)" notes can now point here |
-| 11 | Authentication spec §8.4 | `UserLifecycleService` has no read method for account status or contact verification | **Gap.** This spec proposes a read-only `UserIdentityReader` (8.4). Needed for the status cascade and the booking gate |
-| 12 | Authentication spec §4.8 | `StepUpScope` has no value for deactivation of a normal account | Self-deactivation and reactivation reuse `ACCOUNT_SECURITY_CHANGE` (Q-CU-18) |
-| 13 | Authentication spec §9.1 | `user.anonymization.acknowledged` has no payload definition | This spec proposes `{ userId, module }` (10.1) |
-| 14 | System Architecture §8.2 | Lists `cache:driver:{driverId}` and `cache:operator:{operatorId}` only | `cache:customer:{customerId}` extends the same pattern (9.6). It is never authoritative |
-| 15 | System Architecture §10 | Event examples are PascalCase (`CustomerRegistered`) | `lowercase.dotted` is used (`customer.registered`). Notification Management §6 also lists `CUSTOMER_REGISTERED` as a trigger name. The platform event naming is still unsettled (Q-CU-16) |
-| 16 | System Architecture §9.3 and Part 15 §9.3 | Socket.IO room `customer:{customerId}` | Consistent. `customerId` is `Customer.id` |
-| 17 | Security & GDPR §8, §16 | Resource-level checks. Deactivation and erasure are separate workflows. Do not delete financial or legal records without review | Followed (7, 11) |
-| 18 | Security & GDPR §12 and Notification Management §10 | Marketing consent is centralized. Notification channel preferences are separate from promotional consent | `CustomerPreference` stores neither (5.4) |
-| 19 | Security & GDPR (all) | No definition of special-category data, emergency contacts or a consent purpose for accessibility data | Accessibility needs may reveal health information. Handling is proposed in 5.3 and decided in Q-CU-10 |
+| 9 | Roadmap §5 and §8 (module dependencies and implementation order) | Lists Customer Management as item 14 (P0), depending on User and Authentication | Resolved (ISSUE-045): this specification is Part 26. The Roadmap §8 item number is an implementation order, not a Part number |
+| 10 | Part 23 (Authentication) spec §1.3, §3.3, §8.4 | Customer account status is owned by this module. This module implements `RoleProfileProvisioner` and `ErasureBlockerProvider`. A role-specific status never lifts a non-`ACTIVE` User | Followed (2, 3, 7.5). The Part 23 (Authentication) spec's notes about this specification can now point here |
+| 11 | Part 23 (Authentication) spec §8.4 | `UserLifecycleService` has no read method for account status or contact verification | **Gap.** This spec proposes a read-only `UserIdentityReader` (8.4). Needed for the status cascade and the booking gate |
+| 12 | Part 23 (Authentication) spec §4.8 | `StepUpScope` has no value for deactivation of a normal account | Self-deactivation and reactivation reuse `ACCOUNT_SECURITY_CHANGE` (Q-CU-18) |
+| 13 | Part 23 (Authentication) spec §9.1 | `user.anonymization.acknowledged` has no payload definition | This spec proposes `{ userId, module }` (10.1) |
+| 14 | Part 22 (System Architecture) §8.2 | Lists `cache:driver:{driverId}` and `cache:operator:{operatorId}` only | `cache:customer:{customerId}` extends the same pattern (9.6). It is never authoritative |
+| 15 | Part 22 (System Architecture) §10 | Event examples are PascalCase (`CustomerRegistered`) | `lowercase.dotted` is used (`customer.registered`). Part 28 (Notification Management) §6 also lists `CUSTOMER_REGISTERED` as a trigger name. The platform event naming is still unsettled (Q-CU-16) |
+| 16 | Part 22 (System Architecture) §9.3 and Part 15 §9.3 | Socket.IO room `customer:{customerId}` | Consistent. `customerId` is `Customer.id` |
+| 17 | Part 27 (Security & GDPR) §8, §16 | Resource-level checks. Deactivation and erasure are separate workflows. Do not delete financial or legal records without review | Followed (7, 11) |
+| 18 | Part 27 (Security & GDPR) §12 and Part 28 (Notification Management) §10 | Marketing consent is centralized. Notification channel preferences are separate from promotional consent | `CustomerPreference` stores neither (5.4) |
+| 19 | Part 27 (Security & GDPR) (all) | No definition of special-category data, emergency contacts or a consent purpose for accessibility data | Accessibility needs may reveal health information. Handling is proposed in 5.3 and decided in Q-CU-10 |
 | 20 | Part 18 Q "What happens to wallet funds when a Customer account is closed?" | Undecided | Policy table in 7.3. Decision in Q-CU-5 |
 | 21 | Part 13 Q3 | "Can Customers book Rides for other passengers?" is undecided | Out of scope. No passenger profile is stored here |
-| 22 | Support & Dispute §14, Part 21 (emergency termination), Part 13 (cancellation reason `Emergency`) | A safety and emergency workflow is mentioned. No document defines an SOS trigger, who is notified or what is sent | This module stores and validates contacts and exposes them to a safety workflow. It does not implement SOS (4.9, Q-CU-9) |
-| 23 | Promo, Rating, Reporting, Support specs | Use `customerId` (Promo: also `referrerCustomerId`, `referredCustomerId`) or `reviewerId` without defining the ID | Adopt `Customer.id` for customer actors. Rating and Support must state which ID they store (6.2). **ADR-001:** `Customer.id` is now stated in Parts 13, 16, 17, 18, 21, Promo and Rating |
-| 24 | Parts 13–21 route examples | Part 13 uses `/api/v1/rides`. Parts 17, 18 and 21 omit the `/api/v1` prefix | All routes in this spec are under `/api/v1` (Roadmap §12, System Architecture §12) |
+| 22 | Part 31 (Support & Dispute) §14, Part 21 (emergency termination), Part 13 (cancellation reason `Emergency`) | A safety and emergency workflow is mentioned. No document defines an SOS trigger, who is notified or what is sent | This module stores and validates contacts and exposes them to a safety workflow. It does not implement SOS (4.9, Q-CU-9) |
+| 23 | Part 29 (Promo), Part 30 (Rating), Part 32 (Reporting), Part 31 (Support) specs | Use `customerId` (Part 29 (Promo): also `referrerCustomerId`, `referredCustomerId`) or `reviewerId` without defining the ID | Adopt `Customer.id` for customer actors. Part 30 (Rating) and Part 31 (Support) must state which ID they store (6.2). **ADR-001:** `Customer.id` is now stated in Parts 13, 16, 17, 18, 21, Part 29 (Promo) and Part 30 (Rating) |
+| 24 | Parts 13–21 route examples | Part 13 uses `/api/v1/rides`. Parts 17, 18 and 21 omit the `/api/v1` prefix | All routes in this spec are under `/api/v1` (Roadmap §12, Part 22 (System Architecture) §12) |
 
 ### 1.5 The `userId` ↔ `customerId` Resolution Rule (Part 13 §10.1)
 
@@ -120,7 +120,7 @@ If any existing implementation already stores a User ID in a `customerId` column
 
 ### 1.6 Configuration Used by This Module
 
-Values that the docs leave undecided are read through `ConfigProvider` (Global Settings & Platform Configuration). They are never hardcoded. Proposed keys (a `customers` namespace must be added to Global Settings §2.3):
+Values that the docs leave undecided are read through `ConfigProvider` (Part 25 (Global Settings & Platform Configuration)). They are never hardcoded. Proposed keys (a `customers` namespace must be added to Part 25 (Global Settings) §2.3):
 
 | Key | Type | Proposed status and value | Used in |
 |---|---|---|---|
@@ -136,7 +136,7 @@ Values that the docs leave undecided are read through `ConfigProvider` (Global S
 
 A `PROVISIONAL` value is a proposal for the business to approve (Q-CU-2, Q-CU-3, Q-CU-7, Q-CU-8). An `UNSET` value makes the dependent behaviour inactive and never falls back to an invented number.
 
-The release of customer self-deactivation is governed by a Global Settings feature flag `customers.self_deactivation` (category `RELEASE`). It declares `requiredCapabilities` for the Rides, Payments and Wallet lifecycle participants (7.2), so it cannot be enabled before those modules can report obligations (Part 21 L535 principle).
+The release of customer self-deactivation is governed by a Part 25 (Global Settings) feature flag `customers.self_deactivation` (category `RELEASE`). It declares `requiredCapabilities` for the Rides, Payments and Wallet lifecycle participants (7.2), so it cannot be enabled before those modules can report obligations (Part 21 L535 principle).
 
 ---
 
@@ -166,7 +166,7 @@ Authentication (one transaction)
         a. INSERT Customer (PENDING_VERIFICATION) ... ON CONFLICT (userId) DO NOTHING
         b. INSERT CustomerPreference with defaults
         c. write outbox: customer.registered
-  4. record legal acceptance through Security & GDPR
+  4. record legal acceptance through Part 27 (Security & GDPR)
   5. write outbox: user.registered
 Authentication ── 202 Accepted (same body whether or not the identifier exists)
 Client ── verifies contact (OTP or link) ──▶ Authentication
@@ -190,8 +190,8 @@ interface CustomerProvisionContext {
 
 4. The Customer is created with `accountStatus = PENDING_VERIFICATION` if the User is `PENDING_VERIFICATION`, and with `ACTIVE` if the User is already `ACTIVE` (2.3).
 5. Self-registration does not collect addresses, emergency contacts or accessibility data. Those are collected later, from an authenticated session.
-6. Legal acceptance (terms, privacy) is recorded by Security & GDPR during registration. This module neither stores nor checks it.
-7. The welcome message is the concern of Notification Management. Because `customer.registered` fires while the account is still unverified, the welcome message should be keyed to `customer.status.changed` to `ACTIVE` (Q-CU-16).
+6. Legal acceptance (terms, privacy) is recorded by Part 27 (Security & GDPR) during registration. This module neither stores nor checks it.
+7. The welcome message is the concern of Part 28 (Notification Management). Because `customer.registered` fires while the account is still unverified, the welcome message should be keyed to `customer.status.changed` to `ACTIVE` (Q-CU-16).
 
 ### 2.3 Automatic vs. Explicit Provisioning
 
@@ -235,7 +235,7 @@ Changing the name is a normal profile update. It needs no step-up (Q-CU-18).
 
 Contact verification belongs to Authentication. This module only reads the result.
 
-- A `Customer` becomes `ACTIVE` only after the `User` becomes `ACTIVE`, which requires at least one verified contact (Authentication T4, Q-AU-6).
+- A `Customer` becomes `ACTIVE` only after the `User` becomes `ACTIVE`, which requires at least one verified contact (Part 23 (Authentication) T4, Q-AU-6).
 - Part 13 §4.3 requires "Customer account is active" and "required customer information is available". This module turns those into one readiness check.
 
 ```ts
@@ -298,7 +298,7 @@ Actors: **Customer**, **Admin** (`ADMIN` with the permission shown, or `SUPER_AD
 
 | # | From → To | Actor | Preconditions | Side effects |
 |---|---|---|---|---|
-| C1 | none → `PENDING_VERIFICATION` | System (provisioner during Authentication T1) | `User` is `PENDING_VERIFICATION`. `CUSTOMER` binding is being granted | Create `Customer` and `CustomerPreference`. Emit `customer.registered` |
+| C1 | none → `PENDING_VERIFICATION` | System (provisioner during Part 23 (Authentication) T1) | `User` is `PENDING_VERIFICATION`. `CUSTOMER` binding is being granted | Create `Customer` and `CustomerPreference`. Emit `customer.registered` |
 | C2 | none → `ACTIVE` | System (provisioner for an existing `ACTIVE` User) | `User` is `ACTIVE`. `CUSTOMER` binding is being granted | Same as C1 |
 | C3 | `PENDING_VERIFICATION` → `ACTIVE` | System (consumes `user.status.changed`) | The `User` is **currently** `ACTIVE` (re-read, 3.3) | Emit `customer.status.changed` |
 | C4 | `ACTIVE`, `PENDING_VERIFICATION` → `SUSPENDED` | Admin with `admin:customer:suspend` | Reason code required. Not the actor's own Customer. `statusSource = ADMIN` | Block new rides, payments and top-ups (3.6). Do not revoke sessions. Emit `customer.status.changed`. Notify the customer. Audit |
@@ -320,16 +320,16 @@ Forbidden transitions return `CUSTOMER_STATUS_TRANSITION_INVALID`. In particular
 - `DELETED_ANONYMIZED` is terminal.
 - A Customer cannot suspend themself or lift their own suspension.
 - A `SUSPENDED` Customer cannot deactivate themself. An administrator resolves the suspension first.
-- An administrator cannot reactivate a Customer whose `statusSource` is `USER_CASCADE` while the `User` is not `ACTIVE`. The `User` must be reactivated first (Authentication T7, T9).
+- An administrator cannot reactivate a Customer whose `statusSource` is `USER_CASCADE` while the `User` is not `ACTIVE`. The `User` must be reactivated first (Part 23 (Authentication) T7, T9).
 - A `DEACTIVATED` Customer with `statusSource = ERASURE` cannot be reactivated by anyone.
 
 Every transition uses a compare-and-swap on `Customer.version`. A stale write returns `CUSTOMER_VERSION_CONFLICT`. Every transition writes `statusChangedAt`, `statusChangedByUserId`, `statusSource`, `statusReasonCode`, one audit entry (11.6) and one outbox event (10.1) in the same transaction.
 
 ### 3.3 Interaction With the Global `UserAccountStatus`
 
-`UserAccountStatus` is the outermost gate (Authentication §3.1). `CustomerAccountStatus` is a second, customer-scoped gate.
+`UserAccountStatus` is the outermost gate (Part 23 (Authentication) §3.1). `CustomerAccountStatus` is a second, customer-scoped gate.
 
-Rules (these restate Authentication §3.3):
+Rules (these restate Part 23 (Authentication) §3.3):
 
 1. A `Customer` status never lifts a `User` that is not `ACTIVE`. Booking is allowed only if `User` is `ACTIVE` **and** `Customer` is `ACTIVE`.
 2. A `User` being `ACTIVE` never implies the `Customer` is `ACTIVE`.
@@ -358,7 +358,7 @@ If an event is lost, the daily job `customer.status.reconcile` repairs the drift
 | Current state | May be reversed by |
 |---|---|
 | `SUSPENDED`, source `ADMIN` | Administrator with `admin:customer:reactivate` |
-| `SUSPENDED` or `DEACTIVATED`, source `USER_CASCADE` | The `User` becoming `ACTIVE` again (Authentication T7, T9). Nobody reverses it at Customer level |
+| `SUSPENDED` or `DEACTIVATED`, source `USER_CASCADE` | The `User` becoming `ACTIVE` again (Part 23 (Authentication) T7, T9). Nobody reverses it at Customer level |
 | `DEACTIVATED`, source `SELF` | The Customer (`POST /customers/me/reactivate`, step-up) |
 | `DEACTIVATED`, source `ADMIN` | Administrator only |
 | `DEACTIVATED`, source `ROLE_REVOKED` | Re-grant of the `CUSTOMER` role |
@@ -386,8 +386,8 @@ This matrix is the contract behind `CustomerValidationService` (9.4). `Y` means 
 | `WALLET_VIEW` (Part 18) | N | Y | Y | Y | N |
 | `RECEIVE_REFUND` (Part 21 and 18, system initiated) | N | Y | Y | Y | N |
 | `VIEW_OWN_HISTORY` (Part 13, 17, 21) | N | Y | Y | Y | N |
-| `OPEN_SUPPORT_REQUEST` (Support & Dispute) | N | Y | Y | N | N |
-| `SUBMIT_RATING` (Rating & Review) | N | Y | N | N | N |
+| `OPEN_SUPPORT_REQUEST` (Part 31 (Support & Dispute)) | N | Y | Y | N | N |
+| `SUBMIT_RATING` (Part 30 (Rating & Review)) | N | Y | N | N | N |
 
 **ADR-005 and ADR-015.** `CANCEL_OWN_RIDE` applies only to a ride before `IN_PROGRESS`. A Customer in any status cannot cancel a ride once it is `IN_PROGRESS`. A suspended Customer cannot request new rides, and an `IN_PROGRESS` ride finishes normally (Part 13 §6.5).
 
@@ -396,7 +396,7 @@ Design reasoning:
 - A suspension or deactivation must never strand money. Refunds, settlement of an already created ride and wallet visibility continue for `SUSPENDED` and `DEACTIVATED` Customers.
 - Removing a stored payment method is always allowed for a live Customer (privacy and safety).
 - `DELETED_ANONYMIZED` is refused for every operation. A refund that targets an anonymized Customer is a Part 21 and Part 17 decision (the original payment method), and this module only returns `CUSTOMER_ANONYMIZED`.
-- This matrix is a proposal. The owners of Parts 13, 16, 17, 18 and 21 and Support & Dispute must confirm each row (Q-CU-12).
+- This matrix is a proposal. The owners of Parts 13, 16, 17, 18 and 21 and Part 31 (Support & Dispute) must confirm each row (Q-CU-12).
 - A `User`-level suspension blocks login entirely, so a suspended person cannot use any in-app appeal. The off-platform appeal channel is outside this module (Q-CU-12).
 
 ---
@@ -457,7 +457,7 @@ Coordinate precision is limited to 6 decimal places on storage (`Decimal(9,6)`).
 - A saved address is **not** proof that a ride can be served there. Part 13 §4.3 requires its own service-area check at booking (item 10).
 - A coordinate outside the envelope returns `CUSTOMER_ADDRESS_OUTSIDE_SUPPORTED_REGION`.
 - `GLOBAL_RANGE_ONLY` removes the envelope check. The business decides (Q-CU-4).
-- Geocoding or place lookup is not done here. If a provider is used, it is an External API Integration concern, and this module stores only the result.
+- Geocoding or place lookup is not done here. If a provider is used, it is an Part 34 (External API Integration) concern, and this module stores only the result.
 
 ### 4.4 Default Address
 
@@ -501,10 +501,10 @@ enum EmergencyContactRelationship {
 
 1. `phoneNumber` is normalized to E.164 with a standard phone-number library. Any internationally valid number is accepted unless the business restricts to Portuguese numbers (Q-CU-9).
 2. Premium-rate and shared-cost number ranges are rejected (`CUSTOMER_EMERGENCY_CONTACT_INVALID_PHONE`).
-3. `phoneNumberHash` is an HMAC of the normalized number. It is used only for duplicate detection and rate limiting. The key is managed under Security & GDPR §23.10 (`EncryptionKeyMetadata`).
-4. `phoneNumberEncrypted` stores the number encrypted at the application level, with the same pattern Authentication §5 uses for invitation contacts. `phoneLast4` is stored so list views and admin views can show a masked number without decrypting.
+3. `phoneNumberHash` is an HMAC of the normalized number. It is used only for duplicate detection and rate limiting. The key is managed under Part 27 (Security & GDPR) §23.10 (`EncryptionKeyMetadata`).
+4. `phoneNumberEncrypted` stores the number encrypted at the application level, with the same pattern Part 23 (Authentication) §5 uses for invitation contacts. `phoneLast4` is stored so list views and admin views can show a masked number without decrypting.
 5. The Customer must confirm that the contact knows they are listed and agrees to be contacted. The confirmation time is stored as `attestedAt`. The API rejects a request with `attestation = false` (`CUSTOMER_EMERGENCY_CONTACT_ATTESTATION_REQUIRED`).
-6. Verifying the contact's phone by OTP is **not** part of the baseline. It would need a new verification purpose in Authentication §5 and is raised as Q-CU-9.
+6. Verifying the contact's phone by OTP is **not** part of the baseline. It would need a new verification purpose in Part 23 (Authentication) §5 and is raised as Q-CU-9.
 
 ### 4.8 Notification Eligibility
 
@@ -517,17 +517,17 @@ A contact is **eligible to be notified** when all of these hold:
 
 Eligibility is evaluated at the moment a safety workflow asks (4.9). It is not cached.
 
-**Enrolment notice.** A contact is a third party who has not agreed to anything inside the platform. The platform should tell the contact, once, that they were listed. The module publishes `customer.emergency_contact.added`. Notification Management sends a transactional message, and this module records `notifiedAt`. The wording, the legal basis and whether to send at all need legal review (Q-CU-9). The event never contains the phone number. The sender reads it through the safety contract at send time.
+**Enrolment notice.** A contact is a third party who has not agreed to anything inside the platform. The platform should tell the contact, once, that they were listed. The module publishes `customer.emergency_contact.added`. Part 28 (Notification Management) sends a transactional message, and this module records `notifiedAt`. The wording, the legal basis and whether to send at all need legal review (Q-CU-9). The event never contains the phone number. The sender reads it through the safety contract at send time.
 
 **Abuse protection.** A malicious Customer could use "add contact" to send messages to arbitrary numbers. Therefore:
 
 - At most one successful add per `customers.emergency_contact.add_cooldown_seconds` per Customer.
-- At most one enrolment notice per phone hash per 30 days (Redis key `ratelimit:customer-ec:{phoneNumberHash}`, System Architecture §8.2 `ratelimit:` namespace).
+- At most one enrolment notice per phone hash per 30 days (Redis key `ratelimit:customer-ec:{phoneNumberHash}`, Part 22 (System Architecture) §8.2 `ratelimit:` namespace).
 - Both limits return `429` with `Retry-After`.
 
 ### 4.9 What This Module Does Not Do for SOS
 
-No document defines an SOS button, an emergency-services call, a trip-sharing link or a message template. System Architecture and the Roadmap do not name an owner for it. Support & Dispute §14 says safety incidents follow a "designated emergency workflow" that is not defined.
+No document defines an SOS button, an emergency-services call, a trip-sharing link or a message template. Part 22 (System Architecture) and the Roadmap do not name an owner for it. Part 31 (Support & Dispute) §14 says safety incidents follow a "designated emergency workflow" that is not defined.
 
 This module therefore provides only data and an access contract:
 
@@ -551,8 +551,8 @@ interface NotifiableContact {
 
 - Only registered safety modules may call it (module allow-list). Every call writes a `DataAccessLog` entry with the purpose and `rideId`.
 - It returns at most `max_count` contacts and never returns contacts of another Customer.
-- It does not send anything. Sending is Notification Management with a critical priority (Notification Management §5).
-- Who owns the SOS workflow, and what is shared with the contact, is Q-CU-9. Support & Dispute §14 or a new safety module must define it before the contract is used.
+- It does not send anything. Sending is Part 28 (Notification Management) with a critical priority (Part 28 (Notification Management) §5).
+- Who owns the SOS workflow, and what is shared with the contact, is Q-CU-9. Part 31 (Support & Dispute) §14 or a new safety module must define it before the contract is used.
 
 ---
 
@@ -572,9 +572,9 @@ enum SupportedLocale {
 ```
 
 - The API accepts and returns the strings `pt-PT` and `en`. They map to `PT_PT` and `EN` in storage.
-- The initial list matches Notification Management §9 ("English", "Portuguese"), which still needs business confirmation (Q-CU-11). Adding a language is a migration of this enum plus a template set in Notification Management.
+- The initial list matches Part 28 (Notification Management) §9 ("English", "Portuguese"), which still needs business confirmation (Q-CU-11). Adding a language is a migration of this enum plus a template set in Part 28 (Notification Management).
 - The default comes from the registration `language` value, then from `customers.preferences.default_language`.
-- This is the **only** place a Customer's preferred language is stored. Notification Management resolves a recipient's language through `CustomerService.getLanguage(customerId)` and applies its own fallback language (Notification Management §9).
+- This is the **only** place a Customer's preferred language is stored. Part 28 (Notification Management) resolves a recipient's language through `CustomerService.getLanguage(customerId)` and applies its own fallback language (Part 28 (Notification Management) §9).
 - Language affects message and receipt text only. It never changes pricing, currency or business rules.
 
 ### 5.3 Accessibility Needs
@@ -594,8 +594,8 @@ This list is proposed. The business confirms it (Q-CU-10).
 
 Rules:
 
-1. Accessibility needs may reveal health information. Under GDPR that can be special-category data. No document handles this. This module therefore treats the field as **restricted personal data**: it is classified as Confidential or higher (Security & GDPR §9), is never logged, is never returned to a Driver, an Operator or an administrator without the specific permission and `DataAccessLog` entry in 11.4, and is erased in full (7.7).
-2. Saving a non-empty list requires an active consent for a purpose such as `ACCESSIBILITY_DATA_PROCESSING`. That purpose does not exist in Security & GDPR §12 and must be registered there. The check goes through a read contract (`ConsentReader.hasActiveConsent(userId, purpose)`, proposed). Without it the API returns `CUSTOMER_ACCESSIBILITY_CONSENT_REQUIRED`. Clearing the list never needs consent. Withdrawing the consent clears the list.
+1. Accessibility needs may reveal health information. Under GDPR that can be special-category data. No document handles this. This module therefore treats the field as **restricted personal data**: it is classified as Confidential or higher (Part 27 (Security & GDPR) §9), is never logged, is never returned to a Driver, an Operator or an administrator without the specific permission and `DataAccessLog` entry in 11.4, and is erased in full (7.7).
+2. Saving a non-empty list requires an active consent for a purpose such as `ACCESSIBILITY_DATA_PROCESSING`. That purpose does not exist in Part 27 (Security & GDPR) §12 and must be registered there. The check goes through a read contract (`ConsentReader.hasActiveConsent(userId, purpose)`, proposed). Without it the API returns `CUSTOMER_ACCESSIBILITY_CONSENT_REQUIRED`. Clearing the list never needs consent. Withdrawing the consent clears the list.
 3. Whether a need is copied into a ride request is decided by the Ride request, not by this module. A Customer's saved need is a **pre-fill suggestion** sent with the request. The Ride module snapshots it (Part 13 owns that data).
 4. No document defines how a need affects matching, vehicle category or dispatch. This module makes no promise that a need is honoured (Q-CU-10).
 
@@ -603,9 +603,9 @@ Rules:
 
 | Item | Owner | Where it is read or written |
 |---|---|---|
-| Marketing email, SMS and push **consent** | Security & GDPR (`UserConsent`, §12, §23.2) | Security & GDPR consent endpoints |
-| Terms and privacy acceptance | Security & GDPR (`UserLegalAcceptance`) | Security & GDPR |
-| Channel switches (push, email, SMS, in-app), promotional switch, category preferences | Notification Management (`NotificationPreference`, §10, §21.4) | `/notifications/preferences` |
+| Marketing email, SMS and push **consent** | Part 27 (Security & GDPR) (`UserConsent`, §12, §23.2) | Part 27 (Security & GDPR) consent endpoints |
+| Terms and privacy acceptance | Part 27 (Security & GDPR) (`UserLegalAcceptance`) | Part 27 (Security & GDPR) |
+| Channel switches (push, email, SMS, in-app), promotional switch, category preferences | Part 28 (Notification Management) (`NotificationPreference`, §10, §21.4) | `/notifications/preferences` |
 | Preferred language | **This module** (`CustomerPreference.language`) | `/customers/me/preferences` |
 | Accessibility needs | **This module** (consent-gated, 5.3) | `/customers/me/preferences` |
 | Ride and receipt preferences | **This module** | `/customers/me/preferences` |
@@ -613,7 +613,7 @@ Rules:
 
 Rules:
 
-- This module never stores a marketing flag, never reads `UserConsent` to decide a preference, and never blocks a customer-facing feature because marketing consent is missing (Security & GDPR §12: declining marketing consent must not prevent essential ride services).
+- This module never stores a marketing flag, never reads `UserConsent` to decide a preference, and never blocks a customer-facing feature because marketing consent is missing (Part 27 (Security & GDPR) §12: declining marketing consent must not prevent essential ride services).
 - A change to a preference here never changes consent or channel switches, and the reverse.
 - The mobile client reads three places for one settings screen. A backend aggregate is out of scope (Q-CU-17).
 
@@ -664,15 +664,15 @@ It adds no table and no endpoint that duplicates another module's data. In parti
 | Payments, payment methods | Part 17 | `/payments`, `/payment-methods` | `Payment.customerId`, `PaymentMethod.customerId` = `Customer.id` | `SETTLE_EXISTING_PAYMENT`, `ADD_PAYMENT_METHOD`, `REMOVE_PAYMENT_METHOD` |
 | Wallet and top-up | Part 18 | `/wallet`, `/wallet/transactions`, `/wallet/top-up`, `/wallet/payments` | `Wallet.ownerId` = `Customer.id` when `ownerType = CUSTOMER` | `WALLET_VIEW`, `WALLET_TOP_UP`, `WALLET_SPEND` |
 | Cancellation and refund | Part 21 | `/rides/:rideId/cancellation`, `/refunds`, `/rides/:rideId/refund-requests` | `customerId` = `Customer.id` | `CANCEL_OWN_RIDE`, `RECEIVE_REFUND` |
-| Promotions and referral | Promo Code & Discount Management | Promo customer endpoints | `customerId`, `referrerCustomerId`, `referredCustomerId` = `Customer.id` | A Customer-status check by Promo through `CustomerValidationService` |
-| Ratings | Rating & Review Management | Rating endpoints | The module must state whether `reviewerId` is a `userId` or a `customerId`. For a Customer reviewer, `Customer.id` is recommended | `SUBMIT_RATING` |
-| Support tickets and disputes | Support & Dispute Management | Support endpoints | Requester ID must be stated by that spec. `Customer.id` for a Customer requester | `OPEN_SUPPORT_REQUEST` |
-| Notifications | Notification Management | `/notifications/*` | Recipient is `userId` | Language and display name through `CustomerService` |
-| Privacy requests and consent | Security & GDPR | Privacy and consent endpoints | `userId` | None |
+| Promotions and referral | Part 29 (Promo Code & Discount Management) | Promo customer endpoints | `customerId`, `referrerCustomerId`, `referredCustomerId` = `Customer.id` | A Customer-status check by Promo through `CustomerValidationService` |
+| Ratings | Part 30 (Rating & Review Management) | Rating endpoints | The module must state whether `reviewerId` is a `userId` or a `customerId`. For a Customer reviewer, `Customer.id` is recommended | `SUBMIT_RATING` |
+| Support tickets and disputes | Part 31 (Support & Dispute Management) | Support endpoints | Requester ID must be stated by that spec. `Customer.id` for a Customer requester | `OPEN_SUPPORT_REQUEST` |
+| Notifications | Part 28 (Notification Management) | `/notifications/*` | Recipient is `userId` | Language and display name through `CustomerService` |
+| Privacy requests and consent | Part 27 (Security & GDPR) | Privacy and consent endpoints | `userId` | None |
 
 ### 6.3 Resolving the Customer for a Request
 
-The Customer resolver is the layer 4 ownership resolver for the `CUSTOMER` role (Authentication §6.5). It runs once per request:
+The Customer resolver is the layer 4 ownership resolver for the `CUSTOMER` role (Part 23 (Authentication) §6.5). It runs once per request:
 
 1. Read `userId` from the validated token (layer 1).
 2. Load the `Customer` by `userId` (unique index, one query). If none exists, fail with `CUSTOMER_NOT_FOUND` (a violation of invariant I1 that is also logged as an error).
@@ -687,7 +687,7 @@ protect({
 })
 ```
 
-A User with several roles calling a customer route is evaluated as a Customer. The route declares `CUSTOMER`, so the "any accepted role" rule in Authentication §2 applies.
+A User with several roles calling a customer route is evaluated as a Customer. The route declares `CUSTOMER`, so the "any accepted role" rule in Part 23 (Authentication) §2 applies.
 
 ### 6.4 Integration Rules for Other Modules
 
@@ -695,7 +695,7 @@ A User with several roles calling a customer route is evaluated as a Customer. T
 2. Never copy name, phone, email or address into your own tables except as a **snapshot** that the owning spec explicitly allows (for example the ride pickup and destination, Part 13 §4.2). Snapshot rows are owned and anonymized by the module that stores them (7.7).
 3. For any operation in the matrix in 3.6, call `CustomerValidationService` before acting, inside your own transaction where the operation creates a record (12.3).
 4. Do not read `Customer` tables directly. Use `CustomerService` and `CustomerValidationService`.
-5. To show the Driver a rider name, use `CustomerService.getDisplayName` (first name only by default). Never expose last name, phone, email, addresses or preferences to a Driver or Operator unless the owning spec and Security & GDPR §8 allow it for that purpose.
+5. To show the Driver a rider name, use `CustomerService.getDisplayName` (first name only by default). Never expose last name, phone, email, addresses or preferences to a Driver or Operator unless the owning spec and Part 27 (Security & GDPR) §8 allow it for that purpose.
 
 ---
 
@@ -703,7 +703,7 @@ A User with several roles calling a customer route is evaluated as a Customer. T
 
 ### 7.1 Deactivation vs. Erasure
 
-Deactivation and erasure are **separate workflows** (Security & GDPR §16).
+Deactivation and erasure are **separate workflows** (Part 27 (Security & GDPR) §16).
 
 | | Deactivation | Erasure |
 |---|---|---|
@@ -711,7 +711,7 @@ Deactivation and erasure are **separate workflows** (Security & GDPR §16).
 | Reversible | Yes (3.4) | No |
 | Data | Kept | Anonymized (7.7) |
 | Scope | The Customer role. The `User` stays unless account closure is requested | The whole `User` and every role profile |
-| Orchestrator | This module | Security & GDPR, with Authentication |
+| Orchestrator | This module | Part 27 (Security & GDPR), with Authentication |
 
 Self-service deactivation steps (`POST /customers/me/deactivate`):
 
@@ -720,7 +720,7 @@ Self-service deactivation steps (`POST /customers/me/deactivate`):
 3. Open a transaction. `SELECT ... FOR UPDATE` the `Customer` row. Verify `accountStatus = ACTIVE` and `version`.
 4. Collect obligations from every registered participant (7.2). If any is `BLOCKING` for `DEACTIVATION`, abort with `CUSTOMER_DEACTIVATION_BLOCKED` and the obligation list.
 5. Set `DEACTIVATED`, `statusSource = SELF`, `statusReasonCode` (optional enum: `NO_LONGER_NEEDED`, `PRIVACY_CONCERN`, `OTHER`). Write the outbox event.
-6. If the request has `deactivateAccount = true` **and** the User has no other active non-admin role binding, call `UserLifecycleService.changeStatus({ targetStatus: DEACTIVATED, actorUserId: userId })` (Authentication T8). Otherwise return `CUSTOMER_ACCOUNT_HAS_OTHER_ROLES`.
+6. If the request has `deactivateAccount = true` **and** the User has no other active non-admin role binding, call `UserLifecycleService.changeStatus({ targetStatus: DEACTIVATED, actorUserId: userId })` (Part 23 (Authentication) T8). Otherwise return `CUSTOMER_ACCOUNT_HAS_OTHER_ROLES`.
 7. After commit, delete `cache:customer:{customerId}` and revoke the customer's Socket.IO rooms. Sessions are revoked only if step 6 ran (Authentication does that).
 8. `GET /customers/me/deactivation-check` runs steps 3 to 4 read-only and returns the obligation list without changing anything.
 
@@ -747,15 +747,15 @@ type ObligationCode =
   | 'WALLET_TOP_UP_PENDING'       // Part 18
   | 'WALLET_FUNDS_RESERVED'       // Part 18
   | 'WALLET_BALANCE_NONZERO'      // Part 18
-  | 'OPEN_DISPUTE'                // Support & Dispute
-  | 'PROMOTION_RESERVATION'       // Promo
-  | 'LEGAL_HOLD'                  // Security & GDPR
+  | 'OPEN_DISPUTE'                // Part 31 (Support & Dispute)
+  | 'PROMOTION_RESERVATION'       // Part 29 (Promo)
+  | 'LEGAL_HOLD'                  // Part 27 (Security & GDPR)
   | 'PARTICIPANT_UNAVAILABLE';    // a participant did not answer in time
 
 interface CustomerLifecycleParticipant {
   readonly module: string;
   assess(customerId: string, workflow: CustomerWorkflow): Promise<Obligation[]>;   // read only, fast
-  exportCustomerData?(customerId: string): Promise<unknown>;                         // Security & GDPR §14.5
+  exportCustomerData?(customerId: string): Promise<unknown>;                         // Part 27 (Security & GDPR) §14.5
   onCustomerStatusChanged?(event: { customerId: string; fromStatus: string; toStatus: string }): Promise<void>;
   onCustomerErasure?(customerId: string): Promise<void>;                              // anonymize own snapshots (7.7)
 }
@@ -782,9 +782,9 @@ The severity per workflow is a proposal. Each cell is a decision for the busines
 | `WALLET_TOP_UP_PENDING` | Part 18 | **BLOCKING** | **BLOCKING** | Top-up confirmed or failed |
 | `WALLET_FUNDS_RESERVED` | Part 18 | **BLOCKING** | **BLOCKING** | Reservation released |
 | `WALLET_BALANCE_NONZERO` | Part 18 | ADVISORY (wallet kept, no spending, 7.4) | **BLOCKING** | Part 18 disposition completes (7.4) |
-| `OPEN_DISPUTE` | Support & Dispute | ADVISORY (the case continues) | **BLOCKING** | Case closed |
-| `PROMOTION_RESERVATION` | Promo | ADVISORY (Promo releases it) | ADVISORY | Promo releases it |
-| `LEGAL_HOLD` | Security & GDPR | ADVISORY | **BLOCKING** | Hold lifted |
+| `OPEN_DISPUTE` | Part 31 (Support & Dispute) | ADVISORY (the case continues) | **BLOCKING** | Case closed |
+| `PROMOTION_RESERVATION` | Part 29 (Promo) | ADVISORY (Promo releases it) | ADVISORY | Promo releases it |
+| `LEGAL_HOLD` | Part 27 (Security & GDPR) | ADVISORY | **BLOCKING** | Hold lifted |
 | `PARTICIPANT_UNAVAILABLE` | any | **BLOCKING** | **BLOCKING** | Retry |
 
 An `ADVISORY` obligation is shown to the Customer and recorded. It never stops the workflow.
@@ -801,7 +801,7 @@ Part 18 does not define wallet closure, and its open question asks what happens 
 
 **Erasure (irreversible).**
 
-- A non-zero balance, a reservation or a pending top-up is a `BLOCKING` obligation. Authentication's `beginErasure` returns it as a blocker and Security & GDPR decides whether to defer (Authentication §3.5).
+- A non-zero balance, a reservation or a pending top-up is a `BLOCKING` obligation. Authentication's `beginErasure` returns it as a blocker and Part 27 (Security & GDPR) decides whether to defer (Part 23 (Authentication) §3.5).
 - Part 18 owns the **disposition workflow** (for example refund to the original payment method, or an administrator-approved write-off). Wallet funds may be regulated money. Whether they are refundable, withdrawable or expire is undecided (Part 18 §26.1).
 - The wallet record and ledger entries are **never deleted**. They are financial records kept under the retention policy. Only the link to a person is removed, because the `Customer` row is anonymized and keeps its `id`.
 
@@ -815,33 +815,33 @@ Part 18 does not define wallet closure, and its open question asks what happens 
 
 ### 7.5 GDPR Erasure Handshake (Customer Step)
 
-Authentication §3.5 defines the whole sequence. The Customer-specific part:
+Part 23 (Authentication) §3.5 defines the whole sequence. The Customer-specific part:
 
 | Step | Who | What |
 |---|---|---|
-| 1 | Security & GDPR | Verifies the requester. `PrivacyRequest` of type `DATA_ERASURE` approved |
-| 2 | Security & GDPR to Authentication | `UserLifecycleService.beginErasure(userId, privacyRequestId)` |
+| 1 | Part 27 (Security & GDPR) | Verifies the requester. `PrivacyRequest` of type `DATA_ERASURE` approved |
+| 2 | Part 27 (Security & GDPR) to Authentication | `UserLifecycleService.beginErasure(userId, privacyRequestId)` |
 | 3 | Authentication to this module | Calls `ErasureBlockerProvider.findBlockers(userId)` on this module. Section 8.4 implementation: resolve the Customer, run `assess(customerId, 'ERASURE')` on every participant, return the codes of `BLOCKING` obligations |
-| 4 | Authentication | If no blockers: `User` → `DEACTIVATED` with `ERASURE_PENDING`. Emits `user.anonymization.requested` |
+| 4 | Part 23 (Authentication) | If no blockers: `User` → `DEACTIVATED` with `ERASURE_PENDING`. Emits `user.anonymization.requested` |
 | 5 | This module | Consumes it. Applies C15 (`DEACTIVATED`, `statusSource = ERASURE`). Enqueues `customer.data.anonymize` |
 | 6 | Job | Runs the anonymization routine (7.7). Calls `onCustomerErasure` on every participant. Emits `customer.erasure.completed` and `user.anonymization.acknowledged` |
-| 7 | Authentication | After all acknowledgements or the deadline, `auth.user.anonymize` moves the `User` to `DELETED_ANONYMIZED` |
+| 7 | Part 23 (Authentication) | After all acknowledgements or the deadline, `auth.user.anonymize` moves the `User` to `DELETED_ANONYMIZED` |
 | 8 | This module | Consumes `user.anonymized` as a safety net. If the Customer is not yet anonymized, runs C16 |
 
 Rules:
 
 - If the `User` has no `Customer` row, `findBlockers` returns an empty list.
 - Blockers are evaluated before the access lock, so a blocked request leaves the account fully usable.
-- Between step 4 and step 6 the Customer is locked out. If a blocker appears in that window (a payment callback arrives), the job re-checks and defers. It never anonymizes while a `BLOCKING` obligation exists. It retries with backoff and reports the deferral to Security & GDPR.
-- Retention periods themselves are not defined in the documents (Security & GDPR §28). This module hardcodes none.
+- Between step 4 and step 6 the Customer is locked out. If a blocker appears in that window (a payment callback arrives), the job re-checks and defers. It never anonymizes while a `BLOCKING` obligation exists. It retries with backoff and reports the deferral to Part 27 (Security & GDPR).
+- Retention periods themselves are not defined in the documents (Part 27 (Security & GDPR) §28). This module hardcodes none.
 
 ### 7.6 Grace Period and Automatic Erasure
 
 No document defines a grace period before anonymization, or automatic erasure of long-deactivated accounts.
 
 - The baseline has **no automatic erasure**. A deactivated Customer stays deactivated until reactivated or erased on request.
-- `customers.deactivation.auto_erasure_after_days` is `UNSET`. If the business sets it, the retention rule belongs in Security & GDPR `DataRetentionPolicy`, which would call this module through the erasure handshake. This module will not erase on its own (Q-CU-6).
-- Whether the erasure request itself has a cooling-off period is decided by Security & GDPR.
+- `customers.deactivation.auto_erasure_after_days` is `UNSET`. If the business sets it, the retention rule belongs in Part 27 (Security & GDPR) `DataRetentionPolicy`, which would call this module through the erasure handshake. This module will not erase on its own (Q-CU-6).
+- Whether the erasure request itself has a cooling-off period is decided by Part 27 (Security & GDPR).
 
 ### 7.7 Anonymization Rules
 
@@ -859,9 +859,9 @@ The routine runs in one transaction per owned table set, is idempotent (guarded 
 | `cache:customer:{customerId}` | Deleted |
 | Customer socket rooms | Revoked |
 | Rate-limit keys that contain a contact hash | Left to expire. They hold no number |
-| `SecurityAuditLog`, `DataAccessLog` | Kept (Security & GDPR §16). They contain IDs only |
+| `SecurityAuditLog`, `DataAccessLog` | Kept (Part 27 (Security & GDPR) §16). They contain IDs only |
 | Ride, Payment, Wallet, Refund and tax or financial records | Owned and retained by their modules under the retention policy |
-| Ride pickup and destination snapshots, support messages, review text | Anonymized or generalized by the owning module in `onCustomerErasure`, subject to Part 13 Q30 and Security & GDPR §16 |
+| Ride pickup and destination snapshots, support messages, review text | Anonymized or generalized by the owning module in `onCustomerErasure`, subject to Part 13 Q30 and Part 27 (Security & GDPR) §16 |
 
 ---
 
@@ -971,10 +971,10 @@ Constraints and indexes:
 
 | Model | Owner | Used here for |
 |---|---|---|
-| `User`, `UserRoleBinding` | Authentication | `Customer.userId`. Role binding invariant I1 |
-| `UserConsent`, `PrivacyRequest`, `DataRetentionPolicy` | Security & GDPR | Consent gate, erasure, retention (5.3, 7.5) |
-| `SecurityAuditLog`, `DataAccessLog` | Security & GDPR | Audit and data-access records (11.6) |
-| `NotificationPreference` | Notification Management | Channel switches (5.4) |
+| `User`, `UserRoleBinding` | Part 23 (Authentication) | `Customer.userId`. Role binding invariant I1 |
+| `UserConsent`, `PrivacyRequest`, `DataRetentionPolicy` | Part 27 (Security & GDPR) | Consent gate, erasure, retention (5.3, 7.5) |
+| `SecurityAuditLog`, `DataAccessLog` | Part 27 (Security & GDPR) | Audit and data-access records (11.6) |
+| `NotificationPreference` | Part 28 (Notification Management) | Channel switches (5.4) |
 | `Ride`, `Payment`, `PaymentMethod`, `Wallet`, `FareQuote` | Parts 13, 16, 17, 18 | Foreign keys to `Customer.id` |
 
 ### 8.4 Status History
@@ -985,9 +985,9 @@ No `CustomerStatusHistory` table is added. Status changes are recorded in `Secur
 
 ## 9. API Endpoints & Internal Module Contracts
 
-All routes are under `/api/v1`. Responses use the `ApiResponse<T>` envelope (System Architecture §12.2) and the proposed `ApiErrorBody` extension from Authentication §8 (`{ success: false, message, error: { code, details?, requestId } }`). Pagination uses `meta.page`, `meta.limit`, `meta.total` (System Architecture §12.3).
+All routes are under `/api/v1`. Responses use the `ApiResponse<T>` envelope (Part 22 (System Architecture) §12.2) and the proposed `ApiErrorBody` extension from Part 23 (Authentication) §8 (`{ success: false, message, error: { code, details?, requestId } }`). Pagination uses `meta.page`, `meta.limit`, `meta.total` (Part 22 (System Architecture) §12.3).
 
-Notation follows Authentication §8: **Role**, **Perm** (permission code), **Step-up**. The "Customer status" column lists which `CustomerAccountStatus` values the layer 4 resolver admits (3.6). `R` means read-only.
+Notation follows Part 23 (Authentication) §8: **Role**, **Perm** (permission code), **Step-up**. The "Customer status" column lists which `CustomerAccountStatus` values the layer 4 resolver admits (3.6). `R` means read-only.
 
 ### 9.1 Customer Self-Service: `/api/v1/customers`
 
@@ -1016,7 +1016,7 @@ Notation follows Authentication §8: **Role**, **Perm** (permission code), **Ste
 Rules:
 
 - No route in this table takes `customerId`. The path or body never selects another customer.
-- Erasure and consent requests are **not** here. The client uses the Security & GDPR privacy endpoints. This module has no `DELETE /customers/me`.
+- Erasure and consent requests are **not** here. The client uses the Part 27 (Security & GDPR) privacy endpoints. This module has no `DELETE /customers/me`.
 - Route paths that contain `:addressId` or `:contactId` return `404` when the resource belongs to another Customer.
 
 ```ts
@@ -1099,7 +1099,7 @@ Rules:
 - List filters: `status`, `statusSource`, `createdFrom`, `createdTo`, and `q` which matches `customerReference` exactly or a `userId`. Searching by email or phone needs an Authentication lookup and is Q-CU-17.
 - No admin route lets an administrator edit a Customer's name, addresses, emergency contacts or preferences. Those are the customer's own data. An administrator may only change status.
 - Status-changing bodies carry `reasonCode` (required), an optional `note` (up to 500 characters, stored only in the audit log) and `version`.
-- Admin permissions are registered through `PermissionService.registerPermissions` (Authentication §6.7): `admin:customer:view`, `admin:customer:view-pii` (`isSensitive = true`), `admin:customer:suspend`, `admin:customer:reactivate`, `admin:customer:deactivate`.
+- Admin permissions are registered through `PermissionService.registerPermissions` (Part 23 (Authentication) §6.7): `admin:customer:view`, `admin:customer:view-pii` (`isSensitive = true`), `admin:customer:suspend`, `admin:customer:reactivate`, `admin:customer:deactivate`.
 - An administrator cannot act on their own Customer (`CUSTOMER_SELF_ACTION_FORBIDDEN`).
 
 ```ts
@@ -1110,7 +1110,7 @@ interface AdminCustomerSummary {
   accountStatus: CustomerAccountStatus;
   statusSource: CustomerStatusSource;
   displayName: string | null;                 // first name and last initial
-  contact: { emailMasked?: string; phoneMasked?: string };   // Security & GDPR §10.4 masking
+  contact: { emailMasked?: string; phoneMasked?: string };   // Part 27 (Security & GDPR) §10.4 masking
   createdAt: string;
   version: number;
 }
@@ -1154,7 +1154,7 @@ interface CustomerService {
   getRefs(customerIds: string[]): Promise<Map<string, CustomerRef>>;        // batch, no N+1
 }
 
-// Status gate. Used by Parts 13, 16, 17, 18, 21 and by Promo, Rating, Support.
+// Status gate. Used by Parts 13, 16, 17, 18, 21 and by Part 29 (Promo), Part 30 (Rating), Part 31 (Support).
 interface CustomerValidationService {
   // Reads authoritative state. Evaluates the User gate and the Customer matrix (3.6).
   validate(input: { customerId: string; operation: CustomerOperation; tx?: Tx }):
@@ -1183,28 +1183,28 @@ type CustomerDenyReason =
 | Part 17 Payments | `validate` (`SETTLE_EXISTING_PAYMENT`, `ADD_PAYMENT_METHOD`, `REMOVE_PAYMENT_METHOD`), `getRef` | Payment creation and method storage |
 | Part 18 Wallet | `validate` (`WALLET_TOP_UP`, `WALLET_SPEND`, `WALLET_VIEW`), `getRef`, `CustomerLifecycleParticipant` | Wallet operations. Wallet ownership uses `Customer.id` |
 | Part 21 Cancellation & Refund | `validate` (`CANCEL_OWN_RIDE`, `RECEIVE_REFUND`), `assertOwnership` | Cancellation and refund access |
-| Notification Management | `getLanguage`, `getDisplayName`, `SafetyContactProvider` | Language and recipient name. Safety messages |
-| Authentication | `RoleProfileProvisioner`, `ErasureBlockerProvider` | Provisioning and erasure blockers (2.3, 7.5) |
-| Security & GDPR | `CustomerLifecycleParticipant.exportCustomerData` | Data portability (§14.5) |
-| Promo, Rating, Support, Reporting | `validate`, `getRefs` | Status gate and ID resolution |
+| Part 28 (Notification Management) | `getLanguage`, `getDisplayName`, `SafetyContactProvider` | Language and recipient name. Safety messages |
+| Part 23 (Authentication) | `RoleProfileProvisioner`, `ErasureBlockerProvider` | Provisioning and erasure blockers (2.3, 7.5) |
+| Part 27 (Security & GDPR) | `CustomerLifecycleParticipant.exportCustomerData` | Data portability (§14.5) |
+| Part 29 (Promo), Part 30 (Rating), Part 31 (Support), Part 32 (Reporting) | `validate`, `getRefs` | Status gate and ID resolution |
 
 The contracts this module **implements** for Authentication:
 
 ```ts
-// RoleProfileProvisioner (Authentication §8.4), role = CUSTOMER
+// RoleProfileProvisioner (Part 23 (Authentication) §8.4), role = CUSTOMER
 const customerProvisioner: RoleProfileProvisioner = {
   role: 'CUSTOMER',
   provision: (tx, { userId, context }) => /* 2.3 */,
 };
 
-// ErasureBlockerProvider (Authentication §8.4)
+// ErasureBlockerProvider (Part 23 (Authentication) §8.4)
 const customerErasureBlocker: ErasureBlockerProvider = {
   module: 'customer',
   findBlockers: async (userId) => /* 7.5 step 3: codes of BLOCKING obligations for 'ERASURE' */,
 };
 ```
 
-The contract this module **needs** from Authentication (proposed, not yet in the Authentication spec):
+The contract this module **needs** from Authentication (proposed, not yet in the Part 23 (Authentication) spec):
 
 ```ts
 interface UserIdentityReader {
@@ -1215,7 +1215,7 @@ interface UserIdentityReader {
 }
 ```
 
-`verifiedPhoneHash` lets this module compare an emergency-contact number with the User's own number without receiving the number. The hashing key and method must match 4.7 (Q-CU-1 follow-up for the Authentication spec).
+`verifiedPhoneHash` lets this module compare an emergency-contact number with the User's own number without receiving the number. The hashing key and method must match 4.7 (Q-CU-1 follow-up for the Part 23 (Authentication) spec).
 
 ### 9.5 Idempotency
 
@@ -1223,7 +1223,7 @@ Create endpoints do not use an idempotency-key table. Duplicate protection comes
 
 ### 9.6 Redis: `cache:customer:{customerId}`
 
-System Architecture §8.2 says exact keys and TTLs are defined by the owning module. This module defines one:
+Part 22 (System Architecture) §8.2 says exact keys and TTLs are defined by the owning module. This module defines one:
 
 | Key | Content | TTL | Invalidation |
 |---|---|---|---|
@@ -1231,7 +1231,7 @@ System Architecture §8.2 says exact keys and TTLs are defined by the owning mod
 
 Rules:
 
-1. The cache is **never authoritative** and is **never used** to allow booking, payment, top-up or any decision in 3.6. Those always read the database (System Architecture §8.3 and Part 14 §6: do not trust stale data).
+1. The cache is **never authoritative** and is **never used** to allow booking, payment, top-up or any decision in 3.6. Those always read the database (Part 22 (System Architecture) §8.3 and Part 14 §6: do not trust stale data).
 2. It serves non-critical reads only: display name for ride cards, language for notification rendering, and `getRef` for read-only lookups.
 3. A Redis outage falls back to the database. It never blocks a request.
 4. The key holds no email, phone, address or accessibility data.
@@ -1241,7 +1241,7 @@ Rules:
 
 ## 10. Domain Events & Background Jobs
 
-Names use `lowercase.dotted`. Events go through the transactional outbox in the same transaction as the state change (System Architecture §10.3). Payloads carry IDs and enums only. They never contain names, phone numbers, addresses, accessibility data or free text (System Architecture §10.2). Consumers are idempotent and deduplicate by `eventId`.
+Names use `lowercase.dotted`. Events go through the transactional outbox in the same transaction as the state change (Part 22 (System Architecture) §10.3). Payloads carry IDs and enums only. They never contain names, phone numbers, addresses, accessibility data or free text (Part 22 (System Architecture) §10.2). Consumers are idempotent and deduplicate by `eventId`.
 
 ### 10.1 Published Events
 
@@ -1261,7 +1261,7 @@ Notes:
 
 - Address and contact changes other than the one above are audited (11.6) but not published. Nobody consumes them.
 - Part 13, Part 17 and Part 18 consume `customer.status.changed` to stop or continue their own flows. They must not treat `toStatus` as the only truth. They call `CustomerValidationService`.
-- Reporting & Analytics reads the Customer counts from `customer.registered` and `customer.status.changed`. No raw profile data is exported (Reporting & Analytics pending decision 20 on anonymization is Q-CU-14).
+- Part 32 (Reporting & Analytics) reads the Customer counts from `customer.registered` and `customer.status.changed`. No raw profile data is exported (Part 32 (Reporting & Analytics) pending decision 20 on anonymization is Q-CU-14).
 
 ### 10.2 Consumed Events
 
@@ -1269,17 +1269,17 @@ Event names from other modules are **proposed** where the owning spec has not de
 
 | Event | Owner | Reaction |
 |---|---|---|
-| `user.status.changed` | Authentication §9.1 | Re-read the `User` status and apply the cascade (3.3) |
-| `user.role.revoked` (role `CUSTOMER`) | Authentication §9.1 | C13 |
-| `user.anonymization.requested` | Authentication §9.1 | C15, enqueue `customer.data.anonymize` |
-| `user.anonymized` | Authentication §9.1 | Safety net. Run C16 if not done |
-| `user.contact.verified` | Authentication §9.1 | Delete `cache:customer:{customerId}`. No state change |
+| `user.status.changed` | Part 23 (Authentication) §9.1 | Re-read the `User` status and apply the cascade (3.3) |
+| `user.role.revoked` (role `CUSTOMER`) | Part 23 (Authentication) §9.1 | C13 |
+| `user.anonymization.requested` | Part 23 (Authentication) §9.1 | C15, enqueue `customer.data.anonymize` |
+| `user.anonymized` | Part 23 (Authentication) §9.1 | Safety net. Run C16 if not done |
+| `user.contact.verified` | Part 23 (Authentication) §9.1 | Delete `cache:customer:{customerId}`. No state change |
 
 `user.role.granted` is **not** consumed. Authentication calls the provisioner directly in the same transaction (2.3). Consuming the event as well would create two provisioning paths.
 
 ### 10.3 Background Jobs (BullMQ)
 
-Jobs follow Background Jobs & Scheduler §7–§8: `BaseJobPayload { jobId; jobType; correlationId?; requestedAt; sourceModule; version }`, IDs in payloads, no personal data, idempotent, authoritative data re-read at run time. These names must be registered in the Background Jobs specification.
+Jobs follow Part 33 (Background Jobs & Scheduler) §7–§8: `BaseJobPayload { jobId; jobType; correlationId?; requestedAt; sourceModule; version }`, IDs in payloads, no personal data, idempotent, authoritative data re-read at run time. These names must be registered in the Part 33 (Background Jobs) specification.
 
 | Job | Trigger and proposed schedule | Payload | Behaviour |
 |---|---|---|---|
@@ -1293,25 +1293,25 @@ interface ReconcileCustomerStatusJob extends BaseJobPayload { batchSize: number;
 
 Not defined here:
 
-- Session, OTP and token cleanup belong to Authentication and Security & GDPR §25.
+- Session, OTP and token cleanup belong to Authentication and Part 27 (Security & GDPR) §25.
 - A job that anonymizes long-deactivated accounts automatically is **not** registered. It would exist only if Q-CU-6 sets `auto_erasure_after_days`, and it would be owned by the retention policy.
-- Message delivery. The enrolment notice is scheduled by Notification Management after `customer.emergency_contact.added`.
+- Message delivery. The enrolment notice is scheduled by Part 28 (Notification Management) after `customer.emergency_contact.added`.
 
 ---
 
 ## 11. Security, Privacy & Resource-Level Authorization
 
-### 11.1 Ownership Enforcement (Security & GDPR §8)
+### 11.1 Ownership Enforcement (Part 27 (Security & GDPR) §8)
 
-Security & GDPR §8 says a Customer may access only their own profile, ride history, payment history, wallet and support tickets.
+Part 27 (Security & GDPR) §8 says a Customer may access only their own profile, ride history, payment history, wallet and support tickets.
 
 1. Self-service routes never carry `customerId`. It comes from the verified token through the resolver (6.3).
 2. Every `:addressId` and `:contactId` lookup is scoped `WHERE id = $1 AND customerId = $2`. A foreign ID returns `404`, with the same body and timing as a missing ID.
-3. Admin routes carry `customerId` and use a permission, never a role alone (Authentication §6).
+3. Admin routes carry `customerId` and use a permission, never a role alone (Part 23 (Authentication) §6).
 4. Request bodies use allow-listed DTOs. Fields such as `accountStatus`, `userId`, `customerReference`, `statusSource`, `version` of another resource, `isDefault` on creation of a second default, and `attestedAt` can never be set by mass assignment.
 5. Internal calls through `CustomerValidationService` must pass the `customerId` the module derived from its own authenticated context or its own record, never a client value.
 
-### 11.2 Data Classification (Security & GDPR §9)
+### 11.2 Data Classification (Part 27 (Security & GDPR) §9)
 
 | Data | Class | Notes |
 |---|---|---|
@@ -1322,7 +1322,7 @@ Security & GDPR §8 says a Customer may access only their own profile, ride hist
 | `accountStatus`, `statusSource` | Internal | |
 | `language`, `receiptDelivery`, `defaultRideInstructions` | Confidential | |
 
-### 11.3 PII Masking (Security & GDPR §10.4)
+### 11.3 PII Masking (Part 27 (Security & GDPR) §10.4)
 
 Masking applies in logs, errors, admin dashboards, exports and support interfaces. Masking does not replace access control.
 
@@ -1338,15 +1338,15 @@ Masking applies in logs, errors, admin dashboards, exports and support interface
 
 ### 11.4 Emergency Contact and Accessibility Protection
 
-- Phone numbers are encrypted at application level and hashed (HMAC) for lookup. Keys are tracked in Security & GDPR §23.10.
+- Phone numbers are encrypted at application level and hashed (HMAC) for lookup. Keys are tracked in Part 27 (Security & GDPR) §23.10.
 - The decrypting code path exists only in the owner-read path and in `SafetyContactProvider`.
 - Every `SafetyContactProvider` call and every admin PII view writes a `DataAccessLog` entry with actor, purpose, `customerId` and `rideId` if any.
 - Accessibility needs are never returned to Drivers, Operators or Reporting. A future dispatch use needs its own legal review and an explicit contract (Q-CU-10).
-- Emergency contacts and accessibility data are included in privacy exports (Security & GDPR §14.5) and erased in 7.7.
+- Emergency contacts and accessibility data are included in privacy exports (Part 27 (Security & GDPR) §14.5) and erased in 7.7.
 
 ### 11.5 Abuse and Rate Limiting
 
-- Mutation routes use a per-Customer write limit through the `ratelimit:{scope}:{identifier}` namespace (System Architecture §8.2). Values are defined with the platform limits (Q-CU-3).
+- Mutation routes use a per-Customer write limit through the `ratelimit:{scope}:{identifier}` namespace (Part 22 (System Architecture) §8.2). Values are defined with the platform limits (Q-CU-3).
 - Emergency-contact add has the stricter limits in 4.8.
 - Registration and OTP limits belong to Authentication.
 - Error responses on admin routes do not reveal whether a Customer exists to a caller lacking `admin:customer:view`.
@@ -1366,7 +1366,7 @@ Admin status changes also write to the admin audit trail (Roadmap §9.2, `AdminA
 
 ### 11.7 GDPR Rights Map
 
-| Right (Security & GDPR §14) | Customer module's part |
+| Right (Part 27 (Security & GDPR) §14) | Customer module's part |
 |---|---|
 | Access | Customer reads own data through `/customers/me/*`. `exportCustomerData` feeds the privacy export |
 | Rectification | `PATCH` endpoints for profile, addresses, contacts and preferences |
@@ -1381,7 +1381,7 @@ Admin status changes also write to the admin audit trail (Roadmap §9.2, `AdminA
 
 ### 12.1 Error Codes
 
-All errors are thrown as `AppError` with these codes. The central error handler formats the response (Authentication §8).
+All errors are thrown as `AppError` with these codes. The central error handler formats the response (Part 23 (Authentication) §8).
 
 | Code | HTTP | Meaning |
 |---|---|---|
@@ -1541,7 +1541,7 @@ Tests must run only against an isolated throwaway database and Redis, never agai
 
 - Part 13 booking uses `validateForBooking` and is refused for `SUSPENDED`, `DEACTIVATED` and `PENDING_VERIFICATION` Customers.
 - Part 16, 17, 18 and 21 call the validation service for the operations in 3.6.
-- Notification Management resolves language and display name through `CustomerService`.
+- Part 28 (Notification Management) resolves language and display name through `CustomerService`.
 - Socket.IO rooms use `Customer.id`, and a deactivated Customer loses room access.
 - The Redis cache never decides booking, a Redis outage falls back cleanly, and `cache:customer:{customerId}` holds no contact or address data.
 
@@ -1575,10 +1575,10 @@ Tests must run only against an isolated throwaway database and Redis, never agai
 | Q-CU-8 | Which profile fields are required to book? | First name only (provisional) |
 | Q-CU-9 | Emergency contacts: who owns the SOS workflow? Verify the contact by OTP? Send an enrolment notice to the contact and with what wording and legal basis? Allow non-Portuguese numbers? | Store and expose only. No OTP. One enrolment notice, subject to legal review. Any valid international number |
 | Q-CU-10 | Accessibility needs: is this special-category data? Which consent purpose? Does it affect matching or vehicle category? Final list of needs | Consent-gated, restricted, never shared. No effect on matching until another spec defines it |
-| Q-CU-11 | Final language list and fallback; who owns the preferred language | `pt-PT` and `en`. Owned here. Notification Management supplies fallback |
-| Q-CU-12 | Confirm each row of the status-to-capability matrix with the owners of Parts 13, 16, 17, 18, 21, Promo, Rating and Support. How does a `User`-suspended person appeal? | Matrix in 3.6 as proposed. Appeal channel is off-platform |
+| Q-CU-11 | Final language list and fallback; who owns the preferred language | `pt-PT` and `en`. Owned here. Part 28 (Notification Management) supplies fallback |
+| Q-CU-12 | Confirm each row of the status-to-capability matrix with the owners of Parts 13, 16, 17, 18, 21, Part 29 (Promo), Part 30 (Rating) and Part 31 (Support). How does a `User`-suspended person appeal? | Matrix in 3.6 as proposed. Appeal channel is off-platform |
 | Q-CU-13 | Should revoking the `CUSTOMER` role be blocked by open obligations? | Not blocked. The Customer is deactivated (`ROLE_REVOKED`) and participants handle obligations |
-| Q-CU-14 | Is `customerReference` acceptable after erasure? What is the restriction right for customer data? Analytics anonymization rules (Reporting Q20) | Kept as a pseudonymous key. Legal review needed. Restriction not designed |
+| Q-CU-14 | Is `customerReference` acceptable after erasure? What is the restriction right for customer data? Analytics anonymization rules (Part 32 (Reporting) Q20) | Kept as a pseudonymous key. Legal review needed. Restriction not designed |
 | Q-CU-15 | Minimum age, minors, guardian accounts | Not collected or enforced. No date of birth is stored |
 | Q-CU-16 | Platform event naming (`customer.registered` vs `CustomerRegistered` vs `CUSTOMER_REGISTERED`). When is the welcome message sent? | Dotted names. Welcome on `customer.status.changed` to `ACTIVE` |
 | Q-CU-17 | Admin search by email or phone. A backend aggregate for the customer settings screen. Invoice details such as a Portuguese tax number are not in any document | Not provided. Search by reference or `userId` only. Invoice data belongs with Part 17 and finance |
@@ -1601,7 +1601,7 @@ Tests must run only against an isolated throwaway database and Redis, never agai
 9. Preferences are not consent. Declining marketing never blocks essential ride services.
 10. Accessibility needs and emergency contacts are restricted personal data: encrypted or consent-gated, masked everywhere except the owner, never logged and fully erased.
 11. This module does not implement SOS. It stores contacts and exposes them to a registered safety workflow through an audited contract.
-12. Deactivation and erasure are separate. Deactivation is reversible and kept, erasure is irreversible and orchestrated by Security & GDPR.
+12. Deactivation and erasure are separate. Deactivation is reversible and kept, erasure is irreversible and orchestrated by Part 27 (Security & GDPR).
 13. Other modules report obligations through read-only participants. They never hand over their data. A participant failure blocks the workflow.
 14. Deactivation and ride booking serialize on the `Customer` row lock.
 15. Redis is a non-authoritative cache. It never decides eligibility or booking.
@@ -1616,7 +1616,7 @@ Tests must run only against an isolated throwaway database and Redis, never agai
 This module integrates with:
 
 - Basic Backend Setup (Part 1).
-- Authentication, Users & RBAC Management.
+- Part 23 (Authentication, Users & RBAC Management).
 - Driver Registration (Part 4). The same person may be a Customer and a Driver.
 - Ride Management (Part 13).
 - Ride Matching & Dispatch (Part 14).
@@ -1625,16 +1625,16 @@ This module integrates with:
 - Payment Management (Part 17).
 - Wallet & Transaction Management (Part 18).
 - Cancellation & Refund Management (Part 21).
-- Rating & Review Management.
-- Notification Management.
-- Promo Code & Discount Management.
-- Support & Dispute Management.
-- Reporting & Analytics.
-- Global Settings & Platform Configuration.
-- Security & GDPR Management.
-- System Architecture & Infrastructure.
-- Background Jobs & Scheduler Management.
-- External API Integration Management.
-- Admin & Super Admin Management (not yet written).
+- Part 30 (Rating & Review Management).
+- Part 28 (Notification Management).
+- Part 29 (Promo Code & Discount Management).
+- Part 31 (Support & Dispute Management).
+- Part 32 (Reporting & Analytics).
+- Part 25 (Global Settings & Platform Configuration).
+- Part 27 (Security & GDPR Management).
+- Part 22 (System Architecture & Infrastructure).
+- Part 33 (Background Jobs & Scheduler Management).
+- Part 34 (External API Integration Management).
+- Part 24 (Admin & Super Admin Management).
 
 **Priority:** P0 – Customer Identity, Profile, and Lifecycle Foundation

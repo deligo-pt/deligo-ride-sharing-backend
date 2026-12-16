@@ -1,4 +1,4 @@
-# System Architecture & Infrastructure – Master Backend Specification
+# Part 22 – System Architecture & Infrastructure
 
 ## 1\. Introduction
 
@@ -77,8 +77,8 @@ Recommended logical architecture:
                             ▼
                     BACKEND APPLICATION
  ┌─────────────────────────────────────────────────────┐
- │ Authentication & Authorization                      │
- │ Customer Management                                  │
+ │ Part 23 (Authentication & Authorization)                      │
+ │ Part 26 (Customer Management)                                  │
  │ Driver & Operator Management                         │
  │ Vehicle & Eligibility Management                     │
  │ Ride Management                                      │
@@ -1304,8 +1304,8 @@ The following decisions must be confirmed:
 This architecture supports:
 
 - Basic Backend Setup.
-- Authentication & Authorization.
-- Customer Management.
+- Part 23 (Authentication & Authorization).
+- Part 26 (Customer Management).
 - Driver Management.
 - TVDE Operator Management.
 - Fleet Manager Management.
@@ -1320,13 +1320,13 @@ This architecture supports:
 - Cancellation & Refund Management.
 - Driver Earnings & Payout.
 - Operator Revenue & Settlement.
-- Rating & Review Management.
-- Notification Management.
-- Promo Code & Discount Management.
-- Support & Dispute Management.
-- Admin & Super Admin Management.
-- Reporting & Analytics.
-- Security & GDPR Management.
-- External API Integration Management.
+- Part 30 (Rating & Review Management).
+- Part 28 (Notification Management).
+- Part 29 (Promo Code & Discount Management).
+- Part 31 (Support & Dispute Management).
+- Part 24 (Admin & Super Admin Management).
+- Part 32 (Reporting & Analytics).
+- Part 27 (Security & GDPR Management).
+- Part 34 (External API Integration Management).
 
 **Priority:** P0 – Core Technical Foundation and Production Infrastructure

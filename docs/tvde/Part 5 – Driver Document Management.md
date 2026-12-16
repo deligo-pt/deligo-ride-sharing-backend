@@ -120,4 +120,4 @@ The system will maintain document versions, verification history, expiry trackin
 
 - **Registration review (ADR-008).** Completing a Driver registration is a separate Admin approval (`admin:driver:registration-review`, Part 4). Verifying a document does not complete a registration.
 - **Profile changes (ADR-009).** This module consumes `driver.profile.updated` and `driver.profile.reverified` (Part 4 addendum §4A.7, §4A.9) to trigger document re-verification when a locked profile field changes.
-- **Events (ADR-004).** Publishes `driver.document.verified`, `driver.document.expiring` and `driver.document.expired` (Platform Event Catalogue §5.3). Expiry detection itself is scheduled in Background Jobs. `driverId` is `Driver.id` (ADR-002).
+- **Events (ADR-004).** Publishes `driver.document.verified`, `driver.document.expiring` and `driver.document.expired` (Platform Event Catalogue §5.3). Expiry detection itself is scheduled in Part 33 (Background Jobs). `driverId` is `Driver.id` (ADR-002).

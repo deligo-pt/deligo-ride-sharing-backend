@@ -1,6 +1,4 @@
-# External API Integration Management – Master Backend Specification
-
-# External API Integration Management – Master Backend Specification
+# Part 34 – External API & Third-Party Integrations
 
 ## 1\. Introduction
 
@@ -54,7 +52,7 @@ Ride Management → Maps Integration Service → Google Maps Adapter → Google 
 
 Payment Management → Payment Integration Service → Payment Gateway Adapter → Payment Provider
 
-Notification Management → Notification Integration Service → Email/SMS/Push Provider
+Part 28 (Notification Management) → Notification Integration Service → Email/SMS/Push Provider
 
 ### 2.1 Architecture Principles
 
@@ -459,7 +457,7 @@ Push notifications may use:
 ### Important Rules
 
 - Push notifications must not be treated as permanent business records.
-- Notification Management owns notification lifecycle and user preferences.
+- Part 28 (Notification Management) owns notification lifecycle and user preferences.
 - External push providers only handle delivery.
 - Sensitive information should not be exposed in lock-screen notification payloads unless explicitly justified.
 
@@ -1120,8 +1118,8 @@ The following decisions must be confirmed:
 This module integrates with:
 
 - Basic Backend Setup.
-- Authentication & Authorization.
-- Customer Management.
+- Part 23 (Authentication & Authorization).
+- Part 26 (Customer Management).
 - Driver Management.
 - TVDE Operator Management.
 - Fleet Manager Management.
@@ -1136,10 +1134,10 @@ This module integrates with:
 - Cancellation & Refund Management.
 - Driver Earnings & Payout.
 - Operator Revenue & Settlement.
-- Notification Management.
-- Support & Dispute Management.
-- Admin & Super Admin Management.
-- Reporting & Analytics.
-- Security & GDPR Management.
+- Part 28 (Notification Management).
+- Part 31 (Support & Dispute Management).
+- Part 24 (Admin & Super Admin Management).
+- Part 32 (Reporting & Analytics).
+- Part 27 (Security & GDPR Management).
 
 **Priority:** P0 – Core External Service Connectivity and Reliability

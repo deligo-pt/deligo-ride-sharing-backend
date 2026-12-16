@@ -1,6 +1,6 @@
-# Part 13 — Ride Management
+# Part 13 – Ride Management
 
-# Part 13 — Ride Management
+# Part 13 – Ride Management
 
 ## Master Backend Functional & Technical Specification
 
@@ -106,7 +106,7 @@ Part 13 follows the previously defined backend foundation and TVDE modules.
 | Later | Cancellation & Refund Management | Cancellation integration |
 | Later | Driver Earnings & Payout | Completion integration |
 | Later | Operator Revenue & Settlement | Financial integration |
-| Later | Notification Management | Notification integration |
+| Later | Part 28 (Notification Management) | Notification integration |
 
 Part 12 is not a mandatory dependency for starting Part 13. Ride Management must work with the existing Driver Eligibility and Operator verification architecture without requiring an IMT external API integration.
 
@@ -158,7 +158,7 @@ Customers can:
 - View current and previous rides.
 - View completed ride details.
 - Access relevant payment information.
-- Submit ratings and reviews after ride completion through the Rating & Review module.
+- Submit ratings and reviews after ride completion through the Part 30 (Rating & Review) module.
 
 Customers must only access their own rides.
 
@@ -424,7 +424,7 @@ Any exceptional correction must use an explicitly authorized administrative work
 
 # 6\. Driver Assignment Integration
 
-Ride Management must integrate with Part 14 — Ride Matching & Dispatch.
+Ride Management must integrate with Part 14 – Ride Matching & Dispatch.
 
 Ride Management must not independently implement the complete Driver matching algorithm.
 
@@ -549,7 +549,7 @@ After successful validation:
 - Change status to IN_PROGRESS.
 - Record Ride history.
 - Publish a Ride started event.
-- Notify relevant users through Notification Management.
+- Notify relevant users through Part 28 (Notification Management).
 
 ## 7.3 Ride Start Reliability
 
@@ -882,7 +882,7 @@ RideStatusHistory and platform-wide audit logging serve related but distinct pur
 
 # 12\. Notifications & Real-Time Updates
 
-Ride Management must integrate with Notification Management and Real-Time Communication systems.
+Ride Management must integrate with Part 28 (Notification Management) and Real-Time Communication systems.
 
 It must not implement a separate notification delivery infrastructure.
 
@@ -1193,8 +1193,8 @@ Ride Management must coordinate with the following modules.
 
 | Module | Responsibility | Ride Management Integration |
 | --- | --- | --- |
-| Authentication | User authentication | Validate authenticated identity |
-| Customer Management | Customer profile | Validate Customer account |
+| Part 23 (Authentication) | User authentication | Validate authenticated identity |
+| Part 26 (Customer Management) | Customer profile | Validate Customer account |
 | Driver Management | Driver profile | Retrieve Driver information |
 | TVDE Operator | Operator information | Validate Operator relationship |
 | Fleet Management | Vehicle and membership | Retrieve relevant assignments |
@@ -1204,9 +1204,9 @@ Ride Management must coordinate with the following modules.
 | Part 16: Fare Calculation | Fare estimation and final fare | Request fare calculations |
 | Part 17: Payment | Payment processing | Trigger payment workflow |
 | Part 18: Wallet | Financial transactions | Reference financial outcomes where needed |
-| Notification Management | Notification delivery | Publish Ride-related notification events |
-| Rating & Review | Ratings and reviews | Expose completed Ride eligibility |
-| Admin Management | Administrative operations | Enforce privileged access |
+| Part 28 (Notification Management) | Notification delivery | Publish Ride-related notification events |
+| Part 30 (Rating & Review) | Ratings and reviews | Expose completed Ride eligibility |
+| Part 24 (Admin Management) | Administrative operations | Enforce privileged access |
 
 ## 18.1 Integration Principles
 
@@ -1585,7 +1585,7 @@ The Ride Management module must follow these principles:
 1. Ride lifecycle must be centrally managed.
 2. Ride status transitions must be validated.
 3. Driver eligibility must come from the centralized Driver Eligibility service.
-4. Driver assignment must be handled through Part 14 — Ride Matching & Dispatch.
+4. Driver assignment must be handled through Part 14 – Ride Matching & Dispatch.
 5. Live GPS tracking must be handled through Part 15.
 6. Fare calculation must be handled through Part 16.
 7. Payment processing must be handled through Part 17.
@@ -1607,28 +1607,28 @@ The Ride Management module must follow these principles:
 
 The following documents define supporting or dependent modules:
 
-1. Basic Backend Setup
-2. TVDE Operator Management
-3. Fleet Manager Registration & Management
-4. Driver Registration & Document Verification
-5. Driver–Operator Association
-6. Vehicle Management
-7. Driver–Vehicle Assignment
-8. Driver Eligibility Management
-9. Driver Eligibility & Dispatch Integration
-10. Notification Management & Expiry Monitoring
-11. IMT Integration & Verification — Deferred
-12. Ride Matching & Dispatch System
-13. Real-Time Location Tracking
-14. Fare Calculation & Pricing
-15. Payment Management
-16. Wallet & Transaction Management
-17. Cancellation & Refund Management
-18. Driver Earnings & Payout
-19. Operator Revenue & Settlement
-20. Rating & Review Management
-21. Security & GDPR Management
-22. Background Jobs & Scheduler Management
+- Part 1 – Basic Backend Setup
+- Part 2 – TVDE Operator Management
+- Part 3 – Fleet Manager Management
+- Part 4 – Driver Registration
+- Part 6 – Driver-Operator Association
+- Part 7 – Vehicle Management
+- Part 8 – Driver-Vehicle Assignment
+- Part 9 – Driver Eligibility
+- Part 10 – Dispatch Integration
+- Part 11 – Notifications & Expiry Monitoring
+- Part 12 – IMT Integration (deferred)
+- Part 14 – Ride Matching & Dispatch System
+- Part 15 – Real-Time Location Tracking System
+- Part 16 – Fare Calculation & Pricing System
+- Part 17 – Payment Management System
+- Part 18 – Wallet & Transaction Management System
+- Part 19 – Driver Earnings & Payout System
+- Part 20 – Operator Revenue & Settlement
+- Part 21 – Cancellation & Refund Management
+- Part 27 – Security & GDPR Management
+- Part 30 – Rating & Review Management
+- Part 33 – Background Jobs & Scheduler
 
 ---
 
