@@ -4,10 +4,6 @@ import { validateRequest } from '../../middlewares/validateRequest';
 import { AssignmentController } from './assignment.controller';
 import { AssignmentValidation } from './assignment.validation';
 
-/**
- * Operator / Fleet Manager assignment management, mounted at /operator/assignments.
- * The Operator is resolved from the authenticated owner/membership; no operatorId is accepted.
- */
 const operatorAssignmentRouter: Router = Router();
 
 operatorAssignmentRouter.get(
@@ -98,10 +94,6 @@ operatorAssignmentRouter.patch(
   AssignmentController.terminateAssignment,
 );
 
-/**
- * Admin read-only oversight, mounted at /admin/assignments. Admin mutations are deliberately not
- * exposed: Part 8 assigns responsibility for the fleet to the owning Operator.
- */
 const adminAssignmentRouter: Router = Router();
 
 adminAssignmentRouter.get(

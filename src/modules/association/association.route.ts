@@ -4,10 +4,6 @@ import { validateRequest } from '../../middlewares/validateRequest';
 import { AssociationController } from './association.controller';
 import { AssociationValidation } from './association.validation';
 
-/**
- * Driver-facing routes, mounted at /drivers/me.
- * A Driver can see only their own associations and act only on their own invitations/requests.
- */
 const driverAssociationRouter: Router = Router();
 
 driverAssociationRouter.get(
@@ -82,10 +78,6 @@ driverAssociationRouter.patch(
   AssociationController.declineTermination,
 );
 
-/**
- * Operator and Fleet Manager routes, mounted at /operator.
- * Fleet Manager permissions are enforced inside the service, after the route proves the role.
- */
 const operatorAssociationRouter: Router = Router();
 
 operatorAssociationRouter.get(
@@ -184,7 +176,6 @@ operatorAssociationRouter.patch(
   AssociationController.declineOperatorTermination,
 );
 
-// Owner-only: grant and inspect Fleet Manager permissions.
 operatorAssociationRouter.get(
   '/members',
   authenticate,
@@ -200,11 +191,6 @@ operatorAssociationRouter.patch(
   AssociationController.updateMemberPermissions,
 );
 
-/**
- * Admin oversight, mounted at /associations.
- * Admins may list, inspect, force-suspend and force-terminate, but can never approve or confirm an
- * association on the Operator's behalf.
- */
 const adminAssociationRouter: Router = Router();
 
 adminAssociationRouter.get(

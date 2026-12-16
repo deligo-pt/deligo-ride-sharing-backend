@@ -1,15 +1,3 @@
-/**
- * How the old URL-based KYC flow (`POST /kyc/documents` and the KYC review routes) maps onto
- * document versions. Pure, like `driver-document.policy`.
- *
- * The old flow keeps behaving as it did on the legacy row. Beside it:
- *  - each submitted URL becomes a version with one SINGLE file;
- *  - a licence or identity version has no identified front and back, so it is flagged for
- *    reconciliation and is never marked VERIFIED, though an admin's approval is recorded on it;
- *    the same goes for any other version already flagged (the backfill can flag one);
- *  - KYC review decides what the legacy row shows. A private document is verified only by its own
- *    review, so approval waits for that; rejection also rejects the shown ones still pending.
- */
 import type { DriverDocument, DriverDocumentType } from '@prisma/client';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
 import {
@@ -32,10 +20,7 @@ import {
   type DocumentVersion,
   type SubmissionPlan,
 } from './driver-document.policy';
-import {
-  isQualificationType,
-  type KycDocumentRecordType,
-} from './driver-document.qualification';
+import { isQualificationType, type KycDocumentRecordType } from './driver-document.qualification';
 import { LEGACY_COLUMNS } from './driver-document.projection';
 
 export const LEGACY_UNIDENTIFIED_SIDES =
@@ -43,7 +28,6 @@ export const LEGACY_UNIDENTIFIED_SIDES =
 export const LEGACY_ACCEPTED_UNIDENTIFIED_SIDES =
   'Approved in KYC review as a single legacy file; the front and back are not identified.';
 
-/** The newest version of a type that is current or awaiting review. */
 export const standingVersion = (
   history: readonly DocumentVersion[],
   type: DriverDocumentType,
@@ -68,10 +52,6 @@ export interface LegacySubmissionPlan {
   supersede: DocumentChange[];
 }
 
-/**
- * A URL-based submission always carries every document. One that repeats the URL and date already
- * standing for its type is not a renewal of it and creates no version.
- */
 export const planLegacySubmission = (
   history: readonly DocumentVersion[],
   driverProfileId: string,
@@ -109,10 +89,6 @@ export type LegacyUrls = Pick<
   (typeof LEGACY_COLUMNS)[keyof typeof LEGACY_COLUMNS]['url']
 >;
 
-/**
- * The version changes that go with a KYC review of the legacy row. Throws when the decision may not
- * be taken. An already verified version is never changed to REJECTED.
- */
 export const planLegacyReview = (
   history: readonly DocumentVersion[],
   row: LegacyUrls,
@@ -121,9 +97,7 @@ export const planLegacyReview = (
 ): LegacyReviewChange[] => {
   assertValidHistory(history);
 
-  /** The versions that hold the very files the legacy row shows the reviewer. */
   const shown: DocumentVersion[] = [];
-  /** Types for which the row does not show what would be approved. */
   const unverified: DriverDocumentType[] = [];
 
   for (const type of MANDATORY_DOCUMENT_TYPES) {
@@ -219,7 +193,6 @@ export type ReconciliationPlan =
   | {
       outcome: 'APPLIED';
       becameCurrent: boolean;
-      /** The version that stops being current because this one takes its place. */
       demote: string | null;
       data: {
         status: DocumentVersion['status'];
@@ -232,7 +205,6 @@ export type ReconciliationPlan =
         issuedAt?: Date;
         expiresAt?: Date;
       };
-      /** A corrected expiry for the file the legacy row shows. Nothing else on the row changes. */
       rowExpiry: Partial<Record<ExpiryColumn, Date>> | null;
       changedFields: string[];
     };
@@ -240,11 +212,6 @@ export type ReconciliationPlan =
 const asText = (value: string | Date | null): string =>
   value === null ? 'none' : value instanceof Date ? value.toISOString() : value;
 
-/**
- * An administrator's resolution of a flagged version. It does not decide a document nobody has
- * reviewed. A licence or identity version accepted in KYC review becomes the VERIFIED current one
- * if the approved row still shows it. The earlier reason and review stay in the reason text.
- */
 export const planReconciliation = (
   history: readonly DocumentVersion[],
   details: ReconcilableDetails,
@@ -274,7 +241,6 @@ export const planReconciliation = (
     throw new ConflictError('This document has not been reviewed. Decide it first.');
   }
 
-  // A qualification certificate has no column on the legacy row.
   const columns = isQualificationType(record.type) ? null : LEGACY_COLUMNS[record.type];
   const urlColumn = columns?.url ?? null;
   const expiryColumn = columns?.expiry ?? null;
@@ -317,7 +283,6 @@ export const planReconciliation = (
     ...changed.map(([field, before, after]) => `${field}: ${asText(before)} -> ${asText(after!)}.`),
     ...(input.note ? [`Note: ${input.note}`] : []),
   ].join(' ');
-  // A superseded version nobody reviewed must not start to look reviewed.
   const wasReviewed = record.status !== 'SUPERSEDED' || record.reviewedAt !== null;
 
   return {

@@ -1,0 +1,135 @@
+enum AdminDepartment {
+  OPERATIONS
+  COMPLIANCE
+  SUPPORT
+  FINANCE
+  SECURITY_PRIVACY
+  PLATFORM_ADMINISTRATION
+}
+
+enum AdminOnboardingStatus {
+  /// Account created, activation link not yet redeemed.
+  INVITED
+  /// Password set, User ACTIVE, no MFA factor enrolled yet.
+  MFA_PENDING
+  /// At least one MFA factor enrolled.
+  ACTIVATED
+}
+
+enum AdminAuditActorType {
+  ADMIN
+  SUPER_ADMIN
+  SYSTEM
+}
+
+enum AdminAuditAction {
+  CREATE
+  UPDATE
+  STATUS_CHANGE
+  GRANT
+  REVOKE
+  APPROVE
+  REJECT
+  CANCEL
+  EXECUTE
+  OVERRIDE
+  EXPORT
+  VERIFY
+  DENY
+}
+
+enum AdminAuditResult {
+  SUCCESS
+  FAILURE
+  DENIED
+}
+
+enum AdminAuditSeverity {
+  INFO
+  NOTICE
+  HIGH
+  CRITICAL
+}
+
+/// The authoritative record of what an administrator (or the system on one's behalf) changed or
+/// decided (Admin & Super Admin spec §6, §8.4). Append-only: nothing updates or deletes a row, and a
+/// mistake is corrected by a compensating entry whose `correctsEntryId` points to the original.
+///
+/// Stores no IP address, user agent, name or contact value (spec §6.5): people are referred to by id,
+/// and the network identifiers stay in the security records, joined through `correlationId` and
+/// `sessionId`. Write only through `AdminAuditService.record`.
+///
+/// Database guarantees (raw SQL in the M2 migration, which Prisma cannot express):
+///   - the table is range-partitioned by month on `occurredAt` (with a default partition, so an insert
+///     can never fail for want of a partition); the primary key therefore includes `occurredAt`;
+///   - BEFORE UPDATE / DELETE and BEFORE TRUNCATE triggers reject every change;
+///   - `(module, sourceEventId, occurredAt)` is unique where `sourceEventId` is set;
+///   - only a `SYSTEM` actor may have no `actorUserId`;
+///   - `entryHash` is 64 lowercase hex characters;
+///   - a partial index serves the HIGH / CRITICAL review queue.
+model AdminAuditLog {
+  id         String   @default(uuid())
+  /// Strictly increasing per insert; orders seals.
+  seq        BigInt   @default(autoincrement())
+  /// UTC time of the action; for event-driven writes, the source event's time. Partition key.
+  occurredAt DateTime @default(now())
+  recordedAt DateTime @default(now())
+
+  actorType           AdminAuditActorType
+  actorUserId         String?
+  actorUser           User?               @relation("AdminAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  actorAdminProfileId String?
+  actorAdminProfile   AdminProfile?       @relation("AdminAuditActorProfile", fields: [actorAdminProfileId], references: [id], onDelete: Restrict)
+  actorRole           UserRole?
+  /// The admin's session. Joins to IP and user agent in the security records.
+  sessionId           String?
+
+  /// Owning module (`wallet`, `refund`, `operator`, `admin`, `config`, ...).
+  module       String
+  /// `lowercase.dotted`, for example `admin.permissions.updated`.
+  eventType    String
+  action       AdminAuditAction
+  resourceType String
+  resourceId   String?
+  /// The affected account or data subject, by id only.
+  targetUserId String?
+  targetUser   User?              @relation("AdminAuditTarget", fields: [targetUserId], references: [id], onDelete: Restrict)
+  result       AdminAuditResult
+  severity     AdminAuditSeverity
+
+  /// The `admin:*` code that authorised the action.
+  permissionCode   String?
+  stepUpScope      String?
+  stepUpVerifiedAt DateTime?
+  /// 3 to 500 characters; required for T2 and T3 codes (checked by the service, which knows the tier).
+  reason           String?
+
+  changedFields String[] @default([])
+  /// Allow-listed, masked, at most 8 KB.
+  beforeSummary Json?
+  afterSummary  Json?
+
+  /// Reserved for `MakerCheckerRequest` (a later milestone). No FK until that model exists.
+  makerCheckerRequestId String?
+  correlationId         String
+  requestId             String?
+  /// For consumer and job writes. A repeat of the same `(module, sourceEventId, occurredAt)` is ignored.
+  sourceEventId         String?
+  /// The earlier entry this one corrects. The original is never changed.
+  correctsEntryId       String?
+
+  /// Version of the canonical form that `entryHash` covers.
+  schemaVersion Int    @default(1)
+  entryHash     String
+
+  @@id([id, occurredAt])
+  @@index([occurredAt(sort: Desc)])
+  @@index([actorUserId, occurredAt(sort: Desc)])
+  @@index([targetUserId, occurredAt(sort: Desc)])
+  @@index([resourceType, resourceId, occurredAt(sort: Desc)])
+  @@index([eventType, occurredAt(sort: Desc)])
+  @@index([makerCheckerRequestId])
+  @@index([correlationId])
+  @@index([seq])
+  @@map("admin_audit_logs")
+}

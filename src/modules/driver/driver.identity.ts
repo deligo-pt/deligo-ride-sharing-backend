@@ -11,16 +11,7 @@ import {
 
 type Db = typeof prisma | TransactionClient;
 
-/**
- * Translates between the account (`User.id`) and the role profiles (`DriverProfile.id`,
- * `CustomerProfile.id`). It is the one place that does so, so a consumer never guesses which
- * identifier it was handed (ADR-001, ADR-002).
- *
- * Every function is read-only and tolerates unknown ids: an id that does not resolve is simply
- * absent from the result.
- */
 export const DriverIdentity = {
-  /** `DriverProfile.id` for an account, or null when the account has no Driver profile. */
   async driverIdForUser(userId: string, db: Db = prisma): Promise<DriverId | null> {
     const profile = await db.driverProfile.findUnique({
       where: { userId },
@@ -29,7 +20,6 @@ export const DriverIdentity = {
     return profile ? asDriverId(profile.id) : null;
   },
 
-  /** `userId -> driverId` for every account that has a Driver profile. */
   async driverIdsForUsers(
     userIds: readonly string[],
     db: Db = prisma,
@@ -43,10 +33,6 @@ export const DriverIdentity = {
     return new Map(rows.map((row) => [asUserId(row.userId), asDriverId(row.id)]));
   },
 
-  /**
-   * `driverId -> userId`. A Driver without a login has no account to dispatch to (ADR-002: it is
-   * never a dispatch candidate), so it never appears in the result.
-   */
   async userIdsForDrivers(
     driverIds: readonly string[],
     db: Db = prisma,
@@ -59,7 +45,6 @@ export const DriverIdentity = {
     });
     const result = new Map<DriverId, UserId>();
     for (const row of rows) {
-      // `userId` is non-nullable today; M6 makes it nullable (ADR-002), hence the guard.
       const userId = row.userId as string | null;
       if (userId) result.set(asDriverId(row.id), asUserId(userId));
     }
@@ -68,7 +53,6 @@ export const DriverIdentity = {
 };
 
 export const CustomerIdentity = {
-  /** `CustomerProfile.id` for an account, or null when the account has no Customer profile. */
   async customerIdForUser(userId: string, db: Db = prisma): Promise<CustomerId | null> {
     const profile = await db.customerProfile.findUnique({
       where: { userId },

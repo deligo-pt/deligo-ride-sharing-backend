@@ -25,13 +25,6 @@ export interface ReassignRideResult {
   offeredDriverUserIds: string[];
 }
 
-/**
- * Part 14 §9 — authorized pre-pickup reassignment orchestration:
- *  1. Part 13 release validates permission/Ride state, records actor/reason and preserves history.
- *  2. Stale arrival state is cleared and the previous Driver's availability is reconciled by Part 13.
- *  3. A new DispatchSession/round starts, excluding the previous Driver when appropriate.
- *  4. Customer and affected Driver are notified.
- */
 export const reassignRideWithNewDispatch = async (
   input: ReassignRideInput,
 ): Promise<ReassignRideResult> => {

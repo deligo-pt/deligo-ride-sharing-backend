@@ -15,14 +15,8 @@ import {
   listSessions,
   transitionSession,
 } from './dispatch.session.service';
-import {
-  cleanupRedisForRideOffers,
-  withdrawOutstandingOffersInTx,
-} from './dispatch.sync.service';
-import {
-  presentAttemptAdmin,
-  presentSessionAdmin,
-} from './dispatch.presenter';
+import { cleanupRedisForRideOffers, withdrawOutstandingOffersInTx } from './dispatch.sync.service';
+import { presentAttemptAdmin, presentSessionAdmin } from './dispatch.presenter';
 
 export const listDispatchSessionsAdmin = async (query: {
   page: number;
@@ -50,10 +44,6 @@ export const getDispatchRideAttemptsAdmin = async (rideId: string) => {
   };
 };
 
-/**
- * Part 14 §12/§14 — authorized retry for a Ride that is still actively SEARCHING and has no
- * active dispatch session. Terminal NO_DRIVER_FOUND / EXPIRED rides are never reopened here.
- */
 export const retryDispatchForRideAdmin = async (input: {
   rideId: string;
   actor: { id: string; role: string };
@@ -123,11 +113,6 @@ export const retryDispatchForRideAdmin = async (input: {
   return presentSessionAdmin(details);
 };
 
-/**
- * Part 14 §12 — stop dispatch for a Ride without cancelling the Ride itself. Outstanding offers are
- * withdrawn, attempt state is closed, reservations are released and offered Drivers are informed.
- * The Ride status is left untouched; repeated calls are idempotent.
- */
 export const stopDispatchForRideAdmin = async (input: {
   rideId: string;
   actor: { id: string; role: string };
@@ -155,7 +140,12 @@ export const stopDispatchForRideAdmin = async (input: {
   const now = new Date();
   const result = await prisma.$transaction(async (tx) => {
     const session = await tx.dispatchSession.findUnique({ where: { id: active.id } });
-    if (!session) return { sessionId: active.id, notices: [], offers: [] as Array<{ id: string; driverProfileId: string }> };
+    if (!session)
+      return {
+        sessionId: active.id,
+        notices: [],
+        offers: [] as Array<{ id: string; driverProfileId: string }>,
+      };
     const outstanding = await withdrawOutstandingOffersInTx(tx, ride.id, reason, {
       actorId: input.actor.id,
       actorRole: input.actor.role,

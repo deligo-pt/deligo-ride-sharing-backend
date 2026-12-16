@@ -1,10 +1,3 @@
-/**
- * Submission and review of privately stored documents, one document at a time.
- *
- * Every change is projected onto the legacy `DriverDocument` row in the same transaction, because
- * EligibilityService reads that row. A replacement reaches it only once VERIFIED. Verifying all the
- * documents does not activate the account: that stays with the KYC review routes.
- */
 import type {
   DocumentStatus,
   DriverDocumentFileRole,
@@ -50,7 +43,6 @@ import type {
   SubmitDocumentInput,
 } from './driver-document.validation';
 
-/** What a client sees of a version. Never a storage key. */
 const versionSelect = {
   id: true,
   driverProfileId: true,
@@ -79,7 +71,6 @@ export interface VersionResult {
   legacyProjection: LegacyProjectionSummary;
 }
 
-/** Locks the user row (as every KYC change does), then reads the driver's standing under it. */
 const lockDriver = async (tx: TransactionClient, userId: string, action: string) => {
   await AuthService.lockUserSessions(tx, userId);
   const user = await tx.user.findFirst({
@@ -116,24 +107,17 @@ const describe = async (
     where: { id: recordId },
     select: versionSelect,
   }),
-  // The outcome and the problems only: the row itself is read through the KYC endpoints.
   legacyProjection: {
     outcome: projection.outcome,
     problems: projection.outcome === 'PROJECTED' ? [] : projection.problems,
   },
 });
 
-/** Every document is on the row and none of them is refused: nothing is left to upload. */
 const isSubmissionComplete = (projection: LegacyProjectionResult): boolean =>
   projection.outcome === 'PROJECTED' && !projection.hasRejectedDocument;
 
-/** The statuses from which a driver's own documents move the profile into the review queue. */
 const ONBOARDING_KYC_STATUSES = new Set(['NOT_SUBMITTED', 'PENDING_DOCS', 'REJECTED']);
 
-/**
- * The upload endpoint put the owner, type, side and checksum on the object, so none of them is
- * taken from the client's word here.
- */
 const readUploadedFile = async (
   userId: string,
   driverProfileId: string,
@@ -351,7 +335,6 @@ const reviewVersion = async (
   return result;
 };
 
-/** Clears a reconciliation flag. See `planReconciliation` for what it may change. */
 const reconcileRecord = async (reviewerId: string, recordId: string, input: ReconcileInput) => {
   const owner = await prisma.driverDocumentRecord.findUnique({
     where: { id: recordId },

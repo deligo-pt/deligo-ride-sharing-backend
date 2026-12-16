@@ -4,10 +4,7 @@ import { DispatchRedis, redis } from '../../utils/redis';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { enqueueDispatchEvent, recordDispatchHistory } from './dispatch.events';
 import { DispatchMetrics, logDispatch } from './dispatch.observability';
-import {
-  ACTIVE_DISPATCH_SESSION_STATUSES,
-  transitionSession,
-} from './dispatch.session.service';
+import { ACTIVE_DISPATCH_SESSION_STATUSES, transitionSession } from './dispatch.session.service';
 
 type Db = TransactionClient | typeof prisma;
 
@@ -32,7 +29,11 @@ export const withdrawOutstandingOffersInTx = async (
   tx: TransactionClient,
   rideId: string,
   reason: string,
-  options: { actorId?: string | null; actorRole?: string | null; correlationId?: string | null } = {},
+  options: {
+    actorId?: string | null;
+    actorRole?: string | null;
+    correlationId?: string | null;
+  } = {},
 ): Promise<WithdrawnOfferNotice[]> => {
   const outstanding = await findOutstandingOffers(tx, rideId);
   if (outstanding.length === 0) return [];
@@ -143,10 +144,6 @@ export interface CancelDispatchSyncResult {
   closedSessionIds: string[];
 }
 
-/**
- * Part 14 §10 — cancellation synchronization inside the Ride cancellation transaction. Repeated
- * calls are safe: only still-open offers/active sessions are changed.
- */
 export const syncDispatchCancellationInTx = async (
   tx: TransactionClient,
   input: CancelDispatchSyncInput,
@@ -197,10 +194,6 @@ export interface AssignmentSyncResult {
   rideSessionWasActive: boolean;
 }
 
-/**
- * Idempotently reconciles dispatch records after Part 13's atomic assignment committed. Called by
- * Part 14 accept and by the Ride outbox consumer for direct Admin/Dispatch assignments.
- */
 export const syncDispatchAfterAssignment = async (input: {
   rideId: string;
   winningDriverProfileId: string;
@@ -505,16 +498,13 @@ export const syncDispatchAfterTerminal = async (input: {
   try {
     await Promise.allSettled([
       DispatchRedis.clearRideSession(input.rideId),
-      ...result.offers.map((offer) =>
-        DispatchRedis.clearOffer(offer.id, offer.driverProfileId),
-      ),
+      ...result.offers.map((offer) => DispatchRedis.clearOffer(offer.id, offer.driverProfileId)),
     ]);
   } catch {
     // Best effort only.
   }
 };
 
-/** Part 13 cancellation path calls this inside its transaction (see syncDispatchCancellationInTx). */
 export const cleanupRedisForRideOffers = async (
   rideId: string,
   offers: Array<{ offerId: string; driverProfileId: string }>,

@@ -1,20 +1,3 @@
-/**
- * The Driver-Operator association lifecycle policy. Pure: no database, no Prisma Client (type-only
- * imports), no Redis, queue, storage, mail or network, and no input is mutated.
- *
- * It answers "is this change allowed in this state?". It does NOT answer "may this person do it?":
- * authorisation is the caller's job and is not represented here. The caller must also read every
- * input under the driver's user-row lock, in the same transaction as the write.
- *
- * Only approved rules are encoded. Rejecting, withdrawing, suspending and terminating are not
- * decided yet (who may do it, with which reason), so they are refused as ACTION_NOT_SUPPORTED, and
- * so is everything else that is not listed here.
- *
- *  (new)      -> PENDING   invitation accepted          REQUESTED
- *  PENDING    -> PENDING   contract version assigned    CONTRACT_ASSIGNED
- *  PENDING    -> ACTIVE    both parties accepted it     ACTIVATED
- *  SUSPENDED  -> ACTIVE    reinstated, not re-gated     REINSTATED
- */
 import type {
   AssociationEventType,
   ContractAcceptanceParty,
@@ -52,7 +35,6 @@ export interface AssociationReason {
 
 export interface AssociationTransition {
   allowed: true;
-  /** null: the association does not exist yet. */
   fromStatus: DriverOperatorAssociationStatus | null;
   toStatus: DriverOperatorAssociationStatus;
   eventType: AssociationEventType;
@@ -100,11 +82,6 @@ const allow = (
   eventType: AssociationEventType,
 ): AssociationTransition => ({ allowed: true, fromStatus, toStatus, eventType });
 
-/**
- * Accepting an invitation creates a PENDING association, never an ACTIVE one. Whether the
- * invitation itself is usable (status, expiry, e-mail match) is NOT checked here.
- * `driverAssociations` is every association the driver already has.
- */
 export const planPendingFromInvitation = (input: {
   invitationOperatorId: string;
   tvdeOperatorId: string;
@@ -127,12 +104,6 @@ export const planPendingFromInvitation = (input: {
   return codes.length > 0 ? deny(...codes) : allow(null, 'PENDING', 'REQUESTED');
 };
 
-/**
- * Why the assigned contract version is not yet accepted by both parties (empty: it is). Only
- * acceptances of THIS association and THIS contract count, so an acceptance of an older version, or
- * of the same version for another driver, never does. Whether the OPERATOR acceptor was authorised
- * for the operator is an authorisation question and is not checked here.
- */
 export const contractAcceptanceProblems = (
   association: Readonly<PolicyAssociation>,
   contract: Readonly<PolicyContract> | null,
@@ -170,17 +141,11 @@ export const contractAcceptanceProblems = (
 
 export interface ActivationContext {
   operatorStatus: OperatorStatus;
-  /** The contract row `association.contractId` points at, or null when there is none. */
   contract: Readonly<PolicyContract> | null;
   acceptances: readonly Readonly<PolicyAcceptance>[];
-  /** The driver's associations; the one being activated may be included. */
   driverAssociations: readonly { id: string; status: DriverOperatorAssociationStatus }[];
 }
 
-/**
- * PENDING -> ACTIVE, the only contract-gated change. The write must also set `driverConsentAt`
- * and `operatorApprovedAt` (a database CHECK requires both for ACTIVE).
- */
 export const planActivation = (
   association: Readonly<PolicyAssociation>,
   context: Readonly<ActivationContext>,
@@ -201,10 +166,6 @@ export const planActivation = (
   return codes.length > 0 ? deny(...codes) : allow('PENDING', 'ACTIVE', 'ACTIVATED');
 };
 
-/**
- * SUSPENDED -> ACTIVE. Deliberately takes no contract or acceptance input: reinstatement is not a
- * new activation, and legacy associations without acceptance records stay reinstatable.
- */
 export const planReinstatement = (
   association: Readonly<Pick<PolicyAssociation, 'status'>>,
 ): AssociationDecision =>
@@ -212,10 +173,6 @@ export const planReinstatement = (
     ? allow('SUSPENDED', 'ACTIVE', 'REINSTATED')
     : deny('ASSOCIATION_NOT_SUSPENDED');
 
-/**
- * Assigning a contract version, defined for PENDING associations only. The status does not change,
- * and acceptances of a previously assigned version stop counting (see contractAcceptanceProblems).
- */
 export const planContractAssignment = (
   association: Readonly<PolicyAssociation>,
   contract: Readonly<PolicyContract>,
@@ -227,10 +184,6 @@ export const planContractAssignment = (
   return allow('PENDING', 'PENDING', 'CONTRACT_ASSIGNED');
 };
 
-/**
- * What publishing a new contract version does to an association that already exists: nothing. The
- * status and the assigned version stay, and no acceptance becomes newly required.
- */
 export const effectOfContractPublication = (
   association: Readonly<Pick<PolicyAssociation, 'status' | 'contractId'>>,
 ): {
@@ -248,7 +201,6 @@ export type AssociationAction =
   | { type: 'REINSTATE' }
   | { type: 'ASSIGN_CONTRACT'; contract: Readonly<PolicyContract> };
 
-/** The single entry point for changes to an existing association. Fails closed. */
 export const planAssociationAction = (
   association: Readonly<PolicyAssociation>,
   action: Readonly<AssociationAction>,

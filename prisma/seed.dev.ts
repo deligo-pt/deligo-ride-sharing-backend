@@ -21,6 +21,7 @@ import {
 } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { WalletService } from '../src/modules/wallet/wallet.service';
+import { AdminProfileProvisioner } from '../src/modules/admin/admin-profile.provisioner';
 
 const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1']);
 
@@ -554,18 +555,22 @@ const seedAccounts = async (): Promise<void> => {
   console.log('👤 Accounts');
 
   await seedAccount(SUPER_ADMIN, async (tx, user) => {
-    await tx.adminProfile.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: { userId: user.id, accessLabel: null, assignedRegion: 'Global' },
+    await AdminProfileProvisioner.ensure(tx, {
+      userId: user.id,
+      role: 'SUPER_ADMIN',
+      displayName: 'Dev Super Admin',
+      accessLabel: null,
+      assignedRegion: 'Global',
     });
   });
 
   await seedAccount(ADMIN, async (tx, user) => {
-    await tx.adminProfile.upsert({
-      where: { userId: user.id },
-      update: {},
-      create: { userId: user.id, accessLabel: 'SUPPORT', assignedRegion: 'Lisbon' },
+    await AdminProfileProvisioner.ensure(tx, {
+      userId: user.id,
+      role: 'ADMIN',
+      displayName: 'Dev Admin',
+      accessLabel: 'SUPPORT',
+      assignedRegion: 'Lisbon',
     });
   });
 

@@ -78,6 +78,8 @@ model OperatorMember {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  userPermissions UserPermission[] @relation("UserPermissionOperatorMember")
+
   @@index([tvdeOperatorId, status])
   @@index([userId, status])
   @@map("operator_members")

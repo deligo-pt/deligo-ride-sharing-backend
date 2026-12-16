@@ -1,0 +1,73 @@
+/// Whether a permission applies platform-wide (admins) or inside one Operator (Fleet Managers).
+enum PermissionScopeType {
+  PLATFORM
+  OPERATOR
+}
+
+/// The catalogue of permission codes (Authentication spec §6.6, §7.1). Codes are declared in code by
+/// the owning module and upserted at startup; they are never deleted, only deactivated, so history
+/// stays valid. The risk metadata (area, tier, SA, step-up scope) lives in the admin catalogue in
+/// code, not here: this row keeps only `isSensitive`, which is true for every T2 and T3 code.
+model Permission {
+  id          String              @id @default(uuid())
+  /// `<domain>:<resource>:<action>`, lowercase, hyphenated, three segments. No wildcards.
+  code        String              @unique
+  /// `admin` or `fleet`.
+  domain      String
+  resource    String
+  action      String
+  scopeType   PermissionScopeType
+  /// Requires a step-up.
+  isSensitive Boolean             @default(false)
+  description String
+  isActive    Boolean             @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userPermissions UserPermission[]
+
+  @@index([domain, isActive])
+  @@map("permissions")
+}
+
+/// One grant of one permission to one User (Authentication spec §6.7, §7.1). Enforcement reads only
+/// this table: for an `ADMIN`, an active `PLATFORM` row for the code. `SUPER_ADMIN` holds platform
+/// authority implicitly and needs no rows.
+///
+/// A revoke sets `revokedAt` and `revokedByUserId`; rows are kept. Re-granting clears them on the same
+/// row, so `(userId, permissionId, scopeKey)` stays unique.
+///
+/// Database guarantees (raw SQL in the M2 migration): `OPERATOR` scope needs `operatorMemberId`, and
+/// `PLATFORM` scope forbids it; `scopeKey` is `'PLATFORM'` or the member id; a live `PLATFORM` grant
+/// can only belong to an `ADMIN` user (trigger `user_permissions_platform_admin_only`).
+model UserPermission {
+  id           String     @id @default(uuid())
+  userId       String
+  user         User       @relation("UserPermissionHolder", fields: [userId], references: [id], onDelete: Cascade)
+  permissionId String
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  /// Copied from the `Permission` at grant time.
+  scopeType        PermissionScopeType
+  operatorMemberId String?
+  operatorMember   OperatorMember?     @relation("UserPermissionOperatorMember", fields: [operatorMemberId], references: [id], onDelete: Restrict)
+  /// `'PLATFORM'` or the `operatorMemberId`. Makes the unique key null-safe.
+  scopeKey         String
+
+  grantedByUserId String
+  grantedBy       User     @relation("UserPermissionGrantor", fields: [grantedByUserId], references: [id], onDelete: Restrict)
+  grantedAt       DateTime @default(now())
+
+  revokedAt       DateTime?
+  revokedByUserId String?
+  revokedBy       User?     @relation("UserPermissionRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, permissionId, scopeKey])
+  @@index([userId, revokedAt])
+  @@index([operatorMemberId])
+  @@map("user_permissions")
+}

@@ -16,17 +16,9 @@ import {
   qualificationProblem,
 } from '../driver-document/driver-document.qualification';
 import { MANDATORY_VEHICLE_DOCUMENT_CATEGORIES } from '../vehicle/vehicle.constant';
-import {
-  vehicleBaseSelect,
-  vehicleDocumentSelect,
-} from '../vehicle/vehicle.util';
+import { vehicleBaseSelect, vehicleDocumentSelect } from '../vehicle/vehicle.util';
 import { REQUIRE_DRIVER_IMT_REGISTRATION } from './assignment.constant';
 
-/**
- * The Driver snapshot needed to decide whether the Driver may receive a Vehicle assignment.
- * It deliberately includes both document models: the current versioned records and the legacy
- * flattened KYC row, because Drivers onboarded before Part 7/8 still only have the latter.
- */
 export const driverAssessmentSelect = {
   id: true,
   userId: true,
@@ -127,8 +119,7 @@ export const ASSIGNMENT_REASONS = {
   KYC_NOT_APPROVED: 'The Driver KYC verification is not approved',
   DRIVER_LICENCE_NUMBER_MISSING:
     'The Driver has no professional driving licence number on file (Group 2 evidence)',
-  DRIVER_IMT_REGISTRATION_MISSING:
-    'The Driver has no CMTVDE/CMT (IMT) registration number on file',
+  DRIVER_IMT_REGISTRATION_MISSING: 'The Driver has no CMTVDE/CMT (IMT) registration number on file',
   DRIVER_IMT_REGISTRATION_EXPIRED:
     'The Driver CMTVDE/CMT (IMT) registration has expired or its expiry is not verified',
   DRIVER_GROUP_2_INVALID: 'The Driver Group 2 qualification is not valid',
@@ -250,13 +241,11 @@ const assessDriverDocuments = (
   now: Date,
 ): void => {
   const records = driver.documentRecords;
-  // Qualification certificates alone do not move a Driver off the legacy identity row.
   const usesVersionedRecords = records.some((record) => !isQualificationType(record.type));
 
   if (usesVersionedRecords) {
     for (const type of MANDATORY_DOCUMENT_TYPES) {
       const label = DRIVER_DOCUMENT_LABEL[type];
-      // Records are sorted by type then version descending, so the first match is the latest.
       const latest = records.find((record) => record.type === type);
       const current = records.find((record) => record.type === type && record.isCurrent);
 
@@ -268,7 +257,9 @@ const assessDriverDocuments = (
         } else if (isRefused(latest.status)) {
           reasons.push(reason('DRIVER_DOCUMENTS_REJECTED', label));
         } else {
-          reasons.push(reason('DRIVER_DOCUMENTS_MISSING', `${label} has no current verified version`));
+          reasons.push(
+            reason('DRIVER_DOCUMENTS_MISSING', `${label} has no current verified version`),
+          );
         }
         continue;
       }
@@ -296,8 +287,6 @@ const assessDriverDocuments = (
     return;
   }
 
-  // Legacy flattened KYC row. This is the source used by EligibilityService and by Drivers who
-  // onboarded before versioned document records were introduced.
   const document = driver.document;
   if (!document) {
     reasons.push(reason('DRIVER_DOCUMENTS_MISSING', 'no documents submitted'));
@@ -359,11 +348,6 @@ const assessDriverDocuments = (
   }
 };
 
-/**
- * Pure Driver assessment. It answers the Part 8 pre-assignment questions about the Driver,
- * the Operator association and the documents. Conflict checks are separate because they depend on
- * which assignment is being replaced.
- */
 export const assessDriverForAssignment = (
   driver: DriverAssessmentRow,
   operatorId: string,
@@ -388,7 +372,6 @@ export const assessDriverForAssignment = (
   } else if (driver.imtRegistrationExpiresAt === null) {
     reasons.push(reason('DRIVER_IMT_REGISTRATION_EXPIRED', 'expiry not verified'));
   } else if (isExpired(driver.imtRegistrationExpiresAt, now)) {
-    // The CMTVDE/CMT (IMT) registration must still be valid, not merely present.
     reasons.push(reason('DRIVER_IMT_REGISTRATION_EXPIRED'));
   }
 
@@ -402,8 +385,6 @@ export const assessDriverForAssignment = (
     }
   }
 
-  // Criminal-record / equivalent compliance check, where the market records one. Mirrors the
-  // centralized eligibility engine: a lapsed or invalid check blocks assignment.
   const criminalStatus = driver.criminalRecordStatus;
   if (
     criminalStatus === null ||
@@ -425,9 +406,6 @@ export const assessDriverForAssignment = (
   } else if (association.status === 'SUSPENDED') {
     reasons.push(reason('OPERATOR_ASSOCIATION_SUSPENDED'));
   } else if (association.status === 'TERMINATION_REQUESTED') {
-    // A requested termination is not final: the association remains operationally valid until the
-    // other party (or an administrator) confirms it. Reported as a warning, consistent with the
-    // association lifecycle and the dispatch eligibility engine.
     warnings.push(reason('OPERATOR_ASSOCIATION_TERMINATION_REQUESTED'));
   } else if (association.status !== 'ACTIVE') {
     reasons.push(reason('OPERATOR_ASSOCIATION_NOT_ACTIVE'));
@@ -480,10 +458,6 @@ const assessVehicleDocuments = (
   }
 };
 
-/**
- * Pure Vehicle assessment. APPROVED is necessary but not sufficient: the vehicle must still belong
- * to the Operator, carry verified documents, and every compliance date must still be valid.
- */
 export const assessVehicleForAssignment = (
   vehicle: VehicleAssignmentAssessmentRow,
   operatorId: string,
@@ -513,7 +487,11 @@ export const assessVehicleForAssignment = (
   }
 
   const registration = [
-    [vehicle.registrationExpiryDate, 'VEHICLE_REGISTRATION_MISSING', 'VEHICLE_REGISTRATION_EXPIRED'],
+    [
+      vehicle.registrationExpiryDate,
+      'VEHICLE_REGISTRATION_MISSING',
+      'VEHICLE_REGISTRATION_EXPIRED',
+    ],
   ] as const;
   const insurance = [
     [vehicle.insuranceExpiryDate, 'VEHICLE_INSURANCE_MISSING', 'VEHICLE_INSURANCE_EXPIRED'],
@@ -522,17 +500,18 @@ export const assessVehicleForAssignment = (
     [vehicle.inspectionExpiryDate, 'VEHICLE_INSPECTION_MISSING', 'VEHICLE_INSPECTION_EXPIRED'],
   ] as const;
 
-  const dateChecks: ReadonlyArray<readonly [Date | null, AssignmentReasonCode, AssignmentReasonCode]> =
+  const dateChecks: ReadonlyArray<
+    readonly [Date | null, AssignmentReasonCode, AssignmentReasonCode]
+  > = [
+    registration[0],
+    insurance[0],
+    inspection[0],
     [
-      registration[0],
-      insurance[0],
-      inspection[0],
-      [
-        vehicle.tvdeRegistrationExpiryDate,
-        'VEHICLE_TVDE_REGISTRATION_MISSING',
-        'VEHICLE_TVDE_REGISTRATION_EXPIRED',
-      ],
-    ];
+      vehicle.tvdeRegistrationExpiryDate,
+      'VEHICLE_TVDE_REGISTRATION_MISSING',
+      'VEHICLE_TVDE_REGISTRATION_EXPIRED',
+    ],
+  ];
 
   for (const [date, missingCode, expiredCode] of dateChecks) {
     if (date === null) reasons.push(reason(missingCode));
@@ -556,9 +535,7 @@ export interface OperationalValidity {
   invalidityReasons: AssignmentReason[];
 }
 
-const assignmentStatusReason = (
-  status: DriverVehicleAssignmentStatus,
-): AssignmentReason | null => {
+const assignmentStatusReason = (status: DriverVehicleAssignmentStatus): AssignmentReason | null => {
   switch (status) {
     case 'ACTIVE':
       return null;
@@ -585,11 +562,6 @@ const dedupe = (reasons: AssignmentReason[]): AssignmentReason[] => {
   });
 };
 
-/**
- * Dynamic operational validity. It is evaluated on every read; a stored ACTIVE assignment becomes
- * operationally invalid if the Driver association, Operator, Vehicle approval or any compliance
- * date later changes. The row itself is never rewritten by this evaluation.
- */
 export const assessOperationalValidity = (
   input: OperationalValidityInput,
   now: Date = new Date(),

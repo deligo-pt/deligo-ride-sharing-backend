@@ -27,23 +27,6 @@ import {
 } from '../dispatch/dispatch.redis';
 import { recordDispatchAudit, syncEligibilityDispatchState } from '../dispatch/dispatch.audit';
 
-/**
- * THE definition of "may this driver be dispatched / accept a ride right now?".
- *
- * Every entry point (availability switch, candidate discovery, ride request, scheduled dispatch,
- * ride acceptance) asks this service. Redis only proposes candidates; this service, reading the
- * database, decides. Registration, account activation, KYC approval, a vehicle record or an
- * assignment are each necessary and none of them is sufficient on its own.
- *
- * Eligibility only governs NEW dispatch. A ride that is already running is never touched by it:
- * revoking eligibility stops further offers, it does not cancel the current ride.
- *
- * Driver–Operator associations: the Driver needs a live association (ACTIVE, or
- * TERMINATION_REQUESTED while the termination is pending) with an APPROVED Operator that has a
- * licence number and a valid licence. SUSPENDED associations and open/rejected/terminated ones are
- * not dispatchable. A pending termination request is reported as a warning, not a blocker.
- */
-
 type Db = TransactionClient;
 
 export type EligibilityScope =
@@ -56,7 +39,6 @@ export type EligibilityScope =
   | 'REQUEST'
   | 'ACTIVE_RIDE';
 
-/** Stable, machine-readable. Clients may switch on these; never rename one. */
 const REASONS = {
   USER_NOT_FOUND: { scope: 'USER', message: 'User account not found' },
   USER_NOT_DRIVER: { scope: 'USER', message: 'User is not a driver' },
@@ -194,56 +176,30 @@ export interface AppliedEligibilityOverride {
 
 export interface EligibilityResult {
   driverUserId: string;
-  /** null when the user has no driver profile. */
   driverProfileId: string | null;
-  /** May this driver be offered / accept the ride (or go online) right now? */
   eligible: boolean;
-  /**
-   * Eligible apart from context: ignores an active ride and a vehicle type that does not fit one
-   * particular request. This is the state that is recorded in the history.
-   */
   qualified: boolean;
-  /** The driver's own "I am online" switch. It is an intent, never proof of eligibility. */
   isAvailable: boolean;
   reasons: EligibilityReason[];
-  /**
-   * Gaps that do not block dispatch under the current policy but that someone should resolve
-   * (e.g. a vehicle document without an expiry date). Same codes as `reasons`.
-   */
   warnings: EligibilityReason[];
-  /** Active manual overrides that changed this verdict. */
   appliedOverrides: AppliedEligibilityOverride[];
-  /** Part 9 canonical status. */
   status: DriverEligibilityStatus;
-  /** Canonical machine-readable reason codes. */
   reasonCodes: CanonicalEligibilityReasonCode[];
-  /** Structured canonical reasons. */
   canonicalReasons: CanonicalEligibilityReason[];
-  /** Time this verdict was calculated. */
   calculatedAt: Date;
 }
 
 export interface EligibilityPolicy {
-  /**
-   * A driver needs an ACTIVE association with an APPROVED Operator, and a vehicle owned by that
-   * Operator. Off only in explicit development (see config.dispatch).
-   */
   requireApprovedOperator: boolean;
-  /** A vehicle with no registration/insurance document on file is not dispatchable. */
   requireVehicleDocuments: boolean;
-  /** A vehicle document on file without an expiry date blocks dispatch (else it is a warning). */
   requireVehicleDocumentExpiry: boolean;
-  /** An Operator without a licence expiry date blocks dispatch (else it is a warning). */
   requireOperatorLicenceExpiry: boolean;
 }
 
 export interface EligibilityOptions {
-  /** The vehicle type the ride asks for. Omit to skip the match (availability, general search). */
   vehicleType?: VehicleType;
-  /** Do not treat an already running ride as a reason (used when asking "is the driver qualified"). */
   ignoreActiveRide?: boolean;
   policy?: Partial<EligibilityPolicy>;
-  /** Evaluation time, for expiry checks. */
   now?: Date;
 }
 
@@ -267,7 +223,6 @@ export type EligibilityTriggerName =
   | 'DISPATCH_CHECK'
   | 'EXPIRY_SWEEP';
 
-/** 403 carrying the structured reasons. `errorSources` of the response lists code + message. */
 export class DriverNotEligibleError extends AppError {
   public readonly result: EligibilityResult;
 
@@ -276,7 +231,6 @@ export class DriverNotEligibleError extends AppError {
       'You are not eligible to take rides right now.',
       403,
       'DRIVER_NOT_ELIGIBLE',
-      // Some rules exist only in the canonical vocabulary; never answer with an empty list.
       (result.reasons.length > 0 ? result.reasons : result.canonicalReasons).map((r) => ({
         path: r.code,
         message: r.message,
@@ -338,8 +292,6 @@ const snapshotSelect = {
           taxIdExpiresAt: true,
         },
       },
-      // Every status is read so the verdict can distinguish an open invitation/request, a live
-      // association and a closed one. The partial unique indexes keep the live set at one row.
       operatorAssociations: {
         orderBy: { updatedAt: 'desc' },
         select: {
@@ -438,21 +390,11 @@ const STANDING_SCOPES: ReadonlySet<EligibilityScope> = new Set<EligibilityScope>
   'ASSIGNMENT',
 ]);
 
-/**
- * Where an expiry date is required. This is policy EVIDENCE, not legal advice:
- *  - MANDATORY: the product already requires the date (REQUIRED_KYC_DOCUMENTS marks the driving
- *    licence `requiresExpiry: true`), so a missing date blocks dispatch.
- *  - OPTIONAL: the model has an expiry column but nothing requires it; enforced when it is set.
- *  - NOT_APPLICABLE: the document has no expiry column.
- *  - UNRESOLVED: expiry is plausible but no rule in the repository says it is required. Enforced
- *    when set; a missing date is surfaced as a warning and blocks only if the matching
- *    REQUIRE_*_EXPIRY_FOR_DISPATCH flag is turned on. Needs Portugal-qualified compliance review.
- */
 export const DOCUMENT_EXPIRY_POLICY = {
   driver: {
     drivingLicence: 'MANDATORY',
     nationalId: 'OPTIONAL',
-    proofOfAddress: 'OPTIONAL', // KYC asks for "not older than 3 months": a recency rule, not enforced
+    proofOfAddress: 'OPTIONAL',
     taxId: 'OPTIONAL',
     selfie: 'NOT_APPLICABLE',
   },
@@ -460,13 +402,11 @@ export const DOCUMENT_EXPIRY_POLICY = {
   operator: { licence: 'UNRESOLVED' },
 } as const;
 
-/** Reasons that block dispatch, and gaps that are reported without blocking. */
 interface Findings {
   reasons: EligibilityReason[];
   warnings: EligibilityReason[];
 }
 
-/** Records a gap as a blocking reason, or as a warning when the policy does not block on it. */
 const gap = (
   findings: Findings,
   blocking: boolean,
@@ -518,7 +458,6 @@ const evaluateDocuments = (
       break;
   }
 
-  // The driving licence date lives on the document and (older rows) on the profile.
   const licenceDates = [document.drivingLicenseExpiresAt, licenseExpiresAt].filter(
     (date): date is Date => date !== null,
   );
@@ -582,8 +521,6 @@ const evaluateOperator = (
     return live.tvdeOperatorId;
   }
 
-  // A requested termination is not final: the association remains operational until the other
-  // party (or an administrator) confirms it. The UI is told about it as a warning, not a blocker.
   if (live.status === 'TERMINATION_REQUESTED') {
     findings.warnings.push(reason('OPERATOR_ASSOCIATION_TERMINATION_REQUESTED'));
   }
@@ -725,9 +662,7 @@ const evaluateVehicle = (
         noExpiry.join(', '),
       );
     }
-
   } else {
-    // Legacy vehicles without VehicleDocument rows keep the pre-Part-7 fallback.
     const documents = [
       ['registration', vehicle.registrationDocumentUrl, vehicle.registrationExpiryDate],
       ['insurance', vehicle.insuranceDocumentUrl, vehicle.insuranceExpiryDate],
@@ -739,8 +674,6 @@ const evaluateVehicle = (
       .map(([label]) => label);
     if (expired.length > 0) reasons.push(reason('VEHICLE_DOCUMENT_EXPIRED', expired.join(', ')));
 
-    // A document on file without an expiry date is never passed over silently: it is a reason when
-    // the policy requires the date, a warning otherwise.
     const noExpiry = (
       [
         ['registration', vehicle.registrationDocumentUrl, vehicle.registrationExpiryDate],
@@ -801,7 +734,6 @@ const QUALIFICATION_REASON = {
   CMTVDE: 'CMTVDE_CERTIFICATE_INVALID',
 } as const satisfies Record<QualificationDocumentType, CanonicalEligibilityReasonCode>;
 
-/** Documents a vehicle must hold before anyone may be dispatched in it. */
 const missingVehicleEvidence = (
   vehicle: NonNullable<Snapshot['driverProfile']>['vehicleAssignments'][number]['vehicle'],
 ): string[] => {
@@ -809,7 +741,7 @@ const missingVehicleEvidence = (
     const onFile = new Set(vehicle.documents.map((document) => document.category));
     return MANDATORY_VEHICLE_DOCUMENT_CATEGORIES.filter((category) => !onFile.has(category));
   }
-  // Vehicles from before the document model keep their evidence in URL columns.
+
   return (
     [
       ['VEHICLE_REGISTRATION_CERTIFICATE', vehicle.registrationDocumentUrl],
@@ -822,10 +754,6 @@ const missingVehicleEvidence = (
     .map(([category]) => category);
 };
 
-/**
- * Part 9 canonical layer. It keeps the existing detailed engine output and adds the central status
- * and reason vocabulary required by the platform contract.
- */
 const buildCanonicalReasons = (
   snapshot: Snapshot | undefined,
   profile: NonNullable<Snapshot['driverProfile']> | null,
@@ -881,8 +809,6 @@ const buildCanonicalReasons = (
     return [...reasons.values()];
   }
 
-  // Registration and required personal information. Legacy Drivers without a registration row use
-  // the profile/account data path; the registration contract applies when the flow created a row.
   if (profile.registration) {
     if (profile.registration.status !== 'COMPLETED') {
       add('REGISTRATION_INCOMPLETE', 'REVIEW');
@@ -899,7 +825,6 @@ const buildCanonicalReasons = (
     if (personalMissing) add('PERSONAL_INFORMATION_MISSING', 'REVIEW');
   }
 
-  // Identity and documents.
   if (!profile.document) {
     add('IDENTITY_DOCUMENT_NOT_VERIFIED', 'REVIEW');
   } else {
@@ -933,8 +858,6 @@ const buildCanonicalReasons = (
     }
   }
 
-  // A Driver who only has qualification certificates as versioned records still has their identity
-  // documents on the legacy row.
   if (profile.documentRecords.some((row) => !isQualificationType(row.type))) {
     for (const type of CANONICAL_DOCUMENT_TYPES) {
       if (isQualificationType(type)) continue;
@@ -966,8 +889,6 @@ const buildCanonicalReasons = (
     }
   }
 
-  // Professional qualifications. Group 2 and CMTVDE/CMT are each a verified certificate with an
-  // issue and an expiry date; the IMT TVDE registration is a number plus an Admin-verified expiry.
   if (!hasText(profile.licenseNumber)) {
     add('GROUP_2_QUALIFICATION_INVALID', 'BLOCKING', 'licenseNumber is missing');
   }
@@ -989,8 +910,6 @@ const buildCanonicalReasons = (
     add('IMT_REGISTRATION_INVALID', 'BLOCKING');
   }
 
-  // Criminal-record / equivalent check. An Admin records the outcome; until then it is unverified.
-  // NOT_REQUIRED is the explicit way to say a market does not ask for it.
   const criminalStatus = profile.criminalRecordStatus;
   if (
     criminalStatus === null ||
@@ -1006,7 +925,6 @@ const buildCanonicalReasons = (
     add('CRIMINAL_RECORD_CHECK_REQUIRED', 'BLOCKING');
   }
 
-  // Operator, association and contract.
   const liveAssociation = profile.operatorAssociations.find(
     (association) =>
       association.status === 'ACTIVE' ||
@@ -1057,7 +975,6 @@ const buildCanonicalReasons = (
     }
   }
 
-  // Vehicle and assignment.
   let missingEvidence: string[] = [];
   const activeAssignments = profile.vehicleAssignments.filter(
     (assignment) => assignment.status === 'ACTIVE',
@@ -1109,8 +1026,6 @@ const buildCanonicalReasons = (
     }
   }
 
-  // Active overrides are applied last so they can also suppress canonical checks derived directly
-  // from the underlying data.
   for (const override of profile.eligibilityOverrides) {
     if (!isOverrideActive(override, now)) continue;
     if (override.kind === 'BLOCK') {
@@ -1126,8 +1041,6 @@ const buildCanonicalReasons = (
     }
   }
 
-  // Added after the overrides: an exemption covers a lapsed date, never a document that was
-  // never provided.
   if (missingEvidence.length > 0) {
     add('VEHICLE_DOCUMENT_EXPIRED', 'BLOCKING', `missing ${missingEvidence.join(', ')}`);
   }
@@ -1142,7 +1055,6 @@ const isOverrideActive = (
   override.startsAt.getTime() <= now.getTime() &&
   (override.expiresAt === null || override.expiresAt.getTime() > now.getTime());
 
-/** Pure: turns what the database holds into a verdict. */
 const evaluateSnapshot = (
   driverUserId: string,
   snapshot: Snapshot | undefined,
@@ -1221,7 +1133,6 @@ const evaluateSnapshot = (
     }
   }
 
-  // The same code can arise from two sources (e.g. a suspended KYC and a suspended document).
   const unique = (list: EligibilityReason[]): EligibilityReason[] =>
     list.filter((r, i) => list.findIndex((o) => o.code === r.code) === i);
   const uniqueReasons = unique(reasons);
@@ -1244,7 +1155,6 @@ const evaluateSnapshot = (
   };
 };
 
-/** Evaluates many drivers with ONE database round trip. Missing users get USER_NOT_FOUND. */
 const evaluate = async (
   db: Db,
   driverUserIds: readonly string[],
@@ -1275,7 +1185,6 @@ const evaluateOne = async (
   return result;
 };
 
-/** Only standing reasons are history: they are what changed about the driver, not about a request. */
 const standingCodes = (result: EligibilityResult): string[] =>
   result.reasons
     .filter((r) => STANDING_SCOPES.has(r.scope))
@@ -1287,14 +1196,6 @@ const isUniqueViolation = (err: unknown): boolean =>
 
 const HISTORY_WRITE_ATTEMPTS = 5;
 
-/**
- * Appends one history row if (and only if) the driver's standing state differs from their latest
- * row. Concurrency: rows are numbered per driver (`seq`) under a unique (driver, seq) index, so
- * two writers that both saw the same latest row cannot both append: the loser gets a unique
- * violation, re-reads, finds the state already recorded and writes nothing (or, if the state
- * moved on in between, appends the next transition on top of the new latest row). The history
- * therefore stays a gapless chain without repeated identical states.
- */
 const appendHistoryIfChanged = async (
   result: EligibilityResult & { driverProfileId: string },
   trigger: EligibilityTriggerName,
@@ -1332,17 +1233,12 @@ const appendHistoryIfChanged = async (
       return;
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
-      // Someone appended first: look again.
     }
   }
 
   throw new Error('eligibility history kept changing while it was being written');
 };
 
-/**
- * Records changes in standing eligibility (see appendHistoryIfChanged) and switches a driver who
- * is no longer qualified offline. Never throws: this is bookkeeping and must not break dispatch.
- */
 const observe = async (
   results: readonly EligibilityResult[],
   trigger: EligibilityTriggerName,
@@ -1399,9 +1295,6 @@ const observe = async (
         });
       }
 
-      // Part 10 — Dispatch Integration: keep Redis availability/location records and the dispatch
-      // audit in step with the standing verdict. Runs only when the stored status changed (or on
-      // the very first calculation), so repeated checks with the same outcome do nothing here.
       const statusChanged = previous === null || previous.status !== result.status;
       if (statusChanged) {
         await syncEligibilityDispatchState({
@@ -1419,9 +1312,6 @@ const observe = async (
     }
   }
 
-  // A driver who is no longer qualified cannot stay online, whatever they switched on earlier,
-  // and does not come back on their own either. Their Redis availability/location records are
-  // removed idempotently so a stale entry can never make an ineligible Driver dispatchable.
   const toOffline = withProfile.filter((r) => !r.qualified);
   if (toOffline.length === 0) return;
   try {
@@ -1433,16 +1323,13 @@ const observe = async (
       data: { isAvailable: false, resumeOnlineAfterRide: false },
     });
     await Promise.all(
-      toOffline.map((r) =>
-        clearDriverDispatchState(r.driverUserId).catch(() => undefined),
-      ),
+      toOffline.map((r) => clearDriverDispatchState(r.driverUserId).catch(() => undefined)),
     );
   } catch (err) {
     console.error('[Eligibility] Could not switch an unqualified driver offline:', err);
   }
 };
 
-/** The authoritative check before any NEW offer or assignment. Throws with the reasons. */
 const assertEligible = async (
   db: Db,
   driverUserId: string,
@@ -1462,11 +1349,6 @@ export interface DispatchEligibilityValidation {
   error?: string;
 }
 
-/**
- * The fail-closed check used by ride booking and dispatch. Unlike `assertEligible`, a database or
- * data-read failure returns NOT_ELIGIBLE instead of propagating an error that a caller might treat
- * as permission to continue.
- */
 const validateDriverForDispatch = async (
   driverUserId: string,
   options: EligibilityOptions = {},
@@ -1494,10 +1376,6 @@ const validateDriverForDispatch = async (
   }
 };
 
-/**
- * Candidate discovery: of the user IDs Redis proposed, those that are online AND eligible for
- * this request. Redis only narrows the field; the database decides.
- */
 const filterEligible = async (
   candidateUserIds: readonly string[],
   trigger: EligibilityTriggerName,
@@ -1509,7 +1387,6 @@ const filterEligible = async (
   return all.filter((r) => r.eligible && r.isAvailable).map((r) => r.driverUserId);
 };
 
-/** The driver's own availability switch. Going offline is always allowed and cancels nothing. */
 const setAvailability = async (driverUserId: string, available: boolean): Promise<void> => {
   const profile = await prisma.driverProfile.findUnique({
     where: { userId: driverUserId },
@@ -1518,27 +1395,21 @@ const setAvailability = async (driverUserId: string, available: boolean): Promis
   if (!profile) return;
 
   if (!available) {
-    // An explicit offline choice, also during a ride: it must survive the end of that ride.
     await prisma.driverProfile.update({
       where: { id: profile.id },
       data: { isAvailable: false, resumeOnlineAfterRide: false },
     });
-    // The Driver is offline: their Redis availability/location records are removed idempotently so
-    // they are never rediscovered while they are intentionally offline.
     await clearDriverDispatchState(driverUserId).catch(() => undefined);
     return;
   }
 
   const result = await evaluateOne(prisma, driverUserId);
-  // Capture whether a stale Redis record existed before observe performs its own cleanup, so the
-  // go-online block can record the standalone invalidation as its own audit action.
+
   const staleRedis = result.eligible
     ? false
     : await hasDriverDispatchState(driverUserId).catch(() => false);
   await observe([result], 'AVAILABILITY_REQUEST');
   if (!result.eligible) {
-    // Blocked from going online: preserve the structured reasons and make sure no stale Redis
-    // record can resurface this Driver. The invalidation is audited only when something existed.
     if (staleRedis) {
       await clearDriverDispatchState(driverUserId).catch(() => undefined);
       if (result.driverProfileId) {
@@ -1557,7 +1428,6 @@ const setAvailability = async (driverUserId: string, available: boolean): Promis
     throw new DriverNotEligibleError(result);
   }
 
-  // Guarded again at write time: a ride that was accepted in between keeps the driver offline.
   await prisma.driverProfile.updateMany({
     where: {
       id: profile.id,
@@ -1565,16 +1435,10 @@ const setAvailability = async (driverUserId: string, available: boolean): Promis
     },
     data: { isAvailable: true, resumeOnlineAfterRide: false },
   });
-  // The Driver is now online: record the explicit Redis availability signal.
+
   await markDriverAvailable(driverUserId).catch(() => undefined);
 };
 
-/**
- * Called inside the transaction that closes a ride (completed or cancelled). The driver goes back
- * online only if BOTH hold: they were online when they took the ride and did not switch themselves
- * offline since (`resumeOnlineAfterRide`), AND they are still eligible. Otherwise they stay
- * offline and must ask to go online, which runs the eligibility check again.
- */
 const resumeAvailabilityAfterRide = async (
   tx: Db,
   driverUserId: string,
@@ -1594,8 +1458,6 @@ const resumeAvailabilityAfterRide = async (
     data: { isAvailable: resume, resumeOnlineAfterRide: false },
   });
 
-  // Keep the Redis availability record in step with the resume decision. Redis is outside the
-  // transaction, so this is best-effort and never fails the ride close.
   if (resume) {
     void markDriverAvailable(driverUserId).catch(() => undefined);
   } else {
@@ -1604,11 +1466,6 @@ const resumeAvailabilityAfterRide = async (
   return result;
 };
 
-/**
- * Re-evaluates a set of Driver profiles and records any standing change. Used after upstream
- * mutations (KYC, documents, associations, Operator, Vehicle, assignment) so the history is current
- * even when no dispatch or availability request happens. Never throws to the caller.
- */
 const observeDriverProfiles = async (
   driverProfileIds: readonly string[],
   trigger: EligibilityTriggerName,
@@ -1653,7 +1510,6 @@ const observeDriverByUserId = async (
   }
 };
 
-/** Every Driver whose association with the Operator is still live. */
 const observeDriversForOperator = async (
   operatorId: string,
   trigger: EligibilityTriggerName,
@@ -1675,7 +1531,6 @@ const observeDriversForOperator = async (
   );
 };
 
-/** Every Driver with a live assignment to the Vehicle. */
 const observeDriversForVehicle = async (
   vehicleId: string,
   trigger: EligibilityTriggerName,

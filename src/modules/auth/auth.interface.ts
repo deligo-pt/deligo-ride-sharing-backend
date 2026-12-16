@@ -110,7 +110,6 @@ export interface ResetOtpSession {
   otpHash: string;
   channel: 'EMAIL';
   target: string;
-  /** The route family that started this reset. Another family cannot finish it. */
   scope?: RecoveryScope;
 }
 
@@ -120,7 +119,6 @@ export interface SessionSummary {
   userAgent: string | null;
   ipAddress: string | null;
   rememberMe: boolean;
-  /** When this token generation was issued: it is renewed each time the session is refreshed. */
   createdAt: Date;
   expiresAt: Date;
 }

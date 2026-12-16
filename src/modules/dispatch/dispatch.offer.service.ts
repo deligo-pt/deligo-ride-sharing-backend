@@ -140,13 +140,16 @@ const activeDriverProfile = async (driverUserId: string) => {
       message: 'Driver profile not found for this user. Complete driver onboarding first.',
     });
   }
-  if (profile.user.status !== 'ACTIVE' || profile.user.isDeleted || profile.user.role !== 'DRIVER') {
+  if (
+    profile.user.status !== 'ACTIVE' ||
+    profile.user.isDeleted ||
+    profile.user.role !== 'DRIVER'
+  ) {
     throw DispatchErrors.driverNotEligible();
   }
   return profile;
 };
 
-/** Part 14 §7 — creates the persistent PENDING offer + attempt atomically. */
 export const createPendingDispatchOffer = async (input: {
   ride: Pick<
     Ride,
@@ -189,10 +192,7 @@ export const createPendingDispatchOffer = async (input: {
       where: { id: input.session.id },
       select: { id: true, rideId: true, status: true, searchRound: true, currentRadiusKm: true },
     });
-    if (
-      !session ||
-      !ACTIVE_DISPATCH_SESSION_STATUSES.includes(session.status)
-    ) {
+    if (!session || !ACTIVE_DISPATCH_SESSION_STATUSES.includes(session.status)) {
       return null;
     }
 
@@ -423,11 +423,6 @@ const emitDriverOfferSocket = async (
   });
 };
 
-/**
- * Part 14 §8 — delivery step. The offer is already durable (PENDING). This function attempts
- * authenticated Driver Socket.IO delivery, then transitions the offer to SENT with an expiry.
- * A delivery failure never deletes/falsifies the offer; it remains retrievable/expirable.
- */
 export const deliverDispatchOffer = async (
   offerId: string,
   options: { now?: Date; correlationId?: string | null } = {},
@@ -653,7 +648,9 @@ const findOfferForDriver = async (input: {
     ) {
       throw RideErrors.alreadyAssigned();
     }
-    if (['CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED', 'COMPLETED', 'IN_PROGRESS'].includes(ride.status)) {
+    if (
+      ['CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED', 'COMPLETED', 'IN_PROGRESS'].includes(ride.status)
+    ) {
       throw RideErrors.invalidStatus(ride.status, 'accept');
     }
     const offer = await prisma.rideOffer.findFirst({
@@ -671,7 +668,9 @@ const assertRideAcceptable = (ride: Ride): void => {
     // The caller owns the offer; the takeover distinction is handled below by assignDriver, but a
     // cancelled/terminal Ride must always be rejected with the Part 13 invalid-status code.
   }
-  if (['CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED', 'COMPLETED', 'IN_PROGRESS'].includes(ride.status)) {
+  if (
+    ['CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED', 'COMPLETED', 'IN_PROGRESS'].includes(ride.status)
+  ) {
     throw RideErrors.invalidStatus(ride.status, 'accept');
   }
   if (!['SEARCHING', 'REQUESTED'].includes(ride.status)) {
@@ -865,9 +864,7 @@ export const acceptDispatchOffer = async (input: {
 
   if (
     offer.ride.driverProfileId === profile.id &&
-    ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(
-      offer.ride.status,
-    )
+    ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(offer.ride.status)
   ) {
     return {
       ride: offer.ride,
@@ -881,9 +878,7 @@ export const acceptDispatchOffer = async (input: {
   if (
     offer.ride.driverProfileId &&
     offer.ride.driverProfileId !== profile.id &&
-    ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(
-      offer.ride.status,
-    )
+    ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(offer.ride.status)
   ) {
     DispatchMetrics.increment('assignmentFailures');
     throw RideErrors.alreadyAssigned();
@@ -920,10 +915,7 @@ export const acceptDispatchOffer = async (input: {
     }
     throw DispatchErrors.offerNotAcceptable();
   }
-  if (
-    currentOffer.expiresAt === null ||
-    currentOffer.expiresAt.getTime() <= Date.now()
-  ) {
+  if (currentOffer.expiresAt === null || currentOffer.expiresAt.getTime() <= Date.now()) {
     await expireDispatchOffer(currentOffer.id, { correlationId: input.correlationId });
     DispatchMetrics.increment('assignmentFailures');
     throw DispatchErrors.offerExpired();
@@ -960,9 +952,7 @@ export const acceptDispatchOffer = async (input: {
   const ride = await prisma.ride.findUniqueOrThrow({ where: { id: currentOffer.rideId } });
   if (assignment.assignmentId) {
     const searchStartedAt = currentOffer.ride.searchStartedAt ?? currentOffer.ride.requestedAt;
-    DispatchMetrics.observeAcceptanceTime(
-      Date.now() - new Date(searchStartedAt).getTime(),
-    );
+    DispatchMetrics.observeAcceptanceTime(Date.now() - new Date(searchStartedAt).getTime());
   }
   logDispatch('info', {
     operation: 'accept_offer',

@@ -148,15 +148,6 @@ const OTP_HOUR_SECONDS = 3600;
 const cooldownKey = (identifier: string): string => `otp:cooldown:${identifier}`;
 const hourlyKey = (identifier: string): string => `otp:hourly:${identifier}`;
 
-/**
- * One atomic decision for "may a code be sent now?": the per-contact cooldown and every hourly
- * quota are checked together, and only if all allow it are they all spent. Splitting this into
- * separate Redis calls would let concurrent requests slip between the check and the increment.
- *
- * KEYS[1] cooldown, KEYS[2..] hourly counters. ARGV: cooldown s, window s, hourly limit.
- * Returns 0 (allowed), 1 (cooling down) or 2 (an hourly quota is spent). A refused request
- * consumes nothing.
- */
 const RESERVE_OTP_SEND_LUA = `
 if redis.call('EXISTS', KEYS[1]) == 1 then return 1 end
 for i = 2, #KEYS do
@@ -169,7 +160,6 @@ end
 return 0
 `;
 
-/** Counts one hourly send against each key, without a cooldown (a resend inside a session). */
 const RESERVE_HOURLY_LUA = `
 for i = 1, #KEYS do
   if tonumber(redis.call('GET', KEYS[i]) or '0') >= tonumber(ARGV[2]) then return 2 end
@@ -198,17 +188,11 @@ const enforceOtpHourlyLimit = async (identifier: string): Promise<void> => {
   if (result !== 0) throw new RateLimitError(QUOTA_MESSAGES[2]);
 };
 
-/** Gives back the hourly send that `enforceOtpHourlyLimit` took, when the send did not happen. */
 const refundOtpHourlyLimit = async (identifier: string): Promise<void> => {
   const key = hourlyKey(identifier);
   if ((await redis.decr(key)) <= 0) await redis.del(key);
 };
 
-/**
- * Cooldown per contact plus hourly quotas per contact (and per account, when given). The quotas
- * are shared by every flow that sends a code to that contact, so signup, sign-in, resend, password
- * recovery and contact verification cannot each be used to multiply the allowance.
- */
 const enforceOtpRateLimit = async (
   identifier: string,
   accountIdentifier?: string,
@@ -230,22 +214,12 @@ const enforceOtpRateLimit = async (
   if (result === 1 || result === 2) throw new RateLimitError(QUOTA_MESSAGES[result]);
 };
 
-/** Undoes `enforceOtpRateLimit` when the code could not be delivered, so a provider outage does not
- * lock a user out of retrying. */
 const releaseOtpSend = async (identifier: string, accountIdentifier?: string): Promise<void> => {
   await redis.del(cooldownKey(identifier));
   await refundOtpHourlyLimit(identifier).catch(() => undefined);
   if (accountIdentifier) await refundOtpHourlyLimit(accountIdentifier).catch(() => undefined);
 };
 
-/**
- * Atomic resend inside an existing sign-in session. The cooldown, the resend count and the
- * replacement of the code are one step: two simultaneous resends cannot both pass the cooldown
- * or both take the last remaining resend, and the loser's code is never stored.
- *
- * ARGV: now ms, cooldown ms, max resends, new code hash, new expiry ms, fallback TTL s.
- * Returns {0} no session, {1, secondsLeft} cooling down, {2} resend limit, {3} resent.
- */
 const RESEND_OTP_LUA = `
 local raw = redis.call('GET', KEYS[1])
 if not raw then return {0} end
@@ -335,8 +309,6 @@ const dispatchOtp = async (
     });
 
     if (!result.success) {
-      // The provider's own error can name the recipient or the account, so it is logged by the
-      // email service (redacted) and never returned to the caller.
       throw new AppError(
         'We could not send the verification code. Please try again shortly.',
         502,

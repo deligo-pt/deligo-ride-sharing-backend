@@ -18,10 +18,6 @@ const actorFromRequest = (user: { id: string; role: string }) => ({
   role: user.role,
 });
 
-// ---------------------------------------------------------------------------------------------
-// Operator / Fleet Manager
-// ---------------------------------------------------------------------------------------------
-
 const listEligibleDrivers = catchAsync(async (req, res) => {
   const result = await AssignmentService.listEligibleDrivers(
     actorFromRequest(req.user!),

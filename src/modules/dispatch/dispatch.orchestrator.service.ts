@@ -7,10 +7,7 @@ import { markExpired, markNoDriverFound } from '../ride/ride.assignment.service'
 import { dispatchRuntimeConfig } from './dispatch.config';
 import { DispatchErrors } from './dispatch.errors';
 import { discoverCandidatesForRide } from './dispatch.discovery.service';
-import {
-  createPendingDispatchOffer,
-  deliverDispatchOffer,
-} from './dispatch.offer.service';
+import { createPendingDispatchOffer, deliverDispatchOffer } from './dispatch.offer.service';
 import {
   enqueueDispatchEvent,
   flushDispatchEvents,
@@ -137,7 +134,12 @@ const finalizeExhaustedSession = async (
   if (freshRide.status !== 'SEARCHING') {
     // A concurrent accept/cancel won; reconcile dispatch state without touching the Ride.
     const fullRide = await prisma.ride.findUnique({ where: { id: ride.id } });
-    if (fullRide?.driverProfileId && ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'IN_PROGRESS'].includes(fullRide.status)) {
+    if (
+      fullRide?.driverProfileId &&
+      ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'IN_PROGRESS'].includes(
+        fullRide.status,
+      )
+    ) {
       await syncDispatchAfterAssignment({
         rideId: fullRide.id,
         winningDriverProfileId: fullRide.driverProfileId,
@@ -240,7 +242,8 @@ export const advanceDispatchSession = async (
 ): Promise<AdvanceResult> => {
   const now = options.now ?? new Date();
   const session = await prisma.dispatchSession.findUnique({ where: { id: sessionId } });
-  if (!session) return { sessionId: null, status: null, offeredDriverUserIds: [], outcome: 'SKIPPED' };
+  if (!session)
+    return { sessionId: null, status: null, offeredDriverUserIds: [], outcome: 'SKIPPED' };
   if (!ACTIVE_DISPATCH_SESSION_STATUSES.includes(session.status)) {
     return {
       sessionId: session.id,
@@ -252,7 +255,12 @@ export const advanceDispatchSession = async (
 
   const ride = await prisma.ride.findUnique({ where: { id: session.rideId } });
   if (!ride || ride.isDeleted) {
-    return { sessionId: session.id, status: session.status, offeredDriverUserIds: [], outcome: 'SKIPPED' };
+    return {
+      sessionId: session.id,
+      status: session.status,
+      offeredDriverUserIds: [],
+      outcome: 'SKIPPED',
+    };
   }
   if (ride.status !== 'SEARCHING') {
     if (ride.driverProfileId) {
@@ -267,15 +275,17 @@ export const advanceDispatchSession = async (
         correlationId: options.correlationId ?? null,
       });
     }
-    return { sessionId: session.id, status: 'SKIPPED', offeredDriverUserIds: [], outcome: 'SKIPPED' };
+    return {
+      sessionId: session.id,
+      status: 'SKIPPED',
+      offeredDriverUserIds: [],
+      outcome: 'SKIPPED',
+    };
   }
 
   // Max duration guard applies even when an offer is still outstanding.
   const startedAt = session.startedAt ?? session.createdAt;
-  if (
-    now.getTime() - startedAt.getTime() >=
-    dispatchRuntimeConfig.maxDurationSeconds * 1_000
-  ) {
+  if (now.getTime() - startedAt.getTime() >= dispatchRuntimeConfig.maxDurationSeconds * 1_000) {
     const outcome = await finalizeExhaustedSession(
       session,
       ride,
@@ -431,10 +441,6 @@ export const advanceDispatchForRide = async (
   return advanceDispatchSession(session.id, options);
 };
 
-/**
- * Durable dispatch start entry point. Idempotent: a repeated call for a Ride with an active
- * session resumes that session instead of creating a duplicate offer/session.
- */
 export const startDispatchForRide = async (
   rideId: string,
   options: { correlationId?: string | null; forceRestart?: boolean } = {},
@@ -533,7 +539,10 @@ export const recoverUnstartedDispatchRides = async (
           (meta?.adminStopped === true ||
             (latest.failureReason ?? '').toUpperCase().startsWith('ADMIN_STOPPED'));
         // FAILED/CANCELLED sessions are retried only by the authorized Admin retry endpoint.
-        if (adminStopped || ['FAILED', 'CANCELLED', 'NO_DRIVER_FOUND', 'ASSIGNED'].includes(latest.status)) {
+        if (
+          adminStopped ||
+          ['FAILED', 'CANCELLED', 'NO_DRIVER_FOUND', 'ASSIGNED'].includes(latest.status)
+        ) {
           continue;
         }
       }
@@ -627,7 +636,11 @@ export const reconcileEligibilityForActiveOffers = async (
             OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
           },
         });
-        if (session && ACTIVE_DISPATCH_SESSION_STATUSES.includes(session.status) && remaining === 0) {
+        if (
+          session &&
+          ACTIVE_DISPATCH_SESSION_STATUSES.includes(session.status) &&
+          remaining === 0
+        ) {
           await transitionSession(tx, session, 'SEARCHING', {
             reason: 'Offered Driver became ineligible; continuing dispatch',
             actorRole: 'SYSTEM',
@@ -676,11 +689,6 @@ export interface StaleSearchFinalizationResult {
   skipped: number;
 }
 
-/**
- * Part 14 §10/§13 — the single authoritative stale-search exhaustion sweep. Part 13's legacy
- * maintenance function delegates here so there is never a second process independently deciding
- * NO_DRIVER_FOUND / EXPIRED.
- */
 export const finalizeStaleDispatchSearches = async (
   options: { now?: Date; limit?: number } = {},
 ): Promise<StaleSearchFinalizationResult> => {

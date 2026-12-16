@@ -184,6 +184,12 @@ model User {
   assignedTickets                        SupportTicket[]                    @relation("TicketAdmin")
   sosAlertsInitiated                     EmergencyAlert[]                   @relation("SosInitiator")
   sosAlertsResolved                      EmergencyAlert[]                   @relation("SosResolver")
+  permissions                            UserPermission[]                   @relation("UserPermissionHolder")
+  permissionsGranted                     UserPermission[]                   @relation("UserPermissionGrantor")
+  permissionsRevoked                     UserPermission[]                   @relation("UserPermissionRevoker")
+  adminAuditEntriesActed                 AdminAuditLog[]                    @relation("AdminAuditActor")
+  adminAuditEntriesAbout                 AdminAuditLog[]                    @relation("AdminAuditTarget")
+  adminProfilesCreated                   AdminProfile[]                     @relation("AdminProfileCreator")
 
   @@index([referrerId])
   @@index([createdById])
@@ -268,16 +274,57 @@ model CustomerProfile {
   @@map("customer_profiles")
 }
 
+/// The admin side of an administrator (Admin & Super Admin spec §2.1, §8.2). Contact data and the
+/// credential live on `User`; enforced permissions live in `UserPermission`; this row holds who the
+/// administrator is inside the back office. `id` is the reference other modules use for assignment
+/// (`assignedAdminId`); `userId` is used for actor attribution. The two are never interchanged.
+///
+/// There is no tier column: the tier is the `ADMIN` / `SUPER_ADMIN` role on the User, and a copy
+/// could only drift from it. A trigger (M2 migration) keeps `userId` pointing at an admin-role user
+/// and keeps it immutable.
+///
+/// `accessLabel` and `assignedRegion` predate the spec and are kept for existing readers.
 model AdminProfile {
   id             String       @id @default(uuid())
   userId         String       @unique
   accessLabel    AccessLabel? @default(SUPPORT)
   assignedRegion String?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+
+  /// Personal data. Nulled on anonymization.
+  displayName String?
+  /// Organisational label only. No authorization decision reads it.
+  department  AdminDepartment
+  /// Personal data. Nulled on anonymization.
+  jobTitle    String?
+
+  /// A mirror of the User status and MFA enrolment, never the authority.
+  onboardingStatus          AdminOnboardingStatus @default(INVITED)
+  onboardingStatusChangedAt DateTime              @default(now())
+  activatedAt               DateTime?
+
+  /// Codes granted beyond role templates. Validated at write.
+  extraPermissionCodes     String[]  @default([])
+  /// SHA-256 of the last computed desired permission set, for drift detection.
+  desiredPermissionsDigest String?
+  lastDriftCheckAt         DateTime?
+
+  /// Null for the bootstrap command.
+  createdByUserId String?
+  createdBy       User?   @relation("AdminProfileCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  anonymizedAt DateTime?
+  /// Optimistic lock for permission and profile edits.
+  version      Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  auditEntriesActed AdminAuditLog[] @relation("AdminAuditActorProfile")
+
+  @@index([department])
+  @@index([onboardingStatus])
   @@map("admin_profiles")
 }
 

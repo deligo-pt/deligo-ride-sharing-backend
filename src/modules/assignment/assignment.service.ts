@@ -6,10 +6,7 @@ import { VehicleExpiryService } from '../vehicle/vehicle.expiry.service';
 import { EligibilityService } from '../driver/eligibility.service';
 import { AssignmentAccess, type AssignmentActor } from './assignment.access';
 import { lockDriverAssociation } from './assignment.closure';
-import {
-  LIVE_ASSIGNMENT_STATUSES,
-  REPLACEABLE_ASSIGNMENT_STATUSES,
-} from './assignment.constant';
+import { LIVE_ASSIGNMENT_STATUSES, REPLACEABLE_ASSIGNMENT_STATUSES } from './assignment.constant';
 import {
   assessDriverForAssignment,
   assessVehicleForAssignment,
@@ -93,10 +90,7 @@ const operatorContext = async (
   return context;
 };
 
-const invalidState = (
-  status: DriverVehicleAssignmentStatus,
-  action: string,
-): AppError =>
+const invalidState = (status: DriverVehicleAssignmentStatus, action: string): AppError =>
   new AppError(
     `Cannot ${action} an assignment in ${status} status.`,
     409,
@@ -153,7 +147,6 @@ const mapUniqueConflict = (err: unknown): never => {
   throw err;
 };
 
-/** The database's partial unique indexes are the final guard; this gives a useful 409 first. */
 const assertNoConflict = async (
   db: Db,
   driverProfileId: string,
@@ -318,9 +311,7 @@ const listEligibleDrivers = async (actor: AssignmentActor, query: CandidateQuery
   const total = eligible.length;
   const items = eligible
     .slice((query.page - 1) * query.limit, query.page * query.limit)
-    .map((entry) =>
-      presentCandidateDriver(entry.driver, entry.assessment, context.operatorId),
-    );
+    .map((entry) => presentCandidateDriver(entry.driver, entry.assessment, context.operatorId));
 
   return { items, meta: buildPaginationMeta(total, query.page, query.limit) };
 };
@@ -407,10 +398,7 @@ const assignmentWhere = (
   ...assignmentSearchWhere('search' in query ? query.search : undefined),
 });
 
-const listAssignmentsFor = async (
-  query: ListAssignmentsQuery,
-  operatorId?: string,
-) => {
+const listAssignmentsFor = async (query: ListAssignmentsQuery, operatorId?: string) => {
   const where = assignmentWhere(query, operatorId);
   const [total, rows] = await Promise.all([
     prisma.driverVehicleAssignment.count({ where }),
@@ -430,26 +418,17 @@ const listAssignmentsFor = async (
   };
 };
 
-const listOperatorAssignments = async (
-  actor: AssignmentActor,
-  query: ListAssignmentsQuery,
-) => {
+const listOperatorAssignments = async (actor: AssignmentActor, query: ListAssignmentsQuery) => {
   const context = await operatorContext(actor, 'ASSIGNMENT_VIEW', { requireApproved: false });
   return listAssignmentsFor(query, context.operatorId);
 };
 
-const listAdminAssignments = async (
-  actor: AssignmentActor,
-  query: AdminListAssignmentsQuery,
-) => {
+const listAdminAssignments = async (actor: AssignmentActor, query: AdminListAssignmentsQuery) => {
   AssignmentAccess.assertAdmin(actor);
   return listAssignmentsFor(query, query.operatorId);
 };
 
-const listAssignmentHistoryFor = async (
-  query: AssignmentHistoryQuery,
-  operatorId?: string,
-) => {
+const listAssignmentHistoryFor = async (query: AssignmentHistoryQuery, operatorId?: string) => {
   const where = assignmentWhere(query, operatorId);
   const [total, rows] = await Promise.all([
     prisma.driverVehicleAssignment.count({ where }),
@@ -560,10 +539,7 @@ const createAssignment = async (actor: AssignmentActor, input: CreateAssignmentI
       return detailById(tx, assignment.id, context.operatorId, parties.now);
     });
 
-    void EligibilityService.observeDriverByProfileId(
-      created.driverProfileId,
-      'ASSIGNMENT_CHANGE',
-    );
+    void EligibilityService.observeDriverByProfileId(created.driverProfileId, 'ASSIGNMENT_CHANGE');
     return created;
   } catch (err) {
     return mapUniqueConflict(err);
@@ -587,10 +563,7 @@ const changeAssignment = async (
       const nextDriverProfileId = input.driverProfileId ?? current.driverProfileId;
       await lockDriverAssociation(tx, nextDriverProfileId, context.operatorId);
       const nextVehicleId = input.vehicleId ?? current.vehicleId;
-      if (
-        nextDriverProfileId === current.driverProfileId &&
-        nextVehicleId === current.vehicleId
-      ) {
+      if (nextDriverProfileId === current.driverProfileId && nextVehicleId === current.vehicleId) {
         throw new BadRequestError(
           'The replacement Driver and Vehicle are the same as the current assignment.',
           undefined,
@@ -598,12 +571,7 @@ const changeAssignment = async (
         );
       }
 
-      const parties = await loadParties(
-        tx,
-        nextDriverProfileId,
-        nextVehicleId,
-        context.operatorId,
-      );
+      const parties = await loadParties(tx, nextDriverProfileId, nextVehicleId, context.operatorId);
       assertAssignable(parties.driverAssessment, parties.vehicleAssessment);
       await assertNoConflict(tx, nextDriverProfileId, nextVehicleId, current.id);
 
@@ -672,10 +640,9 @@ const changeAssignment = async (
       return detailById(tx, replacement.id, context.operatorId, parties.now);
     });
 
-    const affected = [
-      changed.driverProfileId,
-      changed.previousAssignment?.driverProfileId,
-    ].filter((value): value is string => typeof value === 'string');
+    const affected = [changed.driverProfileId, changed.previousAssignment?.driverProfileId].filter(
+      (value): value is string => typeof value === 'string',
+    );
     void EligibilityService.observeDriverProfiles(affected, 'ASSIGNMENT_CHANGE');
     return changed;
   } catch (err) {
@@ -718,10 +685,7 @@ const suspendAssignment = async (
     return detailById(tx, current.id, context.operatorId, now);
   });
 
-  void EligibilityService.observeDriverByProfileId(
-    suspended.driverProfileId,
-    'ASSIGNMENT_CHANGE',
-  );
+  void EligibilityService.observeDriverByProfileId(suspended.driverProfileId, 'ASSIGNMENT_CHANGE');
   return suspended;
 };
 
@@ -746,7 +710,8 @@ const reactivateAssignment = async (
       );
       assertAssignable(parties.driverAssessment, parties.vehicleAssessment, {
         code: 'ASSIGNMENT_REACTIVATION_BLOCKED',
-        message: 'The assignment cannot be reactivated while the Driver or Vehicle is not eligible.',
+        message:
+          'The assignment cannot be reactivated while the Driver or Vehicle is not eligible.',
       });
       await assertNoConflict(tx, current.driverProfileId, current.vehicleId, current.id);
 
@@ -820,10 +785,7 @@ const terminateAssignment = async (
     return detailById(tx, current.id, context.operatorId, now);
   });
 
-  void EligibilityService.observeDriverByProfileId(
-    terminated.driverProfileId,
-    'ASSIGNMENT_CHANGE',
-  );
+  void EligibilityService.observeDriverByProfileId(terminated.driverProfileId, 'ASSIGNMENT_CHANGE');
   return terminated;
 };
 

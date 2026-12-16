@@ -27,12 +27,7 @@ export interface DispatchCandidate {
 
 type DiscoveryRide = Pick<
   Ride,
-  | 'id'
-  | 'pickupLatitude'
-  | 'pickupLongitude'
-  | 'vehicleType'
-  | 'vehicleClass'
-  | 'passengerCount'
+  'id' | 'pickupLatitude' | 'pickupLongitude' | 'vehicleType' | 'vehicleClass' | 'passengerCount'
 >;
 
 const assertServiceArea = async (ride: DiscoveryRide): Promise<boolean> => {
@@ -45,20 +40,17 @@ const assertServiceArea = async (ride: DiscoveryRide): Promise<boolean> => {
   return zones.some((zone) => {
     const polygon = parsePolygon(zone.polygon);
     return (
-      polygon.length >= 3 &&
-      isPointInPolygon(ride.pickupLatitude, ride.pickupLongitude, polygon)
+      polygon.length >= 3 && isPointInPolygon(ride.pickupLatitude, ride.pickupLongitude, polygon)
     );
   });
 };
 
-/**
- * Part 14 §7 — Redis GEO discovery + authoritative database/eligibility filtering + deterministic
- * pickup-distance ranking. Redis only proposes nearby online Driver IDs (`DriverProfile.id`, ADR-002); every eligibility and
- * compatibility decision is verified against PostgreSQL.
- */
 export const discoverCandidatesForRide = async (input: {
   ride: DiscoveryRide;
-  session: Pick<DispatchSession, 'id' | 'rideId' | 'searchRound' | 'currentRadiusKm' | 'previousDriverProfileId'>;
+  session: Pick<
+    DispatchSession,
+    'id' | 'rideId' | 'searchRound' | 'currentRadiusKm' | 'previousDriverProfileId'
+  >;
   now?: Date;
 }): Promise<DispatchCandidate[]> => {
   const now = input.now ?? new Date();

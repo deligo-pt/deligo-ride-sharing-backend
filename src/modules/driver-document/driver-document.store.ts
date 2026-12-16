@@ -1,9 +1,3 @@
-/**
- * Reads and writes document versions. Every function runs inside the caller's transaction, which
- * must already hold the driver's user-row lock: that lock is what keeps concurrent submissions and
- * reviews from producing the same version number or two current versions. The database's unique
- * indexes stand behind it. Nothing is ever deleted.
- */
 import type { DriverDocument, Prisma } from '@prisma/client';
 import type { TransactionClient } from '../../config/db';
 import { expiryInstant, type DocumentVersion, type SubmissionPlan } from './driver-document.policy';
@@ -24,7 +18,6 @@ export const loadHistory = async (
     include: { files: true },
   });
 
-/** In the given order: a version stops being current before another one starts. */
 export const applyChanges = async (
   tx: TransactionClient,
   changes: readonly LegacyReviewChange[],
@@ -71,11 +64,6 @@ export const createVersion = async (
   });
 };
 
-/**
- * Brings the legacy row, which EligibilityService and the expiry reminders read, up to date with
- * the versions, creating it once every document has one. When the projection cannot be built the
- * stored row is left exactly as it is.
- */
 export const writeLegacyProjection = async (
   tx: TransactionClient,
   driverProfileId: string,

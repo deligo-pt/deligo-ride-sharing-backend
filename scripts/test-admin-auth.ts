@@ -46,6 +46,7 @@ async function runAdminAuthTests() {
       data: {
         userId: superAdminUser.id,
         accessLabel: null,
+        department: 'PLATFORM_ADMINISTRATION',
       },
     });
 
@@ -79,6 +80,7 @@ async function runAdminAuthTests() {
       data: {
         userId: regularAdminUser.id,
         accessLabel: 'SUPPORT',
+        department: 'SUPPORT',
       },
     });
 

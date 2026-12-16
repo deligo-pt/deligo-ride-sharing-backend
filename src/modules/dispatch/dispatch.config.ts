@@ -1,12 +1,5 @@
 import { config } from '../../config';
 
-/**
- * Part 14 — mutable runtime view of the Dispatch configuration.
- *
- * Business values are never hardcoded in the dispatch logic: they are read from this object, which
- * is initialized from environment configuration. Tests and future runtime configuration can adjust
- * a mutable copy without restarting the process, mirroring `ride.config.ts`.
- */
 export const dispatchRuntimeConfig = {
   initialRadiusKm: config.dispatch.initialRadiusKm,
   radiusStepKm: config.dispatch.radiusStepKm,

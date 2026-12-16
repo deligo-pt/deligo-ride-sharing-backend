@@ -12,12 +12,6 @@ export interface AdminDocumentDownload {
   linkExpiresAt: Date;
 }
 
-/**
- * One line for every link issued to an admin: ids only, never a key or URL. It records that access
- * was granted; whether the file was then fetched is not visible to this server.
- *
- * There is no audit table yet, so these lines are only as durable as the server's log retention.
- */
 export const auditAdminDocumentDownload = (entry: AdminDocumentDownload): void => {
   console.info(
     `[AUDIT] ${JSON.stringify({
@@ -33,7 +27,6 @@ export interface DocumentReconciliation {
   documentRecordId: string;
   driverProfileId: string;
   documentType: DriverDocumentType;
-  /** Names only: the values are kept on the record. */
   changedFields: string[];
   becameCurrent: boolean;
   legacyRowUpdated: boolean;

@@ -120,11 +120,6 @@ export const getDriverDispatchStatus = async (
   };
 };
 
-/**
- * Driver availability switch. Delegates to the centralized EligibilityService (DB is the source
- * of truth) and records the availability-change event. Going offline clears dispatch Redis state;
- * going online never bypasses eligibility and requires a fresh location to be discoverable.
- */
 export const updateDriverDispatchAvailability = async (input: {
   driverUserId: string;
   isAvailable: boolean;

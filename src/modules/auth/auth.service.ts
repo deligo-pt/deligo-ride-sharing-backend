@@ -28,6 +28,7 @@ import {
 } from '../../utils/errors';
 import { redactContacts } from '../../utils/redact';
 import { isAdminRole } from '../../utils/roles';
+import { AdminProfileProvisioner } from '../admin/admin-profile.provisioner';
 import {
   assertAccountMaySignIn,
   mayRecoverPassword,
@@ -236,12 +237,6 @@ const INVALID_REFERRAL_CODE_MESSAGE = 'Invalid referral code provided';
 const normalizeReferralCode = (code: string | null | undefined): string =>
   (code ?? '').trim().toUpperCase();
 
-/**
- * A code is only looked up where its shape says it could live: a generated code (DL + 6) or, outside
- * production, a seed's DEV- code in `referralCode`; an admin's custom code in `customReferralCode`.
- * Matching each shape against its own column is what keeps a `DEV-` code refused in production:
- * its shape also fits the custom format, but no custom code can ever start with `DEV-`.
- */
 const isIssuedCodeFormat = (code: string): boolean =>
   REFERRAL_CODE_PATTERN.test(code) ||
   (!config.isProduction && DEV_REFERRAL_CODE_PATTERN.test(code));
@@ -292,10 +287,6 @@ const referrerForNewAccount = async (
   return referrerId;
 };
 
-/**
- * Writes the Referral row for a new account that signed up with a code. Call it in the same
- * transaction as the user insert; without a referrer it does nothing.
- */
 const recordReferral = async (
   tx: TransactionClient,
   referrerId: string | null,
@@ -2095,11 +2086,12 @@ const createAdmin = async (
         },
       });
 
-      await tx.adminProfile.create({
-        data: {
-          userId: user.id,
-          accessLabel: input.role === 'SUPER_ADMIN' ? null : 'SUPPORT',
-        },
+      await AdminProfileProvisioner.ensure(tx, {
+        userId: user.id,
+        role: input.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
+        displayName: [input.firstName, input.lastName].filter(Boolean).join(' ') || null,
+        createdByUserId: creator.id,
+        onboardingStatus: 'INVITED',
       });
 
       return user;

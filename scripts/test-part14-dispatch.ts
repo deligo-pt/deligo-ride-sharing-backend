@@ -161,7 +161,7 @@ const makeCustomer = async (label = 'customer') => {
 
 const makeAdmin = async () => {
   const user = await makeUser('ADMIN', 'admin');
-  await prisma.adminProfile.create({ data: { userId: user.id } });
+  await prisma.adminProfile.create({ data: { userId: user.id, department: 'OPERATIONS' } });
   return { user, token: await tokenFor(user) };
 };
 

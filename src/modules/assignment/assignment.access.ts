@@ -18,11 +18,6 @@ const hasPermission = (
   permission: FleetManagerPermission,
 ): boolean => AssociationAccess.hasPermission(context, permission);
 
-/**
- * Part 8 authorization. The Operator is resolved from the authenticated owner/membership; the
- * client never supplies operatorId. A Fleet Manager needs an ACTIVE Operator membership and the
- * specific assignment permission.
- */
 const requirePermission = (
   context: AssignmentOperatorContext,
   permission: FleetManagerPermission,

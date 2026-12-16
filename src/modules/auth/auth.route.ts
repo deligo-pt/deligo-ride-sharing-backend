@@ -14,10 +14,7 @@ import { AuthValidation } from './auth.validation';
 
 const router: Router = Router();
 
-// Every auth request with a body must be JSON (415 otherwise), before any credential is read.
 router.use(requireJsonBody);
-
-// CUSTOMER ENDPOINTS
 
 router.post(
   '/customer/request-otp',
@@ -202,8 +199,6 @@ router.post(
   AuthController.operatorLogin,
 );
 
-// DEPRECATED aliases: "fleet manager" signup was Operator signup. Same controllers, rate limiter and
-// validation as the /operator/* routes above; only the Deprecation header is added.
 const operatorAlias = (name: string): ReturnType<typeof deprecatedRoute> =>
   deprecatedRoute(`/api/v1/auth/operator/${name}`);
 

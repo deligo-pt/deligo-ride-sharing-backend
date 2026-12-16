@@ -1,8 +1,3 @@
-/**
- * Read views of a driver's document versions. A storage key is never returned and no link is signed
- * here: a private file is named by its id and the path that issues a link when it is opened. A
- * legacy file has no private copy, so its stored URL is returned.
- */
 import type { DriverDocumentType, Prisma } from '@prisma/client';
 import prisma from '../../config/db';
 import { NotFoundError } from '../../utils/errors';
@@ -50,7 +45,6 @@ const presentFile = ({ storageKey, legacyUrl, ...file }: RecordRow['files'][numb
   downloadPath: storageKey ? `/api/v1/driver-documents/files/${file.id}/download-url` : null,
 });
 
-/** What the driver sees: no reviewer, uploader or reconciliation notes. */
 export const presentForDriver = (record: RecordRow, now: Date) => ({
   id: record.id,
   type: record.type,
@@ -58,7 +52,6 @@ export const presentForDriver = (record: RecordRow, now: Date) => ({
   status: record.status,
   isCurrent: record.isCurrent,
   isExpired: isExpired(record.expiresAt, now),
-  /** Accepted in a KYC review of the whole set, without being verified on its own. */
   acceptedInReview: isAwaitingReview(record.status) && record.reviewedAt !== null,
   documentNumber: record.documentNumber,
   issuedAt: record.issuedAt,
@@ -88,7 +81,6 @@ const ownProfileId = async (userId: string): Promise<string> => {
   return profile.id;
 };
 
-/** By type, then oldest version first. */
 const findPage = async (
   where: Prisma.DriverDocumentRecordWhereInput,
   { page, limit }: { page: number; limit: number },
@@ -107,7 +99,6 @@ const findPage = async (
   return { rows, meta: { page, limit, total, totalPages, totalPage: totalPages } };
 };
 
-/** Each document type: the version in force, and a newer one if there is one. */
 const getMyDocuments = async (userId: string) => {
   const driverProfileId = await ownProfileId(userId);
   const records = await prisma.driverDocumentRecord.findMany({
@@ -130,9 +121,7 @@ const getMyDocuments = async (userId: string) => {
   };
 
   return {
-    /** The KYC documents. */
     documents: MANDATORY_DOCUMENT_TYPES.map(summarise),
-    /** Certificates needed for ride eligibility, outside KYC onboarding. */
     qualifications: QUALIFICATION_DOCUMENT_TYPES.map(summarise),
   };
 };

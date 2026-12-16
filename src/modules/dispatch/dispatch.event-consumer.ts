@@ -1,7 +1,12 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../../config/db';
 import type { RideOutboxRow } from '../ride/ride.events';
-import { cleanupRedisForRideOffers, syncDispatchAfterAssignment, syncDispatchAfterTerminal, syncDispatchCancellationInTx } from './dispatch.sync.service';
+import {
+  cleanupRedisForRideOffers,
+  syncDispatchAfterAssignment,
+  syncDispatchAfterTerminal,
+  syncDispatchCancellationInTx,
+} from './dispatch.sync.service';
 import { startDispatchForRide } from './dispatch.orchestrator.service';
 import { logDispatch } from './dispatch.observability';
 
@@ -25,11 +30,6 @@ const alreadyProcessed = async (eventId: string): Promise<boolean> => {
   return existing !== null;
 };
 
-/**
- * Part 14 §13/§14 — idempotent consumer for Part 13's durable RideEventOutbox events. This is the
- * durable dispatch-start / cancellation / assignment synchronization bridge; duplicate delivery is
- * ignored through the inbox and each handler is idempotent on its own.
- */
 export const consumeRideDomainEvent = async (event: RideOutboxRow): Promise<void> => {
   if (await alreadyProcessed(event.id)) return;
 

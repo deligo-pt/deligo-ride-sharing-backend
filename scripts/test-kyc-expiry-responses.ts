@@ -149,7 +149,7 @@ async function run(): Promise<void> {
     data: { userId: driver.id, kycStatus: 'PENDING_DOCS' },
   });
   const admin = await createUser('ADMIN', 'a');
-  await prisma.adminProfile.create({ data: { userId: admin.id, accessLabel: 'SUPPORT' } });
+  await prisma.adminProfile.create({ data: { userId: admin.id, accessLabel: 'SUPPORT', department: 'SUPPORT' } });
 
   const driverToken = await login('driver', driver.email);
   const adminToken = await login('admin', admin.email);

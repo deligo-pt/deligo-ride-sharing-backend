@@ -24,11 +24,6 @@ export interface UploadedDocumentFile {
 const invalidContent = (message: string): BadRequestError =>
   new BadRequestError(message, undefined, 'INVALID_FILE_CONTENT');
 
-/**
- * Stores one file of a Driver document in private storage. It writes no database row: submission
- * will take the key later. The key sits under the caller's own driver profile, and the same facts
- * are kept as object metadata, so a submission can check ownership without trusting the client.
- */
 const uploadDocumentFile = async (
   userId: string,
   file: { buffer: Buffer; mimetype: string },
@@ -82,10 +77,6 @@ const uploadDocumentFile = async (
   };
 };
 
-/**
- * A signed link to one private file, for its own driver or an admin. The caller names a file row,
- * never a key. Anyone else's file looks exactly like a missing one.
- */
 const createDownloadUrl = async (
   actor: { id: string; role: UserRole; ip?: string },
   fileId: string,

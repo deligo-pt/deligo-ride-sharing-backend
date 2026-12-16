@@ -1,8 +1,3 @@
-/**
- * The professional-qualification documents (Group 2 and CMTVDE). They are uploaded and verified
- * like any versioned driver document, but they are not part of KYC onboarding: they are required
- * before a Driver may be assigned a vehicle or offered rides. Pure.
- */
 import type { DocumentVerificationStatus, DriverDocumentType } from '@prisma/client';
 
 export const QUALIFICATION_DOCUMENT_TYPES = [
@@ -12,7 +7,6 @@ export const QUALIFICATION_DOCUMENT_TYPES = [
 
 export type QualificationDocumentType = (typeof QUALIFICATION_DOCUMENT_TYPES)[number];
 
-/** The KYC documents: the only types with columns on the legacy `DriverDocument` row. */
 export type KycDocumentRecordType = Exclude<DriverDocumentType, QualificationDocumentType>;
 
 export const isQualificationType = (type: DriverDocumentType): type is QualificationDocumentType =>
@@ -26,10 +20,6 @@ export interface QualificationRecord {
   reconciliationRequired: boolean;
 }
 
-/**
- * Why the current certificate of this type does not qualify the Driver, or null when it does.
- * `records` are the Driver's CURRENT document versions.
- */
 export const qualificationProblem = (
   records: readonly QualificationRecord[],
   type: QualificationDocumentType,

@@ -14,7 +14,11 @@ import { NotificationService, logNotificationFailure } from '../notification/not
 import { EligibilityService } from '../driver/eligibility.service';
 import { closeAssignmentsForAssociation } from '../assignment/assignment.closure';
 import { writeOperatorAudit } from '../operator/operator.audit';
-import { AssociationAccess, type AssociationActor, type OperatorContext } from './association.access';
+import {
+  AssociationAccess,
+  type AssociationActor,
+  type OperatorContext,
+} from './association.access';
 import {
   CONTRACT_EDITABLE_STATUSES,
   DRIVER_RESPONSE_STATUSES,
@@ -128,7 +132,10 @@ const invalidState = (status: DriverOperatorAssociationStatus, action: string): 
 const notEligible = (message: string, code = 'OPERATOR_NOT_ELIGIBLE'): AppError =>
   new AppError(message, 409, code);
 
-const getOperatorRow = async (db: Db | typeof prisma, operatorId: string): Promise<OperatorLicenceRow> => {
+const getOperatorRow = async (
+  db: Db | typeof prisma,
+  operatorId: string,
+): Promise<OperatorLicenceRow> => {
   const operator = await db.tvdeOperator.findUnique({
     where: { id: operatorId },
     select: operatorSelect,
@@ -137,7 +144,6 @@ const getOperatorRow = async (db: Db | typeof prisma, operatorId: string): Promi
   return operator;
 };
 
-/** Invitations need an approved Operator with a licence number; activation additionally needs a future expiry date. */
 const assertOperatorCanInvite = (operator: OperatorLicenceRow, now = new Date()): void => {
   if (operator.status !== 'APPROVED') {
     throw notEligible('Only an approved Operator can invite or request Driver associations.');
@@ -150,11 +156,7 @@ const assertOperatorCanInvite = (operator: OperatorLicenceRow, now = new Date())
   }
 };
 
-/** Part 6 decision 7: a new association may only be activated against a valid, future licence. */
-const assertOperatorReadyForActivation = (
-  operator: OperatorLicenceRow,
-  now = new Date(),
-): void => {
+const assertOperatorReadyForActivation = (operator: OperatorLicenceRow, now = new Date()): void => {
   if (!isOperatorReadyForActivation(operator, now)) {
     if (operator.status !== 'APPROVED') {
       throw notEligible('Only an approved Operator can activate a Driver association.');
@@ -175,17 +177,15 @@ const assertOperatorReadyForActivation = (
   }
 };
 
-const contractCreateData = (
-  input: {
-    contractType?: AssociationContractType;
-    contractReference?: string;
-    contractStartDate?: string;
-    contractEndDate?: string;
-    contractDocumentUrl?: string;
-    contractStatus?: AssociationContractStatus;
-    contractSignedAt?: string;
-  },
-): ContractValues => {
+const contractCreateData = (input: {
+  contractType?: AssociationContractType;
+  contractReference?: string;
+  contractStartDate?: string;
+  contractEndDate?: string;
+  contractDocumentUrl?: string;
+  contractStatus?: AssociationContractStatus;
+  contractSignedAt?: string;
+}): ContractValues => {
   const status = input.contractStatus ?? 'NOT_PROVIDED';
   return {
     contractType: input.contractType ?? null,
@@ -208,12 +208,12 @@ const contractCreateData = (
 const contractIsProvided = (contract: ContractValues): boolean =>
   Boolean(
     contract.contractType ||
-      contract.contractReference ||
-      contract.contractStartDate ||
-      contract.contractEndDate ||
-      contract.contractDocumentUrl ||
-      contract.contractSignedAt ||
-      contract.contractStatus !== 'NOT_PROVIDED',
+    contract.contractReference ||
+    contract.contractStartDate ||
+    contract.contractEndDate ||
+    contract.contractDocumentUrl ||
+    contract.contractSignedAt ||
+    contract.contractStatus !== 'NOT_PROVIDED',
   );
 
 const contractIsComplete = (contract: {
@@ -321,11 +321,7 @@ const notifyUser = (
   }).catch(logNotificationFailure('association'));
 };
 
-const notifyOperator = (
-  row: AssociationBaseRow,
-  title: string,
-  message: string,
-): void => {
+const notifyOperator = (row: AssociationBaseRow, title: string, message: string): void => {
   notifyUser(row.tvdeOperator.userId, title, message, associationData(row));
 };
 
@@ -394,7 +390,10 @@ const findForDriver = async (
   return row;
 };
 
-const findForAdmin = async (id: string, db: Db | typeof prisma = prisma): Promise<AssociationBaseRow> => {
+const findForAdmin = async (
+  id: string,
+  db: Db | typeof prisma = prisma,
+): Promise<AssociationBaseRow> => {
   const row = await db.driverOperatorAssociation.findUnique({
     where: { id },
     select: associationBaseSelect,
@@ -403,9 +402,7 @@ const findForAdmin = async (id: string, db: Db | typeof prisma = prisma): Promis
   return row;
 };
 
-const applicableDriverStatuses = (
-  row: AssociationBaseRow,
-): DriverOperatorAssociationStatus[] =>
+const applicableDriverStatuses = (row: AssociationBaseRow): DriverOperatorAssociationStatus[] =>
   row.status === 'PENDING' && row.initiatedBy === 'OPERATOR'
     ? [...DRIVER_RESPONSE_STATUSES, 'PENDING']
     : DRIVER_RESPONSE_STATUSES;
@@ -677,11 +674,7 @@ const acceptInvitation = async (actor: AssociationActor, id: string) => {
   return detailById(id);
 };
 
-const rejectInvitation = async (
-  actor: AssociationActor,
-  id: string,
-  input: DriverRejectInput,
-) => {
+const rejectInvitation = async (actor: AssociationActor, id: string, input: DriverRejectInput) => {
   const driver = await getDriverProfile(actor.id);
 
   const row = await prisma.$transaction(async (tx) => {
@@ -874,7 +867,6 @@ const setDriverOffline = async (tx: Db, driverProfileId: string): Promise<void> 
   });
 };
 
-/** An association that is no longer ACTIVE keeps no Vehicle reserved for its Driver. */
 const closeLiveAssignments = async (
   tx: TransactionClient,
   association: { driverProfileId: string; tvdeOperatorId: string },
@@ -986,11 +978,7 @@ const reinstateAssociation = async (
   return detailById(id);
 };
 
-const updateContract = async (
-  actor: AssociationActor,
-  id: string,
-  input: UpdateContractInput,
-) => {
+const updateContract = async (actor: AssociationActor, id: string, input: UpdateContractInput) => {
   const ctx = await AssociationAccess.getOperatorContext(actor);
   AssociationAccess.requireAnyPermission(ctx, ['DRIVER_INVITE', 'ASSOCIATION_REVIEW']);
 
@@ -1006,7 +994,9 @@ const updateContract = async (
       contractStartDate: input.contractStartDate
         ? new Date(input.contractStartDate)
         : current.contractStartDate,
-      contractEndDate: input.contractEndDate ? new Date(input.contractEndDate) : current.contractEndDate,
+      contractEndDate: input.contractEndDate
+        ? new Date(input.contractEndDate)
+        : current.contractEndDate,
       contractDocumentUrl: input.contractDocumentUrl ?? current.contractDocumentUrl,
       contractStatus: input.contractStatus ?? current.contractStatus,
       contractSignedAt: input.contractSignedAt
@@ -1035,9 +1025,7 @@ const updateContract = async (
         ...merged,
         contractRequired: true,
         contractVersion: current.contractVersion + 1,
-        ...(consentReset
-          ? { status: nextStatus, driverConsentAt: null }
-          : {}),
+        ...(consentReset ? { status: nextStatus, driverConsentAt: null } : {}),
       },
     });
     if (updated.count === 0) throw invalidState(current.status, 'change the contract of');
@@ -1064,10 +1052,7 @@ const updateContract = async (
       `${operatorName(result.row.tvdeOperator)} updated the association contract. Please review it and accept it again.`,
     );
   }
-  void EligibilityService.observeDriverByProfileId(
-    result.row.driverProfileId,
-    'CONTRACT_CHANGE',
-  );
+  void EligibilityService.observeDriverByProfileId(result.row.driverProfileId, 'CONTRACT_CHANGE');
 
   return detailById(id);
 };
@@ -1569,10 +1554,7 @@ const adminTerminateAssociation = async (
 // Lists and reads
 // ---------------------------------------------------------------------------------------------
 
-const listOperatorAssociations = async (
-  actor: AssociationActor,
-  query: ListAssociationsQuery,
-) => {
+const listOperatorAssociations = async (actor: AssociationActor, query: ListAssociationsQuery) => {
   const ctx = await AssociationAccess.getOperatorContext(actor);
   AssociationAccess.requirePermission(ctx, 'DRIVER_VIEW');
 
@@ -1624,10 +1606,7 @@ const getOperatorAssociation = async (actor: AssociationActor, id: string) => {
   return detailById(id);
 };
 
-const listDriverAssociations = async (
-  actor: AssociationActor,
-  query: ListAssociationsQuery,
-) => {
+const listDriverAssociations = async (actor: AssociationActor, query: ListAssociationsQuery) => {
   const driver = await getDriverProfile(actor.id);
   const { page, limit, status } = query;
 
@@ -1659,17 +1638,12 @@ const getDriverAssociation = async (actor: AssociationActor, id: string) => {
   return detailById(id);
 };
 
-const listOperatorDrivers = async (
-  actor: AssociationActor,
-  query: OperatorDriversQuery,
-) => {
+const listOperatorDrivers = async (actor: AssociationActor, query: OperatorDriversQuery) => {
   const ctx = await AssociationAccess.getOperatorContext(actor);
   AssociationAccess.requirePermission(ctx, 'DRIVER_VIEW');
 
   const { page, limit, search } = query;
-  const and: Prisma.DriverProfileWhereInput[] = [
-    { user: { role: 'DRIVER', isDeleted: false } },
-  ];
+  const and: Prisma.DriverProfileWhereInput[] = [{ user: { role: 'DRIVER', isDeleted: false } }];
 
   if (search) {
     and.push({
@@ -1727,8 +1701,7 @@ const listOperatorDrivers = async (
       LIVE_ASSOCIATION_STATUSES.includes(a.status),
     );
     const hasOpenWithOperator = row.operatorAssociations.some(
-      (a) =>
-        a.tvdeOperatorId === ctx.operatorId && OPEN_ASSOCIATION_STATUSES.includes(a.status),
+      (a) => a.tvdeOperatorId === ctx.operatorId && OPEN_ASSOCIATION_STATUSES.includes(a.status),
     );
 
     return {
@@ -1751,10 +1724,7 @@ const listOperatorDrivers = async (
   return { items, meta: buildPaginationMeta(total, page, limit) };
 };
 
-const listAvailableOperators = async (
-  actor: AssociationActor,
-  query: AvailableOperatorsQuery,
-) => {
+const listAvailableOperators = async (actor: AssociationActor, query: AvailableOperatorsQuery) => {
   const driver = await getDriverProfile(actor.id);
   const { page, limit, search } = query;
 

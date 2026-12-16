@@ -87,7 +87,11 @@ const createUser = async (role: UserRole, label: string, withProfile = false) =>
   });
   if (withProfile) {
     await prisma.adminProfile.create({
-      data: { userId: user.id, accessLabel: role === 'SUPER_ADMIN' ? null : 'SUPPORT' },
+      data: {
+        userId: user.id,
+        accessLabel: role === 'SUPER_ADMIN' ? null : 'SUPPORT',
+        department: role === 'SUPER_ADMIN' ? 'PLATFORM_ADMINISTRATION' : 'SUPPORT',
+      },
     });
   }
   return { id: user.id, email };

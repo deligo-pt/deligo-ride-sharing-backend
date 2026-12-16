@@ -50,10 +50,6 @@ export interface SessionTransitionOptions {
   currentRadiusKm?: number;
 }
 
-/**
- * The single guarded session status transition. The WHERE includes the previous status so two
- * workers racing to close/advance the same session can never both write history.
- */
 export const transitionSession = async (
   tx: Db,
   session: Pick<DispatchSession, 'id' | 'rideId' | 'status'>,
@@ -70,9 +66,7 @@ export const transitionSession = async (
     ...(options.nextActionAt !== undefined ? { nextActionAt: options.nextActionAt } : {}),
     ...(options.leaseExpiresAt !== undefined ? { leaseExpiresAt: options.leaseExpiresAt } : {}),
     ...(options.searchRound !== undefined ? { searchRound: options.searchRound } : {}),
-    ...(options.currentRadiusKm !== undefined
-      ? { currentRadiusKm: options.currentRadiusKm }
-      : {}),
+    ...(options.currentRadiusKm !== undefined ? { currentRadiusKm: options.currentRadiusKm } : {}),
     ...(isTerminal ? { completedAt: now, nextActionAt: null, leaseExpiresAt: null } : {}),
   };
 
@@ -123,8 +117,7 @@ export const getActiveSessionForRide = async (
 export const findActiveSessionById = async (
   sessionId: string,
   db: Db = prisma,
-): Promise<DispatchSession | null> =>
-  db.dispatchSession.findUnique({ where: { id: sessionId } });
+): Promise<DispatchSession | null> => db.dispatchSession.findUnique({ where: { id: sessionId } });
 
 export interface EnsureSessionInput {
   rideId: string;
@@ -150,10 +143,6 @@ const isAdminPausedSession = (session: DispatchSession): boolean => {
   );
 };
 
-/**
- * Idempotently creates (or resumes) the single active DispatchSession for a committed SEARCHING
- * Ride. Serialized by a transaction-scoped advisory lock on the Ride plus the partial unique index.
- */
 export const ensureDispatchSessionForRide = async (
   input: EnsureSessionInput,
 ): Promise<EnsureSessionResult> => {

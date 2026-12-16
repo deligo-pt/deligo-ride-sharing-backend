@@ -1,20 +1,3 @@
-/**
- * Builds the legacy `DriverDocument` row from the versioned records. Pure, like
- * `driver-document.policy`. The legacy row is what the existing KYC API returns and what
- * EligibilityService and the expiry reminders read, so it is either built completely and safely or
- * not at all: on anything missing or ambiguous the result is RECONCILIATION_REQUIRED with no
- * fields, and the caller must leave the stored row as it is.
- *
- * Per document type the row shows the current version; with no current version, the newest one.
- * So a replacement that is pending or rejected does not disturb a verified document.
- *
- * A URL column gets a record's `legacyUrl`, or for a private document an opaque reference to the
- * file row (never anything derived from the storage key).
- *
- * Once a driver has any private version, a slot the stored row already fills is kept as it is
- * unless a private version replaces it: the URL-based flow writes the row itself, and its licence
- * and identity versions can never be VERIFIED, so they cannot be rebuilt from the records.
- */
 import type { DocumentStatus, DriverDocument, DriverDocumentType } from '@prisma/client';
 import { SUSPENDED_DOCUMENT_STATUSES } from '../kyc/kyc.policy';
 import {
@@ -50,7 +33,6 @@ export const LEGACY_COLUMNS: Readonly<
   TAX_ID: { url: 'taxIdUrl', expiry: 'taxIdExpiresAt' },
 };
 
-/** The legacy columns the records can speak for. `reviewNote` has no source and is not touched. */
 export type LegacyDocumentProjection = Pick<
   DriverDocument,
   | UrlColumn
@@ -74,7 +56,6 @@ export type ProjectionProblemCode =
   | 'SUSPENSION_WOULD_RESTORE_APPROVAL';
 
 export interface ProjectionProblem {
-  /** Null when the problem is with the row as a whole. */
   type: DriverDocumentType | null;
   code: ProjectionProblemCode;
 }
@@ -83,7 +64,6 @@ export type LegacyProjectionResult =
   | {
       outcome: 'PROJECTED';
       projection: LegacyDocumentProjection;
-      /** A shown document is refused: the driver has something left to resubmit. */
       hasRejectedDocument: boolean;
     }
   | { outcome: 'RECONCILIATION_REQUIRED'; problems: ProjectionProblem[] };
@@ -97,13 +77,11 @@ interface Selected {
   rejectionReason: string | null;
 }
 
-/** The row's status before any suspension. */
 const baseStatus = (row: LegacyDocumentProjection): DocumentStatus =>
   SUSPENDED_DOCUMENT_STATUSES.has(row.verificationStatus)
     ? (row.previousVerificationStatus ?? 'PENDING')
     : row.verificationStatus;
 
-/** A slot the stored row keeps, with the standing of the URL it holds. */
 const keptSlot = (
   history: readonly DocumentVersion[],
   type: KycDocumentRecordType,
@@ -117,7 +95,6 @@ const keptSlot = (
   let status: Selected['status'] =
     base === 'APPROVED' || base === 'REJECTED' ? base : ('PENDING' as const);
   if (record && base !== 'APPROVED') {
-    // `reviewedAt` on a version still awaiting review: accepted in KYC review, never VERIFIED.
     status = isRefused(record.status)
       ? 'REJECTED'
       : record.isCurrent || record.reviewedAt
@@ -135,7 +112,6 @@ const keptSlot = (
   };
 };
 
-/** The private version that takes over a slot the row already fills, or null to keep the slot. */
 const privateReplacement = (
   history: readonly DocumentVersion[],
   type: KycDocumentRecordType,
@@ -143,14 +119,14 @@ const privateReplacement = (
 ): DocumentVersion | null => {
   const versions = versionsOfType(history, type);
   const current = currentVersion(history, type);
-  // A later URL-based submission has already rewritten the slot an older current version held.
+
   const outdated =
     current !== null && versions.some((r) => !isPrivateVersion(r) && r.version > current.version);
   if (current && !outdated) return isPrivateVersion(current) ? current : null;
 
   const latest = latestVersion(history, type);
   if (!latest || !isPrivateVersion(latest)) return null;
-  // Nothing unverified ever takes the place of an approved document.
+
   return baseStatus(existing) === 'APPROVED' ? null : latest;
 };
 
@@ -184,7 +160,6 @@ const selectForType = (
     url = privateRefOf(record);
     if (url === null) return 'PRIVATE_FILE_HAS_NO_REFERENCE';
   } else {
-    // The legacy column holds one URL: which of a front and a back is meant would be a guess.
     url = record.files.length === 1 ? record.files[0].legacyUrl : null;
     if (url === null) return 'SEVERAL_FILES';
   }
@@ -195,12 +170,10 @@ const selectForType = (
     if (expiresAt === null && requiresExpiry(type)) return 'EXPIRY_MISSING';
     const expired = isExpired(record.expiresAt, now);
     if (record.status === 'EXPIRED' && !expired) return 'INCONSISTENT_STATUS';
-    // An approved row says nothing about expiry unless it has a column to put the date in.
+
     if (expired && columns.expiry === null) return 'EXPIRY_NOT_REPRESENTABLE';
   }
 
-  // The same file with a different date on the legacy row: neither can be assumed right, and
-  // clearing or moving the date could let an expired document pass eligibility.
   const storedExpiry = columns.expiry === null ? null : (existing?.[columns.expiry] ?? null);
   if (
     storedExpiry !== null &&
@@ -221,7 +194,6 @@ const selectForType = (
   };
 };
 
-/** The status of the documents themselves, before any suspension. */
 const documentsStatus = (selected: readonly Selected[]): DocumentStatus => {
   if (selected.some((slot) => slot.status === 'REJECTED')) return 'REJECTED';
   return selected.every((slot) => slot.status === 'APPROVED') ? 'APPROVED' : 'PENDING';
@@ -249,10 +221,6 @@ const reviewFields = (
   };
 };
 
-/**
- * Keeps a suspension or temporary block on the row. Its status, the status to restore, and the
- * reason and time recorded with it stay exactly as stored.
- */
 export const applySuspensionOverlay = (
   existing: LegacyDocumentProjection | null,
   base: Pick<LegacyDocumentProjection, 'verificationStatus' | 'rejectionReason' | 'reviewedAt'>,
@@ -273,7 +241,6 @@ export const applySuspensionOverlay = (
 
 export const projectLegacyDocument = (input: {
   history: readonly DocumentVersion[];
-  /** The stored legacy row, if there is one. */
   existing: LegacyDocumentProjection | null;
   now: Date;
 }): LegacyProjectionResult => {
@@ -294,17 +261,14 @@ export const projectLegacyDocument = (input: {
     existing !== null &&
     history.some(isPrivateVersion) &&
     selected.every(({ type, url }) => existing[LEGACY_COLUMNS[type].url] === url);
-  // A rejected row stays rejected (a rejection of the driver's whole set may name no version) until
-  // a document it shows changes, which for a replacement of a verified one means its approval.
+
   const standingRejection =
     sameDocuments && existing.verificationStatus === 'REJECTED' && computed !== 'REJECTED';
-  // An approval of the same documents keeps when it was given.
+
   const standingApproval =
     sameDocuments && existing.verificationStatus === 'APPROVED' && computed === 'APPROVED';
   const status = standingRejection ? 'REJECTED' : computed;
 
-  // Lifting a suspension restores the recorded status. It must not restore an approval that the
-  // documents no longer support.
   if (
     existing &&
     SUSPENDED_DOCUMENT_STATUSES.has(existing.verificationStatus) &&

@@ -200,7 +200,7 @@ export const createPart13Fixtures = async (db: ExtendedPrismaClient): Promise<Pa
     });
 
     const adminUserId = await createUser(adminEmail, 'ADMIN');
-    await db.adminProfile.create({ data: { userId: adminUserId } });
+    await db.adminProfile.create({ data: { userId: adminUserId, department: 'OPERATIONS' } });
 
     const cleanup = async (): Promise<void> => {
       const profileIds = [driverProfileId, secondDriverProfileId];

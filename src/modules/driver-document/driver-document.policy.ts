@@ -1,20 +1,3 @@
-/**
- * The Driver document version lifecycle: versioning, verification, current-version selection,
- * validity and completeness. Pure: no database, storage, Redis, network or notification, no system
- * clock (`now` is always an argument), and no input is mutated. Nothing here writes: the `plan*`
- * functions return the changes a caller would persist, under the user-row lock, in one transaction.
- *
- * The rules:
- *  - a submitted version is not current; it becomes current only when it is verified;
- *  - while a replacement is awaiting review, the verified version before it stays current;
- *  - approving the replacement makes it current; the earlier version stays VERIFIED;
- *  - rejecting it changes that one record and nothing else;
- *  - an expired version is never valid, current or not;
- *  - nothing is deleted.
- *
- * Whether the account may submit or be reviewed at all (suspended, deactivated) is not decided
- * here: that stays with `kyc.policy` and the account-status guards.
- */
 import type {
   DocumentVerificationStatus,
   DriverDocumentFileRole,
@@ -33,14 +16,9 @@ import {
   type KycDocumentRecordType,
 } from './driver-document.qualification';
 
-/**
- * Either the stored instant (UTC), or a calendar date `YYYY-MM-DD` with no time of day, which means
- * a Europe/Lisbon date: the document is good through the end of that day.
- */
 export type DocumentExpiry = Date | string;
 
 export interface DocumentFileRef {
-  /** The file row's id. Needed to refer to a private file. */
   id?: string;
   role: DriverDocumentFileRole;
   storageKey: string | null;
@@ -61,7 +39,6 @@ export interface DocumentVersion {
   files: readonly DocumentFileRef[];
 }
 
-/** The record type for each document type the existing KYC API names. */
 export const RECORD_TYPE_BY_KYC_TYPE: Readonly<Record<DocumentType, KycDocumentRecordType>> = {
   DRIVING_LICENSE: 'DRIVING_LICENCE',
   NATIONAL_ID: 'IDENTITY_DOCUMENT',
@@ -70,15 +47,9 @@ export const RECORD_TYPE_BY_KYC_TYPE: Readonly<Record<DocumentType, KycDocumentR
   TAX_ID: 'TAX_ID',
 };
 
-/** Derived from the KYC constants, so the two cannot list different documents. */
-export const MANDATORY_DOCUMENT_TYPES: readonly KycDocumentRecordType[] = REQUIRED_DOCUMENT_TYPES.map(
-  (type) => RECORD_TYPE_BY_KYC_TYPE[type],
-);
+export const MANDATORY_DOCUMENT_TYPES: readonly KycDocumentRecordType[] =
+  REQUIRED_DOCUMENT_TYPES.map((type) => RECORD_TYPE_BY_KYC_TYPE[type]);
 
-/**
- * Every type a Driver may upload: the KYC documents plus the qualification certificates.
- * Completeness for onboarding still looks at MANDATORY_DOCUMENT_TYPES only.
- */
 export const SUBMITTABLE_DOCUMENT_TYPES: readonly DriverDocumentType[] = [
   ...MANDATORY_DOCUMENT_TYPES,
   ...QUALIFICATION_DOCUMENT_TYPES,
@@ -92,7 +63,6 @@ const TYPES_REQUIRING_EXPIRY: ReadonlySet<DriverDocumentType> = new Set([
 export const requiresExpiry = (type: DriverDocumentType): boolean =>
   TYPES_REQUIRING_EXPIRY.has(type);
 
-/** The files a version needs before it can be verified. */
 export const REQUIRED_FILE_ROLES: Readonly<
   Record<DriverDocumentType, readonly DriverDocumentFileRole[]>
 > = {
@@ -118,7 +88,6 @@ const REFUSED: ReadonlySet<DocumentVerificationStatus> = new Set([
   'RESUBMISSION_REQUIRED',
 ]);
 
-/** A current version must have been verified. EXPIRED is a verified version marked as lapsed. */
 const MAY_BE_CURRENT: ReadonlySet<DocumentVerificationStatus> = new Set(['VERIFIED', 'EXPIRED']);
 
 export const isAwaitingReview = (status: DocumentVerificationStatus): boolean =>
@@ -126,33 +95,19 @@ export const isAwaitingReview = (status: DocumentVerificationStatus): boolean =>
 
 export const isRefused = (status: DocumentVerificationStatus): boolean => REFUSED.has(status);
 
-// ---- private files -------------------------------------------------------------------------------
-
 export const isPrivateVersion = (record: DocumentVersion): boolean =>
   record.files.some((file) => file.storageKey !== null);
 
-/**
- * What the legacy row holds in a URL column for a private document: not a URL and not a storage
- * key, only the file row's id, which `GET /driver-documents/files/:fileId/download-url` accepts.
- */
 export const PRIVATE_REF_PREFIX = 'private-document:';
 
 export const isPrivateRef = (value: string | null | undefined): boolean =>
   value?.startsWith(PRIVATE_REF_PREFIX) ?? false;
 
-/** The reference to a private version (its front, or its only file), or null when it has none. */
 export const privateRefOf = (record: DocumentVersion): string | null => {
   const file = record.files.find((f) => f.storageKey !== null && f.role !== 'BACK');
   return file?.id ? `${PRIVATE_REF_PREFIX}${file.id}` : null;
 };
 
-// ---- expiry --------------------------------------------------------------------------------------
-
-/**
- * The first instant at which the document is expired. A stored instant is used as it is, which is
- * how EligibilityService reads it (`expiresAt <= now` is expired). A calendar date lapses at the
- * start of the following Lisbon day.
- */
 export const expiryInstant = (expiry: DocumentExpiry): Date => {
   if (typeof expiry === 'string') {
     try {
@@ -178,13 +133,6 @@ export const isExpired = (expiry: DocumentExpiry | null, now: Date): boolean => 
   return expiry !== null && expiryInstant(expiry).getTime() <= now.getTime();
 };
 
-// ---- state checks --------------------------------------------------------------------------------
-
-/**
- * Refuses a history that cannot be reasoned about: another driver's record, a repeated or invalid
- * version, two current versions of one type, a current version that was never verified, or a file
- * without exactly one location.
- */
 export const assertValidHistory = (history: readonly DocumentVersion[]): void => {
   const ids = new Set<string>();
   const versions = new Set<string>();
@@ -234,8 +182,6 @@ export const assertValidHistory = (history: readonly DocumentVersion[]): void =>
   }
 };
 
-// ---- selection -----------------------------------------------------------------------------------
-
 export const versionsOfType = (
   history: readonly DocumentVersion[],
   type: DriverDocumentType,
@@ -261,8 +207,6 @@ export const nextDocumentVersion = (
   return (latestVersion(history, type)?.version ?? 0) + 1;
 };
 
-// ---- validity ------------------------------------------------------------------------------------
-
 export type DocumentInvalidReason =
   'NOT_CURRENT' | 'NOT_VERIFIED' | 'RECONCILIATION_REQUIRED' | 'EXPIRY_MISSING' | 'EXPIRED';
 
@@ -282,10 +226,6 @@ export const evaluateValidity = (record: DocumentVersion, now: Date): DocumentVa
   return isExpired(record.expiresAt, now) ? invalid('EXPIRED') : { valid: true };
 };
 
-/**
- * The verified document in force for a type, or null. Only the current version counts: neither a
- * pending replacement nor an older verified version ever stands in for it.
- */
 export const effectiveVerifiedDocument = (
   history: readonly DocumentVersion[],
   type: DriverDocumentType,
@@ -296,19 +236,15 @@ export const effectiveVerifiedDocument = (
   return current && evaluateValidity(current, now).valid ? current : null;
 };
 
-// ---- planning ------------------------------------------------------------------------------------
-
 export interface DocumentChange {
   id: string;
   status: DocumentVerificationStatus;
   isCurrent: boolean;
-  /** Present only for a review decision. */
   review?: { reviewedById: string | null; reviewedAt: Date; rejectionReason: string | null };
 }
 
 export interface DocumentPlan {
   outcome: 'APPLIED' | 'UNCHANGED';
-  /** In write order: a version stops being current before another one starts. */
   changes: DocumentChange[];
 }
 
@@ -321,7 +257,6 @@ export interface SubmissionPlan {
     isCurrent: false;
     expiresAt: DocumentExpiry | null;
   };
-  /** Earlier versions nobody has reviewed yet, which the new one replaces. Never the current one. */
   supersede: DocumentChange[];
 }
 
@@ -379,7 +314,6 @@ const findVersion = (history: readonly DocumentVersion[], id: string): DocumentV
   return record;
 };
 
-/** Why verifying this version may not make it current, or null when it may. */
 export const currentBlocker = (
   history: readonly DocumentVersion[],
   id: string,
@@ -406,7 +340,6 @@ const BLOCKER_MESSAGES: Record<CurrentBlocker, string> = {
   EXPIRED: 'this document has expired',
 };
 
-/** Null records a decision whose reviewer is unknown; a blank id is a mistake. */
 const assertReviewer = (reviewedById: string | null): void => {
   if (reviewedById !== null && !reviewedById.trim()) {
     throw new BadRequestError('A reviewer is required.');
@@ -432,7 +365,6 @@ export const planApproval = (
   return {
     outcome: 'APPLIED',
     changes: [
-      // The earlier version keeps the status it earned; it only stops being current.
       ...(previous ? [{ id: previous.id, status: previous.status, isCurrent: false }] : []),
       {
         id: record.id,
@@ -448,7 +380,6 @@ export const planApproval = (
   };
 };
 
-/** Rejects a version awaiting review. Withdrawing an already verified version is not this. */
 export const planRejection = (
   history: readonly DocumentVersion[],
   id: string,
@@ -483,8 +414,6 @@ export const planRejection = (
   };
 };
 
-// ---- completeness --------------------------------------------------------------------------------
-
 export type DocumentTypeState =
   | 'VALID'
   | 'MISSING'
@@ -497,15 +426,12 @@ export type DocumentTypeState =
 export interface DocumentTypeAssessment {
   type: DriverDocumentType;
   state: DocumentTypeState;
-  /** The newest version is awaiting review. */
   awaitingReview: boolean;
 }
 
 export interface MandatoryDocumentsAssessment {
   documents: DocumentTypeAssessment[];
-  /** Every mandatory document is either valid or awaiting review: nothing is left to upload. */
   submissionComplete: boolean;
-  /** Every mandatory document is valid now. */
   verificationComplete: boolean;
 }
 
@@ -527,7 +453,7 @@ const stateOfType = (
   if (!latest) return 'MISSING';
   if (isAwaitingReview(latest.status)) return 'PENDING';
   if (isRefused(latest.status)) return 'REJECTED';
-  // Verified, expired or superseded, yet nothing is current.
+
   return 'RECONCILIATION_REQUIRED';
 };
 

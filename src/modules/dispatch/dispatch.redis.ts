@@ -11,24 +11,6 @@ import { DriverIdentity } from '../driver/driver.identity';
 
 export type { DispatchStateRemoval };
 
-/**
- * Redis dispatch state is keyed by `DriverId` (`DriverProfile.id`, ADR-002). The eligibility and
- * dispatch services still identify a Driver by the account (`User.id`), so this module is the
- * boundary: it takes the account id, resolves the Driver, and talks to Redis in `DriverId`.
- *
- * While the pre-M1 keys may still exist (a rolling deploy lasts at most one 5-minute TTL), reads
- * also look at them and clears also remove them. Delete the `LegacyDispatchKeys` branches once that
- * window has passed.
- */
-
-/**
- * Idempotently removes a Driver's Redis availability and location/dispatch records.
- *
- * This is the single entry point every eligibility restriction path uses, so a Driver who became
- * ineligible (or failed a dispatch validation) can never resurface through a stale Redis entry.
- * It never touches the database: the Driver's account/profile and historical location records are
- * left untouched, and an active ride is never cancelled by this cleanup.
- */
 export const clearDriverDispatchState = async (
   driverUserId: string,
 ): Promise<DispatchStateRemoval> => {
@@ -36,15 +18,12 @@ export const clearDriverDispatchState = async (
   return DispatchRedis.clear(driverId, driverUserId);
 };
 
-/** Marks the Driver's Redis availability record (called when a Driver successfully goes online). */
 export const markDriverAvailable = async (driverUserId: string): Promise<void> => {
   const driverId = await DriverIdentity.driverIdForUser(driverUserId);
-  // An account without a Driver profile cannot be online; there is nothing to mark.
   if (!driverId) return;
   await DriverAvailabilityService.markAvailable(driverId);
 };
 
-/** Whether Redis still holds any dispatch record for this Driver (geo entry or availability flag). */
 export const hasDriverDispatchState = async (driverUserId: string): Promise<boolean> => {
   const driverId = await DriverIdentity.driverIdForUser(driverUserId);
   const [hasLocation, hasAvailability, hasLegacy] = await Promise.all([
@@ -55,13 +34,6 @@ export const hasDriverDispatchState = async (driverUserId: string): Promise<bool
   return hasLocation || hasAvailability || hasLegacy;
 };
 
-/**
- * Drivers Redis proposes near a pickup, as account ids (`User.id`) for the eligibility service.
- * Redis only proposes: the database still decides who is online and eligible.
- *
- * A Driver with no `userId` has no login and is never a candidate (ADR-002); it is dropped here.
- * Ordering is nearest first within each source; the legacy source is appended and de-duplicated.
- */
 export const findDispatchCandidateUserIds = async (
   lng: number,
   lat: number,
@@ -87,12 +59,6 @@ export const findDispatchCandidateUserIds = async (
   return userIds;
 };
 
-/**
- * Drivers Redis proposes near a pickup, as `DriverId`s with distance and coordinates (Part 14
- * discovery). Nearest first. A legacy (pre-M1) entry is translated to its `DriverId`, and an
- * account with no Driver profile is dropped; when a Driver appears in both sources the current
- * entry wins.
- */
 export const searchDispatchCandidates = async (
   lng: number,
   lat: number,
@@ -126,7 +92,6 @@ export const searchDispatchCandidates = async (
   return [...merged.values()].sort((a, b) => distance(a) - distance(b));
 };
 
-/** Whether the Driver has a live heartbeat and timestamped location, in the current or old format. */
 export const hasFreshDriverLocation = async (
   driverId: DriverId | null,
   driverUserId: string,
@@ -138,7 +103,6 @@ export const hasFreshDriverLocation = async (
   return current || legacy;
 };
 
-/** Whether Redis holds the explicit availability record for the Driver, in either format. */
 export const isDriverMarkedAvailable = async (
   driverId: DriverId | null,
   driverUserId: string,

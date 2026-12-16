@@ -51,10 +51,6 @@ export const historySelect = {
   },
 } as const;
 
-/**
- * Everything the API may show about an association. The Driver's KYC documents and the Operator's
- * onboarding documents are deliberately not selected.
- */
 export const associationBaseSelect = {
   id: true,
   driverProfileId: true,
@@ -132,10 +128,6 @@ export interface OperatorLicenceInfo {
   licenceExpiresAt: Date | null;
 }
 
-/**
- * Whether the Operator is legally operational right now. This mirrors the eligibility policy: a
- * missing licence expiry date only blocks when the platform is configured to require it.
- */
 export const isOperatorOperational = (
   operator: OperatorLicenceInfo,
   now: Date = new Date(),
@@ -145,10 +137,6 @@ export const isOperatorOperational = (
   return operator.licenceExpiresAt.getTime() > now.getTime();
 };
 
-/**
- * Stricter check used before a NEW association can be activated: the Operator must be approved,
- * have an IMT licence number and a licence expiry date in the future (Part 6 decision 7).
- */
 export const isOperatorReadyForActivation = (
   operator: OperatorLicenceInfo,
   now: Date = new Date(),

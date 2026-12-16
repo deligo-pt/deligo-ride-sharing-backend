@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 import type { AppConfig } from '../../config';
 import type { ExtendedPrismaClient } from '../../config/db';
+import { AdminProfileProvisioner } from '../../modules/admin/admin-profile.provisioner';
+import { AdminAuditService } from '../../modules/admin/admin-audit.service';
+import { ADMIN_ACCOUNT_RESOURCE } from '../../modules/admin/admin-audit.projection';
 
 const REFERRAL_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -92,11 +95,30 @@ export const seedSuperAdmin = async (
         },
       });
 
-      await tx.adminProfile.create({
-        data: {
-          userId: user.id,
-          accessLabel: null,
-        },
+      const profile = await AdminProfileProvisioner.ensure(tx, {
+        userId: user.id,
+        role: 'SUPER_ADMIN',
+        displayName: [firstName, lastName].filter(Boolean).join(' ') || null,
+        createdByUserId: null,
+        accessLabel: null,
+        // The seeded account is already ACTIVE and verified. MFA enrolment is not implemented yet,
+        // so it is not ACTIVATED (spec 3.1: that means a factor is enrolled).
+        onboardingStatus: 'MFA_PENDING',
+      });
+
+      // Spec 3.2: bootstrap writes an audit entry by the system, CRITICAL, with no personal data.
+      await AdminAuditService.record(tx, {
+        actor: { type: 'SYSTEM' },
+        module: 'admin',
+        eventType: 'admin.bootstrap.super_admin_created',
+        action: 'CREATE',
+        severity: 'CRITICAL',
+        resourceType: ADMIN_ACCOUNT_RESOURCE,
+        resourceId: profile.id,
+        targetUserId: user.id,
+        reason: 'Initial SUPER_ADMIN created from deployment configuration',
+        changedFields: ['role', 'department'],
+        after: { role: 'SUPER_ADMIN', department: 'PLATFORM_ADMINISTRATION', status: 'ACTIVE' },
       });
 
       await tx.account.create({

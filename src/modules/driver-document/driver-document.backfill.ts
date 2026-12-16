@@ -1,14 +1,3 @@
-/**
- * Records the documents of the legacy `DriverDocument` rows as versions. It only adds records: the
- * legacy row, the account and the KYC status are not touched.
- *
- * A document type is filled only while it has no version at all. Version numbers are immutable and
- * the newest one decides what may be approved, so an old URL cannot be slipped in behind versions
- * that already exist. That also makes a repeated run do nothing.
- *
- * Nothing is guessed: no number, issue date, file metadata, submission time or reviewer, and a
- * single licence or identity file is not called a front or a back. Nothing here logs a URL.
- */
 import type {
   DocumentStatus,
   DocumentVerificationStatus,
@@ -63,9 +52,7 @@ export interface BackfillPlan {
   create: BackfillRecord[];
   empty: number;
   privateReference: number;
-  /** A version already holds this very URL. */
   alreadyBackfilled: number;
-  /** The type has versions, none holding this URL: it is left for a person to look at. */
   typeHasOtherVersions: DriverDocumentType[];
 }
 
@@ -170,7 +157,6 @@ const writeRecord = (
 export interface BackfillResult {
   dryRun: boolean;
   rowsScanned: number;
-  /** Rows with at least one record to create. */
   rowsEligible: number;
   slots: {
     empty: number;
@@ -182,14 +168,11 @@ export interface BackfillResult {
   recordsCreated: number;
   recordsFlagged: number;
   recordsByStatus: Record<BackfillRecord['status'], number>;
-  /** A record can have more than one reason. */
   flaggedByReason: Partial<Record<FlagReason, number>>;
-  /** Legacy URLs that no version holds and that were not recorded. */
   notRecorded: { driverProfileId: string; type: DriverDocumentType }[];
   failed: { driverProfileId: string; error: string }[];
 }
 
-/** Never the message of a database error: it can quote the values that were being written. */
 const describeError = (err: unknown): string => {
   if (err instanceof AppError) return err.message;
   const { name, code } = err as { name?: string; code?: string };
@@ -198,7 +181,6 @@ const describeError = (err: unknown): string => {
 
 export const backfillDriverDocuments = async (
   options: {
-    /** Without it nothing is written: the result says what would be. */
     apply?: boolean;
     now?: Date;
     batchSize?: number;
@@ -219,10 +201,8 @@ export const backfillDriverDocuments = async (
     failed: [],
   };
 
-  /** One transaction per driver, so a bad row cannot stop or undo the others. */
   const backfillDriver = (driverProfileId: string, userId: string) =>
     prisma.$transaction(async (tx) => {
-      // The lock every KYC write takes; the row and the versions are read under it.
       if (apply) await AuthService.lockUserSessions(tx, userId);
       const row = await tx.driverDocument.findUnique({ where: { driverProfileId } });
       if (!row) return null;

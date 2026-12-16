@@ -1,0 +1,120 @@
+import crypto from 'node:crypto';
+
+/**
+ * Allow-list projections for `AdminAuditLog.beforeSummary` / `afterSummary` (Admin spec 6.5 rule 4).
+ *
+ * The audit log is immutable, so it must not become a second copy of personal data. A summary is built
+ * only from the fields a projection lists for the resource type; everything else is dropped. A field is
+ * masked by strategy:
+ *   NONE  keep as is (non-personal values only)
+ *   MASK  keep the last two characters, hide the rest
+ *   HASH  keep a fingerprint, so equality can be shown without the value
+ *   OMIT  never recorded (the field may still be listed, to say it was deliberately excluded)
+ *
+ * A resource type with no registered projection yields no summary at all (fail closed).
+ * HASH is an unkeyed SHA-256 with a fixed domain prefix: it hides a value from a reader, but a
+ * low-entropy value (a short code) can be guessed offline. Do not HASH those; OMIT them.
+ */
+export type AuditMasking = 'NONE' | 'MASK' | 'HASH' | 'OMIT';
+
+export interface AuditProjectionField {
+  /** Dotted path into the object, for example `status` or `limits.max`. */
+  path: string;
+  masking: AuditMasking;
+}
+
+const projections = new Map<string, readonly AuditProjectionField[]>();
+
+export const registerAuditProjection = (
+  resourceType: string,
+  fields: readonly AuditProjectionField[],
+): void => {
+  const existing = projections.get(resourceType);
+  if (existing && JSON.stringify(existing) !== JSON.stringify(fields)) {
+    throw new Error(`Audit projection for "${resourceType}" is already registered differently`);
+  }
+  projections.set(resourceType, fields);
+};
+
+export const hasAuditProjection = (resourceType: string): boolean => projections.has(resourceType);
+
+const getPath = (source: unknown, path: string): unknown => {
+  let current: unknown = source;
+  for (const part of path.split('.')) {
+    if (typeof current !== 'object' || current === null || !(part in current)) return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+};
+
+const setPath = (target: Record<string, unknown>, path: string, value: unknown): void => {
+  const parts = path.split('.');
+  let current = target;
+  for (const part of parts.slice(0, -1)) {
+    const next = current[part];
+    if (typeof next !== 'object' || next === null) current[part] = {};
+    current = current[part] as Record<string, unknown>;
+  }
+  current[parts[parts.length - 1]] = value;
+};
+
+const fingerprint = (value: unknown): string =>
+  `sha256:${crypto
+    .createHash('sha256')
+    .update(`deligo-admin-audit-fingerprint:${JSON.stringify(value)}`)
+    .digest('hex')
+    .slice(0, 16)}`;
+
+const mask = (value: unknown): unknown => {
+  if (typeof value !== 'string') return '***';
+  return value.length <= 2 ? '***' : `***${value.slice(-2)}`;
+};
+
+const applyMasking = (value: unknown, masking: AuditMasking): unknown => {
+  switch (masking) {
+    case 'NONE':
+      return value;
+    case 'MASK':
+      return mask(value);
+    case 'HASH':
+      return fingerprint(value);
+    case 'OMIT':
+      return undefined;
+  }
+};
+
+/** The summary for `value`, or null when there is no projection or nothing survives it. */
+export const projectAuditSummary = (
+  resourceType: string,
+  value: unknown,
+): Record<string, unknown> | null => {
+  const fields = projections.get(resourceType);
+  if (!fields || value === null || value === undefined) return null;
+
+  const summary: Record<string, unknown> = {};
+  for (const field of fields) {
+    const raw = getPath(value, field.path);
+    if (raw === undefined) continue;
+    const masked = applyMasking(raw, field.masking);
+    if (masked !== undefined) setPath(summary, field.path, masked);
+  }
+  return Object.keys(summary).length > 0 ? summary : null;
+};
+
+/** Registered by the module that owns the resource. Permission sets hold codes, not people. */
+export const ADMIN_PERMISSION_SET_RESOURCE = 'ADMIN_PERMISSION_SET';
+export const ADMIN_ACCOUNT_RESOURCE = 'ADMIN_ACCOUNT';
+
+registerAuditProjection(ADMIN_PERMISSION_SET_RESOURCE, [
+  { path: 'permissionCodes', masking: 'NONE' },
+  { path: 'count', masking: 'NONE' },
+]);
+
+registerAuditProjection(ADMIN_ACCOUNT_RESOURCE, [
+  { path: 'role', masking: 'NONE' },
+  { path: 'department', masking: 'NONE' },
+  { path: 'onboardingStatus', masking: 'NONE' },
+  { path: 'status', masking: 'NONE' },
+  { path: 'displayName', masking: 'OMIT' },
+  { path: 'jobTitle', masking: 'OMIT' },
+]);

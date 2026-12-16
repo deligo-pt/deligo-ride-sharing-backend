@@ -20,6 +20,7 @@ import { registerDomainEventTransports } from './modules/dispatch/dispatch.outbo
 import { ensureRustFSBucketExists } from './utils/rustfs.util';
 import { ensurePrivateBucketExists } from './utils/private-storage.util';
 import { seedSuperAdmin } from './seed/superadmin';
+import { initializeAdminAccessControl } from './modules/admin/admin-access-control.startup';
 
 // Server Entry Point
 
@@ -37,7 +38,11 @@ async function bootstrap(): Promise<void> {
   await ensureRustFSBucketExists();
   await ensurePrivateBucketExists();
 
-  // 3. Seed Super Admin
+  // 3. Admin access control: register the permission catalogue, refuse to start on an unregistered
+  //    or unclassified admin permission code, make sure the audit partitions exist.
+  await initializeAdminAccessControl(prisma, { strict: config.isProduction });
+
+  // 3b. Seed Super Admin
   await seedSuperAdmin(prisma, config);
 
   // 4. Create Express app and HTTP server

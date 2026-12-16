@@ -1,11 +1,3 @@
-/**
- * Deletes private uploads that were never submitted. Only the private bucket, only keys of the shape
- * the upload endpoint writes, only older than the retention, and never a key that any
- * `DriverDocumentFile` row holds. Nothing here logs a key.
- *
- * It cannot race a submission: a submission refuses an upload older than the retention minus one
- * hour (`latestSubmittableUploadAge`), so whatever is old enough to delete can no longer be claimed.
- */
 import { DriverDocumentType } from '@prisma/client';
 import prisma from '../../config/db';
 import { config } from '../../config';
@@ -21,30 +13,23 @@ const UPLOAD_KEY = new RegExp(
     `[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.(?:${Object.values(FILE_EXTENSIONS).join('|')})$`,
 );
 
-/** The age, in milliseconds, from which an upload can no longer be submitted. */
 export const latestSubmittableUploadAge = (): number =>
   (config.rustfs.orphanRetentionHours - 1) * HOUR_MS;
 
 export interface OrphanCleanupResult {
   dryRun: boolean;
   retentionHours: number;
-  /** Objects found under the prefix. */
   scanned: number;
-  /** Old enough, but held by a document file row. */
   referenced: number;
-  /** Old enough and held by nothing. Deleted unless this was a dry run. */
   orphaned: number;
   deleted: number;
   failed: number;
-  /** Left alone: not the shape of an upload, so not ours to judge. */
   unrecognised: number;
 }
 
 export const cleanupOrphanedUploads = async (
   options: {
-    /** Without it nothing is deleted: the result says what would be. */
     apply?: boolean;
-    /** May lengthen the configured retention, never shorten it. */
     retentionHours?: number;
     now?: Date;
     pageSize?: number;
@@ -82,8 +67,6 @@ export const cleanupOrphanedUploads = async (
     }
     if (old.length === 0) continue;
 
-    // Asked per page, immediately before deleting. A database error stops the run: no answer is
-    // never read as "not referenced".
     const rows = await prisma.driverDocumentFile.findMany({
       where: { storageKey: { in: old } },
       select: { storageKey: true },
@@ -99,7 +82,7 @@ export const cleanupOrphanedUploads = async (
         await deletePrivateObject(key);
         result.deleted += 1;
       } catch {
-        result.failed += 1; // Logged by the storage helper; the next run tries again.
+        result.failed += 1;
       }
     }
   } while (token);

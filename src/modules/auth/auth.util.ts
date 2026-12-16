@@ -40,12 +40,6 @@ const cookieAttributes = (): {
 
 export const portalCookieName = (portal: Portal): string => `${PORTAL_COOKIE_PREFIX}${portal}`;
 
-/**
- * Browsers share cookies between pages on one host (and, for the host, between ports), so a single
- * "refreshToken" cookie would let the customer, driver, operator and admin portals overwrite one
- * another's session. Each portal gets its own cookie, chosen by the role of the signed-in user.
- * The pre-portal cookie is cleared so it cannot linger and be mistaken for this one.
- */
 export function setRefreshTokenCookie(
   res: Response,
   token: string,
@@ -59,7 +53,6 @@ export function setRefreshTokenCookie(
   });
 }
 
-/** Clears the cookie of one portal (when the role is known) and always the pre-portal cookie. */
 export function clearRefreshTokenCookie(res: Response, role?: string): void {
   res.clearCookie(REFRESH_COOKIE_NAME, cookieAttributes());
   if (role) res.clearCookie(portalCookieName(portalForRole(role)), cookieAttributes());
@@ -72,15 +65,9 @@ export function clearPortalRefreshCookie(res: Response, portal: Portal): void {
 
 export interface RefreshCookie {
   token?: string;
-  /** Set when the token came from a portal cookie, so it can be held to that portal. */
   portal?: Portal;
 }
 
-/**
- * Finds the refresh cookie to use. A client that talks to several portals names the one it means
- * with `X-Auth-Portal`; without it, exactly one portal cookie must be present. Several with no
- * hint is ambiguous and is refused rather than guessed.
- */
 export function readRefreshCookie(req: Request): RefreshCookie {
   const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
   const hinted = req.headers[PORTAL_HEADER];
@@ -107,7 +94,6 @@ export function readRefreshCookie(req: Request): RefreshCookie {
   return { token: cookies[REFRESH_COOKIE_NAME] };
 }
 
-/** The portal named by `X-Auth-Portal`; undefined when absent, refused when unknown. */
 export function readPortalHint(req: Request): Portal | undefined {
   const hinted = req.headers[PORTAL_HEADER];
   const hint = (Array.isArray(hinted) ? hinted[0] : hinted)?.trim().toLowerCase();
@@ -117,10 +103,6 @@ export function readPortalHint(req: Request): Portal | undefined {
   return portal;
 }
 
-/**
- * The portal a shared password route is used for. Required: without it a shared route could not
- * tell an admin sign-in from a driver one, and would accept any role on any app.
- */
 export function requirePasswordPortal(req: Request): 'driver' | 'operator' | 'admin' {
   const portal = readPortalHint(req);
   if (!portal) {

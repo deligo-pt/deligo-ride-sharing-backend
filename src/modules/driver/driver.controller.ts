@@ -34,10 +34,7 @@ const getMyEligibility = catchAsync(async (req, res) => {
       reasonCodes: result.reasonCodes,
       canonicalReasons: result.canonicalReasons,
       reasons: result.reasons.map(({ code, message }) => ({ code, message })),
-      // Gaps that do not block dispatch but that the Driver should resolve, e.g. a pending
-      // association termination request (still operational until confirmed).
       warnings: result.warnings.map(({ code, message }) => ({ code, message })),
-      // Active administrative overrides that changed this verdict.
       appliedOverrides: result.appliedOverrides.map(({ id, kind, reason, expiresAt }) => ({
         id,
         kind,

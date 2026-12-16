@@ -1,6 +1,3 @@
-/**
- * Part 14 — structured dispatch observability (no personal data, no exact coordinates).
- */
 export type DispatchLogLevel = 'info' | 'warn' | 'error';
 
 export interface DispatchLogContext {
