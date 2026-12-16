@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { AssociationService } from './association.service';
 import {
   AdminListAssociationsQuery,
@@ -20,9 +21,10 @@ import {
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 
-const actorFromRequest = (user: { id: string; role: string }) => ({
-  id: user.id,
-  role: user.role,
+const actorFromRequest = (req: Request) => ({
+  id: req.user!.id,
+  role: req.user!.role,
+  operatorId: req.operatorId,
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -31,7 +33,7 @@ const actorFromRequest = (user: { id: string; role: string }) => ({
 
 const listMyAssociations = catchAsync(async (req, res) => {
   const result = await AssociationService.listDriverAssociations(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as ListAssociationsQuery,
   );
 
@@ -46,7 +48,7 @@ const listMyAssociations = catchAsync(async (req, res) => {
 
 const getMyAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.getDriverAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
   );
 
@@ -60,7 +62,7 @@ const getMyAssociation = catchAsync(async (req, res) => {
 
 const acceptAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.acceptInvitation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
   );
 
@@ -77,7 +79,7 @@ const acceptAssociation = catchAsync(async (req, res) => {
 
 const rejectInvitation = catchAsync(async (req, res) => {
   const association = await AssociationService.rejectInvitation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as DriverRejectInput,
   );
@@ -92,7 +94,7 @@ const rejectInvitation = catchAsync(async (req, res) => {
 
 const requestAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.requestAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.body as DriverRequestInput,
   );
 
@@ -106,7 +108,7 @@ const requestAssociation = catchAsync(async (req, res) => {
 
 const requestTermination = catchAsync(async (req, res) => {
   const association = await AssociationService.driverRequestTermination(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as TerminationRequestInput,
   );
@@ -124,7 +126,7 @@ const requestTermination = catchAsync(async (req, res) => {
 
 const confirmTermination = catchAsync(async (req, res) => {
   const association = await AssociationService.driverConfirmTermination(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as TerminationConfirmInput,
   );
@@ -139,7 +141,7 @@ const confirmTermination = catchAsync(async (req, res) => {
 
 const declineTermination = catchAsync(async (req, res) => {
   const association = await AssociationService.driverDeclineTermination(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as TerminationDeclineInput,
   );
@@ -154,7 +156,7 @@ const declineTermination = catchAsync(async (req, res) => {
 
 const listAvailableOperators = catchAsync(async (req, res) => {
   const result = await AssociationService.listAvailableOperators(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as AvailableOperatorsQuery,
   );
 
@@ -173,7 +175,7 @@ const listAvailableOperators = catchAsync(async (req, res) => {
 
 const inviteDriver = catchAsync(async (req, res) => {
   const association = await AssociationService.createInvitation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.body as CreateInvitationInput,
   );
 
@@ -187,7 +189,7 @@ const inviteDriver = catchAsync(async (req, res) => {
 
 const listOperatorAssociations = catchAsync(async (req, res) => {
   const result = await AssociationService.listOperatorAssociations(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as ListAssociationsQuery,
   );
 
@@ -202,7 +204,7 @@ const listOperatorAssociations = catchAsync(async (req, res) => {
 
 const getOperatorAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.getOperatorAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
   );
 
@@ -216,7 +218,7 @@ const getOperatorAssociation = catchAsync(async (req, res) => {
 
 const confirmAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.confirmAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as ConfirmAssociationInput,
   );
@@ -234,7 +236,7 @@ const confirmAssociation = catchAsync(async (req, res) => {
 
 const rejectAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.rejectAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as OperatorRejectInput,
   );
@@ -249,7 +251,7 @@ const rejectAssociation = catchAsync(async (req, res) => {
 
 const suspendAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.suspendAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as SuspendAssociationInput,
   );
@@ -264,7 +266,7 @@ const suspendAssociation = catchAsync(async (req, res) => {
 
 const reinstateAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.reinstateAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as ReinstateAssociationInput,
   );
@@ -279,7 +281,7 @@ const reinstateAssociation = catchAsync(async (req, res) => {
 
 const updateContract = catchAsync(async (req, res) => {
   const association = await AssociationService.updateContract(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as UpdateContractInput,
   );
@@ -294,7 +296,7 @@ const updateContract = catchAsync(async (req, res) => {
 
 const requestOperatorTermination = catchAsync(async (req, res) => {
   const association = await AssociationService.operatorRequestTermination(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as TerminationRequestInput,
   );
@@ -312,7 +314,7 @@ const requestOperatorTermination = catchAsync(async (req, res) => {
 
 const confirmOperatorTermination = catchAsync(async (req, res) => {
   const association = await AssociationService.operatorConfirmTermination(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as TerminationConfirmInput,
   );
@@ -327,7 +329,7 @@ const confirmOperatorTermination = catchAsync(async (req, res) => {
 
 const declineOperatorTermination = catchAsync(async (req, res) => {
   const association = await AssociationService.operatorDeclineTermination(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as TerminationDeclineInput,
   );
@@ -342,7 +344,7 @@ const declineOperatorTermination = catchAsync(async (req, res) => {
 
 const listOperatorDrivers = catchAsync(async (req, res) => {
   const result = await AssociationService.listOperatorDrivers(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as OperatorDriversQuery,
   );
 
@@ -356,7 +358,7 @@ const listOperatorDrivers = catchAsync(async (req, res) => {
 });
 
 const listMembers = catchAsync(async (req, res) => {
-  const result = await AssociationService.listMembers(actorFromRequest(req.user!));
+  const result = await AssociationService.listMembers(actorFromRequest(req));
 
   sendResponse(res, {
     statusCode: 200,
@@ -368,7 +370,7 @@ const listMembers = catchAsync(async (req, res) => {
 
 const updateMemberPermissions = catchAsync(async (req, res) => {
   const member = await AssociationService.updateMemberPermissions(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.memberId as string,
     req.body as UpdateMemberPermissionsInput,
   );
@@ -387,7 +389,7 @@ const updateMemberPermissions = catchAsync(async (req, res) => {
 
 const adminListAssociations = catchAsync(async (req, res) => {
   const result = await AssociationService.adminListAssociations(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as AdminListAssociationsQuery,
   );
 
@@ -402,7 +404,7 @@ const adminListAssociations = catchAsync(async (req, res) => {
 
 const adminGetAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.adminGetAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
   );
 
@@ -416,7 +418,7 @@ const adminGetAssociation = catchAsync(async (req, res) => {
 
 const adminSuspendAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.adminSuspendAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as SuspendAssociationInput,
   );
@@ -431,7 +433,7 @@ const adminSuspendAssociation = catchAsync(async (req, res) => {
 
 const adminTerminateAssociation = catchAsync(async (req, res) => {
   const association = await AssociationService.adminTerminateAssociation(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as TerminationRequestInput,
   );

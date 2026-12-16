@@ -3,7 +3,7 @@
 -- Generated from the same spec as migration.sql (62 checks), so the two cannot disagree.
 SELECT invariant, violating_rows
 FROM (
-SELECT 'operator_members_userId_live_key'::text AS invariant, count(*)::bigint AS violating_rows FROM (SELECT "userId" FROM "operator_members" WHERE "status" <> 'REMOVED' GROUP BY "userId" HAVING count(*) > 1) v
+SELECT 'operator_members_userId_tvdeOperatorId_live_key'::text AS invariant, count(*)::bigint AS violating_rows FROM (SELECT "userId", "tvdeOperatorId" FROM "operator_members" WHERE "status" <> 'REMOVED' GROUP BY "userId", "tvdeOperatorId" HAVING count(*) > 1) v
 UNION ALL
 SELECT 'operator_members_permissions_not_null_chk'::text AS invariant, count(*)::bigint AS violating_rows FROM (SELECT 1 FROM "operator_members" WHERE ("permissions" IS NOT NULL) IS FALSE) v
 UNION ALL
@@ -133,8 +133,8 @@ WHERE violating_rows > 0
 ORDER BY invariant;
 -- Empty result = clean. To see the offending rows of one invariant, run its inner SELECT below.
 
--- [operator_members_userId_live_key]
--- SELECT "userId" FROM "operator_members" WHERE "status" <> 'REMOVED' GROUP BY "userId" HAVING count(*) > 1;
+-- [operator_members_userId_tvdeOperatorId_live_key]
+-- SELECT "userId", "tvdeOperatorId" FROM "operator_members" WHERE "status" <> 'REMOVED' GROUP BY "userId", "tvdeOperatorId" HAVING count(*) > 1;
 -- [operator_members_permissions_not_null_chk]
 -- SELECT 1 FROM "operator_members" WHERE ("permissions" IS NOT NULL) IS FALSE;
 -- [tvde_operator_documents_operatorId_type_current_key]

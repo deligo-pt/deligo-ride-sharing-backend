@@ -22,4 +22,6 @@ export interface RequestRideResult {
 export interface RideViewer {
   id: string;
   role: string;
+  /** The Operator the request is scoped to (layer 3). */
+  operatorId?: string;
 }

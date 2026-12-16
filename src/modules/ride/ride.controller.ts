@@ -19,7 +19,7 @@ import { catchAsync } from '../../utils/catchAsync';
 
 const listRides = catchAsync(async (req, res) => {
   const { rides, meta } = await RideService.listRides(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.query as unknown as ListRidesQuery,
   );
 
@@ -34,7 +34,7 @@ const listRides = catchAsync(async (req, res) => {
 
 const getRide = catchAsync(async (req, res) => {
   const ride = await RideService.getRide(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     String(req.params.id),
   );
 
@@ -48,7 +48,7 @@ const getRide = catchAsync(async (req, res) => {
 
 const getRideByRideId = catchAsync(async (req, res) => {
   const ride = await RideService.getRide(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     String(req.params.rideId),
   );
   sendResponse(res, {
@@ -177,7 +177,7 @@ const driverCurrentRide = catchAsync(async (req, res) => {
 
 const driverRideHistory = catchAsync(async (req, res) => {
   const { rides, meta } = await RideService.listRides(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.query as unknown as ListRidesQuery,
   );
   sendResponse(res, {

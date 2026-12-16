@@ -4,6 +4,7 @@ import { validateRequest } from '../../middlewares/validateRequest';
 import { EligibilityController } from './eligibility.controller';
 import { EligibilityValidation } from './eligibility.validation';
 import { adminRoute } from '../../middlewares/protect';
+import { scopeFleetManager } from '../../middlewares/operatorScope';
 
 /**
  * Admin eligibility management. Overrides are an administrative compliance control; Operators can
@@ -80,6 +81,7 @@ operatorEligibilityRouter.get(
   '/',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(EligibilityValidation.list),
   EligibilityController.operatorList,
 );
@@ -88,6 +90,7 @@ operatorEligibilityRouter.get(
   '/:driverProfileId',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(EligibilityValidation.driver),
   EligibilityController.operatorGet,
 );
@@ -96,6 +99,7 @@ operatorEligibilityRouter.get(
   '/:driverProfileId/history',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(EligibilityValidation.history),
   EligibilityController.operatorHistory,
 );
@@ -104,6 +108,7 @@ operatorEligibilityRouter.get(
   '/:driverProfileId/audit',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(EligibilityValidation.audit),
   EligibilityController.operatorAudit,
 );
@@ -112,6 +117,7 @@ operatorEligibilityRouter.post(
   '/:driverProfileId/recheck',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(EligibilityValidation.recheck),
   EligibilityController.operatorRecheck,
 );

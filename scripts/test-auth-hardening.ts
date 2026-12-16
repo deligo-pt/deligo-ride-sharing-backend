@@ -27,7 +27,7 @@ import { AuthService } from '../src/modules/auth/auth.service';
 import { OtpService } from '../src/modules/auth/otp.service';
 import { KycService } from '../src/modules/kyc/kyc.service';
 import { OperatorAccess } from '../src/modules/operator/operator.access';
-import { requireActiveFleetMember } from '../src/middlewares/operator';
+import { requireOperatorScope } from '../src/middlewares/operatorScope';
 import { persistErrorLog } from '../src/utils/errorLogger';
 import { redactForLog } from '../src/utils/redact';
 import type { UserRole, UserStatus } from '@prisma/client';
@@ -1889,14 +1889,19 @@ async function rbacTests(): Promise<void> {
     });
     const run = (): Promise<unknown> =>
       new Promise((resolve) => {
-        const req = { user: { id: manager.id, role: 'FLEET_MANAGER' } } as never;
-        void requireActiveFleetMember(req, {} as never, (err?: unknown) =>
+        const req = {
+          user: { id: manager.id, role: 'FLEET_MANAGER' },
+          params: {},
+          headers: {},
+          query: {},
+        } as never;
+        void requireOperatorScope()(req, {} as never, (err?: unknown) =>
           resolve(err ?? (req as { operatorId?: string }).operatorId),
         );
       });
     assert.equal(await run(), a.operator.id);
     await prisma.operatorMember.update({ where: { id: member.id }, data: { status: 'REMOVED' } });
-    assert.match(String(await run()), /membership must be active/i);
+    assert.match(String(await run()), /not an active Fleet Manager/i);
   });
 }
 

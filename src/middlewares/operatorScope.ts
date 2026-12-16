@@ -138,3 +138,23 @@ export function requireOperatorScope(options: OperatorScopeOptions = {}) {
     }
   };
 }
+
+/**
+ * For routes a TVDE Operator and its Fleet Managers share: a Fleet Manager's target Operator is
+ * resolved and checked here, before the request is read. An Operator owner has only their own, and
+ * the module keeps deciding what each Operator status and Fleet Manager permission allows.
+ */
+export const scopeFleetManager = async (
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    if (req.user?.role === 'FLEET_MANAGER') {
+      await resolveOperatorContext(req, { operatorStatus: 'ANY' });
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+};

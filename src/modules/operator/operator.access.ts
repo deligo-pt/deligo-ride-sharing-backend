@@ -2,12 +2,15 @@ import type { TransactionClient } from '../../config/db';
 import prisma from '../../config/db';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { isAdminRole } from '../../utils/roles';
+import { findActiveMembership } from './operator-membership';
 
 type Db = typeof prisma | TransactionClient;
 
 export interface OperatorActor {
   id: string;
   role: string;
+  /** The Operator the request is scoped to (layer 3). */
+  operatorId?: string;
 }
 
 export interface OperatorAccessOptions {
@@ -33,14 +36,10 @@ const findOwnOperatorId = async (
   }
 
   if (actor.role === 'FLEET_MANAGER') {
-    const membership = await db.operatorMember.findFirst({
-      where: {
-        userId: actor.id,
-        status: 'ACTIVE',
-        user: { role: 'FLEET_MANAGER', isDeleted: false },
-        tvdeOperator: approved,
-      },
-      select: { tvdeOperatorId: true },
+    const membership = await findActiveMembership(actor.id, {
+      operatorId: actor.operatorId,
+      operatorStatus: options.requireApproved ? 'APPROVED' : undefined,
+      db,
     });
     return membership?.tvdeOperatorId ?? null;
   }
@@ -68,7 +67,8 @@ const assertCanAccessOperator = async (
     throw new ForbiddenError('You do not have access to Operator resources.');
   }
 
-  const own = await findOwnOperatorId(actor, options);
+  // The membership that matters is the one of the Operator being accessed.
+  const own = await findOwnOperatorId({ ...actor, operatorId }, options);
   if (own !== operatorId) throw notFound();
 };
 

@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { AssignmentService } from './assignment.service';
 import type {
   AdminListAssignmentsQuery,
@@ -13,14 +14,15 @@ import type {
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 
-const actorFromRequest = (user: { id: string; role: string }) => ({
-  id: user.id,
-  role: user.role,
+const actorFromRequest = (req: Request) => ({
+  id: req.user!.id,
+  role: req.user!.role,
+  operatorId: req.operatorId,
 });
 
 const listEligibleDrivers = catchAsync(async (req, res) => {
   const result = await AssignmentService.listEligibleDrivers(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as CandidateQuery,
   );
 
@@ -35,7 +37,7 @@ const listEligibleDrivers = catchAsync(async (req, res) => {
 
 const listEligibleVehicles = catchAsync(async (req, res) => {
   const result = await AssignmentService.listEligibleVehicles(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as CandidateQuery,
   );
 
@@ -50,7 +52,7 @@ const listEligibleVehicles = catchAsync(async (req, res) => {
 
 const listAssignments = catchAsync(async (req, res) => {
   const result = await AssignmentService.listOperatorAssignments(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as ListAssignmentsQuery,
   );
 
@@ -65,7 +67,7 @@ const listAssignments = catchAsync(async (req, res) => {
 
 const getAssignment = catchAsync(async (req, res) => {
   const assignment = await AssignmentService.getOperatorAssignment(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
   );
 
@@ -79,7 +81,7 @@ const getAssignment = catchAsync(async (req, res) => {
 
 const createAssignment = catchAsync(async (req, res) => {
   const assignment = await AssignmentService.createAssignment(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.body as CreateAssignmentInput,
   );
 
@@ -93,7 +95,7 @@ const createAssignment = catchAsync(async (req, res) => {
 
 const changeAssignment = catchAsync(async (req, res) => {
   const assignment = await AssignmentService.changeAssignment(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as ChangeAssignmentInput,
   );
@@ -108,7 +110,7 @@ const changeAssignment = catchAsync(async (req, res) => {
 
 const suspendAssignment = catchAsync(async (req, res) => {
   const assignment = await AssignmentService.suspendAssignment(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as SuspendAssignmentInput,
   );
@@ -123,7 +125,7 @@ const suspendAssignment = catchAsync(async (req, res) => {
 
 const reactivateAssignment = catchAsync(async (req, res) => {
   const assignment = await AssignmentService.reactivateAssignment(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as ReactivateAssignmentInput,
   );
@@ -138,7 +140,7 @@ const reactivateAssignment = catchAsync(async (req, res) => {
 
 const terminateAssignment = catchAsync(async (req, res) => {
   const assignment = await AssignmentService.terminateAssignment(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
     req.body as TerminateAssignmentInput,
   );
@@ -153,7 +155,7 @@ const terminateAssignment = catchAsync(async (req, res) => {
 
 const listAssignmentHistory = catchAsync(async (req, res) => {
   const result = await AssignmentService.listOperatorAssignmentHistory(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as AssignmentHistoryQuery,
   );
 
@@ -168,7 +170,7 @@ const listAssignmentHistory = catchAsync(async (req, res) => {
 
 const getAssignmentHistory = catchAsync(async (req, res) => {
   const result = await AssignmentService.getOperatorAssignmentHistory(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
   );
 
@@ -186,7 +188,7 @@ const getAssignmentHistory = catchAsync(async (req, res) => {
 
 const adminListAssignments = catchAsync(async (req, res) => {
   const result = await AssignmentService.listAdminAssignments(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as AdminListAssignmentsQuery,
   );
 
@@ -201,7 +203,7 @@ const adminListAssignments = catchAsync(async (req, res) => {
 
 const adminGetAssignment = catchAsync(async (req, res) => {
   const assignment = await AssignmentService.getAdminAssignment(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
   );
 
@@ -215,7 +217,7 @@ const adminGetAssignment = catchAsync(async (req, res) => {
 
 const adminListAssignmentHistory = catchAsync(async (req, res) => {
   const result = await AssignmentService.listAdminAssignmentHistory(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.query as unknown as AdminListAssignmentsQuery,
   );
 
@@ -230,7 +232,7 @@ const adminListAssignmentHistory = catchAsync(async (req, res) => {
 
 const adminGetAssignmentHistory = catchAsync(async (req, res) => {
   const result = await AssignmentService.getAdminAssignmentHistory(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.id as string,
   );
 

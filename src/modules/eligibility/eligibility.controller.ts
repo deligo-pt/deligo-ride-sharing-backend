@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { EligibilityManagementService } from './eligibility.service';
 import { EligibilityAccess } from './eligibility.access';
 import type {
@@ -12,9 +13,10 @@ import type {
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 
-const actorFromRequest = (user: { id: string; role: string }) => ({
-  id: user.id,
-  role: user.role,
+const actorFromRequest = (req: Request) => ({
+  id: req.user!.id,
+  role: req.user!.role,
+  operatorId: req.operatorId,
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -88,7 +90,7 @@ const adminAudit = catchAsync(async (req, res) => {
 
 const adminRecheck = catchAsync(async (req, res) => {
   const result = await EligibilityManagementService.recheck(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.driverProfileId as string,
     req.body as EligibilityRecheckInput,
   );
@@ -103,7 +105,7 @@ const adminRecheck = catchAsync(async (req, res) => {
 
 const adminVerifyCompliance = catchAsync(async (req, res) => {
   const result = await EligibilityManagementService.verifyCompliance(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.driverProfileId as string,
     req.body as EligibilityComplianceInput,
   );
@@ -118,7 +120,7 @@ const adminVerifyCompliance = catchAsync(async (req, res) => {
 
 const adminCreateOverride = catchAsync(async (req, res) => {
   const result = await EligibilityManagementService.createOverride(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.driverProfileId as string,
     req.body as EligibilityOverrideInput,
   );
@@ -133,7 +135,7 @@ const adminCreateOverride = catchAsync(async (req, res) => {
 
 const adminRevokeOverride = catchAsync(async (req, res) => {
   const result = await EligibilityManagementService.revokeOverride(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.driverProfileId as string,
     req.params.overrideId as string,
     req.body as RevokeEligibilityOverrideInput,
@@ -152,7 +154,7 @@ const adminRevokeOverride = catchAsync(async (req, res) => {
 // ---------------------------------------------------------------------------------------------
 
 const operatorList = catchAsync(async (req, res) => {
-  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req.user!));
+  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req));
   const result = await EligibilityManagementService.list(
     req.query as unknown as EligibilityListQuery,
     context.operatorId,
@@ -168,7 +170,7 @@ const operatorList = catchAsync(async (req, res) => {
 });
 
 const operatorGet = catchAsync(async (req, res) => {
-  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req.user!));
+  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req));
   const result = await EligibilityManagementService.get(
     req.params.driverProfileId as string,
     context.operatorId,
@@ -183,7 +185,7 @@ const operatorGet = catchAsync(async (req, res) => {
 });
 
 const operatorHistory = catchAsync(async (req, res) => {
-  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req.user!));
+  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req));
   const result = await EligibilityManagementService.getHistory(
     req.params.driverProfileId as string,
     req.query as unknown as EligibilityHistoryQuery,
@@ -205,7 +207,7 @@ const operatorHistory = catchAsync(async (req, res) => {
 });
 
 const operatorAudit = catchAsync(async (req, res) => {
-  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req.user!));
+  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req));
   const result = await EligibilityManagementService.getAudit(
     req.params.driverProfileId as string,
     req.query as unknown as EligibilityAuditQuery,
@@ -227,9 +229,9 @@ const operatorAudit = catchAsync(async (req, res) => {
 });
 
 const operatorRecheck = catchAsync(async (req, res) => {
-  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req.user!));
+  const context = await EligibilityAccess.getOperatorContext(actorFromRequest(req));
   const result = await EligibilityManagementService.recheck(
-    actorFromRequest(req.user!),
+    actorFromRequest(req),
     req.params.driverProfileId as string,
     req.body as EligibilityRecheckInput,
     context.operatorId,

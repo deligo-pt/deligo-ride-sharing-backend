@@ -2,10 +2,13 @@ import type { FleetManagerPermission, OperatorStatus } from '@prisma/client';
 import prisma from '../../config/db';
 import { ForbiddenError, NotFoundError } from '../../utils/errors';
 import { isAdminRole } from '../../utils/roles';
+import { findActiveMembership } from '../operator/operator-membership';
 
 export interface AssociationActor {
   id: string;
   role: string;
+  /** The Operator the request is scoped to (layer 3). */
+  operatorId?: string;
 }
 
 export interface OperatorContext {
@@ -52,17 +55,7 @@ const getOperatorContext = async (actor: AssociationActor): Promise<OperatorCont
   }
 
   if (actor.role === 'FLEET_MANAGER') {
-    const membership = await prisma.operatorMember.findFirst({
-      where: {
-        userId: actor.id,
-        status: 'ACTIVE',
-        user: { role: 'FLEET_MANAGER', isDeleted: false },
-      },
-      select: {
-        permissions: true,
-        tvdeOperator: { select: operatorSelect },
-      },
-    });
+    const membership = await findActiveMembership(actor.id, { operatorId: actor.operatorId });
 
     if (!membership) {
       throw new ForbiddenError(

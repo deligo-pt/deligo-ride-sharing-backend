@@ -3,6 +3,7 @@ import prisma from '../../config/db';
 import { ForbiddenError, NotFoundError } from '../../utils/errors';
 import { isAdminRole } from '../../utils/roles';
 import { RideErrors } from './ride.errors';
+import { findActiveMembership } from '../operator/operator-membership';
 
 /**
  * Part 13 §14 — resource-level authorization.
@@ -15,6 +16,8 @@ import { RideErrors } from './ride.errors';
 export interface RideActor {
   id: string;
   role: string;
+  /** The Operator the request is scoped to (layer 3). */
+  operatorId?: string;
 }
 
 export interface RideOperatorContext {
@@ -51,13 +54,7 @@ export const resolveRideOperator = async (actor: RideActor): Promise<RideOperato
   }
 
   if (actor.role === 'FLEET_MANAGER') {
-    const membership = await prisma.operatorMember.findFirst({
-      where: { userId: actor.id, status: 'ACTIVE', user: { isDeleted: false } },
-      select: {
-        permissions: true,
-        tvdeOperator: { select: operatorSelect },
-      },
-    });
+    const membership = await findActiveMembership(actor.id, { operatorId: actor.operatorId });
     if (!membership) {
       throw new ForbiddenError(
         'Your Fleet Manager membership must be active under an Operator to view rides.',
@@ -119,22 +116,29 @@ export const canAccessRideRoom = async (
   if (ride.customerProfile.userId === actor.id) return true;
   if (ride.driverProfile?.userId === actor.id) return true;
 
-  if (actor.role === 'TVDE_OPERATOR' || actor.role === 'FLEET_MANAGER') {
-    try {
-      const { operatorId } = await resolveRideOperator(actor);
-      if (ride.operatorId === operatorId) return true;
-      if (ride.operatorId === null && ride.driverProfileId) {
-        const association = await prisma.driverOperatorAssociation.findFirst({
-          where: { driverProfileId: ride.driverProfileId, tvdeOperatorId: operatorId },
-          select: { id: true },
-        });
-        return association !== null;
-      }
-    } catch {
-      return false;
-    }
+  if (actor.role !== 'TVDE_OPERATOR' && actor.role !== 'FLEET_MANAGER') return false;
+
+  // A socket names no Operator, so the ride's own Operators decide (Authentication spec 6.4).
+  let operatorIds: string[] = [];
+  if (ride.operatorId) {
+    operatorIds = [ride.operatorId];
+  } else if (ride.driverProfileId) {
+    const associations = await prisma.driverOperatorAssociation.findMany({
+      where: { driverProfileId: ride.driverProfileId },
+      select: { tvdeOperatorId: true },
+      distinct: ['tvdeOperatorId'],
+    });
+    operatorIds = associations.map((association) => association.tvdeOperatorId);
   }
 
+  for (const operatorId of operatorIds) {
+    try {
+      const context = await resolveRideOperator({ ...actor, operatorId });
+      if (context.operatorId === operatorId) return true;
+    } catch {
+      // Not a member of this one.
+    }
+  }
   return false;
 };
 

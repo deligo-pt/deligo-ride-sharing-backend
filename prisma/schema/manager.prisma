@@ -46,9 +46,10 @@ enum OperatorMemberPermission {
   CONTRACT_ACCEPT
 }
 
-/// A Fleet Manager's membership of an Operator. An Operator can have many members. A User can
-/// have many rows over time (history is kept), but only one that is not REMOVED, which is enforced
-/// by a partial unique index in the migration, which Prisma cannot express.
+/// A Fleet Manager's membership of an Operator. An Operator can have many members, and a User can
+/// be a Fleet Manager of several Operators at once (ADR-014). A User can have many rows over time
+/// (history is kept), but only one per Operator that is not REMOVED, which is enforced by a partial
+/// unique index in the migration, which Prisma cannot express.
 model OperatorMember {
   id String @id @default(uuid())
 

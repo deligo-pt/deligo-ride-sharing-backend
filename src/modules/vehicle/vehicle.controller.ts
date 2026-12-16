@@ -14,7 +14,7 @@ import { catchAsync } from '../../utils/catchAsync';
 
 const createVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.createVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.body as CreateVehicleInput,
   );
   sendResponse(res, {
@@ -27,7 +27,7 @@ const createVehicle = catchAsync(async (req, res) => {
 
 const listOperatorVehicles = catchAsync(async (req, res) => {
   const result = await VehicleService.listOperatorVehicles(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.query as unknown as OperatorListVehiclesQuery,
   );
   sendResponse(res, {
@@ -41,7 +41,7 @@ const listOperatorVehicles = catchAsync(async (req, res) => {
 
 const getOperatorVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.getOperatorVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
   );
   sendResponse(res, {
@@ -54,7 +54,7 @@ const getOperatorVehicle = catchAsync(async (req, res) => {
 
 const updateOperatorVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.updateOperatorVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     req.body as UpdateVehicleInput,
   );
@@ -68,7 +68,7 @@ const updateOperatorVehicle = catchAsync(async (req, res) => {
 
 const addVehiclePhotos = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.addVehiclePhotos(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     req.body as AddVehiclePhotosInput,
   );
@@ -82,7 +82,7 @@ const addVehiclePhotos = catchAsync(async (req, res) => {
 
 const submitVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.submitVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
   );
   sendResponse(res, {
@@ -95,7 +95,7 @@ const submitVehicle = catchAsync(async (req, res) => {
 
 const addVehicleDocument = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.addVehicleDocument(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     req.body as AddVehicleDocumentInput,
   );
@@ -109,7 +109,7 @@ const addVehicleDocument = catchAsync(async (req, res) => {
 
 const listVehicleDocuments = catchAsync(async (req, res) => {
   const result = await VehicleService.listVehicleDocuments(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
   );
   sendResponse(res, {
@@ -122,7 +122,7 @@ const listVehicleDocuments = catchAsync(async (req, res) => {
 
 const reviewVehicleDocument = catchAsync(async (req, res) => {
   const result = await VehicleService.reviewVehicleDocument(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     req.params.documentId as string,
     req.body as ReviewVehicleDocumentInput,
@@ -137,7 +137,7 @@ const reviewVehicleDocument = catchAsync(async (req, res) => {
 
 const suspendVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.suspendVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     (req.body as { reason: string }).reason,
   );
@@ -151,7 +151,7 @@ const suspendVehicle = catchAsync(async (req, res) => {
 
 const deactivateVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.deactivateVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     (req.body as { reason: string }).reason,
   );
@@ -165,7 +165,7 @@ const deactivateVehicle = catchAsync(async (req, res) => {
 
 const reinstateVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.reinstateVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     (req.body as { note?: string }).note,
   );
@@ -179,7 +179,7 @@ const reinstateVehicle = catchAsync(async (req, res) => {
 
 const reactivateVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.reactivateVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     (req.body as { note?: string }).note,
   );
@@ -203,7 +203,7 @@ const getMyVehicle = catchAsync(async (req, res) => {
 
 const listAllVehicles = catchAsync(async (req, res) => {
   const result = await VehicleService.listAllVehicles(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.query as unknown as AdminListVehiclesQuery,
   );
   sendResponse(res, {
@@ -217,7 +217,7 @@ const listAllVehicles = catchAsync(async (req, res) => {
 
 const getVehicleById = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.getVehicleById(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
   );
   sendResponse(res, {
@@ -230,7 +230,7 @@ const getVehicleById = catchAsync(async (req, res) => {
 
 const reviewVehicle = catchAsync(async (req, res) => {
   const vehicle = await VehicleService.reviewVehicle(
-    { id: req.user!.id, role: req.user!.role },
+    { id: req.user!.id, role: req.user!.role, operatorId: req.operatorId },
     req.params.id as string,
     req.body as ReviewVehicleInput,
   );

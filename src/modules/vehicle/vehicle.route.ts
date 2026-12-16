@@ -4,6 +4,7 @@ import { validateRequest } from '../../middlewares/validateRequest';
 import { VehicleController } from './vehicle.controller';
 import { VehicleValidation } from './vehicle.validation';
 import { adminRoute } from '../../middlewares/protect';
+import { scopeFleetManager } from '../../middlewares/operatorScope';
 
 /**
  * Operator / Fleet Manager vehicle management, mounted at /operator/vehicles.
@@ -15,6 +16,7 @@ operatorVehicleRouter.get(
   '/',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.operatorList),
   VehicleController.listOperatorVehicles,
 );
@@ -23,6 +25,7 @@ operatorVehicleRouter.post(
   '/',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.create),
   VehicleController.createVehicle,
 );
@@ -31,6 +34,7 @@ operatorVehicleRouter.get(
   '/:id',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.id),
   VehicleController.getOperatorVehicle,
 );
@@ -39,6 +43,7 @@ operatorVehicleRouter.patch(
   '/:id',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.update),
   VehicleController.updateOperatorVehicle,
 );
@@ -47,6 +52,7 @@ operatorVehicleRouter.post(
   '/:id/photos',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.addPhotos),
   VehicleController.addVehiclePhotos,
 );
@@ -55,6 +61,7 @@ operatorVehicleRouter.post(
   '/:id/submit',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.id),
   VehicleController.submitVehicle,
 );
@@ -63,6 +70,7 @@ operatorVehicleRouter.post(
   '/:id/documents',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.document),
   VehicleController.addVehicleDocument,
 );
@@ -71,6 +79,7 @@ operatorVehicleRouter.get(
   '/:id/documents',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.id),
   VehicleController.listVehicleDocuments,
 );
@@ -79,6 +88,7 @@ operatorVehicleRouter.patch(
   '/:id/suspend',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.suspend),
   VehicleController.suspendVehicle,
 );
@@ -87,6 +97,7 @@ operatorVehicleRouter.patch(
   '/:id/deactivate',
   authenticate,
   authorize('TVDE_OPERATOR', 'FLEET_MANAGER'),
+  scopeFleetManager,
   validateRequest(VehicleValidation.deactivate),
   VehicleController.deactivateVehicle,
 );
