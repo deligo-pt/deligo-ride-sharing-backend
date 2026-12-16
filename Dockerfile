@@ -28,9 +28,10 @@ FROM dependencies AS migration
 COPY prisma.config.ts ./
 COPY prisma ./prisma
 
-# Keep Prisma CLI and development dependencies available.
-# Migration only needs the schema and CLI; Client generation
-# is handled in the builder/prod-deps stages.
+ENV CHECKPOINT_DISABLE=1
+RUN pnpm exec prisma generate \
+    && pnpm exec prisma version \
+    && ls node_modules/.pnpm/@prisma+engines@*/node_modules/@prisma/engines/schema-engine-*
 
 
 # ── Stage 4: TypeScript & Application Builder ───────────────────────────

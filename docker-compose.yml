@@ -3,6 +3,10 @@ name: deligo
 # NODE_ENV defaults to production, which refuses to start without real JWT secrets, SMTP and
 # BulkGate credentials and a non-localhost ADMIN_FRONTEND_URL. For local work, set
 # NODE_ENV=development in .env. Never do that on a server others can reach.
+#
+# If .env points DATABASE_URL, REDIS_URL or RUSTFS_ENDPOINT at localhost (for running on the
+# host), also set DOCKER_DATABASE_URL, DOCKER_REDIS_URL and DOCKER_RUSTFS_ENDPOINT: inside a
+# container, localhost is the container itself. DOCKER_DATABASE_URL also replaces DIRECT_URL.
 
 services:
   # ── PostgreSQL ────────────────────────────────────────────────────────
@@ -67,7 +71,8 @@ services:
         required: false
     environment:
       NODE_ENV: ${NODE_ENV:-production}
-      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}}
+      DIRECT_URL: ${DOCKER_DATABASE_URL:-${DIRECT_URL:-}}
     command: ['sh', '-c', 'pnpm --offline exec prisma migrate deploy']
     depends_on:
       postgres:
@@ -90,8 +95,9 @@ services:
       PORT: 3000
       ENABLE_WORKER: ${ENABLE_WORKER:-false}
 
-      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}}
+      DIRECT_URL: ${DOCKER_DATABASE_URL:-${DIRECT_URL:-}}
+      REDIS_URL: ${DOCKER_REDIS_URL:-${REDIS_URL:-redis://redis:6379}}
 
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set}
@@ -102,7 +108,7 @@ services:
       SAMESITE_COOKIE: ${SAMESITE_COOKIE:-lax}
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
 
-      RUSTFS_ENDPOINT: ${RUSTFS_ENDPOINT:-http://rustfs:9000}
+      RUSTFS_ENDPOINT: ${DOCKER_RUSTFS_ENDPOINT:-${RUSTFS_ENDPOINT:-http://rustfs:9000}}
       RUSTFS_REGION: ${RUSTFS_REGION:-us-east-1}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
@@ -168,8 +174,9 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       ENABLE_WORKER: 'true'
 
-      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-${DATABASE_URL:-postgresql://postgres:postgrespassword@postgres:5432/deligo_db?schema=public}}
+      DIRECT_URL: ${DOCKER_DATABASE_URL:-${DIRECT_URL:-}}
+      REDIS_URL: ${DOCKER_REDIS_URL:-${REDIS_URL:-redis://redis:6379}}
 
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set}
@@ -180,7 +187,7 @@ services:
       SAMESITE_COOKIE: ${SAMESITE_COOKIE:-lax}
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
 
-      RUSTFS_ENDPOINT: ${RUSTFS_ENDPOINT:-http://rustfs:9000}
+      RUSTFS_ENDPOINT: ${DOCKER_RUSTFS_ENDPOINT:-${RUSTFS_ENDPOINT:-http://rustfs:9000}}
       RUSTFS_REGION: ${RUSTFS_REGION:-us-east-1}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}

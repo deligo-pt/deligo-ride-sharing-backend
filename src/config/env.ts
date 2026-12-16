@@ -95,6 +95,8 @@ const envObject = z.object({
   MAPBOX_ACCESS_TOKEN: z.string().optional(),
 
   LOCAL_TEST_BYPASS_OPERATOR_RULES: boolOptIn,
+  /** Print every SQL query Prisma runs. Off unless "true"; for debugging only. */
+  PRISMA_LOG_QUERIES: boolOptIn,
   /** 32 random bytes, base64. Encrypts stored emergency-contact numbers. */
   DATA_ENCRYPTION_KEY: z
     .string()

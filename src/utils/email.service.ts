@@ -57,10 +57,16 @@ class EmailService {
 
     if (!config.isTest && config.smtp.user && config.smtp.pass) {
       this.transporter.verify((error) => {
-        if (error) {
-          console.warn('⚠️ [EmailService] SMTP verification warning:', error.message);
-        } else {
+        if (!error) {
           console.info('✅ [EmailService] SMTP Transporter ready');
+        } else if (config.isDevelopment) {
+          // One line: placeholder credentials are normal locally, and a failed send still logs.
+          const code = (error as NodeJS.ErrnoException).code ?? 'unknown error';
+          console.info(
+            `ℹ️ [EmailService] SMTP check failed (${code}): emails will not send. Fix SMTP_*, or leave SMTP_USER and SMTP_PASS empty to print emails here.`,
+          );
+        } else {
+          console.warn('⚠️ [EmailService] SMTP verification warning:', error.message);
         }
       });
     }

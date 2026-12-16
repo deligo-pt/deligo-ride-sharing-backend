@@ -24,6 +24,7 @@ export const config = {
 
   database: {
     url: env.DATABASE_URL,
+    logQueries: env.PRISMA_LOG_QUERIES === true,
   },
 
   superAdmin: {
