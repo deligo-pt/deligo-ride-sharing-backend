@@ -1,6 +1,7 @@
 import prisma from '../src/config/db';
 import Redis from 'ioredis';
 import { env } from '../src/config/env';
+import { ACTIVE_DRIVERS_GEO_KEY } from '../src/utils/redis';
 
 const redis = new Redis(env.REDIS_URL || 'redis://localhost:6379');
 
@@ -27,7 +28,8 @@ async function main() {
       },
     });
 
-    await redis.geoadd('active_drivers', lng, lat, driver.userId);
+    // Dispatch keys are identified by DriverProfile.id (ADR-002).
+    await redis.geoadd(ACTIVE_DRIVERS_GEO_KEY, lng, lat, driver.id);
 
     console.log(`✅ Updated Driver ${driver.id} -> Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`);
   }

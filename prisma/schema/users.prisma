@@ -7,11 +7,23 @@ enum UserRole {
   SUPER_ADMIN
 }
 
+/// Authentication spec §3.1 `UserAccountStatus`. The enum keeps its historical name `UserStatus` and
+/// the column keeps the name `status`; only the value set is aligned with the spec.
 enum UserStatus {
   ACTIVE
   SUSPENDED
   PENDING_VERIFICATION
   DEACTIVATED
+  /// Terminal. Personal data erased or anonymized. Nothing may move an account out of it.
+  DELETED_ANONYMIZED
+}
+
+/// How a role came to be bound to a User (Authentication spec §7.1 `RoleGrantSource`).
+enum RoleGrantSource {
+  SELF_SIGNUP
+  INVITATION
+  ADMIN_ASSIGNMENT
+  SYSTEM_BOOTSTRAP
 }
 
 enum AccessLabel {
@@ -59,17 +71,32 @@ model Account {
 }
 
 model User {
-  id                String             @id @default(uuid())
-  email             String?            @unique
-  phone             String?            @unique
-  firstName         String?
-  lastName          String?
-  role              UserRole           @default(CUSTOMER)
-  status            UserStatus         @default(ACTIVE)
-  previousStatus    UserStatus?
-  profilePicture    String?
-  preferredLanguage PreferredLanguage? @default(EN)
-  countryCode       String?            @db.VarChar(2)
+  id                    String             @id @default(uuid())
+  email                 String?            @unique
+  phone                 String?            @unique
+  firstName             String?
+  lastName              String?
+  /// Transitional primary/legacy role (M1). The authority for "which roles does this User hold" is
+  /// `roleBindings`. A trigger (`users_sync_primary_role_binding`) guarantees a live binding for this
+  /// role, so code that still reads `role` keeps working. Removed once every reader moved to bindings.
+  role                  UserRole           @default(CUSTOMER)
+  status                UserStatus         @default(ACTIVE)
+  previousStatus        UserStatus?
+  /// Why the account is in its current status. Required (by the service layer) on suspension and
+  /// deactivation.
+  statusReason          String?
+  statusChangedAt       DateTime           @default(now())
+  /// `User.id` of whoever changed the status. Null for system transitions.
+  statusChangedByUserId String?
+  statusChangedBy       User?              @relation("UserStatusChangedBy", fields: [statusChangedByUserId], references: [id], onDelete: SetNull)
+  statusChangedUsers    User[]             @relation("UserStatusChangedBy")
+  /// Set together with `DELETED_ANONYMIZED`.
+  anonymizedAt          DateTime?
+  /// Optimistic lock for status changes. Incremented by every status transition.
+  version               Int                @default(0)
+  profilePicture        String?
+  preferredLanguage     PreferredLanguage? @default(EN)
+  countryCode           String?            @db.VarChar(2)
 
   referralCode       String  @unique
   /// An optional vanity code an admin assigned (for partners and influencers). It works next to
@@ -105,6 +132,9 @@ model User {
 
   account                                Account[]
   sessions                               Session[]
+  roleBindings                           UserRoleBinding[]                  @relation("RoleBindingUser")
+  roleBindingsGranted                    UserRoleBinding[]                  @relation("RoleBindingGrantor")
+  roleBindingsRevoked                    UserRoleBinding[]                  @relation("RoleBindingRevoker")
   customerProfile                        CustomerProfile?
   driverProfile                          DriverProfile?
   adminProfile                           AdminProfile?
@@ -157,7 +187,43 @@ model User {
 
   @@index([referrerId])
   @@index([createdById])
+  @@index([status])
   @@map("users")
+}
+
+/// The only record that says a User holds a role (Authentication spec §2.2, §7.1). A binding is
+/// necessary but never sufficient: ownership, membership and permission checks still apply.
+///
+/// Database guarantees (raw SQL in the migration): ADMIN and SUPER_ADMIN are isolated from every
+/// other role and from each other (trigger `user_role_bindings_admin_isolation`); a revoked row
+/// carries both `revokedAt` and `revokedByUserId` consistently (CHECK).
+model UserRoleBinding {
+  id     String   @id @default(uuid())
+  userId String
+  user   User     @relation("RoleBindingUser", fields: [userId], references: [id], onDelete: Cascade)
+  role   UserRole
+
+  grantSource  RoleGrantSource
+  /// Reserved for `InvitationToken` (Authentication spec §7.1). No FK until that model exists.
+  invitationId String?
+
+  grantedByUserId String?
+  grantedBy       User?    @relation("RoleBindingGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  grantedAt       DateTime @default(now())
+
+  /// Null means the binding is active. Re-granting a revoked role clears it on the same row.
+  revokedAt       DateTime?
+  revokedByUserId String?
+  revokedBy       User?     @relation("RoleBindingRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  revokeReason    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, role])
+  @@index([role])
+  @@index([userId, revokedAt])
+  @@map("user_role_bindings")
 }
 
 model Session {
@@ -197,6 +263,7 @@ model CustomerProfile {
 
   rides                  Ride[]                  @relation("CustomerRides")
   rideIdempotencyRecords RideIdempotencyRecord[] @relation("CustomerRideIdempotency")
+  recurringRideProfiles  RecurringRideProfile[]  @relation("CustomerRecurringProfiles")
 
   @@map("customer_profiles")
 }

@@ -408,8 +408,13 @@ model RideStop {
 }
 
 model RecurringRideProfile {
-  id     String @id @default(uuid())
-  userId String
+  id              String           @id @default(uuid())
+  /// Account that created the profile. Kept for backward compatibility; ownership is `customerId`.
+  userId          String
+  /// ADR-001: the owner is the Customer (`CustomerProfile.id`), not the account. Backfilled by the
+  /// M1 migration from `userId`. Nullable only until every writer sets it.
+  customerId      String?
+  customerProfile CustomerProfile? @relation("CustomerRecurringProfiles", fields: [customerId], references: [id], onDelete: Cascade)
 
   vehicleType VehicleType
 
@@ -434,5 +439,6 @@ model RecurringRideProfile {
   updatedAt DateTime @updatedAt
 
   @@index([userId, isActive])
+  @@index([customerId, isActive])
   @@map("recurring_ride_profiles")
 }

@@ -197,6 +197,10 @@ const updateUserStatus = async (
         status: nextStatus,
         // Remember the standing to restore; forget it once restored.
         previousStatus: leaving ? (wasBarred ? user.previousStatus : user.status) : null,
+        // Authentication spec 3.2: every transition records who, why and when. `statusChangedAt` and
+        // `version` are stamped by the database trigger `users_status_change_stamp`.
+        statusReason: leaving ? (payload.reason ?? null) : null,
+        statusChangedByUserId: actor.id,
       },
       select: {
         id: true,

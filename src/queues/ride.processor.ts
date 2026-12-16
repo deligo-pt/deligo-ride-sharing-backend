@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { VehicleType } from '@prisma/client';
 import prisma from '../config/db';
-import { LocationService } from '../utils/redis';
+import { findDispatchCandidateUserIds } from '../modules/dispatch/dispatch.redis';
 import {
   NotificationService,
   logNotificationFailure,
@@ -144,7 +144,7 @@ const dispatchToEligibleDrivers = async (ride: {
   pickupAddress: string;
   vehicleType: VehicleType;
 }): Promise<void> => {
-  const candidateUserIds = await LocationService.findNearbyDrivers(
+  const candidateUserIds = await findDispatchCandidateUserIds(
     ride.pickupLongitude,
     ride.pickupLatitude,
     NEARBY_DRIVER_RADIUS_KM,

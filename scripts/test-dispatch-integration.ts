@@ -24,7 +24,10 @@ import { network } from './helpers/local-only-env';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import prisma from '../src/config/db';
-import { DriverNotEligibleError, EligibilityService } from '../src/modules/driver/eligibility.service';
+import {
+  DriverNotEligibleError,
+  EligibilityService,
+} from '../src/modules/driver/eligibility.service';
 import { DispatchEligibilityService } from '../src/modules/dispatch/dispatch.service';
 import {
   clearDriverDispatchState,
@@ -39,6 +42,8 @@ import {
 import { VehicleService } from '../src/modules/vehicle/vehicle.service';
 import { AssignmentService } from '../src/modules/assignment/assignment.service';
 import { RideService } from '../src/modules/ride/ride.service';
+import { DriverIdentity } from '../src/modules/driver/driver.identity';
+import { asDriverId } from '../src/types/identity';
 import {
   addQualifications,
   addVehicleDocuments,
@@ -47,6 +52,8 @@ import {
 import { PricingService } from '../src/modules/ride/pricing.service';
 import type { FareBreakdown } from '../src/modules/ride/pricing.interface';
 import {
+  ACTIVE_DRIVERS_GEO_KEY,
+  LegacyDispatchKeys,
   LocationService,
   driverAvailabilityKey,
   redis,
@@ -240,11 +247,12 @@ const makeCustomer = async () => {
   return { userId: user.id, profileId: profile.id };
 };
 
-const geoHas = async (userId: string): Promise<boolean> =>
-  (await redis.zscore('active_drivers', userId)) !== null;
+// Redis dispatch state is keyed by DriverProfile.id (ADR-002), so the helpers take the profile id.
+const geoHas = async (driverId: string): Promise<boolean> =>
+  (await redis.zscore(ACTIVE_DRIVERS_GEO_KEY, driverId)) !== null;
 
-const availabilityHas = async (userId: string): Promise<boolean> =>
-  (await redis.exists(driverAvailabilityKey(userId))) === 1;
+const availabilityHas = async (driverId: string): Promise<boolean> =>
+  (await redis.exists(driverAvailabilityKey(asDriverId(driverId)))) === 1;
 
 const auditActions = async (profileId: string): Promise<string[]> => {
   const rows = await prisma.driverEligibilityAudit.findMany({
@@ -257,13 +265,16 @@ const auditActions = async (profileId: string): Promise<string[]> => {
 /** Put the Driver online the normal way and also seed the Redis records a stale entry would leave. */
 const goOnline = async (userId: string): Promise<void> => {
   await EligibilityService.setAvailability(userId, true);
-  await LocationService.updateDriverLocation(userId, PICKUP.lng, PICKUP.lat);
+  const driverId = await DriverIdentity.driverIdForUser(userId);
+  assert.ok(driverId, 'the fixture has a Driver profile');
+  await LocationService.updateDriverLocation(driverId, PICKUP.lng, PICKUP.lat);
 };
 
 /** Simulate a stale Redis entry for an ineligible Driver (geo + availability + DB online flag). */
 const seedStaleRedis = async (fixture: DriverFixture): Promise<void> => {
-  await LocationService.updateDriverLocation(fixture.userId, PICKUP.lng, PICKUP.lat);
-  await redis.set(driverAvailabilityKey(fixture.userId), '1', 'EX', 300);
+  const driverId = asDriverId(fixture.profileId);
+  await LocationService.updateDriverLocation(driverId, PICKUP.lng, PICKUP.lat);
+  await redis.set(driverAvailabilityKey(driverId), '1', 'EX', 300);
   await prisma.driverProfile.update({
     where: { id: fixture.profileId },
     data: { isAvailable: true },
@@ -376,7 +387,9 @@ const cleanup = async (): Promise<void> => {
     where: { association: { is: { tvdeOperatorId: { in: operatorIds } } } },
   });
   await prisma.driverOperatorAssociation.deleteMany({
-    where: { OR: [{ tvdeOperatorId: { in: operatorIds } }, { driverProfileId: { in: profileIds } }] },
+    where: {
+      OR: [{ tvdeOperatorId: { in: operatorIds } }, { driverProfileId: { in: profileIds } }],
+    },
   });
   await prisma.vehicleHistory.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
   await prisma.vehicleDocument.deleteMany({ where: { vehicleId: { in: vehicleIds } } });
@@ -389,9 +402,17 @@ const cleanup = async (): Promise<void> => {
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 
-  if (userIds.length > 0) {
-    await redis.zrem('active_drivers', ...userIds);
-    await redis.del(...userIds.map((id) => driverAvailabilityKey(id)));
+  if (userIds.length > 0 && profileIds.length > 0) {
+    await redis.zrem(ACTIVE_DRIVERS_GEO_KEY, ...profileIds);
+    await redis.del(...profileIds.map((id) => driverAvailabilityKey(asDriverId(id))));
+    // pre-M1 keys, identified by the account id
+    await redis.zrem(LegacyDispatchKeys.geoKey, ...userIds);
+    await redis.del(
+      ...userIds.flatMap((id) => [
+        LegacyDispatchKeys.heartbeatKey(id),
+        LegacyDispatchKeys.availabilityKey(id),
+      ]),
+    );
     await redis.del(...userIds.map((id) => `fare_estimate:${id}`));
   }
 };
@@ -425,11 +446,14 @@ async function main(): Promise<void> {
       const customer = await makeCustomer();
 
       await goOnline(driver.userId);
-      assert.equal(await availabilityHas(driver.userId), true);
-      assert.equal(await geoHas(driver.userId), true);
+      assert.equal(await availabilityHas(driver.profileId), true);
+      assert.equal(await geoHas(driver.profileId), true);
 
       const nearby = await LocationService.findNearbyDrivers(PICKUP.lng, PICKUP.lat, 5);
-      assert.ok(nearby.includes(driver.userId), 'eligible online Driver is in the search set');
+      assert.ok(
+        nearby.includes(asDriverId(driver.profileId)),
+        'eligible online Driver is in the search set',
+      );
 
       await seedEstimate(customer.userId, 'Sedan', 10);
       const result = await requestRide(customer.userId, 10);
@@ -479,21 +503,25 @@ async function main(): Promise<void> {
     await test('3. go-online is blocked for a TEMPORARILY_BLOCKED Driver and stale Redis is cleaned', async () => {
       const driver = await makeDriver('blocked');
       await prisma.driverEligibilityOverride.create({
-        data: { driverProfileId: driver.profileId, kind: 'BLOCK', reason: 'Part 10 compliance hold' },
+        data: {
+          driverProfileId: driver.profileId,
+          kind: 'BLOCK',
+          reason: 'Part 10 compliance hold',
+        },
       });
       await EligibilityService.observe(
         [await EligibilityService.evaluateOne(prisma, driver.userId)],
         'MANUAL_CHECK',
       );
       await seedStaleRedis(driver);
-      assert.equal(await geoHas(driver.userId), true);
+      assert.equal(await geoHas(driver.profileId), true);
 
       await assert.rejects(
         EligibilityService.setAvailability(driver.userId, true),
         DriverNotEligibleError,
       );
-      assert.equal(await geoHas(driver.userId), false, 'stale geo record removed');
-      assert.equal(await availabilityHas(driver.userId), false, 'stale availability removed');
+      assert.equal(await geoHas(driver.profileId), false, 'stale geo record removed');
+      assert.equal(await availabilityHas(driver.profileId), false, 'stale availability removed');
       const actions = await auditActions(driver.profileId);
       assert.ok(actions.includes('DISPATCH_RESTRICTED'));
       assert.ok(actions.includes('REDIS_INVALIDATED'));
@@ -545,8 +573,12 @@ async function main(): Promise<void> {
       // reconcileRedis removes the stale records of the rejected candidates.
       await DispatchEligibilityService.reconcileRedis(candidates, filtered);
       for (const d of [notEligible, blocked, review]) {
-        assert.equal(await geoHas(d.userId), false, `stale geo removed for ${d.profileId}`);
-        assert.equal(await availabilityHas(d.userId), false, `stale availability removed for ${d.profileId}`);
+        assert.equal(await geoHas(d.profileId), false, `stale geo removed for ${d.profileId}`);
+        assert.equal(
+          await availabilityHas(d.profileId),
+          false,
+          `stale availability removed for ${d.profileId}`,
+        );
       }
     });
 
@@ -569,7 +601,11 @@ async function main(): Promise<void> {
         !result.dispatchedDriverIds.includes(ineligible.userId),
         'the ineligible Driver is never offered the ride',
       );
-      assert.equal(await geoHas(ineligible.userId), false, 'stale Redis cleaned during dispatch');
+      assert.equal(
+        await geoHas(ineligible.profileId),
+        false,
+        'stale Redis cleaned during dispatch',
+      );
     });
 
     // ---------------------------------------------------------------- pre-dispatch gate
@@ -593,12 +629,18 @@ async function main(): Promise<void> {
         data: { status: 'SUSPENDED' },
       });
 
-      const gate = await DispatchEligibilityService.gateCandidates(discovered, { rideId: 'ride-x' });
-      assert.deepEqual(gate.eligibleUserIds, [second.userId], 'dispatch continues to the next Driver');
+      const gate = await DispatchEligibilityService.gateCandidates(discovered, {
+        rideId: 'ride-x',
+      });
+      assert.deepEqual(
+        gate.eligibleUserIds,
+        [second.userId],
+        'dispatch continues to the next Driver',
+      );
       assert.equal(gate.rejected.length, 1);
       assert.equal(gate.rejected[0].userId, first.userId);
-      assert.equal(await geoHas(first.userId), false, 'rejected Driver is removed from Redis');
-      assert.equal(await availabilityHas(first.userId), false);
+      assert.equal(await geoHas(first.profileId), false, 'rejected Driver is removed from Redis');
+      assert.equal(await availabilityHas(first.profileId), false);
       assert.ok((await auditActions(first.profileId)).includes('PRE_DISPATCH_REJECTED'));
     });
 
@@ -606,7 +648,7 @@ async function main(): Promise<void> {
     await test('8. ELIGIBLE → ineligible clears Redis and audits DISPATCH_RESTRICTED', async () => {
       const driver = await makeDriver('restrict');
       await goOnline(driver.userId);
-      assert.equal(await geoHas(driver.userId), true);
+      assert.equal(await geoHas(driver.profileId), true);
 
       await prisma.vehicle.update({
         where: { id: driver.vehicleId },
@@ -614,11 +656,12 @@ async function main(): Promise<void> {
       });
       await EligibilityService.observeDriverByProfileId(driver.profileId, 'VEHICLE_CHANGE');
 
-      assert.equal(await geoHas(driver.userId), false, 'Redis geo removed on restriction');
-      assert.equal(await availabilityHas(driver.userId), false);
+      assert.equal(await geoHas(driver.profileId), false, 'Redis geo removed on restriction');
+      assert.equal(await availabilityHas(driver.profileId), false);
       assert.ok((await auditActions(driver.profileId)).includes('DISPATCH_RESTRICTED'));
       assert.equal(
-        (await prisma.driverProfile.findUniqueOrThrow({ where: { id: driver.profileId } })).isAvailable,
+        (await prisma.driverProfile.findUniqueOrThrow({ where: { id: driver.profileId } }))
+          .isAvailable,
         false,
       );
     });
@@ -632,7 +675,8 @@ async function main(): Promise<void> {
       });
       await EligibilityService.observeDriverByProfileId(driver.profileId, 'VEHICLE_CHANGE');
       assert.equal(
-        (await prisma.driverProfile.findUniqueOrThrow({ where: { id: driver.profileId } })).isAvailable,
+        (await prisma.driverProfile.findUniqueOrThrow({ where: { id: driver.profileId } }))
+          .isAvailable,
         false,
       );
 
@@ -644,19 +688,25 @@ async function main(): Promise<void> {
 
       assert.ok((await auditActions(driver.profileId)).includes('ELIGIBILITY_RESTORED'));
       assert.equal(
-        (await prisma.driverProfile.findUniqueOrThrow({ where: { id: driver.profileId } })).isAvailable,
+        (await prisma.driverProfile.findUniqueOrThrow({ where: { id: driver.profileId } }))
+          .isAvailable,
         false,
         'restoration must not auto-online the Driver',
       );
-      assert.equal(await availabilityHas(driver.userId), false, 'restoration does not write availability');
+      assert.equal(
+        await availabilityHas(driver.profileId),
+        false,
+        'restoration does not write availability',
+      );
 
       // Manual go-online now works.
       await EligibilityService.setAvailability(driver.userId, true);
       assert.equal(
-        (await prisma.driverProfile.findUniqueOrThrow({ where: { id: driver.profileId } })).isAvailable,
+        (await prisma.driverProfile.findUniqueOrThrow({ where: { id: driver.profileId } }))
+          .isAvailable,
         true,
       );
-      assert.equal(await availabilityHas(driver.userId), true);
+      assert.equal(await availabilityHas(driver.profileId), true);
     });
 
     await test('10. idempotent cleanup never deletes the Driver account or historical data', async () => {
@@ -717,11 +767,11 @@ async function main(): Promise<void> {
       observe: () => Promise<void>,
     ): Promise<void> => {
       await goOnline(driver.userId);
-      assert.equal(await geoHas(driver.userId), true);
+      assert.equal(await geoHas(driver.profileId), true);
       await apply();
       await observe();
-      assert.equal(await geoHas(driver.userId), false, 'Redis geo removed');
-      assert.equal(await availabilityHas(driver.userId), false, 'Redis availability removed');
+      assert.equal(await geoHas(driver.profileId), false, 'Redis geo removed');
+      assert.equal(await availabilityHas(driver.profileId), false, 'Redis availability removed');
       const result = await EligibilityService.evaluateOne(prisma, driver.userId);
       assert.notEqual(result.status, 'ELIGIBLE', 'verdict is no longer dispatchable');
       assert.ok((await auditActions(driver.profileId)).includes('DISPATCH_RESTRICTED'));
@@ -838,7 +888,7 @@ async function main(): Promise<void> {
       const admin = await makeUser('cm-admin', 'ADMIN');
       const driver = await makeDriver('cm-vehicle-service');
       await goOnline(driver.userId);
-      assert.equal(await geoHas(driver.userId), true);
+      assert.equal(await geoHas(driver.profileId), true);
 
       await VehicleService.suspendVehicle(
         { id: admin.id, role: 'ADMIN' },
@@ -846,23 +896,23 @@ async function main(): Promise<void> {
         'Part 10 vehicle service test',
       );
       // The hook is non-blocking after commit.
-      await waitFor(async () => !(await geoHas(driver.userId)));
-      assert.equal(await geoHas(driver.userId), false);
+      await waitFor(async () => !(await geoHas(driver.profileId)));
+      assert.equal(await geoHas(driver.profileId), false);
       assert.ok((await auditActions(driver.profileId)).includes('DISPATCH_RESTRICTED'));
     });
 
     await test('20. AssignmentService.suspendAssignment triggers recalculation + Redis cleanup', async () => {
       const driver = await makeDriver('cm-assignment-service');
       await goOnline(driver.userId);
-      assert.equal(await geoHas(driver.userId), true);
+      assert.equal(await geoHas(driver.profileId), true);
 
       await AssignmentService.suspendAssignment(
         { id: driver.operatorUserId, role: 'TVDE_OPERATOR' },
         driver.assignmentId,
         { reason: 'Part 10 assignment service test' },
       );
-      await waitFor(async () => !(await geoHas(driver.userId)));
-      assert.equal(await geoHas(driver.userId), false);
+      await waitFor(async () => !(await geoHas(driver.profileId)));
+      assert.equal(await geoHas(driver.profileId), false);
       assert.ok((await auditActions(driver.profileId)).includes('DISPATCH_RESTRICTED'));
     });
 

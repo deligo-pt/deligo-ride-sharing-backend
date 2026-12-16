@@ -18,7 +18,13 @@ import type { OperatorStatus, User, UserRole } from '@prisma/client';
 import { createApp } from '../src/app';
 import { config } from '../src/config';
 import prisma from '../src/config/db';
-import { driverHeartbeatKey, LocationService, redis } from '../src/utils/redis';
+import {
+  ACTIVE_DRIVERS_GEO_KEY,
+  driverHeartbeatKey,
+  LocationService,
+  redis,
+} from '../src/utils/redis';
+import { asDriverId } from '../src/types/identity';
 import { EligibilityService } from '../src/modules/driver/eligibility.service';
 import { DriverDocumentValidation } from '../src/modules/driver-document/driver-document.validation';
 import { DispatchEligibilityService } from '../src/modules/dispatch/dispatch.service';
@@ -255,13 +261,17 @@ const makeDriver = async (
 };
 
 const goOnline = async (userId: string): Promise<void> => {
-  await prisma.driverProfile.update({ where: { userId }, data: { isAvailable: true } });
-  await LocationService.updateDriverLocation(userId, PICKUP.lng, PICKUP.lat);
+  const profile = await prisma.driverProfile.update({
+    where: { userId },
+    data: { isAvailable: true },
+    select: { id: true },
+  });
+  await LocationService.updateDriverLocation(asDriverId(profile.id), PICKUP.lng, PICKUP.lat);
 };
 
 const isOnline = async (userId: string): Promise<boolean> => {
   const profile = await prisma.driverProfile.findUniqueOrThrow({ where: { userId } });
-  const inGeo = await LocationService.hasDriver(userId);
+  const inGeo = await LocationService.hasDriver(asDriverId(profile.id));
   assert.equal(profile.isAvailable, inGeo, 'database and Redis agree about availability');
   return inGeo;
 };
@@ -314,7 +324,7 @@ const cleanup = async (): Promise<void> => {
   await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
-  if (userIds.length > 0) await redis.zrem('active_drivers', ...userIds);
+  if (profileIds.length > 0) await redis.zrem(ACTIVE_DRIVERS_GEO_KEY, ...profileIds);
 };
 
 // ---------------------------------------------------------------------------------------- tests
@@ -376,7 +386,7 @@ async function run(): Promise<void> {
       ]) {
         assert.ok(!res.text.includes(secret), `leaked ${secret}`);
       }
-      await LocationService.removeDriver(driver.userId);
+      await LocationService.removeDriver(asDriverId(driver.profileId));
     });
 
     // ------------------------------------------------------------------ H1
@@ -445,7 +455,10 @@ async function run(): Promise<void> {
         actions.filter((entry) => entry.action === 'LICENCE_RENEWAL_SUBMITTED').length,
         2,
       );
-      assert.equal(actions.filter((entry) => entry.action === 'LICENCE_RENEWAL_APPROVED').length, 1);
+      assert.equal(
+        actions.filter((entry) => entry.action === 'LICENCE_RENEWAL_APPROVED').length,
+        1,
+      );
 
       const again = await call(
         'PATCH',
@@ -468,12 +481,10 @@ async function run(): Promise<void> {
         where: { tvdeOperatorId: operator.id },
       });
       expectStatus(
-        await call(
-          'PATCH',
-          `/kyc/operators/licence-renewals/${request.id}/review`,
-          adminToken,
-          { decision: 'REJECTED', rejectionReason: 'Certificate is unreadable' },
-        ),
+        await call('PATCH', `/kyc/operators/licence-renewals/${request.id}/review`, adminToken, {
+          decision: 'REJECTED',
+          rejectionReason: 'Certificate is unreadable',
+        }),
         200,
       );
       const row = await prisma.tvdeOperator.findUniqueOrThrow({ where: { id: operator.id } });
@@ -665,7 +676,7 @@ async function run(): Promise<void> {
         );
       }
       assert.equal(await isOnline(untouched.userId), true);
-      await LocationService.removeDriver(untouched.userId);
+      await LocationService.removeDriver(asDriverId(untouched.profileId));
     });
 
     // ------------------------------------------------------------------ H4
@@ -818,13 +829,13 @@ async function run(): Promise<void> {
       const operator = await makeOperator();
       const crashed = await makeDriver(operator, { online: true });
       const alive = await makeDriver(operator, { online: true });
-      await redis.del(driverHeartbeatKey(crashed.userId));
+      await redis.del(driverHeartbeatKey(asDriverId(crashed.profileId)));
 
       const nearby = await LocationService.findNearbyDrivers(PICKUP.lng, PICKUP.lat);
-      assert.ok(nearby.includes(alive.userId));
-      assert.ok(!nearby.includes(crashed.userId));
-      assert.equal(await LocationService.hasDriver(crashed.userId), false);
-      await LocationService.removeDriver(alive.userId);
+      assert.ok(nearby.includes(asDriverId(alive.profileId)));
+      assert.ok(!nearby.includes(asDriverId(crashed.profileId)));
+      assert.equal(await LocationService.hasDriver(asDriverId(crashed.profileId)), false);
+      await LocationService.removeDriver(asDriverId(alive.profileId));
     });
 
     await test('M6: a Driver can only accept a ride dispatch offered to them', async () => {
@@ -845,14 +856,11 @@ async function run(): Promise<void> {
           status: 'REQUESTED',
         },
       });
-      await assert.rejects(
-        RideService.acceptRide(driver.userId, ride.id),
-        /not offered to you/,
-      );
+      await assert.rejects(RideService.acceptRide(driver.userId, ride.id), /not offered to you/);
       await DispatchEligibilityService.recordOffers(ride.id, [driver.userId]);
       const accepted = await RideService.acceptRide(driver.userId, ride.id);
       assert.equal(accepted.status, 'DRIVER_ASSIGNED');
-      await LocationService.removeDriver(driver.userId);
+      await LocationService.removeDriver(asDriverId(driver.profileId));
     });
 
     await test('M8: a Fleet Manager permission change is audited', async () => {

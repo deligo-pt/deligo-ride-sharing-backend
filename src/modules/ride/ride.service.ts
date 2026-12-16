@@ -33,6 +33,8 @@ import {
 } from '../vehicle/vehicle.util';
 import { EligibilityService } from '../driver/eligibility.service';
 import { DispatchEligibilityService } from '../dispatch/dispatch.service';
+import { findDispatchCandidateUserIds } from '../dispatch/dispatch.redis';
+import { asDriverId } from '../../types/identity';
 import { isAdminRole } from '../../utils/roles';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
@@ -44,16 +46,22 @@ import {
   TRACKING_TOKEN_TTL_SECONDS,
 } from './ride.constant';
 
-const updateDriverLocation = async (driverId: string, dto: UpdateLocationDto): Promise<void> => {
-  await LocationService.updateDriverLocation(driverId, dto.lng, dto.lat);
-
-  await prisma.driverProfile.update({
-    where: { userId: driverId },
+const updateDriverLocation = async (
+  driverUserId: string,
+  dto: UpdateLocationDto,
+): Promise<void> => {
+  // The database row is written first: it proves the account has a Driver profile and yields the
+  // `DriverId` Redis is keyed by (ADR-002). A missing profile fails before Redis is touched.
+  const profile = await prisma.driverProfile.update({
+    where: { userId: driverUserId },
     data: {
       currentLatitude: dto.lat,
       currentLongitude: dto.lng,
     },
+    select: { id: true },
   });
+
+  await LocationService.updateDriverLocation(asDriverId(profile.id), dto.lng, dto.lat);
 };
 
 /**
@@ -85,7 +93,7 @@ const publicNearbyDriverSelect = {
 } as const satisfies Prisma.DriverProfileSelect;
 
 const findNearbyDrivers = async (dto: SearchRideDto) => {
-  const candidateIds = await LocationService.findNearbyDrivers(
+  const candidateIds = await findDispatchCandidateUserIds(
     dto.pickupLng,
     dto.pickupLat,
     NEARBY_DRIVER_RADIUS_KM,

@@ -26,7 +26,8 @@ import type {
 import { createApp } from '../src/app';
 import { config } from '../src/config';
 import prisma from '../src/config/db';
-import { LocationService, redis } from '../src/utils/redis';
+import { ACTIVE_DRIVERS_GEO_KEY, LocationService, redis } from '../src/utils/redis';
+import { asDriverId } from '../src/types/identity';
 import {
   DriverNotEligibleError,
   EligibilityService,
@@ -602,7 +603,12 @@ async function run(): Promise<void> {
     );
     assert.equal(outcomes.filter((o) => o.status === 'fulfilled').length, 1);
     const active = await prisma.ride.count({
-      where: { driverProfileId: d.profileId, status: { in: ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'IN_PROGRESS', 'ACCEPTED'] } },
+      where: {
+        driverProfileId: d.profileId,
+        status: {
+          in: ['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'IN_PROGRESS', 'ACCEPTED'],
+        },
+      },
     });
     assert.equal(active, 1);
   });
@@ -784,7 +790,7 @@ async function run(): Promise<void> {
     });
     const stale = [good, noVehicle, offline, suv, busy];
     for (const d of stale)
-      await LocationService.updateDriverLocation(d.userId, PICKUP.lng, PICKUP.lat);
+      await LocationService.updateDriverLocation(asDriverId(d.profileId), PICKUP.lng, PICKUP.lat);
     // `busy` and `noVehicle` still say "online" in the database: Redis + flag are not proof.
     await prisma.driverProfile.updateMany({
       where: { id: { in: [busy.profileId, noVehicle.profileId] } },
@@ -792,7 +798,8 @@ async function run(): Promise<void> {
     });
 
     const nearby = await LocationService.findNearbyDrivers(PICKUP.lng, PICKUP.lat, 5);
-    for (const d of stale) assert.ok(nearby.includes(d.userId), 'Redis lists everyone');
+    for (const d of stale)
+      assert.ok(nearby.includes(asDriverId(d.profileId)), 'Redis lists everyone');
 
     const hatch = await EligibilityService.filterEligible(
       stale.map((d) => d.userId),
@@ -823,7 +830,7 @@ async function run(): Promise<void> {
     const d = await makeDriver();
     const c = await makeCustomer();
     const ride = await makeRide(c.profileId, 'REQUESTED');
-    await LocationService.updateDriverLocation(d.userId, PICKUP.lng, PICKUP.lat);
+    await LocationService.updateDriverLocation(asDriverId(d.profileId), PICKUP.lng, PICKUP.lat);
 
     assert.deepEqual(
       await EligibilityService.filterEligible([d.userId], 'DISPATCH_DISCOVERY', STRICT),
@@ -1586,7 +1593,7 @@ async function run(): Promise<void> {
   await prisma.vehicle.deleteMany({ where: { licensePlate: { in: plates } } });
   await prisma.tvdeOperator.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
-  await redis.zrem('active_drivers', ...userIds);
+  await redis.zrem(ACTIVE_DRIVERS_GEO_KEY, ...profileIds);
   server.close();
   await rideQueue.close();
   await prisma.$disconnect();

@@ -2,7 +2,8 @@ import { createHash } from 'crypto';
 import { Prisma, type Ride, type VehicleType } from '@prisma/client';
 import prisma from '../../config/db';
 import { rideRuntimeConfig } from './ride.config';
-import { redis, LocationService } from '../../utils/redis';
+import { redis } from '../../utils/redis';
+import { findDispatchCandidateUserIds } from '../dispatch/dispatch.redis';
 import { getMultiStopRouteData } from '../../utils/map.service';
 import { isPointInPolygon, parsePolygon } from '../../utils/geo.utils';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
@@ -688,7 +689,7 @@ export const dispatchToEligibleDrivers = async (ride: {
   pickupAddress: string;
   vehicleType: VehicleType;
 }): Promise<string[]> => {
-  const candidateUserIds = await LocationService.findNearbyDrivers(
+  const candidateUserIds = await findDispatchCandidateUserIds(
     ride.pickupLng,
     ride.pickupLat,
     NEARBY_DRIVER_RADIUS_KM,
