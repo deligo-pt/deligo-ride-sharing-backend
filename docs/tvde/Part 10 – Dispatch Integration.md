@@ -79,7 +79,7 @@ When a relevant status or compliance record changes:
 - Removing a Driver from Redis availability must not delete the Driver's account or historical location records.
 - Redis cleanup must be reliable and idempotent so repeated eligibility events do not cause inconsistent availability.
 - Eligibility restoration must not automatically make a Driver available if the Driver has manually gone offline or is otherwise unavailable.
-- Existing active rides must be handled separately according to the platform's operational and safety rules. Blocking new dispatch must not automatically cancel an ongoing ride.
+- Existing active rides must be handled separately according to the platform's operational and safety rules. Blocking new dispatch must not automatically cancel an ongoing ride. **ADR-005:** a ride before `IN_PROGRESS` is released through Part 13's authorized reassignment, and an `IN_PROGRESS` ride finishes normally (Part 13 §6.5).
 - Important dispatch restriction and restoration actions must be recorded in the audit log.
 
 ## Expected Result
@@ -91,3 +91,9 @@ Only eligible and operationally available Drivers will be considered for new rid
 Ineligible Drivers will be excluded from dispatch, and their Redis availability records will be removed or invalidated when relevant eligibility conditions change.
 
 The system will maintain consistent eligibility enforcement across Driver search, Redis availability, and final ride request delivery.
+
+## ADR Alignment (Phase 4)
+
+- **Triggers (ADR-004, ADR-009).** Eligibility change handling is triggered by `driver.eligibility.changed` (Part 9) and by `driver.account.status.changed` (Part 4 addendum §4A.9).
+- **Redis cleanup.** Tasks 5, 6 and 13 above overlap with Part 14 §6–7, which defines the Redis key structure. The overlap is recorded as ISSUE-017 in the ADR and is not yet decided.
+- **Identifiers (ADR-002).** `driverId` is `Driver.id`.

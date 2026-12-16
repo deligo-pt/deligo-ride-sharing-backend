@@ -1064,3 +1064,9 @@ This module depends on:
 - Admin Management
 
 **Priority:** P1 – Platform-Wide Communication Infrastructure
+
+**ADR Alignment (Phase 4).**
+
+- **Triggers and events (ADR-004).** The `UPPER_SNAKE` triggers in §6 are template keys. Each maps to one `lowercase.dotted` domain event in the Platform Event Catalogue §7 (for example `RIDE_COMPLETED` maps to `ride.completed`). `OTP_REQUESTED` is not a domain event.
+- **Driver account templates (ADR-009).** Templates are needed for Driver suspension, reactivation and deactivation, triggered by `driver.account.status.changed` (Part 4 addendum §4A.9).
+- **Identifiers (ADR-001, ADR-002).** Recipient references for customers and Drivers are `Customer.id` and `Driver.id`.

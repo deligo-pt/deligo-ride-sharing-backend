@@ -480,21 +480,23 @@ Clients should be able to recover current state through REST APIs after reconnec
 
 The platform should use domain events to communicate important business changes.
 
+**ADR-004.** Domain event names use `lowercase.dotted` (for example `ride.requested`, `payment.succeeded`). The Platform Event Catalogue is the authority for names, publishers and consumers. The PascalCase names below are historical examples and are replaced by the catalogue names.
+
 Examples:
 
-- CustomerRegistered.
-- DriverRegistered.
-- DriverDocumentVerified.
-- DriverEligibilityChanged.
-- DriverAvailabilityChanged.
-- RideRequested.
-- RideAssigned.
-- RideStarted.
-- RideCompleted.
-- PaymentSucceeded.
-- RefundCompleted.
-- DriverEarningCreated.
-- OperatorSettlementCompleted.
+- CustomerRegistered (`customer.registered`).
+- DriverRegistered (`driver.registration.status.changed`).
+- DriverDocumentVerified (`driver.document.verified`).
+- DriverEligibilityChanged (`driver.eligibility.changed`).
+- DriverAvailabilityChanged (`driver.availability.changed`).
+- RideRequested (`ride.requested`).
+- RideAssigned (`ride.driver.assigned`).
+- RideStarted (`ride.started`).
+- RideCompleted (`ride.completed`).
+- PaymentSucceeded (`payment.succeeded`).
+- RefundCompleted (`refund.succeeded`).
+- DriverEarningCreated (`earning.created`).
+- OperatorSettlementCompleted (`operator.settlement.succeeded`).
 
 ### 10.1 Event Processing
 

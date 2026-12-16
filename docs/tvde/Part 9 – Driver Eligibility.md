@@ -24,7 +24,7 @@ The system must validate the following requirements:
 
 ### 1\. Driver Account and Registration
 
-1. Driver account status.
+1. Driver account status. Read through `DriverAccountReader` (Part 4 §4A.9, ADR-009). Do not read the `Driver` row directly.
 2. Driver registration status.
 3. Required personal information.
 4. Required professional information.
@@ -137,7 +137,9 @@ The system should maintain structured eligibility reasons rather than relying on
 
 Examples:
 
-- DRIVER_ACCOUNT_INACTIVE
+- DRIVER_ACCOUNT_INACTIVE (the Driver account status is not `ACTIVE`)
+- USER_ACCOUNT_INACTIVE (the `User` gate is closed, ADR-009)
+- PROFILE_REVERIFICATION_REQUIRED (ADR-009)
 - REGISTRATION_INCOMPLETE
 - PERSONAL_INFORMATION_MISSING
 - IDENTITY_DOCUMENT_NOT_VERIFIED
@@ -161,6 +163,8 @@ Examples:
 - COMPLIANCE_RESTRICTION_ACTIVE
 
 The exact reason codes should be maintained centrally so that other modules can use them consistently.
+
+**Driver account status mapping (ADR-009).** `PENDING_ACTIVATION` maps to `NOT_ELIGIBLE`. `SUSPENDED` maps to `TEMPORARILY_BLOCKED`. `DEACTIVATED` and `DELETED_ANONYMIZED` map to `NOT_ELIGIBLE`. All use `DRIVER_ACCOUNT_INACTIVE`. Part 9 owns the final mapping.
 
 ## Important Notes
 
@@ -188,3 +192,10 @@ The platform will have a centralized Driver Eligibility service capable of autom
 The service will validate Driver registration, professional qualifications, documents, Operator approval, contractual relationship, Vehicle compliance, and Driver-Vehicle assignment.
 
 Eligibility will be recalculated when relevant information changes, and the platform will prevent Drivers who do not meet mandatory requirements from receiving rides.
+
+## ADR Alignment (Phase 4)
+
+- **Event (ADR-004).** Part 9 publishes `driver.eligibility.changed` through the outbox when the stored eligibility status or its reasons change. Parts 10 and 14 and Notification consume it (Platform Event Catalogue §5.3). Part 9 consumes `driver.account.status.changed`, `driver.registration.status.changed` and `driver.profile.updated` as recalculation triggers.
+- **Multiplicity (ADR-014).** In Release 1 eligibility evaluates one active Operator association and one active Vehicle assignment per Driver.
+- **Identifiers (ADR-002).** `driverId` is `Driver.id`.
+- **In-flight rides (ADR-005).** A change to `TEMPORARILY_BLOCKED` or `NOT_ELIGIBLE` blocks new offers and assignments. It never cancels an `IN_PROGRESS` ride (Part 13 §6.5).

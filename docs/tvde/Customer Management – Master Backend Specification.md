@@ -78,10 +78,10 @@ The documents listed below were inspected before writing. Existing files were no
 
 | # | Source | What the source says | Treatment in this spec |
 |---|---|---|---|
-| 1 | Part 13 §10.1 (Suggested Ride Model) | `customerId` is "Customer User ID" | **Conflict.** `customerId` is `Customer.id`, linked to `User.id` by `Customer.userId` (1.5). Part 13 §10.1 needs a clarifying edit |
+| 1 | Part 13 §10.1 (Suggested Ride Model) | `customerId` is "Customer User ID" | **Conflict.** `customerId` is `Customer.id`, linked to `User.id` by `Customer.userId` (1.5). Part 13 §10.1 needs a clarifying edit. **Resolved by ADR-001:** Parts 13 and 17 now say `Customer.id` |
 | 2 | Part 13 §4.1 | The Customer ID must be derived from the authenticated session or token, never trusted from the client | Kept. The resolver derives `customerId` from `userId` (6.3, 11.1) |
 | 3 | Part 17 (PaymentMethod and Payment suggested fields) | `customerId` is "Customer User ID" | Same conflict as row 1. Part 17 needs the same edit |
-| 4 | Part 16 §13 (FareQuote) | `customerId` is "Customer ID", unqualified | Consistent with this spec. Confirm in Part 16 that it is `Customer.id` |
+| 4 | Part 16 §13 (FareQuote) | `customerId` is "Customer ID", unqualified | Consistent with this spec. **Confirmed by ADR-001** (Part 16 §13 now says `Customer.id`) |
 | 5 | Part 18 §6.1, §6.4 | Wallet has `ownerId` and `ownerType`, where `ownerType` is `CUSTOMER` | For `CUSTOMER` wallets, `ownerId` is `Customer.id` (1.5, 6.2) |
 | 6 | Part 21 §13 (refund and cancellation fields) | `customerId` is unqualified | Same as row 4 |
 | 7 | Roadmap §9 (Customer models) | Models are `Customer`, `CustomerAddress`, `EmergencyContact` | Kept. `CustomerPreference` is added because the Master Development Checklist (Phase 6) requires "Customer preferences" |
@@ -100,7 +100,7 @@ The documents listed below were inspected before writing. Existing files were no
 | 20 | Part 18 Q "What happens to wallet funds when a Customer account is closed?" | Undecided | Policy table in 7.3. Decision in Q-CU-5 |
 | 21 | Part 13 Q3 | "Can Customers book Rides for other passengers?" is undecided | Out of scope. No passenger profile is stored here |
 | 22 | Support & Dispute §14, Part 21 (emergency termination), Part 13 (cancellation reason `Emergency`) | A safety and emergency workflow is mentioned. No document defines an SOS trigger, who is notified or what is sent | This module stores and validates contacts and exposes them to a safety workflow. It does not implement SOS (4.9, Q-CU-9) |
-| 23 | Promo, Rating, Reporting, Support specs | Use `customerId` (Promo: also `referrerCustomerId`, `referredCustomerId`) or `reviewerId` without defining the ID | Adopt `Customer.id` for customer actors. Rating and Support must state which ID they store (6.2) |
+| 23 | Promo, Rating, Reporting, Support specs | Use `customerId` (Promo: also `referrerCustomerId`, `referredCustomerId`) or `reviewerId` without defining the ID | Adopt `Customer.id` for customer actors. Rating and Support must state which ID they store (6.2). **ADR-001:** `Customer.id` is now stated in Parts 13, 16, 17, 18, 21, Promo and Rating |
 | 24 | Parts 13–21 route examples | Part 13 uses `/api/v1/rides`. Parts 17, 18 and 21 omit the `/api/v1` prefix | All routes in this spec are under `/api/v1` (Roadmap §12, System Architecture §12) |
 
 ### 1.5 The `userId` ↔ `customerId` Resolution Rule (Part 13 §10.1)
@@ -116,7 +116,7 @@ This rule is mandatory and applies to every module.
 7. The `Customer` row is never deleted. After erasure it stays as an anonymized row, so every foreign key to `customerId` in financial and audit tables stays valid.
 8. Audit and security logs may record both identifiers. Business events published by this module carry both `customerId` and `userId`. Events published by other modules carry `customerId` for customer actors.
 
-If any existing implementation already stores a User ID in a `customerId` column, data must be migrated with the 1:1 mapping `Customer.userId → Customer.id` before this rule is relied on. This spec does not inspect code, so that check is Q-CU-1.
+If any existing implementation already stores a User ID in a `customerId` column, data must be migrated with the 1:1 mapping `Customer.userId → Customer.id` before this rule is relied on. This spec does not inspect code, so that check is Q-CU-1. **ADR-001:** the project owner decided that any existing schema is migrated and aligned to `Customer.id` during Phase 5 code reconciliation.
 
 ### 1.6 Configuration Used by This Module
 
@@ -388,6 +388,8 @@ This matrix is the contract behind `CustomerValidationService` (9.4). `Y` means 
 | `VIEW_OWN_HISTORY` (Part 13, 17, 21) | N | Y | Y | Y | N |
 | `OPEN_SUPPORT_REQUEST` (Support & Dispute) | N | Y | Y | N | N |
 | `SUBMIT_RATING` (Rating & Review) | N | Y | N | N | N |
+
+**ADR-005 and ADR-015.** `CANCEL_OWN_RIDE` applies only to a ride before `IN_PROGRESS`. A Customer in any status cannot cancel a ride once it is `IN_PROGRESS`. A suspended Customer cannot request new rides, and an `IN_PROGRESS` ride finishes normally (Part 13 §6.5).
 
 Design reasoning:
 

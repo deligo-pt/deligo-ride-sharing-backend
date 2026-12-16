@@ -809,3 +809,5 @@ This module depends on:
 - Reporting & Analytics
 
 **Priority:** P1 – User Experience, Feedback, and Platform Quality
+
+**ADR Alignment (Phase 4).** ADR-001 and ADR-002: when `reviewerRole` or `revieweeRole` is `CUSTOMER`, the ID is `Customer.id`. When it is `DRIVER`, the ID is `Driver.id`. The ID type for other roles is not decided here. ADR-009: a rating dispute never changes a Driver account status. ADR-004: the trigger `NEW_REVIEW_RECEIVED` still needs a domain event name (Platform Event Catalogue §7).

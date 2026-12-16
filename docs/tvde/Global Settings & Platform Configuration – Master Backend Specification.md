@@ -80,7 +80,7 @@ References inspected across `docs/tvde/`: Parts 11, 13, 14, 15, 16, 18, 19, 20, 
 | 18 | External API Integration §4 | "Sensitive credentials must not be stored directly in ordinary configuration records" | Hard prohibition in 9.1 |
 | 19 | Authentication spec Q-AU-8, §10.1, §4.8 | OTP, invitation and rate-limit values are proposals. `admin:pricing-config:manage` exists | `auth.*` keys in 2.4 host those values. The Authentication spec reads them through `ConfigProvider`. Its defaults become the seed defaults only after approval |
 | 20 | Authentication spec §6.1, Q-AU-14 | No authorization cache in the baseline | **No authorization data (status, roles, permissions, membership) is ever stored as a setting or served from the config cache** |
-| 21 | Roadmap §8, Checklist Phase 19 | Admin & Super Admin Management is item 31, P1. "Implement platform configuration" sits in that phase | This module is P1. But Parts 14, 15 and 18 depend on configurable values earlier. Sequencing: the read-side `ConfigProvider` with seeded values must exist before Part 14 implementation. The admin write endpoints can follow (Q-GS-12) |
+| 21 | Roadmap §8, Checklist Phase 19 | Admin & Super Admin Management is item 31, P1. "Implement platform configuration" sits in that phase | This module is P1. But Parts 14, 15 and 18 depend on configurable values earlier. Sequencing: the read-side `ConfigProvider` with seeded values must exist before Part 14 implementation. The admin write endpoints can follow (Q-GS-12). **Accepted (ADR-012):** the read-only `ConfigProvider` with seeded values ships first in P0, before Part 14 and before the approval engine. Until then, governed keys keep their seeded values and a change needs a controlled seed or migration |
 | 22 | Part 13 §3.6, Part 14 §4 | SUPER_ADMIN manages "authorized global ride configurations" and "global dispatch settings" | `rides.*` and `dispatch.*` writes: `SUPER_ADMIN`, or `ADMIN` with an explicitly granted permission (4.3) |
 
 ---
@@ -372,7 +372,7 @@ Part 21 (L535) forbids enabling an in-progress cancellation flag before the Part
 
 | Flag key | Type | Category | Basis |
 |---|---|---|---|
-| `rides.in_progress_cancellation.enabled` | BOOLEAN | RELEASE | Part 21 §4.1. Name is illustrative. `NEW_ENTITIES_ONLY`. Required capabilities: Part 13 transition and financial handling |
+| `rides.in_progress_cancellation.enabled` | BOOLEAN | RELEASE | Part 21 §4.1. Name is illustrative. `NEW_ENTITIES_ONLY`. Required capabilities: Part 13 transition and financial handling. **ADR-015:** the flag governs only the exceptional Admin force-cancel or force-complete path. It never enables Customer or Driver self-cancellation in `IN_PROGRESS` |
 | `notifications.sms.enabled` | BOOLEAN | OPERATIONAL | Notification Management ("SMS delivery should be configurable because of provider cost and regional availability"). `STATELESS` |
 
 Other flags and kill switches are registered by the owning modules as they are specified. Names above are proposals until those specifications adopt them.
@@ -448,6 +448,13 @@ When a change targets a key whose governance has `makerChecker = true`:
 6. A pending change expires after a configurable period (Q-GS-1) and moves to `EXPIRED`.
 7. If fewer than two eligible, active, MFA-enrolled administrators exist, a maker-checker change cannot be submitted (`CONFIG_APPROVER_UNAVAILABLE`). There is no "approve your own change" fallback.
 8. Which keys are maker-checker is a **business decision** (Q-GS-1). Proposed initial set: `platform.default_currency`, `financial.*`, `pricing.*`, and release of money-moving kill switches.
+
+**Accepted (ADR-006).** Admin `MakerCheckerRequest` (Admin §5.5, §5.9) is the only approval record and state machine. Steps 2 to 6 above are performed by that engine:
+
+- Submitting a governed change creates a `MakerCheckerRequest` with action type `SETTING_CHANGE` (or `FEATURE_FLAG_RELEASE` for a flag) and a linked `SettingChangeHistory` row.
+- The endpoints `/admin/settings/changes/:changeId/approve|reject|cancel` are facades that call `MakerCheckerService`.
+- The checker, self-approval, stale-snapshot and expiry rules are those of Admin §5. Expiry runs as `admin.approval.expire`. This module's error codes `CONFIG_SELF_APPROVAL_FORBIDDEN`, `CONFIG_CHANGE_STALE` and `CONFIG_APPROVER_UNAVAILABLE` stay as aliases of `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN`, `ADMIN_APPROVAL_STALE` and `ADMIN_APPROVER_UNAVAILABLE`.
+- The step-up scope stays `PLATFORM_CONFIG_CHANGE` (§4.4).
 
 ### 4.6 Reasons and Audit Trail
 
@@ -596,7 +603,7 @@ Constraints and indexes:
 
 ### 6.2 SettingChangeHistory
 
-Append-only ledger of **every attempted and applied change** to a setting or a flag, doubling as the maker-checker request record. The only columns that change after insert are the approval and status columns on a `PENDING_APPROVAL` row.
+Append-only ledger of **every attempted and applied change** to a setting or a flag. **ADR-006:** it is no longer the maker-checker request record. It links to the Admin `MakerCheckerRequest` through a new field `makerCheckerRequestId` (ID, nullable, set when the change needs approval). The only columns that change after insert are the approval and status columns on a `PENDING_APPROVAL` row, and they mirror the request: `PENDING_APPROVAL` is `PENDING`, `APPLIED` is `APPROVED`, `REJECTED` is `REJECTED`, `EXPIRED` is `EXPIRED`, `CANCELLED` is `CANCELLED`. Both rows change in the same transaction (Admin §5.9).
 
 | Field | Type | Constraints |
 |---|---|---|
@@ -910,12 +917,11 @@ Jobs follow Background Jobs & Scheduler §7–§8: `BaseJobPayload { jobId; jobT
 | Job | Trigger and proposed schedule | Payload | Behaviour |
 |---|---|---|---|
 | `config.cache.sync` | Repeatable, every 60 seconds (Q-GS-2) | `ConfigCacheSyncJob { sinceVersionWatermark?: string; fullScan?: boolean }` | Compare `(key, version)` from PostgreSQL with Redis. Repair missing or older Redis entries with a version-guarded write. Rebuild `config:public:snapshot` if any public key changed. Publish invalidations for repaired entries. A full scan runs hourly |
-| `config.change.expire` | Repeatable, every 5 minutes | `ConfigChangeExpireJob { asOf: string; batchSize: number }` | Move `PENDING_APPROVAL` rows past `expiresAt` to `EXPIRED` with a conditional update. Emit `config.setting.change_rejected` |
+| ~~`config.change.expire`~~ | **Removed (ADR-006).** Replaced by `admin.approval.expire` (Admin §10.3), which expires the request and calls this module's `onClosed` executor to mark the `SettingChangeHistory` row `EXPIRED` | | |
 | `config.snapshot.rebuild` | Event driven, after a public-exposure change | `ConfigSnapshotRebuildJob { triggeringChangeId: string }` | Rebuild `config:public:snapshot` and its `etag`. Idempotent |
 
 ```ts
 interface ConfigCacheSyncJob extends BaseJobPayload { sinceVersionWatermark?: string; fullScan?: boolean }
-interface ConfigChangeExpireJob extends BaseJobPayload { asOf: string; batchSize: number }
 interface ConfigSnapshotRebuildJob extends BaseJobPayload { triggeringChangeId: string }
 ```
 
@@ -1107,7 +1113,7 @@ Unit tests (validators, evaluation, bucketing), integration tests against throwa
 - `CONFIDENTIAL` values are masked without `admin:setting:view-confidential` and never appear in events, logs or the snapshot.
 
 **Jobs and events**
-- `config.cache.sync` and `config.change.expire` are idempotent and safe under concurrent workers.
+- `config.cache.sync` is idempotent and safe under concurrent workers. Approval expiry is `admin.approval.expire` (ADR-006).
 - Events are emitted only after commit and carry versions but no values.
 
 ### 11.3 Acceptance Criteria
@@ -1142,7 +1148,7 @@ Defaults shown are **proposals** from this spec, not decisions recorded in the d
 | Q-GS-9 | Home of central rounding rules (Part 18 §7: "Define rounding rules centrally") | `financial.money.rounding_mode` here, or the financial core | The financial core owns rounding. This module only holds the key if the Wallet module adopts it |
 | Q-GS-10 | Where rating scale, submission window and tags live | Settings here, or the Rating module | Rating module (domain-owned) |
 | Q-GS-11 | Validation library for definitions (Zod or class-validator) | Same open decision as System Architecture §4 and Authentication spec Q-AU-1 | Follow the project decision. The `SettingValidator<T>` contract is neutral |
-| Q-GS-12 | Delivery sequencing. This module is P1, but Parts 14, 15 and 18 need configurable values earlier. Also who runs post-deploy deactivation of removed keys | Read-side `ConfigProvider` and definitions first, admin write API later | Read-side contract with seeded values must precede Part 14 implementation. Admin write API and flags can follow. Deactivation runs in a controlled post-deploy step |
+| Q-GS-12 | Delivery sequencing (**decided by ADR-012**). This module is P1, but Parts 14, 15 and 18 need configurable values earlier. Also who runs post-deploy deactivation of removed keys | Read-side `ConfigProvider` and definitions first, admin write API later | Read-side contract with seeded values must precede Part 14 implementation. Admin write API and flags can follow. Deactivation runs in a controlled post-deploy step |
 | Q-GS-13 | Promotion of settings between environments | Manual re-entry, a signed export and import, or none | Manual governed change in each environment. No automatic copy |
 | Q-GS-14 | Retention of `SettingChangeHistory` | Part of the audit-log retention decision in Security & GDPR §28 | Follow that decision. History is never deleted by application code |
 | Q-GS-15 | Whether a pre-existing Global Settings implementation exists in the codebase and must be migrated (Part 15 §23.3 item 10, Part 16 §29.1) | Reconcile, or replace | Reconcile. Do not create a second store. The implementation audit decides |
@@ -1202,3 +1208,11 @@ This module integrates with:
 - External API Integration Management.
 
 **Priority:** P1 – Platform Configuration and Runtime Control
+
+**ADR Alignment (Phase 4).**
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-006 | Single approval engine (§4.5, §6.2, §8.3) |
+| ADR-012 | Seeded read-only `ConfigProvider` first (§1.4 row 21, Q-GS-12) |
+| ADR-015 | Scope of `rides.in_progress_cancellation.enabled` (§3.7) |

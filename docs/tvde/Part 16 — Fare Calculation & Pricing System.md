@@ -854,7 +854,7 @@ Suggested fields:
 | Field | Description |
 | --- | --- |
 | id  | Quote ID |
-| customerId | Customer ID |
+| customerId | Customer ID. This is `Customer.id`, not `User.id` (ADR-001) |
 | pricingConfigId | Applied pricing configuration |
 | pricingConfigVersion | Configuration version |
 | pickup | Pickup information |
@@ -2262,3 +2262,17 @@ Part 13 remains responsible for Ride lifecycle and completion. Part 14 remains r
 Part 16 is the single authority for fare calculation, while Payment Management, Wallet & Transactions, Driver Earnings, and Operator Settlement remain separate financial responsibilities.
 
 No production VAT, tax, revenue-recognition, or settlement assumptions should be introduced without approval from the business team and a Portugal-qualified accountant.
+
+---
+
+## ADR Alignment (Phase 4)
+
+**Order (ADR-010).** The dependency order is `PricingConfig → FareQuote → Ride`. A quote is issued from the pricing configuration before a Ride exists. The final fare is calculated after Part 13 publishes `ride.completed`. Part 16 does not depend on the Ride module to issue a quote.
+
+**Events (ADR-004).** Part 16 consumes `ride.completed` and publishes `fare.quote.created`, `fare.final.calculated` and `fare.adjusted` (Platform Event Catalogue §5.4). Parts 17, 19 and 20 consume `fare.final.calculated`.
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-001 | `customerId` is `Customer.id` (§13) |
+| ADR-004 | Events (this section) |
+| ADR-010 | Dependency order (this section) |

@@ -1048,3 +1048,5 @@ This module depends on:
 - Reporting & Analytics
 
 **Priority:** P1 – Customer Service, Operational Support, and Dispute Resolution
+
+**ADR Alignment (Phase 4).** ADR-001 and ADR-002: customer and Driver references in tickets and disputes are `Customer.id` and `Driver.id`. ADR-009: a suspended Driver may open a support request in-app, and a deactivated Driver may not (Part 4 addendum Q-DA-8, proposed). ADR-004: the trigger `SUPPORT_REPLY_RECEIVED` still needs a domain event name. The assignee ID type (`assignedAgentId`) is not decided here (ISSUE-033).

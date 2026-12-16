@@ -252,6 +252,16 @@ security.activity.scan
 
 Job names should be versioned or evolved carefully when their payload contracts change.
 
+**Jobs registered by Phase 4 decisions.** Names use the same `lowercase.dotted` style as the examples above.
+
+| Job | Queue | Source decision |
+| --- | --- | --- |
+| `admin.approval.expire` | `maintenance-queue` | ADR-006. Replaces `config.change.expire` from Global Settings. Defined in Admin §10.3 |
+| `driver.data.anonymize` | `security-queue` | ADR-009. Part 4 addendum §4A.9 |
+| `driver.account.reconcile` | `maintenance-queue` | ADR-009. Part 4 addendum §4A.9 |
+
+Other modules propose further job names (Authentication, Customer, Admin audit jobs). They are not registered here until ISSUE-019 is decided.
+
 ## 8\. Job Payload Design
 
 Every job should have a well-defined payload.

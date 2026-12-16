@@ -210,13 +210,13 @@ The following dependency structure determines the recommended development order.
 | Driver-Vehicle Assignment | Driver, Vehicle |
 | Driver Eligibility | Driver, Documents, Association, Assignment |
 | Customer Management | User, Authentication |
-| Location Tracking | Driver, Ride, Redis |
+| Location Tracking | Driver, Redis. Linked to Ride through events (ADR-010) |
 | Driver Availability | Driver Eligibility, Location |
-| Ride Management | Customer, Driver, Pricing |
+| Ride Management | Customer, Driver, Fare Quote (ADR-010) |
 | Matching & Dispatch | Driver Eligibility, Availability, Location, Ride |
-| Fare Calculation | Ride, Pricing Configuration |
+| Fare Calculation | Pricing Configuration. Quotes are issued before a Ride exists. The final fare is calculated after `ride.completed` (ADR-010) |
 | Payment Management | Ride, Fare, Payment Gateway |
-| Wallet Management | User, Ledger, Payment |
+| Wallet Management | User, Ledger, Payment. Part 18 owns the single ledger (ADR-013) |
 | Refund Management | Payment, Wallet |
 | Driver Earnings | Ride, Payment, Earnings Policy |
 | Driver Payout | Driver Earnings, Payment Provider |
@@ -225,7 +225,7 @@ The following dependency structure determines the recommended development order.
 | Rating & Review | Ride, Customer, Driver |
 | Promo & Discount | Customer, Ride, Pricing, Payment |
 | Support & Dispute | Customer, Driver, Ride, Payment |
-| Admin Management | Authentication, RBAC, Audit |
+| Admin Management | Authentication, RBAC, Audit. Audit log, permission registry, admin provisioning and the approval gate are P0 (ADR-011) |
 | Reporting & Analytics | All relevant business modules |
 | Security & GDPR | All modules |
 | External Integrations | Provider adapters, relevant business modules |
@@ -396,6 +396,10 @@ Eligibility should be centrally calculated from the required business conditions
 4. Ride Matching & Dispatch
 5. Driver Assignment
 6. Dispatch Timeout and Reassignment
+
+**Dependency (ADR-010).** The pricing configuration and fare quote part of Fare Calculation & Pricing (Phase 4, module 1) must exist before Ride creation. The final fare calculation runs after `ride.completed`, so it does not need to precede Ride. Location Tracking is linked to Ride through events.
+
+**Configuration (ADR-012).** The read-only `ConfigProvider` with seeded values must exist before Dispatch (Global Settings §1.4 row 21).
 
 ### Implementation Tasks
 
@@ -799,12 +803,12 @@ The following is the recommended practical sequence for development.
 | 14  | Customer Management | P0  |
 | 15  | Location Tracking | P0  |
 | 16  | Driver Availability | P0  |
-| 17  | Ride Management | P0  |
-| 18  | Matching & Dispatch | P0  |
-| 19  | Fare Calculation & Pricing | P0  |
+| 17  | Fare Calculation & Pricing (configuration and quotes first, ADR-010) | P0  |
+| 18  | Ride Management | P0  |
+| 19  | Matching & Dispatch | P0  |
 | 20  | Payment Management | P0  |
 | 21  | Cancellation & Refund | P0  |
-| 22  | Wallet & Transactions | P1  |
+| 22  | Wallet & Transactions | P0 (Release 1, ADR-007) |
 | 23  | Driver Earnings | P1  |
 | 24  | Driver Payout | P1  |
 | 25  | Operator Revenue | P1  |
@@ -813,7 +817,7 @@ The following is the recommended practical sequence for development.
 | 28  | Rating & Review | P1  |
 | 29  | Support & Dispute | P1  |
 | 30  | Promo & Discount | P1  |
-| 31  | Admin Management | P1  |
+| 31  | Admin Management | P1 (the primitives in Admin §1.5 are P0, ADR-011) |
 | 32  | Reporting & Analytics | P1  |
 | 33  | External API Integrations | P0 / P1 |
 | 34  | Security & GDPR Hardening | P0 / P1 |
@@ -821,6 +825,8 @@ The following is the recommended practical sequence for development.
 | 36  | Production Infrastructure Hardening | P0  |
 
 This is a dependency-aware sequence. Some modules can be developed in parallel after their dependencies and contracts are established.
+
+**Phase 4 changes (ADR-007, ADR-010, ADR-011, ADR-012).** Wallet & Transactions is P0 and Release 1. Items 17 to 19 are reordered so that the fare quote precedes Ride creation. The Admin P0 primitives (audit log, permission registry, admin provisioning, approval gate) ship before the financial go-live. A read-only `ConfigProvider` with seeded values ships before item 19 (Matching & Dispatch).
 
 ---
 
@@ -911,7 +917,7 @@ Prisma should manage schema definitions, migrations, and database access.
 - SupportMessage
 - PromoCode
 - DiscountRedemption
-- AdminAuditLog
+- AdminAuditLog (defined in Admin §8.4, P0 in Phase 1, ADR-011)
 - PrivacyRequest
 - OutboxEvent
 - BackgroundJobReference
@@ -1174,6 +1180,10 @@ Focus on the minimum operational ride-sharing journey.
 - Ride lifecycle
 - Basic pricing
 - Payment integration
+- Wallet and ledger (Part 18, ADR-007)
+- Cancellation and refund (Part 21, ADR-007)
+- Read-only configuration provider with seeded values (ADR-012)
+- Admin audit log, permission registry and approval gate (Admin §1.5, ADR-011)
 - Core notifications
 - Admin monitoring
 
@@ -1183,8 +1193,6 @@ Focus on the minimum operational ride-sharing journey.
 
 **Included:**
 
-- Refund management
-- Wallet and ledger
 - Driver earnings
 - Driver payout
 - Operator revenue
@@ -1193,6 +1201,8 @@ Focus on the minimum operational ride-sharing journey.
 - Ratings and reviews
 - Advanced notification workflows
 - Operational reporting
+
+Refund management and the wallet and ledger moved to Release 1 (ADR-007). Driver earnings, payouts, Operator revenue and settlement consume the Release 1 events and ledger.
 
 **Goal:** Complete the financial and operational lifecycle of the platform.
 

@@ -266,6 +266,8 @@ Part 21 must not:
 
 Part 17 must provide authoritative payment and refund status.
 
+**ADR-003.** Part 21 `Refund` owns the decision and the customer-facing refund lifecycle. Part 17 `PaymentRefund` owns gateway execution and provider reconciliation, and covers gateway refunds only. Wallet refunds are executed by Part 18. The status mapping is in §11.4.
+
 ### Payment Action Distinction
 
 The system must distinguish:
@@ -312,6 +314,8 @@ Wallet refunds must use immutable ledger transactions and idempotency protection
 
 ## 2.8 Part 19 — Driver Earnings & Payout
 
+Part 19 is P1 and Release 2 (ADR-007). Part 21 reaches it only through catalogue events, so Part 21 works without Part 19 deployed.
+
 Part 19 owns:
 
 - Driver earning calculation.
@@ -347,6 +351,8 @@ Examples of potential Driver earning impacts:
 The actual earning treatment must follow the approved Driver earning policy.
 
 ## 2.9 Part 20 — Operator Revenue & Settlement
+
+Part 20 is P1 and Release 2 (ADR-007). Part 21 reaches it only through catalogue events, so Part 21 works without Part 20 deployed.
 
 Part 20 owns:
 
@@ -530,9 +536,13 @@ The workflow must define:
 
 The business must approve this workflow before implementation.
 
+**ADR-015.** Customers and Drivers cannot cancel a Ride once it is `IN_PROGRESS`. The only termination path is an exceptional Admin action (force-cancel or force-complete) behind a Maker-Checker approval (`RIDE_EXCEPTIONAL_TERMINATION`, Admin §5.5). The "Who can request termination" question above is answered: an authorized Admin. The remaining questions (permitted reasons, fare, payment reconciliation, refund or additional charge, Driver earnings, Operator revenue) still need business and legal approval.
+
 Part 13 must explicitly support the relevant lifecycle transitions.
 
-A Part 21 feature flag must not enable an in-progress cancellation unless the corresponding Part 13 transition and financial handling are implemented.
+A Part 21 feature flag must not enable an in-progress cancellation unless the corresponding Part 13 transition and financial handling are implemented. The flag (`rides.in_progress_cancellation.enabled` in Global Settings) governs only the exceptional Admin path. It never enables Customer or Driver self-cancellation in `IN_PROGRESS`.
+
+**Customer account suspension (ADR-005).** A suspended Customer cannot request new rides. A Ride before `IN_PROGRESS` may still be cancelled by that Customer under the normal policy, and payment and refund settle normally. An `IN_PROGRESS` Ride finishes normally.
 
 ## 4.2 Driver-Initiated Cancellation
 
@@ -555,7 +565,7 @@ The system must distinguish:
 - Authorized Ride cancellation.
 - Dispatch reassignment.
 - Driver no-show.
-- Emergency trip termination.
+- Emergency trip termination (an exceptional Admin action only, ADR-015).
 
 The final Ride lifecycle action must be coordinated with Part 13.
 
@@ -1068,6 +1078,24 @@ If a provider request times out or returns an uncertain response:
 
 A retry must not create a duplicate refund.
 
+## 11.4 Mapping to Part 17 (ADR-003)
+
+| Part 21 `Refund` | Part 17 `PaymentRefund` | Rule |
+| --- | --- | --- |
+| `PENDING` | no record yet | Eligible, awaiting approval or execution |
+| `PROCESSING` | `PENDING` or `PROCESSING` | Part 17 accepted the instruction |
+| `SUCCEEDED` | `SUCCEEDED` | Set only after the provider confirmation reaches Part 17 |
+| `FAILED` | `FAILED` | Set only after confirmed failure |
+| `CANCELLED` | `CANCELLED` | Authorized cancellation before success |
+| `REQUIRES_REVIEW` | `PROCESSING` | Part 17 reports an uncertain or unreconciled provider result |
+
+Rules:
+
+- `REQUIRES_REVIEW` exists only in Part 21. Part 17 keeps the `PaymentRefund` in `PROCESSING`.
+- Part 21 changes a `Refund` only from a Part 17 result, never from the raw gateway response.
+- `Payment` refund states (`REFUND_PENDING`, `PARTIALLY_REFUNDED`, `REFUNDED`) are derived by Part 17. Part 21 never sets them.
+- A wallet refund has no `PaymentRefund`. Part 18 returns the wallet transaction, stored as `walletTransactionId`.
+
 ---
 
 # 12\. Data Models
@@ -1166,14 +1194,14 @@ Suggested fields:
 - id
 - rideId
 - paymentId
-- customerId
+- customerId (`Customer.id`, ADR-001)
 - refundAmount
 - currency
 - refundMethod
 - refundReason
 - refundStatus
 - originalPaymentReference
-- gatewayRefundReference
+- gatewayRefundReference (the Part 17 `PaymentRefund` reference, ADR-003)
 - walletTransactionId
 - initiatedBy
 - approvedBy
@@ -2359,3 +2387,19 @@ This module depends on:
 - Admin Management
 
 **Priority:** P0 — Core Ride Lifecycle and Financial Reliability
+
+---
+
+# 33\. ADR Alignment (Phase 4)
+
+**Events (ADR-004).** Part 21 publishes these events through the outbox (names from the Platform Event Catalogue §5.6): `cancellation.recorded`, `refund.requested`, `refund.approved`, `refund.succeeded`, `refund.failed`, `refund.requires_review`, `refund.cancelled`. It consumes `ride.cancelled` and `ride.completed` (Part 13), `payment.refund.succeeded` and `payment.refund.failed` (Part 17), and wallet results from Part 18. Parts 19 and 20 consume the refund events they need.
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-001 | `customerId` is `Customer.id` (§12.4) |
+| ADR-003 | Refund split (§2.6), mapping (§11.4), references (§12.4) |
+| ADR-004 | Event names (this section) |
+| ADR-005 | Customer suspension rule (§4.1) |
+| ADR-007 | Parts 19 and 20 are optional event consumers (§2.8, §2.9). Part 18 and this module are P0 and Release 1 |
+| ADR-013 | Refund-related ledger postings use the Part 18 ledger and its account codes |
+| ADR-015 | In-progress termination is an Admin-only exceptional path (§4.1) |

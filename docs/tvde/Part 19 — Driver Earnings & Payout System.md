@@ -2,7 +2,7 @@
 
 # Part 19 — Driver Earnings & Payout System
 
-**Priority:** P1 — Financial Operations and Driver Settlement  
+**Priority:** P1 — Financial Operations and Driver Settlement (Release 2, ADR-007)  
 **Module:** Driver Earnings & Payout  
 **Platform:** Portugal TVDE Ride-Sharing Platform  
 **Document Type:** Backend Functional & Technical Specification  
@@ -100,7 +100,7 @@ Part 19 must not:
 ### Integration Flow
 
 1. Part 13 completes the Ride through its authorized lifecycle.
-2. Part 13 publishes a reliable Ride completion event.
+2. Part 13 publishes a reliable Ride completion event (`ride.completed`, ADR-004).
 3. Part 19 consumes the event.
 4. Part 19 retrieves the authoritative Ride and final fare references.
 5. Part 19 validates Driver and Operator association information.
@@ -262,7 +262,7 @@ Part 19 must maintain the authoritative Driver earning and payable records.
 
 Part 18 must not create a second independent Driver payable balance.
 
-If the approved architecture uses Part 18's shared ledger infrastructure:
+Under ADR-013, Part 18's ledger is the single ledger:
 
 - Part 19 remains responsible for calculating Driver entitlement.
 - Part 19 issues an approved financial posting instruction.
@@ -740,7 +740,7 @@ The exact calculation must follow the approved financial model.
 
 Part 19 must not maintain a second independent balance if Part 18 already maintains the same Driver payable amount.
 
-If a shared ledger is approved:
+Under ADR-013:
 
 - Part 19 owns the Driver payable business subledger.
 - Part 18 provides the approved shared ledger posting infrastructure.
@@ -1476,7 +1476,7 @@ Part 18:
 
 ## 21.2 Earning Posting Flow
 
-If the approved architecture uses Part 18 ledger posting:
+Under ADR-013, ledger posting is used:
 
 1. Part 19 calculates the earning.
 2. Part 19 creates the authoritative earning record.
@@ -1511,12 +1511,9 @@ A timeout or uncertain provider response must not trigger reservation release.
 
 ## 21.5 Ledger Ownership
 
-The final design must explicitly identify whether:
+**ADR-013 chooses:** Part 18 owns the single ledger and the chart of accounts, while Part 19 owns the Driver payable business lifecycle (earnings, availability, reservations, payouts). Part 19 posts through account codes.
 
-- Part 19 maintains its own Driver payable subledger and uses Part 18 only for shared journal posting; or
-- Part 18 owns the relevant shared financial ledger while Part 19 owns the Driver payable business lifecycle.
-
-In either design, there must be only one authoritative representation of the Driver payable liability.
+There must be only one authoritative representation of the Driver payable liability. Whether Driver funds are modelled as a Part 19 payable or a Driver wallet remains an accounting decision (Part 18 §13.4).
 
 ---
 
@@ -2123,3 +2120,18 @@ This module depends on:
 - Part 20 — Operator Revenue & Settlement
 - Part 21 — Cancellation & Refund Management
 - Rating & Review Management
+
+---
+
+# 33\. ADR Alignment (Phase 4)
+
+**Release (ADR-007).** Part 19 is P1 and Release 2. It consumes catalogue events and is not required for Release 1. Part 21 and Part 17 work without it.
+
+**Events (ADR-004).** Part 19 consumes `ride.completed` (Part 13), `fare.final.calculated` (Part 16), `refund.succeeded` (Part 21) and `driver.account.status.changed` (Part 4). It publishes `earning.created`, `earning.available`, `earning.held`, `earning.reversed`, `earning.adjusted`, `payout.requested`, `payout.approved`, `payout.rejected`, `payout.succeeded` and `payout.failed` (Platform Event Catalogue §5.8).
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-002 | `driverId` is `Driver.id` in every earning, payout and reservation record |
+| ADR-004 | Events (this section and §2.1) |
+| ADR-007 | Release 2 consumer |
+| ADR-013 | Single ledger owned by Part 18 (§21.5, §21.2) |

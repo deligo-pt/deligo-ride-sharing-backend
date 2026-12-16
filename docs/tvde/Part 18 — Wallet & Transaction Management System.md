@@ -2,7 +2,7 @@
 
 # Part 18 — Wallet & Transaction Management System
 
-**Priority:** P0  
+**Priority:** P0 (Release 1, ADR-007)  
 **Module:** Wallet & Transaction Management  
 **Platform:** Portugal TVDE Ride-Sharing Platform  
 **Document Type:** Backend Functional & Technical Specification  
@@ -415,7 +415,7 @@ Suggested fields:
 | --- | --- |
 | id  | Wallet ID |
 | walletReference | Unique wallet reference |
-| ownerId | Wallet owner ID |
+| ownerId | Wallet owner ID. For `ownerType` CUSTOMER this is `Customer.id`, not `User.id` (ADR-001) |
 | ownerType | CUSTOMER or another explicitly approved owner type |
 | walletType | Wallet category |
 | currency | Wallet currency |
@@ -886,7 +886,7 @@ Part 18 must not independently calculate how much a Driver earns from a Ride.
 | Driver earning approval and availability rules | Part 19 |
 | Driver payout calculation and execution | Part 19 |
 | Wallet transaction posting, if applicable | Part 18 |
-| General ledger posting infrastructure, if shared | Part 18 |
+| General ledger posting infrastructure (single ledger, ADR-013) | Part 18 |
 
 ## 13.2 Integration Flow
 
@@ -960,7 +960,7 @@ Part 20 may manage:
 
 ## 14.2 Part 18 Integration
 
-Part 18 may provide shared ledger infrastructure only if the approved architecture explicitly uses it.
+**ADR-013.** Part 18 owns the single `LedgerEntry` model and the chart of accounts. Part 20 posts to it through account codes and keeps its own Operator payable and settlement records. No second ledger exists.
 
 Part 20 remains responsible for Operator financial calculations and settlement lifecycle.
 
@@ -1607,7 +1607,7 @@ All financial functionality must have automated tests.
 
 ## 25.6 Driver Earnings Integration
 
-If shared ledger posting is approved:
+Ledger posting follows ADR-013 (Part 18 is the single ledger):
 
 - Valid earning instruction.
 - Duplicate earning instruction.
@@ -1693,7 +1693,7 @@ The following decisions must be confirmed before enabling the relevant wallet fe
 12. Will Driver earnings become available immediately after Ride completion?
 13. Will earnings remain pending until payment confirmation or settlement?
 14. Which module owns Driver payable balances?
-15. Will Driver payouts be recorded in a shared ledger?
+15. Will Driver payouts be recorded in a shared ledger? *Resolved by ADR-013: yes, through the single Part 18 ledger. The accounting treatment of Driver funds (question 11) stays open.*
 
 ## 26.3 Operator & Fleet Financial Model
 
@@ -1912,3 +1912,19 @@ This module depends on:
 - Part 20 — Operator Revenue & Settlement
 - Part 21 — Cancellation & Refund Management
 - Rating & Review Management
+
+---
+
+# 31\. ADR Alignment (Phase 4)
+
+**Ledger (ADR-013).** `LedgerEntry` and the chart of accounts belong to Part 18. Parts 19 and 20 keep their operational tables (earnings, payouts, Operator revenue, settlements) and post movements through account codes. Every posting carries the source reference and idempotency key. The chart of accounts and the accounting treatment of Driver and Operator liabilities still need approval by the Portugal-qualified accountant (§26 Q22).
+
+**Events (ADR-004).** Part 18 publishes `wallet.transaction.completed`, `wallet.transaction.failed`, `wallet.transaction.reversed`, `wallet.status.changed` and `ledger.entry.posted` (Platform Event Catalogue §5.7). It consumes `refund.requested` instructions for wallet refunds from Part 21 and `payment.*` outcomes from Part 17 where a wallet payment is used.
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-001 | `ownerId` for a customer wallet is `Customer.id` (§6.1) |
+| ADR-003 | Wallet refunds are executed here, not through `PaymentRefund` (§15) |
+| ADR-004 | Events (this section) |
+| ADR-007 | Part 18 is P0 and Release 1 (header) |
+| ADR-013 | Single ledger (§13.1, §14.2, §25.6, §26 Q15) |

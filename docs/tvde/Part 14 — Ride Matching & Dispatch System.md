@@ -108,7 +108,7 @@ Use configurable TTL and location freshness. Clean stale presence, expired offer
 
 **Discovery:** Query Redis GEO around pickup within configurable initial radius. Expand by approved steps up to maximum radius/rounds.
 
-**Mandatory filters:** Online, location fresh, availability, no conflicting active Ride/offer, active Driver account, eligible Driver, approved active Operator, active association, valid assigned Vehicle/documents, category, capacity, service area.
+**Mandatory filters:** Online, location fresh, availability, no conflicting active Ride/offer, Driver account gate open (`DriverAccountReader.accountGateOpen`, Part 4 §4A.9; ADR-009), eligible Driver, approved active Operator, active association, valid assigned Vehicle/documents, category, capacity, service area.
 
 **Ranking:** Pickup distance first. Reliable ETA may be a secondary factor. Do not implement complex weighted fairness or acceptance-history scoring without approval. Use deterministic tie-breaking and bounded candidate batches.
 
@@ -141,7 +141,9 @@ Authorized reassignment before pickup may occur for Driver cancellation, no-show
 5. Start new dispatch round; exclude previous Driver when appropriate.
 6. Notify Customer and affected Drivers.
 
-Never automatically reassign an `IN_PROGRESS` Ride. `DRIVER_ARRIVING`/`DRIVER_ARRIVED` back-transitions require explicit authorized reassignment, not normal Driver acceptance.
+Never automatically reassign an `IN_PROGRESS` Ride.
+
+**Suspension (ADR-005).** When the assigned Driver, Vehicle or Operator is suspended or becomes ineligible, a Ride in `DRIVER_ASSIGNED`, `DRIVER_ARRIVING` or `DRIVER_ARRIVED` is released through Part 13's authorized reassignment and a new dispatch round starts, as in the steps above. A Ride in `IN_PROGRESS` is left untouched and finishes normally (Part 13 §6.5). `DRIVER_ARRIVING`/`DRIVER_ARRIVED` back-transitions require explicit authorized reassignment, not normal Driver acceptance.
 
 ## 10\. Cancellation and Terminal-State Synchronization
 
@@ -190,7 +192,9 @@ Reconcile all proposed endpoints with existing routes before implementation.
 
 **Jobs:** Dispatch-start recovery, offer expiration, availability cleanup, stuck-session recovery, eligibility-change reconciliation. All jobs must be idempotent and multi-worker safe.
 
-**Suggested events:** `ride.requested`, `dispatch.started`, `driver.offer.created`, `driver.offer.sent`, `driver.offer.accepted`, `driver.offer.rejected`, `driver.offer.expired`, `driver.assigned`, `dispatch.failed`, `dispatch.restarted`, `driver.eligibility.changed`, `driver.availability.changed`.
+**Published events (ADR-004).** Names follow the Platform Event Catalogue: `dispatch.started`, `dispatch.offer.created`, `dispatch.offer.sent`, `dispatch.offer.accepted`, `dispatch.offer.rejected`, `dispatch.offer.expired`, `dispatch.offer.withdrawn`, `dispatch.assigned`, `dispatch.failed`, `dispatch.restarted`, `driver.availability.changed`.
+
+**Consumed events.** `ride.search.started` (starts or resumes the session), `ride.cancelled`, `ride.no_driver_found`, `ride.expired`, `ride.driver.assigned`, `ride.driver.reassigned` (all from Part 13), and `driver.eligibility.changed` (from Part 9) and `driver.account.status.changed` (from Part 4). Part 14 publishes none of these. Previous names `driver.offer.*` and `driver.assigned` are replaced by the names above. Part 13 remains the only publisher of terminal Ride status events.
 
 Use event ID, version, timestamp, correlation ID, Ride/Driver/Offer/Session IDs and minimal necessary metadata. Do not expose unnecessary PII. Transactional outbox must reflect actual transport delivery, and consumers must handle duplicate events.
 
@@ -277,3 +281,14 @@ Do not hardcode unapproved values.
 - [ ] Configuration decisions documented.
 
 **Part 14 is complete only after end-to-end verification against the real Part 13 integration boundaries.**
+
+---
+
+## 20\. ADR Alignment (Phase 4)
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-002 | `driverId` in Redis keys, offers and events is `Driver.id`. A Driver with a null `userId` is never a dispatch candidate |
+| ADR-004 | Event names in §13 follow the Platform Event Catalogue |
+| ADR-005 | Suspension handling added to §9 |
+| ADR-009 | The account filter in §7 reads `DriverAccountReader.accountGateOpen` |

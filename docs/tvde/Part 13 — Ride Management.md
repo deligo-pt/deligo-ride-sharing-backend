@@ -365,6 +365,8 @@ Possible alternative transitions include:
 
 Cancellation during IN_PROGRESS must only be allowed through an explicitly authorized exceptional workflow, subject to business and legal approval.
 
+**ADR-015.** Customers and Drivers cannot cancel a Ride once it is `IN_PROGRESS`. Only an authorized Admin may force-cancel or force-complete an `IN_PROGRESS` Ride, as an exceptional action behind a Maker-Checker approval (Admin `MakerCheckerRequest`). Suspension of a Driver, Vehicle, Operator or Customer never triggers this path automatically (see §6.5).
+
 ## 5.4 Ride Status Transition Matrix
 
 The following is the proposed initial transition matrix.
@@ -384,7 +386,8 @@ The following is the proposed initial transition matrix.
 | DRIVER_ARRIVED | Start ride | IN_PROGRESS | Driver |
 | DRIVER_ARRIVED | Cancel ride | CANCELLED | Authorized Workflow |
 | IN_PROGRESS | Complete ride | COMPLETED | Driver |
-| IN_PROGRESS | Exceptional cancellation | Pending Decision | Authorized Workflow |
+| IN_PROGRESS | Exceptional cancellation (ADR-015) | CANCELLED | Admin only, with Maker-Checker approval |
+| IN_PROGRESS | Exceptional completion (ADR-015) | COMPLETED | Admin only, with Maker-Checker approval |
 
 This matrix must be finalized with the Dispatch, Cancellation and business workflows before implementation.
 
@@ -447,7 +450,7 @@ The exact division of final assignment authority must be defined in the Part 14 
 
 Before final assignment, the platform must validate:
 
-- Driver account is active.
+- Driver account gate is open (`DriverAccountReader.accountGateOpen`, Part 4 §4A.9; ADR-009).
 - Driver eligibility is currently ELIGIBLE.
 - Driver has an active Operator association.
 - Driver has a valid Vehicle assignment.
@@ -490,6 +493,23 @@ Every reassignment must preserve the previous assignment history.
 
 A Ride must have at most one final active assigned Driver at a time.
 
+## 6.5 Suspension During an Active Ride (ADR-005)
+
+This section answers open question 13 in §21.2.
+
+| Situation | Ride status | Required behaviour |
+| --- | --- | --- |
+| Driver, Vehicle or Operator suspended or no longer eligible | `DRIVER_ASSIGNED`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED` | The assignment is released through Part 13's authorized reassignment (§6.4) and the Ride returns to dispatch (Part 14 §9). If no replacement is found, §6.3 applies |
+| Driver, Vehicle or Operator suspended or no longer eligible | `IN_PROGRESS` | Never cancelled, completed or reassigned automatically. The Ride finishes through §8 and payment follows Part 17 |
+| Customer suspended | Before `IN_PROGRESS` | No new Ride requests. The existing Ride may be cancelled by the Customer under the cancellation policy (Part 21). Payment and refund settle normally |
+| Customer suspended | `IN_PROGRESS` | The Ride finishes normally. The Customer cannot cancel it (ADR-015) |
+
+Rules:
+
+- Suspension blocks new offers and new assignments. It does not change the status of an `IN_PROGRESS` Ride.
+- Reassignment preserves the previous assignment history (§6.4).
+- An Admin may still use the exceptional path in §5.3 for an `IN_PROGRESS` Ride.
+
 ---
 
 # 7\. Driver Arrival & Ride Start
@@ -519,6 +539,8 @@ Before starting:
 - Verify the Ride has not been cancelled.
 - Validate that the Driver account remains active.
 - Ensure required operational conditions are satisfied.
+
+This check applies to starting a Ride only. A later suspension never blocks completion of an `IN_PROGRESS` Ride (§6.5).
 
 After successful validation:
 
@@ -618,7 +640,7 @@ Possible cancellation stages:
 - After Driver assignment.
 - While Driver is travelling to pickup.
 - After Driver arrival.
-- During an active Ride, only if business and legal rules permit it.
+- During an active Ride (`IN_PROGRESS`): not available to the Customer (ADR-015). Only the Admin exceptional path in §5.3 applies.
 
 ## 9.2 Driver Cancellation
 
@@ -635,6 +657,8 @@ Possible reasons:
 
 Driver cancellation should not automatically be treated as final in every situation. The backend must apply the configured cancellation workflow.
 
+A Driver cannot cancel a Ride once it is `IN_PROGRESS` (ADR-015).
+
 ## 9.3 Admin Cancellation
 
 Authorized Admin users may cancel Rides for operational or safety reasons.
@@ -646,6 +670,8 @@ Every administrative cancellation must include:
 - Timestamp.
 - Previous Ride status.
 - New Ride status.
+
+An administrative cancellation or completion of an `IN_PROGRESS` Ride is an exceptional action. It also needs an approved Maker-Checker request reference (ADR-015). The cancellation event carries `terminationType: EXCEPTIONAL`.
 
 ## 9.4 Cancellation Processing
 
@@ -699,8 +725,8 @@ The following is a conceptual data design, not a claim that these fields or mode
 | --- | --- |
 | id  | Unique Ride ID |
 | rideReference | Human-readable unique Ride reference |
-| customerId | Customer User ID |
-| driverId | Assigned Driver ID, nullable before assignment |
+| customerId | Customer ID. This is `Customer.id`, not `User.id` (ADR-001) |
+| driverId | Assigned Driver ID. This is `Driver.id`, not `User.id` (ADR-002). Nullable before assignment |
 | operatorId | Relevant Operator ID, when assigned |
 | vehicleId | Assigned Vehicle ID, nullable before assignment |
 | rideType | Ride service type |
@@ -1144,17 +1170,20 @@ Downstream processing must be recoverable and observable.
 
 Where the existing architecture supports an Outbox pattern, use it for reliable Ride domain event publishing.
 
-Examples:
+Event names (ADR-004). The Platform Event Catalogue is the authority for names, publishers and consumers:
 
 - ride.requested
-- [ride.search](http://ride.search).started
+- ride.search.started
 - ride.driver.assigned
+- ride.driver.reassigned
 - ride.driver.arrived
 - ride.started
 - ride.completed
 - ride.cancelled
+- ride.no_driver_found
+- ride.expired
 
-Event names and payload contracts must be finalized with the relevant consuming modules.
+Part 13 is the only publisher of terminal Ride status events. Payload field contracts must be finalized with the relevant consuming modules.
 
 ---
 
@@ -1337,8 +1366,8 @@ The following decisions must be confirmed before final implementation.
 9. What happens when a Driver arrives but the Customer does not appear?
 10. Will Customer pickup confirmation require a PIN or OTP?
 11. Will Ride completion require Customer confirmation?
-12. Can a Driver cancel an active Ride?
-13. What happens when an active Ride's Driver, Vehicle or Operator becomes suspended?
+12. Can a Driver cancel an active Ride? *Resolved by ADR-015: no. A Driver cannot cancel once the Ride is `IN_PROGRESS`.*
+13. What happens when an active Ride's Driver, Vehicle or Operator becomes suspended? *Resolved by ADR-005. See §6.5.*
 
 ## 21.3 Cancellation
 
@@ -1347,7 +1376,7 @@ The following decisions must be confirmed before final implementation.
 16. How will cancellation fees be calculated?
 17. What is the procedure for Customer no-show?
 18. What is the procedure for Driver no-show?
-19. Which exceptional circumstances allow cancellation during an active Ride?
+19. Which exceptional circumstances allow cancellation during an active Ride? *Partly resolved by ADR-015: only an Admin, behind Maker-Checker. The permitted circumstances and their financial treatment remain open.*
 
 ## 21.4 Fare & Location
 
@@ -1621,3 +1650,18 @@ The specification is ready for implementation planning when:
 - Existing backend architecture has been reviewed against this specification.
 
 **Important:** This document defines the intended Part 13 architecture and requirements. It does not claim that the proposed Ride Management functionality, database models, endpoints, or workflows are already implemented. Actual implementation status must be established through repository inspection.
+
+---
+
+# 26\. ADR Alignment (Phase 4)
+
+This section records the Architecture Decision Log decisions that changed this document.
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-001 | `customerId` is `Customer.id` (§10.1) |
+| ADR-002 | `driverId` is `Driver.id` (§10.1) |
+| ADR-004 | Event names follow the Platform Event Catalogue (§17.4) |
+| ADR-005 | New §6.5 and updates to §7.2 and §21.2 |
+| ADR-009 | §6.2 uses `DriverAccountReader.accountGateOpen` |
+| ADR-015 | §5.3, §5.4, §9.1, §9.2, §9.3 and §21.2 |

@@ -106,7 +106,7 @@ The system must maintain a separate association record with consent, contractual
 - Operator suspension, deactivation, or licence expiry must affect the operational validity of its Driver associations.
 - Association termination or suspension must not delete the Driver account or historical records.
 - Previous association records must remain available for audit and compliance purposes.
-- The system must prevent duplicate active associations unless multiple simultaneous Operator associations are explicitly permitted by the applicable business and legal rules.
+- The system must prevent duplicate active associations unless multiple simultaneous Operator associations are explicitly permitted by the applicable business and legal rules. **ADR-014:** in Release 1 a Driver has at most one active Operator association. The rule is revisited in Release 2.
 - Driver-Operator association must remain separate from Driver-Vehicle assignment.
 - An active association alone does not make a Driver eligible for rides. Required document verification, valid qualifications, and a compliant vehicle assignment must also be considered.
 - All association actions must be recorded with the responsible User, timestamps, and relevant status changes.
@@ -118,3 +118,9 @@ Drivers can be associated with approved TVDE Operators through a controlled and 
 TVDE Operators can manage their Driver associations directly, while authorized Fleet Managers can perform permitted association activities.
 
 The system will record Driver consent, contractual information, association status, and complete association history while preserving the Driver's account independently of the association.
+
+## ADR Alignment (Phase 4)
+
+- **Authority (ADR-009).** An Operator's or Fleet Manager's authority over a Driver covers the association only. It does not extend to the Driver's account status (Part 4 addendum §4A.4).
+- **Driver account.** An invitation must not activate an association for a Driver whose account is not `ACTIVE` or `PENDING_ACTIVATION`. Association and assignment records are kept when a Driver is deactivated, and the Operator is notified (Part 4 addendum §4A.8, Q-DA-5).
+- **Identifiers (ADR-002).** `driverId` is `Driver.id`.

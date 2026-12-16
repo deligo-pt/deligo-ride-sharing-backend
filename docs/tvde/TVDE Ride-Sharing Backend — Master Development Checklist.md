@@ -144,7 +144,8 @@
 - Implement Operator-initiated registration
 - Implement Fleet Manager-initiated registration
 - Implement Driver profile management
-- Implement Driver account status
+- Implement Driver account status (specified in Part 4 addendum §4A, ADR-009)
+- Implement Admin approval of registration completion (`REGISTRATION_SUBMITTED` to `REGISTRATION_COMPLETED`, ADR-008)
 - Implement Driver verification workflow
 
 ## Driver Documents
@@ -214,7 +215,7 @@
 
 - Define Driver eligibility rules
 - Implement centralized eligibility service
-- Check Driver account status
+- Check Driver account status (through `DriverAccountReader`, ADR-009)
 - Check Driver document validity
 - Check Driver-Operator association
 - Check Operator status
@@ -287,6 +288,10 @@
 
 **Priority: P0**
 
+**Dependency (ADR-010):** the pricing configuration and fare quote items of Phase 10 must exist before Ride creation. The final fare calculation runs after `ride.completed`.
+
+**Cancellation (ADR-015):** no Customer or Driver cancellation once a Ride is `IN_PROGRESS`. An exceptional Admin force-cancel or force-complete goes through Maker-Checker.
+
 - Create Ride model
 - Implement ride request
 - Implement pickup location
@@ -309,6 +314,8 @@
 # Phase 9 — Ride Matching & Dispatch
 
 **Priority: P0**
+
+**Prerequisite (ADR-012):** the read-only `ConfigProvider` with seeded values must exist before this phase.
 
 - Implement DispatchSession model
 - Implement DispatchAttempt model
@@ -380,7 +387,9 @@
 
 # Phase 12 — Wallet & Refund Management
 
-**Priority: P0 / P1**
+**Priority: P0 (Release 1, ADR-007)**
+
+Part 18 owns the single ledger and chart of accounts (ADR-013). Refund ownership is split between Part 21 (decision) and Part 17 (gateway execution), with a status mapping (ADR-003).
 
 ## Wallet & Ledger
 
@@ -413,7 +422,7 @@
 
 # Phase 13 — Driver Earnings & Payout
 
-**Priority: P1**
+**Priority: P1 (Release 2, event consumer, ADR-007)**
 
 - Create DriverEarning model
 - Define Driver earning policy
@@ -542,7 +551,7 @@
 
 # Phase 19 — Admin & Super Admin Management
 
-**Priority: P0 / P1**
+**Priority: P0 / P1** (split defined in Admin §1.5, ADR-011). P0: audit log, permission registry, admin provisioning, and the approval gate before financial go-live. Everything else is P1.
 
 - Implement Admin dashboard
 - Implement Super Admin controls
@@ -710,13 +719,15 @@
 - Matching and dispatch
 - Fare calculation
 - Payment integration
+- Wallet and ledger (ADR-007)
+- Cancellation and refund (ADR-007)
+- Read-only configuration provider with seeded values (ADR-012)
+- Admin audit log, permission registry and approval gate (ADR-011)
 - Core notifications
 - Admin monitoring
 
 ## Release 2 — Financial & Operational Completion
 
-- Refund management
-- Wallet and ledger
 - Driver earnings
 - Driver payout
 - Operator revenue

@@ -1212,3 +1212,9 @@ This module integrates with:
 - Reporting & Analytics.
 
 **Priority:** P0 – Security, Privacy, and Regulatory Foundations
+
+**ADR Alignment (Phase 4).**
+
+- **Driver erasure (ADR-009).** The Driver data category and its erasure routine are defined in the Part 4 addendum (§4A.8). The job `driver.data.anonymize` runs on the `security-queue` (Background Jobs §7). The Driver acknowledges erasure with `user.anonymization.acknowledged` and publishes `driver.erasure.completed`.
+- **Retention.** The retention periods and lawful basis in §28 (questions 6, 7, 11, 18, 20) remain open and are decisions for the privacy professional and the accountant. ADR-001 to ADR-015 do not decide them.
+- **Events (ADR-004).** Security & GDPR has no event catalogue yet. The publisher of `privacy.erasure.approved` is still undefined (ISSUE-024).

@@ -757,7 +757,7 @@ Suggested Prisma model:
 | Field | Description |
 | --- | --- |
 | id  | Unique record ID |
-| driverId | Driver ID |
+| driverId | Driver ID. This is `Driver.id`, not `User.id` (ADR-002) |
 | rideId | Related Ride ID, nullable |
 | latitude | Latitude |
 | longitude | Longitude |
@@ -1536,3 +1536,11 @@ This module depends on:
 - **Part 17 — Payment Management System**
 - **Part 18 — Wallet & Transaction Management System**
 - **Cancellation & Refund Management System**
+
+---
+
+## ADR Alignment (Phase 4)
+
+- **Ride link (ADR-010).** Location Tracking depends on Driver and Redis. It is linked to a Ride through events (`ride.driver.assigned`, `ride.started`, `ride.completed`, `ride.cancelled`), not through a build-time dependency on the Ride module.
+- **Identifiers (ADR-002).** `driverId` is `Driver.id` in all keys, payloads and rooms.
+- **Events (ADR-004).** Socket.IO colon events such as `ride:request` and `driver:location:update` are transport events and stay in their own namespace (Platform Event Catalogue §6).

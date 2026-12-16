@@ -159,3 +159,8 @@ Where authorized API access or another electronic verification method is availab
 Where automatic verification is unavailable, authorized reviewers can complete the verification manually.
 
 The Driver Eligibility service will be able to use verified information from either method without depending on an unconfirmed IMT integration.
+
+## ADR Alignment (Phase 4)
+
+- **Re-check on profile change (ADR-009).** This module consumes `driver.profile.updated` (Part 4 addendum §4A.9). When the IMT number or another field it verifies changes, the IMT verification status is reset and re-run.
+- **Identifiers (ADR-002).** `driverId` is `Driver.id`.

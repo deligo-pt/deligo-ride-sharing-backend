@@ -906,3 +906,5 @@ This module depends on:
 - Reporting & Analytics
 
 **Priority:** P1 – Revenue Growth and Customer Acquisition
+
+**ADR Alignment (Phase 4).** ADR-001: `customerId`, `referrerCustomerId` and `referredCustomerId` are `Customer.id`. ADR-004: promotion events must use the Platform Event Catalogue naming. The boundary with Part 16 §16.2 and §16.4 is not decided here (ISSUE-026).

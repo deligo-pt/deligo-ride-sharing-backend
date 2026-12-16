@@ -92,7 +92,7 @@ The Operator should be able to grant only the permissions required for each Flee
 - A Fleet Manager is a User with the `FLEET_MANAGER` role, not a separate business entity.
 - The `OperatorMember` relationship must be maintained separately from the User and Operator models.
 - One Operator can appoint multiple Fleet Managers.
-- A Fleet Manager may have an active membership only for the Operator that appointed them, unless the business rules explicitly allow multiple Operator memberships.
+- A Fleet Manager may have an active membership only for the Operator that appointed them, unless the business rules explicitly allow multiple Operator memberships. **ADR-014:** a Fleet Manager may belong to multiple Operators. Each membership is a separate `OperatorMember` record, and every request is scoped to one explicit Operator (Authentication §6.4).
 - Fleet Managers must only access resources belonging to their associated Operator.
 - Fleet Manager access must be checked using both role authorization and Operator membership.
 - A Fleet Manager must not approve, modify, or manage their own Operator's IMT licence verification.

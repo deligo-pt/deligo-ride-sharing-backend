@@ -88,8 +88,8 @@ The assignment process must validate Driver eligibility requirements, Operator r
 - Driver eligibility must be checked before creating an assignment.
 - Vehicle approval status and mandatory document validity must be checked before assignment.
 - An approved Vehicle does not automatically mean it is available for assignment.
-- The system must define whether a Driver can have multiple active Vehicle assignments.
-- The system must also define whether a Vehicle can be assigned to multiple Drivers simultaneously.
+- The system must define whether a Driver can have multiple active Vehicle assignments. **ADR-014:** in Release 1 a Driver has at most one active Vehicle assignment.
+- The system must also define whether a Vehicle can be assigned to multiple Drivers simultaneously. **ADR-014:** in Release 1 a Vehicle has at most one active Driver at a time. Both rules are revisited in Release 2.
 - Assignment changes must preserve previous records rather than overwrite assignment history.
 - Terminating an assignment must not delete the Driver or Vehicle records.
 - If a Driver's Operator association becomes inactive, or the Vehicle becomes suspended or non-compliant, the assignment must no longer be considered operationally valid.
@@ -103,3 +103,8 @@ TVDE Operators can assign approved Vehicles to their associated Drivers directly
 Authorized Fleet Managers can manage Driver-Vehicle assignments within their assigned Operator and granted permissions.
 
 The system will validate Driver and Vehicle compliance, enforce Operator-level ownership rules, prevent invalid assignments, and maintain complete assignment history.
+
+## ADR Alignment (Phase 4)
+
+- **Driver account (ADR-009).** Assignments are kept when a Driver is deactivated or suspended. The assignment is not valid for dispatch while eligibility is not `ELIGIBLE` (Part 9).
+- **Identifiers (ADR-002).** `driverId` is `Driver.id`.

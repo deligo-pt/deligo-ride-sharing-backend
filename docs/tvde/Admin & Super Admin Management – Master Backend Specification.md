@@ -104,6 +104,10 @@ Verified against the Roadmap, the Master Development Checklist, Parts 2, 13, 14,
 | 30 | Reporting §23, Roadmap §12 | Reporting uses `/analytics/...`. The Roadmap lists `/api/v1/reports` | Outside this module. The dashboard stays at `/admin/dashboard/summary` |
 | 31 | System Architecture §8.2, §10 | Redis key prefixes list only `cache:driver:` and `cache:operator:`. Event examples are PascalCase | `cache:admin:dashboard:` added as an extension (9.9). Dotted lowercase is used for events, as in the other specs |
 | 32 | Notification Q11 | Whether Admin may send bulk notifications | Code `admin:notification-campaign:manage` is Tier 2. Any gate is Notification's decision (Q-AD-17) |
+| 33 | Part 4 addendum §4A.4, §4A.7 (ADR-009) | Defines Driver account status transitions D1–D16 and a reviewed profile-correction flow | `admin:driver:suspend` and `admin:driver:reactivate` are now active. `admin:driver:deactivate` and `admin:driver:profile-correct` are added (4.2). The audit entry types `driver.account.suspended` and `.reactivated` become `driver.account.status.changed` (6.2) |
+| 34 | Part 4 registration status (ADR-008) | `REGISTRATION_SUBMITTED` to `REGISTRATION_COMPLETED` was undefined | An Admin approval with `admin:driver:registration-review` performs it (4.2). Added to the `DRIVER_VERIFIER` template |
+| 35 | Part 13 §5.3, §5.4 (ADR-015) | Cancellation during `IN_PROGRESS` was "Pending Decision" | New action type `RIDE_EXCEPTIONAL_TERMINATION`, codes `admin:ride:terminate` and `admin:ride:terminate-approve` (4.2, 5.5). `admin:ride:cancel` is limited to Rides before `IN_PROGRESS` |
+| 36 | Platform Event Catalogue (ADR-004) | Fixes the names of domain events | The types in 6.2 are **audit entry types**, not outbox events. They may reuse a domain event's name when they describe the same occurrence. They are not governed by the catalogue |
 
 ### 1.5 Priority and Phasing
 
@@ -119,6 +123,10 @@ The module's priority is **P1** (Roadmap §8, item 31). Some of its primitives a
 | Audit query, export, integrity verification and archival APIs | Operations and compliance | P1 | The audit log fills from day one. The read APIs can follow |
 | Dashboard summary | Roadmap Phase 7 | P1 | Providers register as their modules land |
 | IP allowlist, dormancy review, audit sealing | Hardening | P1 / P2 | Optional until Q-AD-10 and Q-AD-12 are decided |
+
+**Accepted (ADR-011).** The P0/P1 split above is the approved phasing. The Roadmap and the Master Development Checklist follow it.
+
+**Bootstrap order (ADR-012).** The approval engine reads `admin.*` settings. Until the engine exists, the read-only `ConfigProvider` returns the seeded values for those keys. An unset threshold still fails safe by requiring approval (5.4).
 
 ### 1.6 Configuration Used by This Module
 
@@ -211,7 +219,7 @@ The permission lists below are **proposals**, derived only from the capabilities
 | Template code | Department | Purpose | Permission codes |
 |---|---|---|---|
 | `OPERATIONS_COMPLIANCE` | OPERATIONS / COMPLIANCE | Operator onboarding and compliance oversight (Part 2, Part 3, Part 5, Part 9) | `admin:user:view`, `admin:customer:view`, `admin:operator:view`, `admin:operator:review`, `admin:operator:request-info`, `admin:operator:approve`, `admin:operator:reject`, `admin:operator:suspend`, `admin:operator:reactivate`, `admin:operator:deactivate`, `admin:fleet-manager:view`, `admin:fleet-manager:suspend`, `admin:fleet-manager:reactivate`, `admin:driver:view`, `admin:driver-eligibility:view`, `admin:driver-document:view`, `admin:driver-document:download`, `admin:driver-document:verify`, `admin:vehicle:view`, `admin:vehicle-document:view`, `admin:vehicle-document:download`, `admin:vehicle-document:verify`, `admin:ride:view`, `admin:dispatch:view`, `admin:dashboard:view`, `admin:approval:view`, `admin:report:view` |
-| `DRIVER_VERIFIER` | COMPLIANCE | Document verification only (Part 5, Part 11) | `admin:driver:view`, `admin:driver-eligibility:view`, `admin:driver-document:view`, `admin:driver-document:download`, `admin:driver-document:verify`, `admin:vehicle:view`, `admin:vehicle-document:view`, `admin:vehicle-document:download`, `admin:vehicle-document:verify`, `admin:dashboard:view` |
+| `DRIVER_VERIFIER` | COMPLIANCE | Document verification only (Part 5, Part 11) | `admin:driver:view`, `admin:driver:registration-review`, `admin:driver:profile-correct`, `admin:driver-eligibility:view`, `admin:driver-document:view`, `admin:driver-document:download`, `admin:driver-document:verify`, `admin:vehicle:view`, `admin:vehicle-document:view`, `admin:vehicle-document:download`, `admin:vehicle-document:verify`, `admin:dashboard:view` |
 | `SUPPORT_AGENT` | SUPPORT | First-line ticket handling. Cannot touch money (Support §11, §28) | `admin:customer:view`, `admin:driver:view`, `admin:ride:view`, `admin:payment:view`, `admin:refund:view`, `admin:cancellation:view`, `admin:support-ticket:view`, `admin:support-ticket:update`, `admin:support-ticket:internal-note`, `admin:support-ticket:escalate`, `admin:support-ticket:resolve`, `admin:review:view`, `admin:dashboard:view` |
 | `SUPPORT_SUPERVISOR` | SUPPORT | Assignment, escalation policy, moderation | Everything in `SUPPORT_AGENT`, plus `admin:support-ticket:assign`, `admin:support-ticket:close`, `admin:support-ticket:reopen`, `admin:support-category:manage`, `admin:support-report:view`, `admin:review:moderate`, `admin:no-show:review`, `admin:refund-dispute:resolve` |
 | `FINANCE_ADMIN` | FINANCE | **Maker** side of financial operations. Cannot approve | `admin:payment:view`, `admin:payment-reconciliation:view`, `admin:wallet:view`, `admin:wallet-ledger:view`, `admin:wallet-reconciliation:view`, `admin:earning:view`, `admin:earning:hold`, `admin:payout:view`, `admin:payout:retry`, `admin:operator-finance:view`, `admin:settlement:view`, `admin:settlement:retry`, `admin:operator-hold:create`, `admin:refund:view`, `admin:refund:initiate`, `admin:cancellation:view`, `admin:financial-adjustment:create`, `admin:report:view`, `admin:dashboard:view`, `admin:approval:view` |
@@ -441,8 +449,11 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 | Code | Purpose | Tier | Gate / Scope | Basis |
 |---|---|---|---|---|
 | `admin:driver:view` | Read Driver profiles and statuses | T1 | | NEW. Roadmap Phase 7 |
-| `admin:driver:suspend` | Suspend a Driver account (the Driver account status is still not defined, Authentication §1.4 item 7) | T2 | `ASC` | NEW. Active only once Driver account status exists |
-| `admin:driver:reactivate` | Reactivate a Driver | T1 | | NEW. Same dependency |
+| `admin:driver:suspend` | Suspend a Driver account (transitions D3 and D5 in Part 4 addendum §4A.4) | T2 | `ASC` | NEW. Active: the Driver account status is defined by the Part 4 addendum (ADR-009) |
+| `admin:driver:reactivate` | Reactivate a Driver (D4, D5, D12) | T1 | | NEW. Same dependency (ADR-009) |
+| `admin:driver:deactivate` | Deactivate a Driver account (D10). Refused while the Driver has an active ride | T2 | `ASC` | NEW. Part 4 addendum §4A.4 (ADR-009) |
+| `admin:driver:profile-correct` | Decide a correction request for a locked Driver profile field (Part 4 addendum §4A.7) | T2 | `SPU` | NEW. Part 4 addendum §4A.7 (ADR-009) |
+| `admin:driver:registration-review` | Approve or reject a submitted Driver registration. Approval moves `REGISTRATION_SUBMITTED` to `REGISTRATION_COMPLETED` | T2 | `SPU` | NEW. ADR-008. Tier and scope follow `admin:operator:approve` and are a proposal |
 | `admin:driver-eligibility:view` | Read eligibility and blocking reasons (Part 10) | T1 | | NEW. There is **no** eligibility override code, by design (Part 9) |
 | `admin:driver-document:view` | Read document metadata and verification status | T1 | | NEW. Part 5 |
 | `admin:driver-document:download` | Open the private document file | T2 | SDA, DAL | NEW. Security & GDPR §18, §21 "Document download" |
@@ -457,7 +468,9 @@ Coverage of the requested areas: Users (Users and Roles), Customers, Operators a
 | Code | Purpose | Tier | Gate / Scope | Basis |
 |---|---|---|---|---|
 | `admin:ride:view` | Search and read Rides and their history | T1 | | NEW. Part 13 §13.4 |
-| `admin:ride:cancel` | Administrative cancellation (reason and internal note required) | T2 | `ASC` | NEW. Part 13 §9.3, Part 21 §4.3 |
+| `admin:ride:cancel` | Administrative cancellation of a Ride **before** `IN_PROGRESS` (reason and internal note required) | T2 | `ASC` | NEW. Part 13 §9.3, Part 21 §4.3 |
+| `admin:ride:terminate` | Request an exceptional force-cancel or force-complete of an `IN_PROGRESS` Ride (maker) | T3 | `ASC`, `MC: RIDE_EXCEPTIONAL_TERMINATION` | NEW. ADR-015, Part 13 §5.3 |
+| `admin:ride:terminate-approve` | Approve or reject that request (checker) | T3 | `ASC` | NEW. ADR-015 |
 | `admin:dispatch:view` | Read dispatch sessions and attempt history | T1 | | NEW. Part 14 |
 | `admin:dispatch:retry` | Retry dispatch for a Ride | T1 | | NEW. Part 14 |
 | `admin:dispatch:stop` | Stop dispatch only (not the Ride) | T2 | `ASC` | NEW. Part 14 |
@@ -747,6 +760,7 @@ Rules:
 | `SETTLEMENT_APPROVAL` | Part 20 §14 | The system (prepared calculation) | `admin:settlement:approve` | `THRESHOLD` (`settlement.threshold`) | `PSA` | Settlement ID and its **calculation snapshot hash** |
 | `SETTING_CHANGE` | Global Settings §4.5 | `admin:setting:update-sensitive` or the key's required permission | `admin:setting:approve` | `DEFINITION` | Per Global Settings §4.4 | Setting key, `previousVersion`, new value digest |
 | `FEATURE_FLAG_RELEASE` | Global Settings §3, Q-GS-1 | `admin:feature-flag:kill-switch` | `admin:setting:approve` | `DEFINITION` | `PCC` | Flag key, version. Kill-switch **activation** is never gated (immediate) |
+| `RIDE_EXCEPTIONAL_TERMINATION` | Part 13 §5.3 (ADR-015) | `admin:ride:terminate` | A different holder of `admin:ride:terminate-approve` | `ALWAYS` | `ASC` | Ride ID, `Ride.version`, current status, intended outcome (`CANCELLED` or `COMPLETED`) |
 | `PRICING_CONFIG_ACTIVATION` | Part 16 §18.1 | `admin:pricing-config:manage` | `admin:pricing-config:approve` | `ALWAYS` (proposed, Q-AD-8) | `GPC` | Config ID, config version, effective date |
 | `PRIVACY_ERASURE_APPROVAL` | Security & GDPR §14.3, §15 | `admin:privacy-request:process` | `admin:privacy-erasure:execute`. A different admin | `ALWAYS` (proposed, Q-AD-9) | `SPU` | Privacy request ID, subject `User.id`, request version |
 | `SENSITIVE_DATA_EXPORT` | Security & GDPR §29, Reporting Q22 | `admin:audit-log:export` or `admin:report:export` | A `SUPER_ADMIN` for audit exports. A different holder of `admin:report:export` for reports | `admin.approval.sensitive_export.mode` (`UNSET` means `ALWAYS`) | `ALE` for audit, `SDA` for reports | Export type, filter digest, row cap |
@@ -820,6 +834,8 @@ Global Settings §4.5 and §6.2 already define a maker-checker flow with `Settin
 4. The partial unique index on `(targetType, targetKey) WHERE status = 'PENDING_APPROVAL'` stays. This module's index on `(actionType, subjectType, subjectId) WHERE status = 'PENDING'` is the generic equivalent.
 5. Global Settings error codes `CONFIG_SELF_APPROVAL_FORBIDDEN`, `CONFIG_CHANGE_STALE` and `CONFIG_APPROVER_UNAVAILABLE` map to `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN`, `ADMIN_APPROVAL_STALE` and `ADMIN_APPROVER_UNAVAILABLE`. Global Settings may keep its names as aliases. This needs an alignment edit in Global Settings (delta 21).
 
+**Accepted (ADR-006).** `MakerCheckerRequest` is the only approval engine. Global Settings has been aligned. The approval step-up scope for setting changes is `PLATFORM_CONFIG_CHANGE`. The action types are `SETTING_CHANGE` and `FEATURE_FLAG_RELEASE`.
+
 ---
 
 ## 6. Platform-Wide Audit Logging
@@ -862,8 +878,8 @@ The list is the **minimum** derived from the Roadmap and each Part. Every T2 and
 | Audit meta | `admin.audit.exported`, `admin.audit.queried` (only when filtered by a person), `admin.audit.integrity_verified`, `admin.audit.integrity_failed`, `admin.audit.archived` | This module | `NOTICE`. `CRITICAL` for integrity failure |
 | Users and Customers | `user.status.changed`, `user.role.granted`, `user.role.revoked`, `customer.status.changed`, `session.revoked.by_admin` | Authentication, Customer | `NOTICE` |
 | Operators, Fleet Managers | `operator.review.started`, `.info.requested`, `.approved`, `.rejected`, `.suspended`, `.reactivated`, `.deactivated`, `fleet.member.suspended`, `.reactivated` | Parts 2, 3 | `NOTICE` to `HIGH` |
-| Documents and Drivers | `driver.document.verified`, `.rejected`, `.resubmission.requested`, `vehicle.document.verified`, `.rejected`, `driver.account.suspended`, `.reactivated` | Parts 4, 5, 7 | `INFO` to `NOTICE` |
-| Rides and dispatch | `ride.admin.cancelled`, `ride.admin.reassigned`, `dispatch.admin.retried`, `dispatch.admin.stopped` | Parts 13, 14 | `NOTICE` |
+| Documents and Drivers | `driver.document.verified`, `.rejected`, `.resubmission.requested`, `vehicle.document.verified`, `.rejected`, `driver.account.status.changed` (one audit entry per administrative transition, with the target status in the detail, ADR-009), `driver.registration.status.changed` (ADR-008) | Parts 4, 5, 7 | `INFO` to `NOTICE` |
+| Rides and dispatch | `ride.admin.cancelled`, `ride.admin.reassigned`, `ride.admin.terminated` (exceptional `IN_PROGRESS` cancel or complete, ADR-015), `dispatch.admin.retried`, `dispatch.admin.stopped` | Parts 13, 14 | `NOTICE` |
 | Pricing | `pricing.config.created`, `.updated`, `.activated`, `.deactivated`, `pricing.fare.adjusted` | Part 16 | `HIGH` |
 | Payments | `payment.admin.refund.initiated`, `payment.admin.operation.performed` | Part 17 | `HIGH` |
 | Wallets | `wallet.adjustment.requested`, `.approved`, `.rejected`, `.applied` | Part 18 | `HIGH` |
@@ -1077,7 +1093,7 @@ enum MakerCheckerActionType {
   ADMIN_SUPER_ADMIN_REACTIVATE ADMIN_MFA_RESET ADMIN_ROLE_TEMPLATE_CHANGE ADMIN_IP_ALLOWLIST_CHANGE
   WALLET_MANUAL_ADJUSTMENT EARNING_MANUAL_ADJUSTMENT OPERATOR_FINANCIAL_ADJUSTMENT REFUND_APPROVAL PAYOUT_APPROVAL
   PAYOUT_OVERRIDE FINANCIAL_HOLD_RELEASE SETTLEMENT_APPROVAL SETTING_CHANGE FEATURE_FLAG_RELEASE
-  PRICING_CONFIG_ACTIVATION PRIVACY_ERASURE_APPROVAL SENSITIVE_DATA_EXPORT
+  PRICING_CONFIG_ACTIVATION PRIVACY_ERASURE_APPROVAL SENSITIVE_DATA_EXPORT RIDE_EXCEPTIONAL_TERMINATION
 }
 enum AdminAuditActorType { ADMIN SUPER_ADMIN SYSTEM }
 enum AdminAuditAction { CREATE UPDATE STATUS_CHANGE GRANT REVOKE APPROVE REJECT CANCEL EXECUTE OVERRIDE EXPORT VERIFY DENY }

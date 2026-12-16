@@ -52,7 +52,7 @@ Authentication identity stays strictly separate from role profiles.
 | `Operator`, Operator status, licence | Part 2 | Reads status. Provides the `TVDE_OPERATOR` binding |
 | `OperatorMember`, Fleet Manager status, invitation workflow | Part 3 | Consumes `InvitationToken`. Enforces membership at layer 3 |
 | `Driver`, registration status | Part 4 | Consumes `InvitationToken`. Provides the `DRIVER` binding |
-| Driver account status | **Not yet owned** (see 1.4, item 7) | Gate only: `UserAccountStatus` |
+| Driver account status | Part 4 (Driver Account Status addendum, ADR-009) | Gate only: `UserAccountStatus` |
 | `Customer`, Customer account status | Customer Management (separate spec, not yet written) | Provides the `CUSTOMER` binding |
 | Admin account provisioning workflows, admin dashboards | Admin & Super Admin Management (separate spec, not yet written) | Provides identity creation contract and permission enforcement |
 | Notification delivery | Notification Management | Calls its contract. Never delivers messages itself |
@@ -69,7 +69,7 @@ Verified against Part 1, Part 2, Part 3, Part 4, Security & GDPR and System Arch
 | 4 | Part 3, Important Notes | A Fleet Manager has an active membership only for the appointing Operator "unless the business rules explicitly allow multiple" | Multi-membership left open (Q-AU-9). Layer 3 supports both modes (6.4) |
 | 5 | Part 4, invitation flow | Invitation must be tied to the inviting Operator. A Fleet Manager inviter must hold active membership and the required permission | Enforced at invitation creation and again at redemption (5.4) |
 | 6 | Part 4, Registration Status | Registration statuses only. No account-status values | `UserAccountStatus` is the account gate. Registration status stays on `Driver` |
-| 7 | Parts 9, 10, 13, 14 | Require an "active" or "suspended" **Driver account** | No document defines the Driver account status. This spec only guarantees the `User` gate. Driver account status remains an open gap for Driver Management or Part 4 |
+| 7 | Parts 9, 10, 13, 14 | Require an "active" or "suspended" **Driver account** | **Resolved by ADR-009.** The Part 4 addendum (§4A) defines `DriverAccountStatus`. This spec still guarantees only the `User` gate. The `DRIVER` `RoleProfileProvisioner` creates the `Driver` in `PENDING_ACTIVATION`. `Driver.userId` is nullable until an invited Driver accepts, and unique when set (ADR-002). A Driver `ErasureBlockerProvider` is registered by Part 4 |
 | 8 | Part 2, Operator Status | No EXPIRED status, but notes say an expired Operator cannot operate | Layer 3 treats an expired licence as inactive (6.4). Status modelling stays with Part 2 |
 | 9 | Security & GDPR §23 | No `User`, no refresh-token model, no OTP or password-reset-token model, no MFA credential model. `UserSession` has one `refreshTokenHash` | `User`, `VerificationToken`, `MfaCredential` defined here. `UserSession` receives additive fields (7.2). Roadmap §9.2 names `RefreshToken`: it is realised as `UserSession` and not duplicated |
 | 10 | Security & GDPR §24 | Endpoints are written without `/api/v1` | This spec uses `/api/v1/…`. The global prefix applies to the SEC endpoints too |
@@ -189,7 +189,7 @@ Every transition writes `statusChangedAt`, `statusChangedByUserId` and `statusRe
 | Operator status (Part 2: DRAFT … DEACTIVATED) | Part 2 | Independent of `UserAccountStatus`. A non-`ACTIVE` owner `User` is blocked at layer 1 regardless of Operator status. Whether the Operator itself is suspended when its owner is suspended is a business decision (Q-AU-13) |
 | `OperatorMember` status (Part 3) | Part 3 | Layer 3 requires `ACTIVE`. A suspended or deactivated `User` also loses access at layer 1 |
 | Driver registration status (Part 4) | Part 4 | `REGISTRATION_COMPLETED` never overrides the account gate. Not eligibility |
-| Driver account status | Not defined (1.4 item 7) | Parts 9, 10, 13, 14 depend on it. It must be defined outside this spec. This module only provides `User` gate events |
+| Driver account status | Part 4 addendum (ADR-009) | Parts 9, 10, 13, 14 read it through `DriverAccountReader`. This module only provides `User` gate events |
 | Customer account status | Customer Management (not written) | Same rule |
 | Driver eligibility | Part 9 | `user.status.changed` to a non-active value is a documented recalculation trigger ("Driver account suspension or activation", Part 9) |
 
@@ -793,7 +793,7 @@ Indexes: `(userId, purpose, status)`, `(expiresAt)`, `(secretHash)` for link loo
 | `tokenHash` | String | Hash of the current secret. Replaced on resend |
 | `status` | InvitationStatus | Default `PENDING` |
 | `targetType` | InvitationTargetType | |
-| `targetEntityId` | ID | Id of the `OperatorMember`, `Driver` or association. Polymorphic, no FK |
+| `targetEntityId` | ID | Id of the `OperatorMember`, `Driver` (`Driver.id`, ADR-002) or association. Polymorphic, no FK. A `Driver` row may exist before any `User`, so `Driver.userId` is nullable and unique when set |
 | `supersedesInvitationId` | ID? | FK `InvitationToken` |
 | `acceptedByUserId` | ID? | FK `User` |
 | `acceptedAt`, `rejectedAt`, `expiredAt`, `revokedAt` | DateTime? | |
@@ -1477,7 +1477,7 @@ Defaults shown are **proposals** from this spec, not decisions recorded anywhere
 | Q-AU-6 | Which verification activates an account | Email only. Phone only. Either. Both | Either one verified contact is enough. Drivers also verify phone or email per Part 4 |
 | Q-AU-7 | Social providers | Apple (named in SEC §3.1) plus others | Apple plus any provider the business approves |
 | Q-AU-8 | TTLs and retention | OTP, link, reset, invitation TTL, resend caps, maximum invitation lifetime, terminal token retention, unverified-account retention, rate limits (10.1) | OTP 5–15 min by purpose, reset link 30 min, invitation 7 days, resend cap 3, maximum invitation lifetime 30 days, unverified accounts anonymized after 7 days, terminal tokens kept 30 days |
-| Q-AU-9 | Fleet Manager multi-membership, final Fleet Manager permission list, and multi-role combinations such as `TVDE_OPERATOR` plus `DRIVER` | Part 3 leaves this open ("unless the business rules explicitly allow") | Single active membership per Fleet Manager. Seed list in 6.6. Other non-admin role combinations allowed |
+| Q-AU-9 | Fleet Manager multi-membership, final Fleet Manager permission list, and multi-role combinations such as `TVDE_OPERATOR` plus `DRIVER` | Part 3 leaves this open ("unless the business rules explicitly allow") | **ADR-014:** a Fleet Manager may belong to multiple Operators, and every request is scoped to one explicit Operator (6.4). Seed list in 6.6. Other non-admin role combinations allowed |
 | Q-AU-10 | Acting-role selection | Per-route (any-of) or explicit `X-Acting-Role` header | Per-route any-of |
 | Q-AU-11 | Invitation details left open by Parts 3, 4, 6, 11 | How `OperatorMember` and `Driver` record rejected, expired and revoked invitations. Whether `DRIVER_OPERATOR_ASSOCIATION` (Part 6) uses this contract. Extra OTP for `FLEET_MANAGER` redemption. Auto-revoke when the inviter or Operator is deactivated | Parts 3 and 4 extend their status lists or remove the pending row. Part 6 adopts the contract. Extra OTP for `FLEET_MANAGER` redemption. Auto-revoke on inviter loss |
 | Q-AU-12 | Whether open obligations block self-deactivation | Drivers with active rides, Operators with unsettled balances | Self-deactivation blocked when the owning module reports an active obligation |
@@ -1546,3 +1546,14 @@ This module integrates with:
 - External API Integration Management.
 
 **Priority:** P0 – Authentication, Identity, and Authorization Foundation
+
+**ADR Alignment (Phase 4).**
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-002 | `targetEntityId` for a Driver is `Driver.id`. `Driver.userId` is nullable and unique when set (§1.4 item 7, §5.2) |
+| ADR-004 | Events follow the Platform Event Catalogue. Auth events keep their `auth.*`, `user.*` and `rbac.*` names |
+| ADR-009 | Driver account status is defined by Part 4. The `DRIVER` provisioner creates `PENDING_ACTIVATION`. A Driver `ErasureBlockerProvider` is registered by Part 4 |
+| ADR-014 | Multiple Operator memberships for a Fleet Manager (Q-AU-9) |
+
+Still open and not decided by Phase 4: admin contracts requested by the Admin spec (`createAdminUser(tx, …)`, `changeAdminTier`, `StepUpService`), the combined step-up scope list, and who publishes `privacy.erasure.approved` (ISSUE-020, ISSUE-023, ISSUE-024).

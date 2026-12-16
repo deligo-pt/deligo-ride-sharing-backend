@@ -2,7 +2,7 @@
 
 # Part 20 — Operator Revenue & Settlement
 
-**Priority:** P1 — Operator Financial Operations and Settlement
+**Priority:** P1 — Operator Financial Operations and Settlement (Release 2, ADR-007)
 
 **Module:** Operator Revenue & Settlement
 
@@ -218,7 +218,7 @@ Part 18 owns the shared wallet and transaction infrastructure, including:
 
 Part 20 owns the Operator payable business records and settlement lifecycle.
 
-Part 20 may use Part 18's shared ledger infrastructure where the architecture and accounting model approve that integration.
+Under ADR-013, Part 18 owns the single ledger and the chart of accounts. Part 20 posts to it through account codes.
 
 However:
 
@@ -228,7 +228,7 @@ However:
 - Part 20 must not create an Operator Wallet automatically.
 - Part 20 must not modify Part 18 wallet records directly outside its approved interfaces.
 
-The exact ledger posting and liability-account mapping must be agreed during implementation.
+The exact ledger posting and liability-account mapping must be agreed with the accountant during implementation, within the Part 18 chart of accounts (ADR-013).
 
 ## 2.8 Part 19 — Driver Earnings & Payout
 
@@ -2227,3 +2227,18 @@ This module depends on:
 - Admin Management
 
 **Priority:** P1 — Operator Financial Operations and Settlement
+
+---
+
+# 33\. ADR Alignment (Phase 4)
+
+**Release (ADR-007).** Part 20 is P1 and Release 2. It consumes catalogue events and is not required for Release 1.
+
+**Events (ADR-004).** Part 20 consumes `ride.completed` (Part 13), `fare.final.calculated` (Part 16), `earning.created` (Part 19) and `refund.succeeded` (Part 21). It publishes `operator.revenue.recorded`, `operator.revenue.reversed`, `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded` and `operator.settlement.failed` (Platform Event Catalogue §5.9). The idempotency key `operator-revenue:{rideId}:{operatorId}:{agreementVersion}` is unchanged.
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-002 | `driverId` is `Driver.id` (§20.2) |
+| ADR-004 | Events (this section) |
+| ADR-007 | Release 2 consumer |
+| ADR-013 | Single ledger owned by Part 18 (§2.7) |

@@ -389,7 +389,7 @@ Suggested conceptual fields:
 | Field | Description |
 | --- | --- |
 | id  | Internal payment method ID |
-| customerId | Customer User ID |
+| customerId | Customer ID. This is `Customer.id`, not `User.id` (ADR-001) |
 | provider | Payment gateway |
 | providerMethodId | Provider-issued payment method reference |
 | type | Card or supported method type |
@@ -474,6 +474,7 @@ The following is a conceptual status model. It must be reconciled with the exist
 - `CAPTURED` and `SUCCEEDED` must be mapped consistently.
 - Do not maintain two statuses with identical meanings unless the provider or business flow requires the distinction.
 - Refund status should preferably be tracked independently from the original payment status.
+- **ADR-003:** `REFUND_PENDING`, `PARTIALLY_REFUNDED` and `REFUNDED` are derived by Part 17 from its `PaymentRefund` records. No other module sets them, and a refund event never writes them directly.
 - Disputes and chargebacks should preserve the original payment record.
 - Status transitions must be explicitly validated.
 - A delayed webhook must not blindly overwrite a newer verified state.
@@ -937,7 +938,7 @@ Part 17 is responsible for executing and tracking gateway refund operations.
 
 Refund eligibility, cancellation policy, and business approval rules must be defined by the appropriate business workflow.
 
-The future Cancellation & Refund Management module may own refund policy and orchestration.
+Cancellation & Refund Management (Part 21) owns refund policy, eligibility and orchestration. Part 17 owns gateway execution and provider reconciliation (ADR-003).
 
 ## 14.1 Refund Scenarios
 
@@ -981,6 +982,19 @@ The business workflow must determine whether a refund is permitted.
 
 Refund status must be maintained separately from the original payment status where appropriate.
 
+**ADR-003 status mapping.** Part 21 `Refund` is the customer-facing refund record. Part 17 `PaymentRefund` is the gateway execution record and covers gateway refunds only. Wallet refunds are executed by Part 18.
+
+| Part 21 `Refund` | Part 17 `PaymentRefund` | Rule |
+| --- | --- | --- |
+| `PENDING` | no record yet | Eligible, awaiting approval or execution |
+| `PROCESSING` | `PENDING` or `PROCESSING` | Part 17 accepted the instruction |
+| `SUCCEEDED` | `SUCCEEDED` | Set only after the provider confirmation reaches Part 17 |
+| `FAILED` | `FAILED` | Set only after confirmed failure |
+| `CANCELLED` | `CANCELLED` | Authorized cancellation before success |
+| `REQUIRES_REVIEW` | `PROCESSING` | Part 17 reports an uncertain or unreconciled provider result. No new refund request until it is resolved |
+
+Part 17 has no `REQUIRES_REVIEW` status. It keeps the `PaymentRefund` in `PROCESSING` and reports the uncertainty to Part 21.
+
 ## 14.4 Refund Rules
 
 - Refund amount must not exceed the remaining refundable balance.
@@ -1009,6 +1023,8 @@ Cancellation & Refund Management:
 - Coordinates the broader cancellation/refund workflow.
 
 Part 17 must not independently invent cancellation penalties or refund percentages.
+
+An instruction from Part 21 carries `refundId` (`Refund.id`) and an idempotency key. Part 17 stores `refundId` on the `PaymentRefund`, and Part 21 stores the `PaymentRefund` reference as `gatewayRefundReference` (ADR-003).
 
 ---
 
@@ -1084,7 +1100,7 @@ Suggested conceptual fields:
 | --- | --- |
 | id  | Internal Payment ID |
 | paymentReference | Unique payment reference |
-| customerId | Customer User ID |
+| customerId | Customer ID. This is `Customer.id`, not `User.id` (ADR-001) |
 | rideId | Associated Ride ID |
 | fareReference | Part 16 final fare reference |
 | provider | Gateway provider |
@@ -1161,6 +1177,7 @@ Suggested fields:
 - id
 - paymentId
 - providerRefundId
+- refundId (Part 21 `Refund.id`. Present when the instruction came from Part 21, ADR-003)
 - amount
 - currency
 - status
@@ -1447,7 +1464,7 @@ The business team must define the operational handling of completed Rides with u
 
 ## 20.3 Part 18 Integration
 
-When wallet payments are approved:
+When wallet payments are approved (Part 18 is P0 and Release 1, ADR-007):
 
 - Part 17 may coordinate payment using the wallet.
 - Part 18 must perform wallet balance validation and ledger operations.
@@ -1457,20 +1474,20 @@ When wallet payments are approved:
 
 ## 20.4 Financial Event Integration
 
-Part 17 should publish reliable events such as:
+Part 17 publishes reliable events through the outbox. The names follow the Platform Event Catalogue (ADR-004):
 
-- PAYMENT_INITIATED
-- PAYMENT_AUTHORIZED
-- PAYMENT_CAPTURED
-- PAYMENT_SUCCEEDED
-- PAYMENT_FAILED
-- PAYMENT_CANCELLED
-- PAYMENT_REFUND_REQUESTED
-- PAYMENT_REFUND_SUCCEEDED
-- PAYMENT_REFUND_FAILED
-- PAYMENT_DISPUTED
+- payment.initiated
+- payment.authorized
+- payment.captured
+- payment.succeeded
+- payment.failed
+- payment.cancelled
+- payment.refund.requested
+- payment.refund.succeeded
+- payment.refund.failed
+- payment.disputed
 
-The final event names must follow existing project conventions.
+The `UPPER_SNAKE` names used in earlier drafts are replaced. Part 21 consumes `payment.refund.succeeded` and `payment.refund.failed` and publishes `refund.*`.
 
 Driver Earnings and Operator Revenue modules must consume their relevant financial events and maintain their own records.
 
@@ -2158,3 +2175,14 @@ This module depends on:
 4. Cancellation & Refund Management
 
 The exact numbering and dependency sequence of the remaining financial modules should be finalized before implementation.
+
+---
+
+# 32\. ADR Alignment (Phase 4)
+
+| Decision | Change in this document |
+| --- | --- |
+| ADR-001 | `customerId` is `Customer.id` (§5.2 and §16.1). Saved payment methods belong to a `Customer.id` |
+| ADR-003 | Refund split and status mapping (§6.1 rules, §14.3, §14.5, §16.5) |
+| ADR-004 | Event names (§20.4) |
+| ADR-007 | Wallet payment depends on Part 18, which is P0 and Release 1 (§20.3) |
