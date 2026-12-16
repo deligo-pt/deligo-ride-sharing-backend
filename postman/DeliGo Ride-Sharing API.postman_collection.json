@@ -22559,7 +22559,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"driverId\": \"{{part13SecondDriverUserId}}\",\n  \"reason\": \"Operational reassignment\"\n}",
+              "raw": "{\n  \"driverId\": \"{{part13SecondDriverProfileId}}\",\n  \"reason\": \"Operational reassignment\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

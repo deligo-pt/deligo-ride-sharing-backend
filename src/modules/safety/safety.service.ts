@@ -4,6 +4,11 @@ import type { TriggerSosDto, ResolveAlertDto } from './safety.validation';
 import { RideService } from '../ride/ride.service';
 import { BadRequestError, NotFoundError } from '../../utils/errors';
 import { contactNumber } from '../customer/customer.contact.service';
+import {
+  announceEmergencyRestore,
+  lockRideRow,
+  restoreFromEmergencyInTx,
+} from '../ride/ride.emergency.service';
 
 const triggerSos = async (userId: string, role: string, dto: TriggerSosDto) => {
   const initiator = await prisma.user.findUnique({
@@ -108,22 +113,52 @@ const resolveAlert = async (alertId: string, adminId: string, dto: ResolveAlertD
   if (existing.status !== 'ACTIVE')
     throw new BadRequestError('This alert has already been resolved or dismissed.');
 
-  return prisma.emergencyAlert.update({
-    where: { id: alertId },
-    data: {
-      status: dto.status,
-      resolvedById: adminId,
-      notes: dto.notes,
-    },
-    include: {
-      initiator: {
-        select: { id: true, firstName: true, lastName: true, phone: true },
-      },
-      resolvedBy: {
-        select: { id: true, firstName: true, lastName: true },
-      },
-    },
+  const actor = await prisma.user.findUniqueOrThrow({
+    where: { id: adminId },
+    select: { role: true },
   });
+
+  // The alert and the ride move together: closing the last alert returns the ride from EMERGENCY.
+  const { alert, restored } = await prisma.$transaction(async (tx) => {
+    const current = await tx.emergencyAlert.findUniqueOrThrow({
+      where: { id: alertId },
+      select: { rideId: true },
+    });
+    if (current.rideId) await lockRideRow(tx, current.rideId);
+
+    const closed = await tx.emergencyAlert.updateMany({
+      where: { id: alertId, status: 'ACTIVE' },
+      data: { status: dto.status, resolvedById: adminId, notes: dto.notes },
+    });
+    if (closed.count === 0) {
+      throw new BadRequestError('This alert has already been resolved or dismissed.');
+    }
+
+    return {
+      restored: current.rideId
+        ? await restoreFromEmergencyInTx(
+            tx,
+            current.rideId,
+            { id: adminId, role: actor.role },
+            `Safety alert closed as ${dto.status}`,
+          )
+        : null,
+      alert: await tx.emergencyAlert.findUniqueOrThrow({
+        where: { id: alertId },
+        include: {
+          initiator: {
+            select: { id: true, firstName: true, lastName: true, phone: true },
+          },
+          resolvedBy: {
+            select: { id: true, firstName: true, lastName: true },
+          },
+        },
+      }),
+    };
+  });
+
+  if (restored) announceEmergencyRestore(restored);
+  return alert;
 };
 
 const getActiveAlerts = async () => {

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { RideController } from './ride.controller';
 import { RideValidation } from './ride.validation';
 import { validateRequest } from '../../middlewares/validateRequest';
-import { authenticate, authorize } from '../../middlewares/auth';
+import { authenticate, authenticateRideCancel, authorize } from '../../middlewares/auth';
 import { rideRateLimiter } from '../../middlewares/rateLimiter';
 import { adminRoute } from '../../middlewares/protect';
 import { requirePermissionForAdmins } from '../../middlewares/adminPermission';
@@ -112,7 +112,7 @@ router.patch(
 
 router.post(
   '/:id/cancel',
-  authenticate,
+  authenticateRideCancel,
   authorize('CUSTOMER', 'DRIVER'),
   validateRequest(RideValidation.cancelRide),
   RideController.cancelRide,

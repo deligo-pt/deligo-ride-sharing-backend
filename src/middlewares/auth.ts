@@ -4,7 +4,7 @@ import { UserRole } from '@prisma/client';
 import prisma from '../config/db';
 import { config } from '../config';
 import { redis } from '../utils/redis';
-import { isAccessTokenRevoked } from '../utils/revocation';
+import { isAccessTokenRevoked, isSuspendedRideCancelSession } from '../utils/revocation';
 import { JwtPayload } from '../types/auth.types';
 import { UnauthorizedError, AccessDeniedError } from '../utils/errors';
 import { isAdminRole, roleSatisfies } from '../utils/roles';
@@ -22,11 +22,7 @@ export interface AccountSnapshot {
  * The database is the authority on who the caller is, not the token: the account must still be
  * usable, still hold the role the token claims, and the token's session must still be live.
  */
-async function assertAccountUsable({
-  sub,
-  sessionId,
-  role,
-}: JwtPayload): Promise<AccountSnapshot> {
+async function assertAccountUsable({ sub, sessionId, role }: JwtPayload): Promise<AccountSnapshot> {
   if (!sessionId) {
     // Every token this server issues carries the session it belongs to.
     throw new UnauthorizedError('Invalid or expired token');
@@ -121,7 +117,10 @@ async function inspectAccessToken(
 /** Layer 1's `UserStatus === ACTIVE` gate. */
 function assertAccountActive(account: AccountSnapshot): void {
   if (account.status !== 'ACTIVE') {
-    throw new AccessDeniedError('AUTH_ACCOUNT_PENDING_VERIFICATION', ACCOUNT_BLOCK_MESSAGES.NOT_ACTIVE);
+    throw new AccessDeniedError(
+      'AUTH_ACCOUNT_PENDING_VERIFICATION',
+      ACCOUNT_BLOCK_MESSAGES.NOT_ACTIVE,
+    );
   }
 }
 
@@ -190,6 +189,76 @@ export const authenticate = authenticateWith({ allowPendingVerification: false }
  * account that is still PENDING_VERIFICATION. Never use it for anything that acts on the platform.
  */
 export const authenticateOnboarding = authenticateWith({ allowPendingVerification: true });
+
+/** A suspended Customer whose session was live when the account was suspended, or null. */
+async function suspendedCustomer(req: Request) {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return null;
+  let payload: JwtPayload;
+  try {
+    payload = jwt.verify(header.slice(7), config.jwt.accessSecret, {
+      algorithms: ['HS256'],
+    }) as JwtPayload;
+  } catch {
+    return null;
+  }
+  if (payload.role !== 'CUSTOMER' || !payload.sessionId) return null;
+  if (payload.jti && (await redis.get(`blacklist:token:${payload.jti}`))) return null;
+  if (!(await isSuspendedRideCancelSession(payload.sub, payload.sessionId))) return null;
+
+  const account = await prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: {
+      status: true,
+      isDeleted: true,
+      roleBindings: { where: { revokedAt: null }, select: { role: true } },
+    },
+  });
+  if (!account || account.isDeleted || account.status !== 'SUSPENDED') return null;
+  return { payload, roles: account.roleBindings.map((binding) => binding.role) };
+}
+
+/**
+ * For the ride cancel endpoint and nothing else. ADR-005 §4: a suspended Customer may still cancel
+ * a ride that has not started. Suspension revokes every session, so the access token they already
+ * hold is accepted here until it expires. Everyone else goes through `authenticate`; the ride's
+ * own rules decide whether it can still be cancelled.
+ */
+export async function authenticateRideCancel(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const suspended = await suspendedCustomer(req);
+    if (!suspended) {
+      await authenticate(req, res, next);
+      return;
+    }
+    const { payload, roles } = suspended;
+    req.user = {
+      id: payload.sub,
+      email: payload.email ?? undefined,
+      role: payload.role,
+      sessionId: payload.sessionId,
+      jti: payload.jti,
+    };
+    req.auth = {
+      userId: payload.sub,
+      sessionId: payload.sessionId!,
+      accountStatus: 'SUSPENDED',
+      roles: new Set(roles),
+      actingRole: payload.role,
+      requestId: req.requestId ?? '',
+      correlationId: req.correlationId ?? '',
+      ipAddress: req.ip ?? '',
+      userAgent: req.headers['user-agent'] ?? '',
+    };
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
 
 /**
  * Layer 2, role part: the caller's role must be one of `allowedRoles` (SUPER_ADMIN satisfies ADMIN)

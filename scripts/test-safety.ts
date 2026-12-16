@@ -267,6 +267,7 @@ const INTEGRATION = new Set([
   'test-parts6-10-hardening',
   'test-part13-ride-management',
   'test-part14-dispatch',
+  'test-ride-p0',
   'test-driver-vehicle-assignment',
   'test-error-handler',
   'test-google-auth',

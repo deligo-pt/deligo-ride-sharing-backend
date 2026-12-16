@@ -47,10 +47,14 @@ export type RideTransitionAction =
   | 'COMPLETE'
   | 'CANCEL'
   | 'ESCALATE_EMERGENCY'
+  | 'RESTORE_FROM_EMERGENCY'
   | 'CORRECT';
 
-/** The target status each action owns. CORRECT may target any status (administrative workflow). */
-const ACTION_TARGET: Record<Exclude<RideTransitionAction, 'CORRECT'>, RideStatus> = {
+/** The target status each action owns. These two are given their target by the caller. */
+const ACTION_TARGET: Record<
+  Exclude<RideTransitionAction, 'CORRECT' | 'RESTORE_FROM_EMERGENCY'>,
+  RideStatus
+> = {
   CREATE: 'REQUESTED',
   // A scheduled ride is activated into the pre-search REQUESTED state; assignment then moves it
   // through SEARCHING -> DRIVER_ASSIGNED as usual.
@@ -88,6 +92,7 @@ const ACTION_ROLES: Record<RideTransitionAction, readonly (UserRole | RideSystem
   COMPLETE: ['DRIVER', 'SYSTEM'],
   CANCEL: ['CUSTOMER', 'DRIVER', 'ADMIN', 'SUPER_ADMIN', 'SYSTEM'],
   ESCALATE_EMERGENCY: ['CUSTOMER', 'DRIVER', 'SYSTEM', 'ADMIN', 'SUPER_ADMIN'],
+  RESTORE_FROM_EMERGENCY: ['SYSTEM', 'ADMIN', 'SUPER_ADMIN'],
   CORRECT: ['ADMIN', 'SUPER_ADMIN'],
 };
 
@@ -160,6 +165,13 @@ const assertTransitionAllowed = (
   const canonicalFrom = canonicalRideStatus(from);
   const canonicalTo = canonicalRideStatus(to);
 
+  // The matrix lists only how a ride leaves EMERGENCY for good. Returning to where it was is open
+  // to this one action, so no assignment or release can use EMERGENCY as a way round.
+  if (action === 'RESTORE_FROM_EMERGENCY') {
+    if (canonicalFrom === 'EMERGENCY' && !isTerminal(canonicalTo)) return;
+    throw RideErrors.invalidTransition(from, to);
+  }
+
   if (canonicalFrom === canonicalTo) return;
 
   if (isTerminal(canonicalFrom)) {
@@ -208,9 +220,13 @@ export const canTransitionRide = (from: RideStatus, to: RideStatus): boolean => 
  */
 export const transitionRide = async (input: TransitionRideInput): Promise<TransitionRideResult> => {
   const { tx, ride, action, actor, source } = input;
-  const to = input.to ?? (action === 'CORRECT' ? undefined : ACTION_TARGET[action]);
+  const to =
+    input.to ??
+    (action === 'CORRECT' || action === 'RESTORE_FROM_EMERGENCY'
+      ? undefined
+      : ACTION_TARGET[action]);
   if (!to) {
-    throw new Error('A CORRECT transition must name its target status.');
+    throw new Error(`A ${action} transition must name its target status.`);
   }
 
   const previousStatus = ride.status;
@@ -245,7 +261,11 @@ export const transitionRide = async (input: TransitionRideInput): Promise<Transi
 
   assertTransitionAllowed(previousStatus, to, action, input.exceptional === true);
 
-  const timestampField = STATUS_TIMESTAMP_MAP[to as keyof typeof STATUS_TIMESTAMP_MAP];
+  // Returning from EMERGENCY must not restamp when the ride originally reached that status.
+  const timestampField =
+    action === 'RESTORE_FROM_EMERGENCY'
+      ? undefined
+      : STATUS_TIMESTAMP_MAP[to as keyof typeof STATUS_TIMESTAMP_MAP];
   const data: Prisma.RideUncheckedUpdateManyInput = {
     status: to,
     version: { increment: 1 },
@@ -302,7 +322,7 @@ export const transitionRide = async (input: TransitionRideInput): Promise<Transi
 
   if (to === 'SEARCHING') RideMetrics.increment('searching');
   if (to === 'DRIVER_ASSIGNED') RideMetrics.increment('assigned');
-  if (to === 'IN_PROGRESS') RideMetrics.increment('started');
+  if (to === 'IN_PROGRESS' && action === 'START') RideMetrics.increment('started');
   if (to === 'COMPLETED') RideMetrics.increment('completed');
   if (to === 'CANCELLED') RideMetrics.increment('cancelled');
   if (to === 'NO_DRIVER_FOUND') RideMetrics.increment('noDriverFound');

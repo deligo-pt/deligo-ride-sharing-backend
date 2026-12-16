@@ -128,7 +128,7 @@ Rules:
 ### `POST /api/v1/admin/rides/:rideId/reassign`
 
 ```json
-{ "driverId": "<Driver user id>", "reason": "Operational reassignment" }
+{ "driverId": "<DriverProfile id>", "reason": "Operational reassignment" }
 ```
 
 The new Driver must be eligible, associated, approved, online, in an approved Vehicle of the right

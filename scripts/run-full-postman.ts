@@ -310,7 +310,7 @@ async function main(): Promise<number> {
         part13Fixtures.password,
       ),
     );
-    setEnv('part13SecondDriverUserId', part13Fixtures.secondDriverUserId);
+    setEnv('part13SecondDriverProfileId', part13Fixtures.secondDriverProfileId);
     setEnv(
       'part13OperatorToken',
       await login(

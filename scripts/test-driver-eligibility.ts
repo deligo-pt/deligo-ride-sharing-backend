@@ -1096,11 +1096,18 @@ async function run(): Promise<void> {
     const d = await makeDriver();
     const ride = await makeRide((await makeCustomer()).profileId, 'REQUESTED');
     await RideService.acceptRide(d.userId, ride.id);
+    // Lost once the ride is under way: before the start it would be released instead (§6.5).
+    await RideService.updateRideStatus(d.userId, ride.id, { status: 'DRIVER_ARRIVED' });
+    await RideService.updateRideStatus(d.userId, ride.id, { status: 'IN_PROGRESS' });
     await prisma.vehicle.update({
       where: { id: d.vehicleId! },
       data: { approvalStatus: 'SUSPENDED' },
     });
-    await completeRide(d.userId, ride.id);
+    await RideService.updateRideStatus(d.userId, ride.id, {
+      status: 'COMPLETED',
+      actualDistanceKm: 3,
+      actualDurationMinutes: 9,
+    });
     assert.equal(await isOnline(d.profileId), false);
     await prisma.vehicle.update({
       where: { id: d.vehicleId! },
@@ -1173,6 +1180,8 @@ async function run(): Promise<void> {
     const d = await makeDriver({ operatorLicenceExpiresAt: FUTURE });
     const ride = await makeRide((await makeCustomer()).profileId, 'REQUESTED');
     await RideService.acceptRide(d.userId, ride.id);
+    await RideService.updateRideStatus(d.userId, ride.id, { status: 'DRIVER_ARRIVED' });
+    await RideService.updateRideStatus(d.userId, ride.id, { status: 'IN_PROGRESS' });
     await prisma.tvdeOperator.update({
       where: { id: d.operatorId },
       data: { licenceExpiresAt: PAST },
@@ -1180,9 +1189,13 @@ async function run(): Promise<void> {
 
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } })).status,
-      'DRIVER_ASSIGNED',
+      'IN_PROGRESS',
     );
-    await completeRide(d.userId, ride.id);
+    await RideService.updateRideStatus(d.userId, ride.id, {
+      status: 'COMPLETED',
+      actualDistanceKm: 3,
+      actualDurationMinutes: 9,
+    });
     assert.equal(
       (await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } })).status,
       'COMPLETED',

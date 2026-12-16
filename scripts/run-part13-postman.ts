@@ -177,7 +177,7 @@ async function main(): Promise<number> {
       'part13SecondDriverToken',
       await login(baseUrl, '/auth/driver/login', fixtures.secondDriverEmail, fixtures.password),
     );
-    setEnv('part13SecondDriverUserId', fixtures.secondDriverUserId);
+    setEnv('part13SecondDriverProfileId', fixtures.secondDriverProfileId);
     setEnv(
       'part13OperatorToken',
       await login(baseUrl, '/auth/operator/login', fixtures.operatorEmail, fixtures.password),

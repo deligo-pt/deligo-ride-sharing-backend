@@ -1,17 +1,22 @@
 import { flushPendingRideEvents, requeueFailedRideEvents } from './ride.events';
 import { logRide } from './ride.observability';
+import { releaseRidesOfIneligibleDrivers } from './ride.suspension.service';
+import { restoreResolvedEmergencies } from './ride.emergency.service';
 import { finalizeStaleDispatchSearches } from '../dispatch/dispatch.orchestrator.service';
 
 /**
  * Part 13 maintenance sweep.
  *
- * Two background concerns share one repeatable job:
+ * These background concerns share one repeatable job:
  *
  * 1. A ride that has been SEARCHING longer than `RIDE_DISPATCH_EXPIRY_MINUTES` is closed. If it was
  *    never offered to anyone it becomes NO_DRIVER_FOUND; if offers existed but nobody accepted it
  *    becomes EXPIRED. Both paths use the centralized lifecycle (history + outbox + notification).
  * 2. PENDING/FAILED outbox events are retried, so a transient downstream failure recovers without
  *    a manual call.
+ * 3. An EMERGENCY ride whose alerts are all closed goes back to where it was.
+ * 4. A ride not yet started is released from a Driver who is no longer eligible. Expiry by date
+ *    raises no event of its own, so this is what catches it.
  */
 
 export interface StaleSearchSweepResult {
@@ -24,6 +29,8 @@ export interface StaleSearchSweepResult {
 export interface RideMaintenanceResult extends StaleSearchSweepResult {
   outboxRideIdsRetried: number;
   outboxRequeued: number;
+  emergenciesRestored: number;
+  ineligibleReleased: number;
 }
 
 export const sweepStaleSearches = async (
@@ -39,6 +46,22 @@ export const sweepStaleSearches = async (
 
 export const runRideMaintenance = async (options: { now?: Date; limit?: number } = {}) => {
   const sweep = await sweepStaleSearches(options);
+  const attempt = async (operation: string, run: () => Promise<string[]>): Promise<number> => {
+    try {
+      return (await run()).length;
+    } catch (err) {
+      logRide('error', {
+        operation: `maintenance:${operation}`,
+        metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+      });
+      return 0;
+    }
+  };
+  // Restored first, so that a ride returned to a pre-start status is checked in the same run.
+  const emergenciesRestored = await attempt('emergency_restore', restoreResolvedEmergencies);
+  const ineligibleReleased = await attempt('release_ineligible', () =>
+    releaseRidesOfIneligibleDrivers(),
+  );
   let outboxRideIdsRetried = 0;
   let outboxRequeued = 0;
   try {
@@ -55,5 +78,7 @@ export const runRideMaintenance = async (options: { now?: Date; limit?: number }
     ...sweep,
     outboxRideIdsRetried,
     outboxRequeued,
+    emergenciesRestored,
+    ineligibleReleased,
   } satisfies RideMaintenanceResult;
 };

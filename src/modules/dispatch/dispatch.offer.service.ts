@@ -377,7 +377,7 @@ const emitDriverOfferSocket = async (
 
   const room = driverDispatchRoom(driverProfileId);
   type Emitter = {
-    sockets: { adapter: { rooms: Map<string, Set<string>> } };
+    in: (room: string) => { fetchSockets: () => Promise<unknown[]> };
     to: (room: string) => {
       timeout: (ms: number) => {
         emit: (
@@ -389,7 +389,13 @@ const emitDriverOfferSocket = async (
     };
   };
   const server = io as unknown as Emitter;
-  const roomSize = server.sockets.adapter.rooms.get(room)?.size ?? 0;
+  // Asked across every API instance: the Driver's socket is rarely in this process when the
+  // worker is the one offering. Unknown (no answer in time) still sends.
+  const roomSize = await server
+    .in(room)
+    .fetchSockets()
+    .then((sockets) => sockets.length)
+    .catch(() => null);
   if (roomSize === 0) {
     return { attempted: true, delivered: false, acknowledged: false, failed: true };
   }
@@ -615,7 +621,9 @@ export const listOwnActiveDispatchOffers = async (
     include: { ride: true },
     orderBy: { offeredAt: 'desc' },
   });
-  return offers.map((offer) => serializeOfferForDriver(offer, offer.ride, dispatchConfig.offerDisclosure));
+  return offers.map((offer) =>
+    serializeOfferForDriver(offer, offer.ride, dispatchConfig.offerDisclosure),
+  );
 };
 
 const findOfferForDriver = async (input: {
@@ -916,7 +924,11 @@ export const acceptDispatchOffer = async (input: {
     if (currentOffer.status === 'ACCEPTED') {
       return {
         ride: currentOffer.ride,
-        offer: serializeOfferForDriver(currentOffer, currentOffer.ride, dispatchConfig.offerDisclosure),
+        offer: serializeOfferForDriver(
+          currentOffer,
+          currentOffer.ride,
+          dispatchConfig.offerDisclosure,
+        ),
         alreadyAccepted: true,
       };
     }

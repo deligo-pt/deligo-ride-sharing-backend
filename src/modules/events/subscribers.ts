@@ -1,5 +1,5 @@
 import { EligibilityService } from '../driver/eligibility.service';
-import { releaseRidesOfSuspendedDrivers, SUSPENSION_CODES } from '../ride/ride.suspension.service';
+import { releaseRidesOfIneligibleDrivers } from '../ride/ride.suspension.service';
 import { subscribeDomainEvent, type DomainEventEnvelope } from './outbox.relay';
 
 /** The platform's own consumers of its domain events. Each re-reads state before acting. */
@@ -12,18 +12,17 @@ const payloadOf = (event: DomainEventEnvelope): Record<string, unknown> =>
  * revocation are database triggers, so no service call announces them).
  */
 const onDriverAccountStatusChanged = async (event: DomainEventEnvelope): Promise<void> => {
-  const { driverId, toStatus } = payloadOf(event);
+  const { driverId } = payloadOf(event);
   if (typeof driverId !== 'string') return;
   await EligibilityService.observeDriverByProfileId(driverId, 'USER_STATUS_CHANGE');
-  if (toStatus !== 'ACTIVE') await releaseRidesOfSuspendedDrivers([driverId]);
+  await releaseRidesOfIneligibleDrivers([driverId]);
 };
 
-/** Vehicle and Operator suspensions reach the Driver as eligibility reasons. */
+/** Documents, licences, Vehicle and Operator standing all reach the Driver as eligibility. */
 const onDriverEligibilityChanged = async (event: DomainEventEnvelope): Promise<void> => {
-  const { driverId, reasonCodes } = payloadOf(event);
-  if (typeof driverId !== 'string' || !Array.isArray(reasonCodes)) return;
-  if (!reasonCodes.some((code) => SUSPENSION_CODES.has(String(code)))) return;
-  await releaseRidesOfSuspendedDrivers([driverId]);
+  const { driverId } = payloadOf(event);
+  if (typeof driverId !== 'string') return;
+  await releaseRidesOfIneligibleDrivers([driverId]);
 };
 
 export const registerDomainEventSubscribers = (): void => {

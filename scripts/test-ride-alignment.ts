@@ -22,7 +22,7 @@ import { UserService } from '../src/modules/user/user.service';
 import { cancelRide } from '../src/modules/ride/ride.cancellation.service';
 import { releaseRideAssignmentForReassignment } from '../src/modules/ride/ride.assignment.service';
 import { completeRide, startRide } from '../src/modules/ride/ride.operation.service';
-import { releaseRidesOfSuspendedDrivers } from '../src/modules/ride/ride.suspension.service';
+import { releaseRidesOfIneligibleDrivers } from '../src/modules/ride/ride.suspension.service';
 import { enqueueDispatchEvent } from '../src/modules/dispatch/dispatch.events';
 import { DISPATCH_EVENT_NAMES, RIDE_EVENT_NAMES } from '../src/modules/events/domain-events';
 import {
@@ -444,7 +444,7 @@ async function main(): Promise<void> {
       0,
     );
     // Delivering again, or asking again, does nothing more.
-    assert.deepEqual(await releaseRidesOfSuspendedDrivers([own.driverId]), []);
+    assert.deepEqual(await releaseRidesOfIneligibleDrivers([own.driverId]), []);
   });
 
   await test('the same suspension leaves a ride in progress alone', async () => {
@@ -455,7 +455,7 @@ async function main(): Promise<void> {
       reason: 'suspended mid-ride' });
     await sleep(500);
     await drain();
-    assert.deepEqual(await releaseRidesOfSuspendedDrivers([own.driverId]), []);
+    assert.deepEqual(await releaseRidesOfIneligibleDrivers([own.driverId]), []);
     const after = await readRide(ride.id);
     assert.deepEqual([after.status, after.driverProfileId], ['IN_PROGRESS', own.driverId]);
     // It is completed by the suspended Driver, never cancelled by the platform.
@@ -495,15 +495,15 @@ async function main(): Promise<void> {
     await assertReleased(ride.id);
   });
 
-  await test('an expired document is not a suspension: the ride stays', async () => {
+  await test('an expired licence releases a ride that has not started (Part 13 §6.5)', async () => {
     const own = await mkCrew();
     const ride = await mkRide('DRIVER_ASSIGNED', own);
     await prisma.driverProfile.update({
       where: { id: own.driverId },
       data: { licenseExpiresAt: new Date('2020-01-01T00:00:00Z') },
     });
-    assert.deepEqual(await releaseRidesOfSuspendedDrivers([own.driverId]), []);
-    assert.equal((await readRide(ride.id)).driverProfileId, own.driverId);
+    assert.deepEqual(await releaseRidesOfIneligibleDrivers([own.driverId]), [ride.id]);
+    await assertReleased(ride.id);
   });
 
   server.close();

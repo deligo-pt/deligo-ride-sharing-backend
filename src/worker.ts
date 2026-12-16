@@ -14,6 +14,8 @@ import { startOutboxRelayWorker } from './queues/outbox-relay.worker';
 import { startApprovalExpiryWorker } from './queues/approval-expiry.worker';
 import { registerDomainEventTransports } from './modules/dispatch/dispatch.outbox.runtime';
 import { initializeSettings } from './modules/settings/settings.startup';
+import { NotificationService } from './modules/notification/notification.service';
+import { createSocketPublisher } from './sockets/socket.redis';
 
 async function bootstrapWorker(): Promise<void> {
   console.info('🛠️  Starting Deligo Dedicated BullMQ Worker Service...');
@@ -53,6 +55,11 @@ async function bootstrapWorker(): Promise<void> {
 
   console.info('🚀 BullMQ Worker Service is active and listening for scheduled jobs');
 
+  // Offers, expiries, withdrawals and ride status updates raised by a job reach the clients
+  // connected to the API through Redis. Set before any worker starts.
+  const socketPublisher = createSocketPublisher();
+  NotificationService.setIo(socketPublisher.io);
+
   registerDomainEventTransports();
 
   const expiryReminders = await startExpiryReminderWorkers();
@@ -78,6 +85,7 @@ async function bootstrapWorker(): Promise<void> {
       await approvalExpiry.close();
       await vehicleExpiryWorker.close();
       console.info('   BullMQ worker closed');
+      await socketPublisher.close();
       await prisma.$disconnect();
       console.info('   Database disconnected');
       console.info('✅ Worker shutdown complete');

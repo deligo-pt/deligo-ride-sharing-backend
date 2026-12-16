@@ -50,6 +50,9 @@ connection.
 ## 5. Rules
 
 - `join_ride` fails for a non-participant/non-Admin.
+- `live_location.driverId` is the **DriverProfile id**, not the User id (ADR-002).
+- A ride in `EMERGENCY` returns to its previous status once no active SOS alert is left on it,
+  announced with `ride_status_updated`.
 - `driver_location_update` is refused for non-Drivers.
 - Chat requires `join_ride`; otherwise `error`.
 - `sos_alert` is only delivered to the Admin security desk room.

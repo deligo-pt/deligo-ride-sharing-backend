@@ -25,6 +25,10 @@ import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
 import { RideMetrics, logRide } from './ride.observability';
 import { driverUser, driverUserId as userIdOfDriver } from '../driver/driver.identity';
 import { DriverAccountReader } from '../driver/driver-account.reader';
+import {
+  assignedRideIneligibility,
+  releaseRidesOfIneligibleDrivers,
+} from './ride.suspension.service';
 
 /**
  * Driver-side Ride operations: arriving, arrived, start, complete.
@@ -340,11 +344,15 @@ export const startRide = async (input: {
     requireStatus(ride, ['DRIVER_ARRIVED'], 'start');
   }
 
+  let ineligibility: string | null = null;
   const result = await prisma.$transaction(async (tx) => {
     // The Driver account is still active (Part 13 §7.2). Locked, so a suspension cannot slip in.
     await DriverAccountReader.assertCapability(ride.driverProfileId!, 'START_RIDE', tx, {
       lock: true,
     });
+    // Part 13 §6.5: eligibility is read again at the last moment before the ride starts.
+    ineligibility = await assignedRideIneligibility(tx, ride);
+    if (ineligibility) return null;
     const transition = await transitionRide({
       tx,
       ride,
@@ -377,6 +385,24 @@ export const startRide = async (input: {
     }
     return transition;
   });
+
+  if (!result) {
+    // Nothing was written. The release runs outside that transaction; if it fails, the maintenance
+    // job releases the ride, and the ride still cannot start.
+    await releaseRidesOfIneligibleDrivers([ride.driverProfileId!]).catch((err: unknown) => {
+      logRide('error', {
+        operation: 'start:release_ineligible_driver',
+        rideId: ride.id,
+        metadata: { message: err instanceof Error ? err.message.slice(0, 200) : null },
+      });
+    });
+    throw RideErrors.driverNotEligible([
+      {
+        code: ineligibility ?? 'DRIVER_NOT_ELIGIBLE',
+        message: 'You are no longer eligible for this ride, so it cannot be started.',
+      },
+    ]);
+  }
 
   if (result.changed) {
     emitRideStatus(result.ride, 'DRIVER');

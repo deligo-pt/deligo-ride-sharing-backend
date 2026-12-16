@@ -29,6 +29,7 @@ import { reassignRideWithNewDispatch } from '../dispatch/dispatch.reassignment.s
 import { DispatchMetrics } from '../dispatch/dispatch.observability';
 import { getDispatchEventBacklog } from '../dispatch/dispatch.events';
 import { getRideHistory, transitionRide } from './ride.lifecycle.service';
+import { lockRideRow } from './ride.emergency.service';
 import { cancelRide as cancelRideCoordinated } from './ride.cancellation.service';
 import { operatorRideScope, resolveRideOperator } from './ride.access';
 import { RideErrors } from './ride.errors';
@@ -350,16 +351,16 @@ const escalateRideToEmergency = async (
   ride: { id: string; status: RideStatus },
   actor: { id: string; role: string } = { id: '', role: 'SYSTEM' },
 ): Promise<boolean> => {
-  if (ride.status === 'EMERGENCY') return false;
-  if (!canTransitionRide(ride.status, 'EMERGENCY')) return false;
-
   try {
     const result = await prisma.$transaction(async (tx) => {
+      // Waits for an alert being closed on this ride, then judges the status it left behind.
+      await lockRideRow(tx, ride.id);
       const current = await tx.ride.findUnique({
         where: { id: ride.id },
         select: { id: true, status: true, version: true, isDeleted: true },
       });
       if (!current || current.isDeleted || current.status === 'EMERGENCY') return false;
+      if (!canTransitionRide(current.status, 'EMERGENCY')) return false;
 
       await transitionRide({
         tx,
@@ -874,19 +875,21 @@ const reassignRideByAdmin = async (
   payload: { driverId: string; reason: string },
   actor: AdminActionContext,
 ) => {
-  const driver = await prisma.user.findUnique({
+  // ADR-002: `driverId` is DriverProfile.id. A User id is not accepted.
+  const driver = await prisma.driverProfile.findUnique({
     where: { id: payload.driverId },
-    select: { id: true, role: true },
+    select: { userId: true, isDeleted: true, user: { select: { role: true } } },
   });
-  if (!driver || driver.role !== 'DRIVER') {
+  if (!driver?.userId || driver.isDeleted || driver.user?.role !== 'DRIVER') {
     throw RideErrors.driverNotEligible([
-      { code: 'USER_NOT_DRIVER', message: 'The supplied driverId is not a Driver account.' },
+      { code: 'USER_NOT_DRIVER', message: 'The supplied driverId is not a Driver profile.' },
     ]);
   }
+  const driverAccountUserId = driver.userId;
 
   const result = await assignDriver({
     rideId,
-    driverUserId: payload.driverId,
+    driverUserId: driverAccountUserId,
     actor: { id: actor.userId, role: actor.role },
     source: 'ADMIN_API',
     requireAvailable: true,
@@ -899,7 +902,7 @@ const reassignRideByAdmin = async (
         action: 'OVERRIDE',
         resourceType: 'RIDE',
         resourceId: rideId,
-        targetUserId: payload.driverId,
+        targetUserId: driverAccountUserId,
         permissionCode: 'admin:dispatch:reassign',
         reason: payload.reason,
         before: { driverProfileId: change.previousDriverProfileId },

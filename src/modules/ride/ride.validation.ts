@@ -397,7 +397,7 @@ const TerminateRideSchema = z
 export type TerminateRideInput = z.infer<typeof TerminateRideSchema>;
 
 const AdminReassignRideSchema = z.object({
-  driverId: z.string().uuid('driverId must be a valid Driver user id'),
+  driverId: z.string().uuid('driverId must be a valid DriverProfile id'),
   reason: z.string().trim().min(5, 'reason must be at least 5 characters').max(500),
 });
 export type AdminReassignRideInput = z.infer<typeof AdminReassignRideSchema>;

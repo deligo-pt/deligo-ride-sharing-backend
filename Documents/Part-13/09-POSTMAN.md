@@ -67,7 +67,7 @@ It contains 46 requests:
 | `part13CancelRideId` | Request 21 |
 | `part13AdminRideId`, `part13ExceptionalRideId`, `part13DriverCancelRideId` | Requests 27 / 31 / 38 |
 | `part13CustomerToken`, `part13OtherCustomerToken` | The isolated Part 13 customers |
-| `part13SecondDriverToken`, `part13SecondDriverUserId` | The second eligible Driver fixture |
+| `part13SecondDriverToken`, `part13SecondDriverProfileId` | The second eligible Driver fixture |
 | `part13DriverToken`, `part13OperatorToken`, `part13FleetManagerToken`, `part13AdminToken` | The isolated Part 13 fixtures |
 
 The folder deliberately does not reuse the shared `customerToken`/`driverToken`/... because earlier

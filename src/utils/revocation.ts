@@ -29,6 +29,31 @@ export async function revokeSessionAccessTokens(sessionId: string): Promise<void
   await redis.set(sessionKey(sessionId), String(Date.now()), 'EX', maxAccessTokenTtlSeconds());
 }
 
+const rideCancelKey = (userId: string): string => `suspension:ride-cancel:${userId}`;
+
+/**
+ * ADR-005 §4. Replaces the list of sessions whose access tokens may still cancel a ride after the
+ * account was suspended; an empty list withdraws it. It lives no longer than those tokens can.
+ */
+export async function setSuspendedRideCancelSessions(
+  userId: string,
+  sessionIds: readonly string[],
+): Promise<void> {
+  const key = rideCancelKey(userId);
+  const write = redis.multi().del(key);
+  if (sessionIds.length > 0) {
+    write.sadd(key, ...sessionIds).expire(key, maxAccessTokenTtlSeconds());
+  }
+  await write.exec();
+}
+
+export async function isSuspendedRideCancelSession(
+  userId: string,
+  sessionId: string,
+): Promise<boolean> {
+  return (await redis.sismember(rideCancelKey(userId), sessionId)) === 1;
+}
+
 export async function isAccessTokenRevoked(
   payload: Pick<JwtPayload, 'sub' | 'sessionId' | 'iat' | 'iatMs'>,
 ): Promise<boolean> {

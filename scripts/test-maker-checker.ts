@@ -18,7 +18,7 @@ import { PermissionService } from '../src/modules/permission/permission.service'
 import { approvalExecutor } from '../src/modules/approvals/approval.registry';
 import { MakerCheckerService } from '../src/modules/approvals/maker-checker.service';
 import { ConfigProvider } from '../src/modules/settings/config.provider';
-import { releaseRidesOfSuspendedDrivers } from '../src/modules/ride/ride.suspension.service';
+import { releaseRidesOfIneligibleDrivers } from '../src/modules/ride/ride.suspension.service';
 import { StepUpService } from '../src/utils/step-up';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
@@ -731,7 +731,7 @@ async function main(): Promise<void> {
     const profile = await prisma.driverProfile.findUniqueOrThrow({
       where: { userId: ride.driverUserId },
     });
-    await releaseRidesOfSuspendedDrivers([profile.id]);
+    await releaseRidesOfIneligibleDrivers([profile.id]);
     assert.equal((await readRide(ride.id)).status, 'IN_PROGRESS');
     assert.equal(await prisma.makerCheckerRequest.count({ where: { subjectId: ride.id } }), 0);
   });

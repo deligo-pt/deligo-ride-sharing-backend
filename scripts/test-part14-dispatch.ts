@@ -1032,7 +1032,7 @@ async function main(): Promise<void> {
       // Existing Admin reassignment endpoint remains an authoritative boundary.
       const third = await makeDriver('reassign-three');
       const viaAdmin = await call('POST', `/admin/rides/${ride.id}/reassign`, admin.token, {
-        driverId: third.driverUserId,
+        driverId: third.driverProfileId,
         reason: 'Admin direct reassign',
       });
       expectStatus(viaAdmin, 200);
@@ -1057,7 +1057,7 @@ async function main(): Promise<void> {
       );
       expectStatus(await call('POST', `/driver/rides/${ride.id}/start`, third.token, { lat: PICKUP.lat, lng: PICKUP.lng }), 200);
       const inProgressReassign = await call('POST', `/admin/rides/${ride.id}/reassign`, admin.token, {
-        driverId: second.driverUserId,
+        driverId: second.driverProfileId,
         reason: 'Should fail',
       });
       expectStatus(inProgressReassign, 409);

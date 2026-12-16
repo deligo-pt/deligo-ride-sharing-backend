@@ -86,7 +86,8 @@ export function registerSocketHandlers(io: IoServer): void {
     });
 
     socket.on('driver_location_update', (payload: LocationPayload) => {
-      if (role !== 'DRIVER') {
+      // ADR-002: a Driver is named by DriverProfile.id, which the handshake resolved.
+      if (role !== 'DRIVER' || !driverProfileId) {
         socket.emit('error', { message: 'Only drivers may emit driver_location_update.' });
         return;
       }
@@ -99,7 +100,7 @@ export function registerSocketHandlers(io: IoServer): void {
       socket.rooms.forEach((room) => {
         if (room.startsWith('ride_')) {
           socket.to(room).emit('live_location', {
-            driverId: userId,
+            driverId: driverProfileId,
             lat: payload.lat,
             lng: payload.lng,
             heading: payload.heading,

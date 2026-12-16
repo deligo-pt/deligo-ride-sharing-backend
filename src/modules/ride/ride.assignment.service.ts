@@ -718,9 +718,21 @@ export const releaseRideAssignmentForReassignment = async (
   const ride = await prisma.ride.findUnique({ where: { id: input.rideId } });
   if (!ride || ride.isDeleted) throw RideErrors.notFound(input.rideId);
   const status = ride.status;
-  if (
-    !['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(status)
-  ) {
+
+  // A Driver releases only their own assignment. Checked before the status, so another Driver
+  // learns nothing about the ride.
+  const releasingDriver =
+    input.actor.role === 'DRIVER'
+      ? await prisma.driverProfile.findUnique({
+          where: { userId: input.actor.id ?? '' },
+          select: { id: true },
+        })
+      : null;
+  if (input.actor.role === 'DRIVER' && releasingDriver?.id !== ride.driverProfileId) {
+    throw RideErrors.driverNotAssigned();
+  }
+
+  if (!['DRIVER_ASSIGNED', 'DRIVER_ARRIVING', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(status)) {
     if (status === 'IN_PROGRESS' || status === 'COMPLETED') {
       throw RideErrors.invalidStatus(status, 'reassign');
     }
@@ -735,6 +747,11 @@ export const releaseRideAssignmentForReassignment = async (
     const previousDriverProfileId = liveAssignment?.driverProfileId ?? ride.driverProfileId;
     if (!previousDriverProfileId) {
       throw RideErrors.invalidStatus(status, 'release the assigned driver');
+    }
+    // Repeated inside the transaction: the ride may have been reassigned since it was read. The
+    // guarded transition below then rejects any change made after this point.
+    if (input.actor.role === 'DRIVER' && releasingDriver?.id !== previousDriverProfileId) {
+      throw RideErrors.driverNotAssigned();
     }
 
     const previousProfile = await tx.driverProfile.findUnique({
@@ -795,9 +812,7 @@ export const releaseRideAssignmentForReassignment = async (
     await recordRideAudit(tx, {
       actorId: input.actor.id,
       actorRole:
-        input.actor.role === 'SYSTEM' || input.actor.role === 'DISPATCH'
-          ? null
-          : input.actor.role,
+        input.actor.role === 'SYSTEM' || input.actor.role === 'DISPATCH' ? null : input.actor.role,
       action: 'RIDE_ASSIGNMENT_RELEASED',
       resourceId: ride.id,
       rideId: ride.id,

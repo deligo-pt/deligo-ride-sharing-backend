@@ -7,6 +7,7 @@ import type {
   AuthenticatedSocket,
 } from './socket.types';
 import { registerSocketHandlers } from './socket.handlers';
+import { attachRedisAdapter } from './socket.redis';
 import { assertSessionActive, verifyAccessToken } from '../middlewares/auth';
 import { config } from '../config';
 import prisma from '../config/db';
@@ -74,6 +75,9 @@ export function initSocketServer(
 
     transports: ['polling', 'websocket'],
   });
+
+  // Shares rooms with other API instances and receives what the worker emits.
+  attachRedisAdapter(io);
 
   io.use((socket: AuthenticatedSocket, next) => {
     authenticateSocket(socket).then(

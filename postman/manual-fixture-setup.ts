@@ -90,7 +90,7 @@ async function main(): Promise<void> {
         part13.secondDriverEmail,
         part13.password,
       ),
-      part13SecondDriverUserId: part13.secondDriverUserId,
+      part13SecondDriverProfileId: part13.secondDriverProfileId,
       part13OperatorToken: await login(
         '/auth/operator/login',
         part13.operatorEmail,

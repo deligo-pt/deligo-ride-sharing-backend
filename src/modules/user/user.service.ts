@@ -272,7 +272,9 @@ const updateUserStatus = async (
   });
 
   if (payload.status !== 'ACTIVE') {
-    await AuthService.revokeAllUserSessions(userId);
+    await AuthService.revokeAllUserSessions(userId, {
+      keepRideCancel: payload.status === 'SUSPENDED',
+    });
     // Admin spec 3.8: a departing administrator's pending approval requests are withdrawn.
     if (updated.role === 'ADMIN' || updated.role === 'SUPER_ADMIN') {
       await MakerCheckerService.cancelForMaker(userId);

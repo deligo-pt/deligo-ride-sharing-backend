@@ -221,7 +221,7 @@ Some folders rely on account/override fixtures that are not part of the core see
 - `part13OtherCustomerToken`
 - `part13DriverToken`
 - `part13SecondDriverToken`
-- `part13SecondDriverUserId` (the second Driver's **User** ID, not DriverProfile ID)
+- `part13SecondDriverProfileId` (the second Driver's **DriverProfile** ID, not User ID)
 - `part13OperatorToken`
 - `part13FleetManagerToken`
 - `part13AdminToken`
@@ -324,7 +324,7 @@ async function main(): Promise<void> {
         part13.secondDriverEmail,
         part13.password,
       ),
-      part13SecondDriverUserId: part13.secondDriverUserId,
+      part13SecondDriverProfileId: part13.secondDriverProfileId,
       part13OperatorToken: await login(
         '/auth/operator/login',
         part13.operatorEmail,
@@ -375,7 +375,7 @@ Notes:
 If you already have the required local fixtures:
 
 - Use two eligible Drivers (each with an active Operator association and active approved Vehicle) for `part13DriverToken` and `part13SecondDriverToken`.
-- Set `part13SecondDriverUserId` to the second Driver's **User** ID.
+- Set `part13SecondDriverProfileId` to the second Driver's **DriverProfile** ID.
 - Set `part13OperatorToken`, `part13FleetManagerToken`, `part13AdminToken` to valid local tokens.
 - Set `part13CustomerToken` and `part13OtherCustomerToken` to two Customer tokens.
 - Populate the Part 9/10 variables from equivalent local fixtures, or copy them from the helper output.

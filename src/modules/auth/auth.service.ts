@@ -13,7 +13,11 @@ import { ReferralService } from '../referral/referral.service';
 import { CUSTOM_REFERRAL_CODE_PATTERN } from '../referral/referral.constant';
 import { normalizePortuguesePhone } from '../../utils/phone';
 import { disconnectSessionSockets, disconnectUserSockets } from '../../sockets/socket.control';
-import { revokeSessionAccessTokens, revokeUserAccessTokens } from '../../utils/revocation';
+import {
+  revokeSessionAccessTokens,
+  setSuspendedRideCancelSessions,
+  revokeUserAccessTokens,
+} from '../../utils/revocation';
 import { OAuth2Client } from 'google-auth-library';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import {
@@ -159,11 +163,21 @@ const revokeSessionRows = async (tx: TransactionClient, userId: string): Promise
   });
 };
 
-const endUserAccess = async (userId: string): Promise<void> => {
+const endUserAccess = async (
+  userId: string,
+  rideCancelSessionIds: readonly string[] = [],
+): Promise<void> => {
   try {
     await revokeUserAccessTokens(userId);
   } catch (err) {
     console.error(`[AUTH] Failed to write revoked:user marker for ${userId}:`, err);
+  }
+
+  try {
+    // Any revocation withdraws an earlier allowance unless it names the sessions again.
+    await setSuspendedRideCancelSessions(userId, rideCancelSessionIds);
+  } catch (err) {
+    console.error(`[AUTH] Failed to set the ride-cancel allowance for ${userId}:`, err);
   }
 
   disconnectUserSockets(userId);
@@ -1942,13 +1956,28 @@ const refreshAccessToken = async (
   };
 };
 
-const revokeAllUserSessions = async (userId: string): Promise<void> => {
-  await prisma.$transaction(async (tx) => {
+const revokeAllUserSessions = async (
+  userId: string,
+  /** Set by a suspension: the sessions live now keep one ability, cancelling a ride (ADR-005). */
+  options: { keepRideCancel?: boolean } = {},
+): Promise<void> => {
+  const live = await prisma.$transaction(async (tx) => {
     await lockUserSessions(tx, userId);
+    const sessions = options.keepRideCancel
+      ? await tx.session.findMany({
+          where: {
+            userId,
+            expiresAt: { gt: new Date() },
+            OR: [{ isRevoked: false }, { revokedReason: 'ROTATED' }],
+          },
+          select: { id: true },
+        })
+      : [];
     await revokeSessionRows(tx, userId);
+    return sessions.map((session) => session.id);
   });
 
-  await endUserAccess(userId);
+  await endUserAccess(userId, live);
 };
 
 const findRefreshTokenSession = async (
