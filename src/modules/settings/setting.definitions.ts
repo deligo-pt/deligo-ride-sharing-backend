@@ -185,8 +185,51 @@ export const SETTING_DEFINITIONS = {
     config.scheduledRides.maxBusyRetries, 0, 100,
   ),
   'location.arrival.distance_meters': int(
-    'ride', 'Distance from the pickup within which arrival is accepted.',
+    'location', 'Distance from the pickup within which arrival is accepted.',
     meters(config.ride.driverArrivalRadiusKm), 10, 50_000,
+  ),
+
+  // ── Real-Time Location Tracking (Part 15). Runtime tunables use ConfigProvider only.
+  'location.update.intervals_seconds': define(
+    'JSON', 'location', 'Suggested GPS update interval in seconds per Driver state.',
+    config.location.updateIntervalsSeconds, { ...dispatchTunable },
+  ),
+  'location.cache.ttl_seconds': int(
+    'location', 'Lifetime of the latest Driver location cache entry.',
+    config.location.cacheTtlSeconds, 5, 3_600, dispatchTunable,
+  ),
+  'location.accuracy.max_meters': int(
+    'location', 'Largest GPS accuracy in meters accepted as valid.',
+    config.location.accuracyMaxMeters, 1, 5_000, dispatchTunable,
+  ),
+  'location.update.max_age_seconds': int(
+    'location', 'Oldest accepted device location timestamp age in seconds.',
+    config.location.updateMaxAgeSeconds, 5, 3_600, dispatchTunable,
+  ),
+  'location.validation.max_speed_kmh': int(
+    'location', 'Largest physically plausible reported speed in km/h.',
+    config.location.validationMaxSpeedKmh, 50, 1_000, dispatchTunable,
+  ),
+  'location.suspicion.enabled': bool(
+    'location', 'Flag suspicious GPS movement patterns as risk signals.',
+    config.location.suspicionEnabled, dispatchTunable,
+  ),
+  'location.suspicion.max_speed_kmh': int(
+    'location', 'Implied movement speed above which an update is suspicious.',
+    config.location.suspicionMaxSpeedKmh, 50, 1_000, dispatchTunable,
+  ),
+  'location.suspicion.max_jump_meters': int(
+    'location', 'Single-update location jump treated as suspicious.',
+    config.location.suspicionMaxJumpMeters, 100, 100_000, dispatchTunable,
+  ),
+  'location.history.storage_strategy': define(
+    'ENUM', 'location', 'Which validated GPS updates are persisted to location history.',
+    config.location.historyStorageStrategy,
+    { allowedValues: ['ALL_VALID', 'SAMPLED', 'RIDE_ONLY', 'OFF'], ...dispatchTunable },
+  ),
+  'location.history.sample_interval_seconds': int(
+    'location', 'Minimum interval between sampled history records.',
+    config.location.historySampleIntervalSeconds, 1, 3_600, dispatchTunable,
   ),
 
   // ── Approvals (Admin spec 5) and the exceptional ride path (ADR-015)

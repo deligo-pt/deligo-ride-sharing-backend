@@ -336,3 +336,28 @@ export const driverDocumentUploadRateLimiter: RequestHandler = createRateLimiter
   message: 'Too many uploads. Please slow down.',
   onRedisFailure: 'open',
 });
+
+/** Part 15 location ingestion: high-frequency but still bounded and abuse-protected. */
+export const locationUpdateRateLimiter: RequestHandler = createRateLimiter({
+  name: 'location-update',
+  windowSeconds: 60,
+  max: 180,
+  keys: (req) => [
+    { key: req.user ? `user:${req.user.id}` : `ip:${clientIp(req)}`, max: 180 },
+    { key: `ip:${clientIp(req)}`, max: 300 },
+  ],
+  message: 'Too many location updates. Please slow down.',
+  onRedisFailure: 'closed',
+});
+
+export const locationReadRateLimiter: RequestHandler = createRateLimiter({
+  name: 'location-read',
+  windowSeconds: 60,
+  max: 180,
+  keys: (req) => [
+    { key: req.user ? `user:${req.user.id}` : `ip:${clientIp(req)}`, max: 180 },
+    { key: `ip:${clientIp(req)}`, max: 300 },
+  ],
+  message: 'Too many location requests. Please slow down.',
+  onRedisFailure: 'closed',
+});

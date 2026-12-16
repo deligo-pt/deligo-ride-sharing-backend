@@ -347,6 +347,7 @@ model CustomerProfile {
   updatedAt DateTime @updatedAt
 
   rides                  Ride[]                  @relation("CustomerRides")
+  trackingSessions       RideTrackingSession[]   @relation("CustomerTrackingSessions")
   rideIdempotencyRecords RideIdempotencyRecord[] @relation("CustomerRideIdempotency")
   recurringRideProfiles  RecurringRideProfile[]  @relation("CustomerRecurringProfiles")
 
