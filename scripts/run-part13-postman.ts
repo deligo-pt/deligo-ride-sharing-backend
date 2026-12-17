@@ -11,6 +11,7 @@
  * Run: `npm run test:postman:part13`
  */
 import './helpers/local-only-env';
+import './helpers/without-step-up';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -21,6 +22,7 @@ import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
 import { createApp } from '../src/app';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
+import { currentAdminCode, giveAdminMfa } from './helpers/admin-mfa';
 
 const ROOT = path.resolve(__dirname, '..');
 const COLLECTION = path.join('postman', 'DeliGo Ride-Sharing API.postman_collection.json');
@@ -70,8 +72,21 @@ const login = async (
   email: string,
   password: string,
 ): Promise<string> => {
+  const adminLogin = route.includes('/auth/admin/');
+  if (adminLogin) await giveAdminMfa(email);
   const response = await api(baseUrl, 'POST', route, { email, password });
-  const token = response.body?.data?.tokens?.accessToken;
+  let token = response.body?.data?.tokens?.accessToken;
+  if (!token && adminLogin && response.body?.data?.mfaChallengeToken) {
+    const finish = await api(baseUrl, 'POST', '/auth/login/mfa', {
+      mfaChallengeToken: response.body.data.mfaChallengeToken,
+      code: currentAdminCode(),
+    });
+    token = finish.body?.data?.tokens?.accessToken;
+    assert.ok(
+      finish.status === 200 && token,
+      `${route} MFA failed: ${JSON.stringify(finish.body)}`,
+    );
+  }
   assert.ok(
     response.status === 200 && token,
     `${route} login failed: ${JSON.stringify(response.body)}`,

@@ -1,0 +1,216 @@
+/// Part 15 — Real-Time Location Tracking System.
+///
+/// ADR-002: `driverId` is `DriverProfile.id` (`Driver.id`). Prisma relation columns keep the
+/// repository convention `driverProfileId`; API payloads, Redis keys, socket rooms and events use
+/// the logical `driverId` value.
+
+enum LocationSource {
+  GPS
+  NETWORK
+  FUSED
+  MANUAL
+  UNKNOWN
+}
+
+enum DriverLocationFreshness {
+  FRESH
+  STALE
+}
+
+enum RideTrackingSessionStatus {
+  ACTIVE
+  COMPLETED
+  REVOKED
+  CANCELLED
+}
+
+enum GeofenceType {
+  PICKUP
+  DESTINATION
+  SERVICE_AREA
+  RESTRICTED_ZONE
+  OPERATIONAL_AREA
+  OTHER
+}
+
+enum GeofenceStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum LocationRiskSignalType {
+  LARGE_JUMP
+  IMPOSSIBLE_SPEED
+  REPEATED_COORDINATES
+  INCONSISTENT_TIMESTAMP
+  REPEATED_POOR_ACCURACY
+  SEQUENCE_CONFLICT
+  OTHER
+}
+
+/// Authoritative persistent latest validated location. Redis is only the fast cache; this row lets
+/// reconciliation rebuild the cache without falsely extending freshness.
+model DriverLocationState {
+  id String @id @default(uuid())
+
+  driverProfileId String        @unique
+  driverProfile   DriverProfile @relation("DriverLocationState", fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  rideId String?
+  ride   Ride?   @relation("RideLocationState", fields: [rideId], references: [id], onDelete: SetNull)
+
+  latitude  Float
+  longitude Float
+  accuracy  Float
+  altitude  Float?
+  heading   Float?
+  speed     Float?
+
+  recordedAt DateTime                @default(now())
+  receivedAt DateTime                @default(now())
+  sequence   Int?
+  source     LocationSource          @default(GPS)
+  freshness  DriverLocationFreshness @default(FRESH)
+
+  deviceId  String?
+  sessionId String?
+
+  staleAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([freshness, receivedAt])
+  @@index([rideId])
+  @@index([receivedAt])
+  @@map("driver_location_states")
+}
+
+/// Append-only historical GPS records. Deduplication is enforced by `dedupeKey`, built from the
+/// driver, session/device, timestamp, sequence and coordinates. A record is never modified.
+model DriverLocationHistory {
+  id String @id @default(uuid())
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation("DriverLocationHistory", fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  rideId String?
+  ride   Ride?   @relation("RideLocationHistory", fields: [rideId], references: [id], onDelete: SetNull)
+
+  latitude  Float
+  longitude Float
+  accuracy  Float
+  altitude  Float?
+  heading   Float?
+  speed     Float?
+
+  recordedAt DateTime       @default(now())
+  receivedAt DateTime       @default(now())
+  sequence   Int?
+  source     LocationSource @default(GPS)
+
+  deviceId  String?
+  sessionId String?
+
+  dedupeKey String @unique
+
+  createdAt DateTime @default(now())
+
+  @@index([driverProfileId, recordedAt])
+  @@index([rideId, recordedAt])
+  @@index([receivedAt])
+  @@map("driver_location_history")
+}
+
+/// Durable Customer live-tracking session for a Ride. A Ride may have several historical sessions
+/// (for example after reassignment); at most one ACTIVE session is enforced by a partial unique
+/// index in the migration. Active sessions are recoverable after a backend restart.
+model RideTrackingSession {
+  id String @id @default(uuid())
+
+  rideId String
+  ride   Ride   @relation("RideTrackingSessions", fields: [rideId], references: [id], onDelete: Cascade)
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation("DriverTrackingSessions", fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  customerProfileId String
+  customerProfile   CustomerProfile @relation("CustomerTrackingSessions", fields: [customerProfileId], references: [id], onDelete: Cascade)
+
+  status RideTrackingSessionStatus @default(ACTIVE)
+
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+  revokedAt DateTime?
+  revocationReason String? @db.Text
+
+  metadata Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([rideId, status])
+  @@index([driverProfileId, status])
+  @@index([customerProfileId, status])
+  @@index([status, updatedAt])
+  @@map("ride_tracking_sessions")
+}
+
+/// Configurable operational geofence (§13.5). Geofences are domain records, not global settings
+/// (Part 25 Global Settings §1.4).
+model Geofence {
+  id String @id @default(uuid())
+
+  name             String
+  centerLatitude   Float
+  centerLongitude  Float
+  radiusMeters     Float
+  type             GeofenceType   @default(OPERATIONAL_AREA)
+  status           GeofenceStatus @default(ACTIVE)
+  serviceArea      String?
+  metadata         Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, type])
+  @@map("geofences")
+}
+
+/// Suspicious movement / GPS anomaly signal. A signal is risk evidence only; it is never treated as
+/// proof of fraud by itself.
+model LocationRiskSignal {
+  id String @id @default(uuid())
+
+  driverProfileId String
+  driverProfile   DriverProfile @relation("DriverLocationRiskSignals", fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  rideId String?
+  ride   Ride?   @relation("RideLocationRiskSignals", fields: [rideId], references: [id], onDelete: SetNull)
+
+  type     LocationRiskSignalType
+  severity String                 @default("MEDIUM")
+  details  Json?
+  createdAt DateTime              @default(now())
+
+  @@index([driverProfileId, createdAt])
+  @@index([type, createdAt])
+  @@index([rideId, createdAt])
+  @@map("location_risk_signals")
+}
+
+/// Driver tracking preference (`PATCH /driver/location/tracking`). Required active-Ride tracking
+/// cannot be disabled by this preference.
+model DriverLocationPreference {
+  id String @id @default(uuid())
+
+  driverProfileId String        @unique
+  driverProfile   DriverProfile @relation("DriverLocationPreference", fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  trackingEnabled Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("driver_location_preferences")
+}

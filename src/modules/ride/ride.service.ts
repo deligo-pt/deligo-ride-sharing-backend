@@ -3,7 +3,9 @@ import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor
 import { Prisma, RideStatus, type UserRole } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import prisma from '../../config/db';
-import { LocationService, redis } from '../../utils/redis';
+import { redis } from '../../utils/redis';
+import { LocationIngestionService } from '../location/location.ingestion.service';
+import { LocationTrackingService } from '../location/location.tracking.service';
 import { PricingService } from './pricing.service';
 import type {
   UpdateLocationDto,
@@ -42,7 +44,6 @@ import {
 import { EligibilityService } from '../driver/eligibility.service';
 import { DispatchEligibilityService } from '../dispatch/dispatch.service';
 import { findDispatchCandidateUserIds } from '../dispatch/dispatch.redis';
-import { asDriverId } from '../../types/identity';
 import { isAdminRole } from '../../utils/roles';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { buildPaginationMeta } from '../../types/api.types';
@@ -53,24 +54,17 @@ import {
   TRACKING_BASE_URL,
   TRACKING_TOKEN_TTL_SECONDS,
 } from './ride.constant';
-import { driverUser } from '../driver/driver.identity';
 
 const updateDriverLocation = async (
   driverUserId: string,
   dto: UpdateLocationDto,
 ): Promise<void> => {
-  // The database row is written first: it proves the account has a Driver profile and yields the
-  // `DriverId` Redis is keyed by (ADR-002). A missing profile fails before Redis is touched.
-  const profile = await prisma.driverProfile.update({
-    where: { userId: driverUserId },
-    data: {
-      currentLatitude: dto.lat,
-      currentLongitude: dto.lng,
-    },
-    select: { id: true },
+  // Legacy Part 13 compatibility alias: it routes through the single Part 15 ingestion pipeline.
+  await LocationIngestionService.ingestForUserId(driverUserId, dto, {
+    transport: 'LEGACY',
+    legacy: true,
+    source: 'MANUAL',
   });
-
-  await LocationService.updateDriverLocation(asDriverId(profile.id), dto.lng, dto.lat);
 };
 
 /**
@@ -729,67 +723,8 @@ const getCurrentDriverRide = async (driverUserId: string) => {
   return ride ? presentRideFor(ride, 'DRIVER') : null;
 };
 
-const getRideTracking = async (customerUserId: string, rideId: string) => {
-  const ride = await prisma.ride.findFirst({
-    where: {
-      id: rideId,
-      isDeleted: false,
-      customerProfile: { userId: customerUserId },
-    },
-    select: {
-      id: true,
-      rideReference: true,
-      status: true,
-      pickupLatitude: true,
-      pickupLongitude: true,
-      dropoffLatitude: true,
-      dropoffLongitude: true,
-      driverProfile: {
-        select: {
-          id: true,
-          currentLatitude: true,
-          currentLongitude: true,
-          averageRating: true,
-          user: { select: { firstName: true, lastName: true } },
-        },
-      },
-    },
-  });
-  if (!ride) throw RideErrors.notFound();
-
-  if (
-    !ride.driverProfile ||
-    ride.driverProfile.currentLatitude === null ||
-    ride.driverProfile.currentLongitude === null ||
-    ['COMPLETED', 'CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED'].includes(ride.status)
-  ) {
-    return {
-      rideId: ride.id,
-      rideReference: ride.rideReference,
-      status: ride.status,
-      available: false,
-      driver: null,
-      location: null,
-    };
-  }
-
-  return {
-    rideId: ride.id,
-    rideReference: ride.rideReference,
-    status: ride.status,
-    available: true,
-    driver: {
-      id: ride.driverProfile.id,
-      firstName: driverUser(ride.driverProfile).firstName,
-      lastName: driverUser(ride.driverProfile).lastName,
-      averageRating: ride.driverProfile.averageRating,
-    },
-    location: {
-      lat: ride.driverProfile.currentLatitude,
-      lng: ride.driverProfile.currentLongitude,
-    },
-  };
-};
+const getRideTracking = async (customerUserId: string, rideId: string) =>
+  LocationTrackingService.getCustomerTrackingSnapshot(customerUserId, rideId);
 
 const driverArriving = async (
   driverUserId: string,

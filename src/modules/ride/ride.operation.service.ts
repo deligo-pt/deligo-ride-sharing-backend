@@ -21,6 +21,8 @@ import {
   MAX_FINAL_WAITING_MINUTES,
   canonicalRideStatus,
 } from './ride.constant';
+import { loadLocationConfig } from '../location/location.config';
+import { LocationGeofenceService } from '../location/location.geofence.service';
 import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
 import { RideMetrics, logRide } from './ride.observability';
 import { driverUser, driverUserId as userIdOfDriver } from '../driver/driver.identity';
@@ -140,14 +142,13 @@ interface ArrivalRide extends Ride {
 }
 
 /**
- * Part 13 §7.1 — arrival must be verifiable. The submitted coordinates are used when present;
- * otherwise the Driver's last recorded location (updated by the location endpoint) is the fallback
- * for legacy clients. If neither exists, the business policy decides whether to reject.
+ * Part 13 §7.1 + Part 15 §13 — arrival verification is delegated to Part 15. The optional point is
+ * a legacy compatibility fallback only; when Part 15 holds a validated latest location that state
+ * is authoritative and a stale/inaccurate state can never be bypassed by a submitted coordinate.
  */
 const resolveArrivalLocation = (
   ride: ArrivalRide,
   location: DriverLocation | undefined,
-  rideConfig: RideRuntimeConfig,
 ): { lat: number; lng: number } | null => {
   const submitted =
     location?.lat !== undefined && location?.lng !== undefined
@@ -164,12 +165,7 @@ const resolveArrivalLocation = (
         }
       : null;
   const point = submitted ?? stored;
-
-  if (!point) {
-    if (rideConfig.requireArrivalLocation) throw RideErrors.arrivalLocationRequired();
-    return null;
-  }
-
+  if (!point) return null;
   if (
     !Number.isFinite(point.lat) ||
     !Number.isFinite(point.lng) ||
@@ -180,24 +176,37 @@ const resolveArrivalLocation = (
   ) {
     throw RideErrors.arrivalLocationInvalid();
   }
-
   return point;
 };
 
-const assertArrivalRadius = (
+const verifyArrivalWithPart15 = async (
   ride: Ride,
-  point: { lat: number; lng: number },
+  driverProfileId: string,
+  point: { lat: number; lng: number } | null,
   rideConfig: RideRuntimeConfig,
-): void => {
-  const distanceKm = PricingService.haversineKm(
-    point.lat,
-    point.lng,
-    ride.pickupLatitude,
-    ride.pickupLongitude,
-  );
-  if (distanceKm > rideConfig.driverArrivalRadiusKm) {
-    throw RideErrors.driverNotAtPickup(distanceKm, rideConfig.driverArrivalRadiusKm);
+): Promise<{ lat: number; lng: number } | null> => {
+  const verification = await LocationGeofenceService.verifyPickupArrivalDetailed({
+    driverProfileId,
+    pickupLatitude: ride.pickupLatitude,
+    pickupLongitude: ride.pickupLongitude,
+    rideId: ride.id,
+    fallbackLocation: point
+      ? { lat: point.lat, lng: point.lng, accuracy: (await loadLocationConfig()).accuracyMaxMeters }
+      : null,
+  });
+  if (!verification.verified) {
+    if (verification.reason === 'OUTSIDE_GEOFENCE') {
+      const distanceMeters = verification.distanceMeters ?? 0;
+      throw RideErrors.driverNotAtPickup(distanceMeters / 1_000, verification.radiusMeters / 1_000);
+    }
+    if (verification.reason === 'LOCATION_UNAVAILABLE') {
+      if (rideConfig.requireArrivalLocation) throw RideErrors.arrivalLocationRequired();
+      return null;
+    }
+    // Stale or inaccurate GPS: Part 15 cannot verify the arrival.
+    throw RideErrors.arrivalLocationInvalid();
   }
+  return point;
 };
 
 export const markDriverArriving = async (input: {
@@ -278,10 +287,16 @@ export const markDriverArrived = async (input: {
   }
 
   // Validate before the transaction: a far-away or unverifiable arrival must not write history,
-  // change the status, publish an event or notify the Customer.
+  // change the status, publish an event or notify the Customer. Part 15 returns the verification
+  // result; Part 13 alone decides the final status transition.
   const rideConfig = await loadRideConfig();
-  const arrivalLocation = resolveArrivalLocation(ride, input.location, rideConfig);
-  if (arrivalLocation) assertArrivalRadius(ride, arrivalLocation, rideConfig);
+  const fallbackPoint = resolveArrivalLocation(ride, input.location);
+  const arrivalLocation = await verifyArrivalWithPart15(
+    ride,
+    ride.driverProfileId!,
+    fallbackPoint,
+    rideConfig,
+  );
 
   const result = await prisma.$transaction(async (tx) => {
     const transition = await transitionRide({

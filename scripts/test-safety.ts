@@ -267,6 +267,7 @@ const INTEGRATION = new Set([
   'test-parts6-10-hardening',
   'test-part13-ride-management',
   'test-part14-dispatch',
+  'test-part15-location',
   'test-ride-p0',
   'test-driver-vehicle-assignment',
   'test-error-handler',
@@ -321,6 +322,7 @@ const TOOLING = new Set([
   'verify-part10-postman',
   'verify-part13-postman',
   'verify-part14-postman',
+  'verify-part15-postman',
 ]);
 
 /**
@@ -338,6 +340,7 @@ const LOCAL_DB_SUITES = new Set([
   'run-part10-postman',
   'run-part13-postman',
   'run-part14-postman',
+  'run-part15-postman',
   'run-full-postman',
 ]);
 

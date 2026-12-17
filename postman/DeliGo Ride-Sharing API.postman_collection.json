@@ -24224,7 +24224,7 @@
                   "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
                   "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
                   "pm.test('Status code is 403', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(403); });",
-                  "pm.test('Error code is FORBIDDEN', () => { pm.expect(json.code).to.eql('FORBIDDEN'); });"
+                  "pm.test('Error code is RBAC_ROLE_FORBIDDEN', () => { pm.expect(json.code).to.eql('RBAC_ROLE_FORBIDDEN'); });"
                 ]
               }
             }
@@ -25202,6 +25202,1060 @@
                 {
                   "key": "token",
                   "value": "{{part14SecondDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "15 - Part 15 Real-Time Location Tracking",
+      "description": "Part 15 — Real-Time Location Tracking System. Driver GPS ingestion, Redis/Part 14 integration, Customer live tracking, Operator/Fleet Manager and Admin monitoring, geofence configuration and monitoring.",
+      "item": [
+        {
+          "name": "00 - Driver submits GPS location",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const seq = Number(pm.environment.get('part15Sequence') || 0) + 1;",
+                  "pm.environment.set('part15Sequence', String(seq));",
+                  "pm.environment.set('part15Timestamp', new Date(Date.now() + seq * 25).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Location accepted', () => { pm.expect(json.data.accepted).to.eql(true); });",
+                  "pm.test('Cache updated', () => { pm.expect(json.data.cacheUpdated).to.eql(true); });",
+                  "pm.test('Part 14 GEO updated', () => { pm.expect(json.data.geoUpdated).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/driver/location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "location"
+              ]
+            },
+            "description": "Driver submits a validated GPS payload. **Who:** DRIVER `{{part15DriverToken}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"latitude\": 38.7742,\n  \"longitude\": -9.1342,\n  \"accuracy\": 10,\n  \"altitude\": 25,\n  \"heading\": 180,\n  \"speed\": 35,\n  \"timestamp\": \"{{part15Timestamp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "01 - Driver reads current location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Current location is available', () => { pm.expect(json.data.available).to.eql(true); });",
+                  "pm.test('Location has coordinates', () => { pm.expect(typeof json.data.location.latitude).to.eql('number'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/driver/location/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "location",
+                "current"
+              ]
+            },
+            "description": "Driver reads own latest validated location. **Who:** DRIVER `{{part15DriverToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "02 - Driver reads location tracking status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Tracking status returned', () => { pm.expect(json.data.status.driverId).to.eql(pm.environment.get('part15DriverProfileId')); });",
+                  "pm.test('Intervals are configurable', () => { pm.expect(typeof json.data.status.updateIntervalsSeconds).to.eql('object'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/driver/location/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "location",
+                "status"
+              ]
+            },
+            "description": "Driver reads own tracking status and configured intervals. **Who:** DRIVER `{{part15DriverToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "03 - Driver cannot disable tracking during an active Ride",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 409', () => { pm.expect([409]).to.include(pm.response.code); });",
+                  "pm.test('Error code is LOCATION_TRACKING_REQUIRED_FOR_ACTIVE_RIDE', () => { pm.expect(json.code).to.eql('LOCATION_TRACKING_REQUIRED_FOR_ACTIVE_RIDE'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/driver/location/tracking",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "location",
+                "tracking"
+              ]
+            },
+            "description": "An active Ride requires tracking; preference cannot disable it. **Who:** DRIVER.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackingEnabled\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "04 - Invalid GPS coordinates are rejected",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const seq = Number(pm.environment.get('part15Sequence') || 0) + 1;",
+                  "pm.environment.set('part15Sequence', String(seq));",
+                  "pm.environment.set('part15Timestamp', new Date(Date.now() + seq * 25).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 400 or 422', () => { pm.expect([400, 422]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/driver/location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "location"
+              ]
+            },
+            "description": "Out-of-range latitude is rejected by validation. **Who:** DRIVER.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"latitude\": 91,\n  \"longitude\": -9.1342,\n  \"accuracy\": 10,\n  \"altitude\": 25,\n  \"heading\": 180,\n  \"speed\": 35,\n  \"timestamp\": \"{{part15Timestamp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05 - Legacy location endpoint uses the validated pipeline",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "location"
+              ]
+            },
+            "description": "Compatibility alias delegates to Part 15 ingestion. **Who:** DRIVER.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 38.7742,\n  \"lng\": -9.1342\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "06 - Customer gets initial Ride tracking snapshot",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Tracking is active', () => { pm.expect(json.data.tracking.active).to.eql(true); });",
+                  "pm.test('Snapshot includes Driver and location', () => { pm.expect(json.data.driver.id).to.eql(pm.environment.get('part15DriverProfileId')); pm.expect(typeof json.data.location.latitude).to.eql('number'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part15RideId}}/tracking",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part15RideId}}",
+                "tracking"
+              ]
+            },
+            "description": "Customer receives initial tracking snapshot. **Who:** CUSTOMER `{{part15CustomerToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "07 - Customer gets Ride tracking status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Tracking is active', () => { pm.expect(json.data.trackingActive).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part15RideId}}/tracking/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part15RideId}}",
+                "tracking",
+                "status"
+              ]
+            },
+            "description": "Customer receives tracking status. **Who:** CUSTOMER `{{part15CustomerToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "08 - Other Customer cannot access another Customer Ride tracking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 403 or 404', () => { pm.expect([403, 404]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part15RideId}}/tracking",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part15RideId}}",
+                "tracking"
+              ]
+            },
+            "description": "Cross-customer Ride tracking is denied. **Who:** CUSTOMER `{{part15OtherCustomerToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15OtherCustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "09 - Operator lists own Driver locations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Own Driver appears', () => { const ok = (json.data.locations || []).some((row) => row.driverId === pm.environment.get('part15DriverProfileId')); pm.expect(ok).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/drivers/locations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "drivers",
+                "locations"
+              ]
+            },
+            "description": "Operator lists permitted Driver locations. **Who:** TVDE_OPERATOR `{{part15OperatorToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10 - Operator cannot read another Operator Driver",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 403 or 404', () => { pm.expect([403, 404]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/drivers/{{part15OtherDriverId}}/location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "drivers",
+                "{{part15OtherDriverId}}",
+                "location"
+              ]
+            },
+            "description": "Cross-operator Driver location access is denied. **Who:** TVDE_OPERATOR.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "11 - Fleet Manager lists permitted Driver locations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/fleet-manager/drivers/locations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet-manager",
+                "drivers",
+                "locations"
+              ]
+            },
+            "description": "Fleet Manager with active membership and DRIVER_VIEW lists permitted locations. **Who:** FLEET_MANAGER `{{part15FleetManagerToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15FleetManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "12 - Fleet Manager reads permitted Driver location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Location belongs to requested Driver', () => { pm.expect(json.data.location.driverId).to.eql(pm.environment.get('part15DriverProfileId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/fleet-manager/drivers/{{part15DriverProfileId}}/location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet-manager",
+                "drivers",
+                "{{part15DriverProfileId}}",
+                "location"
+              ]
+            },
+            "description": "Fleet Manager reads permitted Driver current location. **Who:** FLEET_MANAGER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15FleetManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "13 - Admin lists platform Driver locations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Admin response is paginated', () => { pm.expect(Array.isArray(json.data.locations)).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/locations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "locations"
+              ]
+            },
+            "description": "Admin views authorized platform Driver locations. **Who:** ADMIN `{{part15AdminToken}}`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "14 - Admin reads Driver location history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('History records are returned', () => { pm.expect(Array.isArray(json.data.history)).to.eql(true); pm.expect(json.data.history.length).to.be.greaterThan(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/{{part15DriverProfileId}}/location/history?page=1&limit=10&reason=PostmanPart15Access",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "{{part15DriverProfileId}}",
+                "location",
+                "history"
+              ]
+            },
+            "description": "Admin reads historical Driver location records (stricter permission, audited). **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "15 - Admin reads location monitoring",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Monitoring has metrics and counts', () => { pm.expect(typeof json.data.metrics).to.eql('object'); pm.expect(typeof json.data.counts).to.eql('object'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/location/monitoring",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "location",
+                "monitoring"
+              ]
+            },
+            "description": "Admin reads location monitoring metrics without coordinates. **Who:** ADMIN.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "16 - Admin creates a geofence",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.environment.set('part15GeofenceId', json.data.geofence.id);",
+                  "pm.test('Geofence created', () => { pm.expect(json.data.geofence.id).to.be.a('string'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/location/geofences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "location",
+                "geofences"
+              ]
+            },
+            "description": "Admin creates a configurable geofence record. **Who:** ADMIN.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Part15 Geofence {{runId}}\",\n  \"centerLatitude\": 38.7742,\n  \"centerLongitude\": -9.1342,\n  \"radiusMeters\": 250,\n  \"type\": \"PICKUP\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "17 - Admin updates the geofence",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Radius updated', () => { pm.expect(json.data.geofence.radiusMeters).to.eql(275); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/location/geofences/{{part15GeofenceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "location",
+                "geofences",
+                "{{part15GeofenceId}}"
+              ]
+            },
+            "description": "Admin updates geofence configuration. **Who:** ADMIN.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"radiusMeters\": 275\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "18 - Customer cannot submit Driver GPS location",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const seq = Number(pm.environment.get('part15Sequence') || 0) + 1;",
+                  "pm.environment.set('part15Sequence', String(seq));",
+                  "pm.environment.set('part15Timestamp', new Date(Date.now() + seq * 25).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                  "pm.test('Status code is 403', () => { pm.expect([403]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/driver/location",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "location"
+              ]
+            },
+            "description": "Location ingestion is restricted to DRIVER accounts. **Who:** CUSTOMER.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"latitude\": 38.7742,\n  \"longitude\": -9.1342,\n  \"accuracy\": 10,\n  \"altitude\": 25,\n  \"heading\": 180,\n  \"speed\": 35,\n  \"timestamp\": \"{{part15Timestamp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15CustomerToken}}",
                   "type": "string"
                 }
               ]

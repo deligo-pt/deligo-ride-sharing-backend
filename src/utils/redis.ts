@@ -69,7 +69,7 @@ export interface NearbyDriverResult {
 }
 
 /** Also the lifetime of the availability record. */
-const locationFreshnessSeconds = async (): Promise<number> =>
+export const locationFreshnessSeconds = async (): Promise<number> =>
   Math.max(1, await ConfigProvider.getNumber('dispatch.driver.location_freshness_seconds'));
 
 /** Parses one `GEOSEARCH ... WITHDIST WITHCOORD` row; a bare member (older reply shape) is tolerated. */

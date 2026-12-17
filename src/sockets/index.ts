@@ -38,6 +38,7 @@ async function authenticateSocket(socket: AuthenticatedSocket): Promise<void> {
   await assertSessionActive(payload.sessionId, payload.sub);
 
   let driverProfileId: string | undefined;
+  let customerProfileId: string | undefined;
   if (payload.role === 'DRIVER') {
     const profile = await prisma.driverProfile.findUnique({
       where: { userId: payload.sub },
@@ -48,6 +49,13 @@ async function authenticateSocket(socket: AuthenticatedSocket): Promise<void> {
     }
     driverProfileId = profile.id;
   }
+  if (payload.role === 'CUSTOMER') {
+    const customer = await prisma.customerProfile.findUnique({
+      where: { userId: payload.sub },
+      select: { id: true },
+    });
+    customerProfileId = customer?.id;
+  }
 
   socket.data.user = {
     id: payload.sub,
@@ -55,6 +63,7 @@ async function authenticateSocket(socket: AuthenticatedSocket): Promise<void> {
     email: payload.email ?? undefined,
     sessionId: payload.sessionId,
     driverProfileId,
+    customerProfileId,
   };
 }
 

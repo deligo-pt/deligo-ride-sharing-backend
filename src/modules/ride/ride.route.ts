@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { RideController } from './ride.controller';
 import { RideValidation } from './ride.validation';
+import { LocationController } from '../location/location.controller';
+import { LocationValidation } from '../location/location.validation';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { authenticate, authenticateRideCancel, authorize } from '../../middlewares/auth';
 import { rideRateLimiter } from '../../middlewares/rateLimiter';
@@ -128,11 +130,19 @@ router.patch(
 router.post('/:id/share', authenticate, authorize('CUSTOMER', 'DRIVER'), RideController.shareRide);
 
 router.get(
-  '/:id/tracking',
+  '/:rideId/tracking',
   authenticate,
   authorize('CUSTOMER'),
-  validateRequest(RideValidation.getRide),
-  RideController.rideTracking,
+  validateRequest(LocationValidation.rideTracking),
+  LocationController.customerTracking,
+);
+
+router.get(
+  '/:rideId/tracking/status',
+  authenticate,
+  authorize('CUSTOMER'),
+  validateRequest(LocationValidation.rideTracking),
+  LocationController.customerTrackingStatus,
 );
 
 router.get(

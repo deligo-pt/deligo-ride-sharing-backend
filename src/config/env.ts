@@ -168,6 +168,29 @@ const envObject = z.object({
   DISPATCH_OUTBOX_RETRY_BASE_MS: z.coerce.number().int().min(100).max(86_400_000).default(30_000),
   DISPATCH_OUTBOX_RETRY_MAX_MS: z.coerce.number().int().min(100).max(86_400_000).default(900_000),
   DISPATCH_OUTBOX_FAILED_REQUEUE_MS: z.coerce.number().int().min(100).max(86_400_000).default(1_800_000),
+  // Part 15 — Real-Time Location Tracking System. Runtime rules are stored in Global Settings
+  // (`location.*`); these environment values are the seed defaults and maintenance infrastructure
+  // values.
+  LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
+  LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
+  LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
+  LOCATION_UPDATE_INTERVAL_ARRIVING_SECONDS: z.coerce.number().int().min(1).max(300).default(3),
+  LOCATION_UPDATE_INTERVAL_ARRIVED_SECONDS: z.coerce.number().int().min(1).max(300).default(3),
+  LOCATION_UPDATE_INTERVAL_IN_PROGRESS_SECONDS: z.coerce.number().int().min(1).max(300).default(3),
+  LOCATION_CACHE_TTL_SECONDS: z.coerce.number().int().min(5).max(3600).default(120),
+  LOCATION_ACCURACY_MAX_METERS: z.coerce.number().int().min(1).max(5000).default(50),
+  LOCATION_UPDATE_MAX_AGE_SECONDS: z.coerce.number().int().min(5).max(3600).default(120),
+  LOCATION_MAX_SPEED_KMH: z.coerce.number().int().min(50).max(1000).default(240),
+  LOCATION_SUSPICION_ENABLED: boolOptIn,
+  LOCATION_SUSPICION_MAX_SPEED_KMH: z.coerce.number().int().min(50).max(1000).default(180),
+  LOCATION_SUSPICION_MAX_JUMP_METERS: z.coerce.number().int().min(100).max(100_000).default(2000),
+  LOCATION_HISTORY_STORAGE_STRATEGY: z
+    .enum(['ALL_VALID', 'SAMPLED', 'RIDE_ONLY', 'OFF'])
+    .default('SAMPLED'),
+  LOCATION_HISTORY_SAMPLE_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3600).default(10),
+  LOCATION_HISTORY_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+  LOCATION_MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
+  LOCATION_HISTORY_CLEANUP_BATCH_SIZE: z.coerce.number().int().min(1).max(10_000).default(1000),
   ENABLE_WORKER: z
     .preprocess((val) => String(val).toLowerCase() !== 'false', z.boolean())
     .default(true),

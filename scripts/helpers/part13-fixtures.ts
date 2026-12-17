@@ -245,9 +245,45 @@ export const createPart13Fixtures = async (db: ExtendedPrismaClient): Promise<Pa
       await db.vehicle.deleteMany({ where: { id: { in: vehicleIds } } });
       await db.operatorMember.deleteMany({ where: { tvdeOperatorId: operatorId } });
       await db.tvdeOperator.deleteMany({ where: { id: operatorId } });
-      await db.adminProfile.deleteMany({ where: { userId: { in: userIds } } });
+      const adminProfiles = await db.adminProfile.findMany({
+        where: { userId: { in: userIds } },
+        select: { id: true },
+      });
+      // Admin audit rows are append-only and may reference fixture accounts. Keep only the accounts
+      // referenced by those immutable rows; the test database is throwaway.
+      const auditRefs = await db.adminAuditLog.findMany({
+        where: {
+          OR: [
+            { actorUserId: { in: userIds } },
+            { targetUserId: { in: userIds } },
+            { actorAdminProfileId: { in: adminProfiles.map((profile) => profile.id) } },
+          ],
+        },
+        select: { actorUserId: true, targetUserId: true, actorAdminProfileId: true },
+      });
+      const auditedUserIds = new Set(
+        auditRefs.flatMap((row) =>
+          [row.actorUserId, row.targetUserId].filter((id): id is string => typeof id === 'string'),
+        ),
+      );
+      const auditedAdminProfileIds = new Set(
+        auditRefs
+          .map((row) => row.actorAdminProfileId)
+          .filter((id): id is string => typeof id === 'string'),
+      );
+      await db.adminProfile.deleteMany({
+        where: {
+          id: {
+            in: adminProfiles
+              .map((profile) => profile.id)
+              .filter((id) => !auditedAdminProfileIds.has(id)),
+          },
+        },
+      });
       await db.session.deleteMany({ where: { userId: { in: userIds } } });
-      await db.user.deleteMany({ where: { id: { in: userIds } } });
+      await db.user.deleteMany({
+        where: { id: { in: userIds.filter((id) => !auditedUserIds.has(id)) } },
+      });
     };
 
     return {

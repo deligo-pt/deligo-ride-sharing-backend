@@ -90,6 +90,30 @@ export const config = {
     outboxFailedRequeueMs: env.DISPATCH_OUTBOX_FAILED_REQUEUE_MS,
   },
 
+  location: {
+    updateIntervalsSeconds: {
+      OFFLINE: 0,
+      ONLINE: env.LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS,
+      RESERVED: env.LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS,
+      DRIVER_ASSIGNED: env.LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS,
+      DRIVER_ARRIVING: env.LOCATION_UPDATE_INTERVAL_ARRIVING_SECONDS,
+      DRIVER_ARRIVED: env.LOCATION_UPDATE_INTERVAL_ARRIVED_SECONDS,
+      IN_PROGRESS: env.LOCATION_UPDATE_INTERVAL_IN_PROGRESS_SECONDS,
+    },
+    cacheTtlSeconds: env.LOCATION_CACHE_TTL_SECONDS,
+    accuracyMaxMeters: env.LOCATION_ACCURACY_MAX_METERS,
+    updateMaxAgeSeconds: env.LOCATION_UPDATE_MAX_AGE_SECONDS,
+    validationMaxSpeedKmh: env.LOCATION_MAX_SPEED_KMH,
+    suspicionEnabled: env.LOCATION_SUSPICION_ENABLED !== false,
+    suspicionMaxSpeedKmh: env.LOCATION_SUSPICION_MAX_SPEED_KMH,
+    suspicionMaxJumpMeters: env.LOCATION_SUSPICION_MAX_JUMP_METERS,
+    historyStorageStrategy: env.LOCATION_HISTORY_STORAGE_STRATEGY,
+    historySampleIntervalSeconds: env.LOCATION_HISTORY_SAMPLE_INTERVAL_SECONDS,
+    historyRetentionDays: env.LOCATION_HISTORY_RETENTION_DAYS,
+    maintenanceIntervalSeconds: env.LOCATION_MAINTENANCE_INTERVAL_SECONDS,
+    historyCleanupBatchSize: env.LOCATION_HISTORY_CLEANUP_BATCH_SIZE,
+  },
+
   association: {
     allowDriverInitiated: env.ALLOW_DRIVER_INITIATED_ASSOCIATION ?? false,
     requireTerminationConfirmation: env.ASSOCIATION_TERMINATION_REQUIRES_CONFIRMATION ?? true,

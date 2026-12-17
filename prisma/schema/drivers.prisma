@@ -121,13 +121,18 @@ model DriverProfile {
   rideAssignments          RideAssignment[]       @relation("DriverRideAssignments")
   dispatchAttempts         DispatchAttempt[]
   previousDispatchSessions DispatchSession[]      @relation("PreviousDispatchDriver")
-
-  operatorAssociations DriverOperatorAssociation[]
-  vehicleAssignments   DriverVehicleAssignment[]
   eligibility          DriverEligibility?
   eligibilityHistory   DriverEligibilityHistory[]
   eligibilityOverrides DriverEligibilityOverride[]
   eligibilityAudits    DriverEligibilityAudit[]
+
+  operatorAssociations DriverOperatorAssociation[]
+  vehicleAssignments   DriverVehicleAssignment[]
+  locationState        DriverLocationState?             @relation("DriverLocationState")
+  locationHistory      DriverLocationHistory[]         @relation("DriverLocationHistory")
+  locationRiskSignals  LocationRiskSignal[]            @relation("DriverLocationRiskSignals")
+  trackingSessions     RideTrackingSession[]           @relation("DriverTrackingSessions")
+  locationPreference   DriverLocationPreference?       @relation("DriverLocationPreference")
 
   @@index([accountStatus])
   @@map("driver_profiles")

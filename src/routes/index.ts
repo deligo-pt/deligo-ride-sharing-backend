@@ -34,6 +34,10 @@ import { driverRideRouter } from '../modules/ride/driver-ride.route';
 import { adminRideRouter } from '../modules/ride/admin-ride.route';
 import { driverDispatchRouter } from '../modules/dispatch/driver-dispatch.route';
 import { adminDispatchRouter } from '../modules/dispatch/admin-dispatch.route';
+import { driverLocationRouter } from '../modules/location/driver-location.route';
+import { operatorLocationRouter } from '../modules/location/operator-location.route';
+import { fleetManagerLocationRouter } from '../modules/location/fleet-manager-location.route';
+import { adminLocationRouter } from '../modules/location/admin-location.route';
 import { operatorRideRouter } from '../modules/ride/operator-ride.route';
 import { fleetManagerRideRouter } from '../modules/ride/fleet-manager-ride.route';
 import { promotionRouter } from '../modules/promotion/promotion.route';
@@ -83,6 +87,9 @@ export const moduleRoutes: ModuleRoute[] = [
   // More specific mounts come before /drivers and /operator so they are matched first.
   { path: '/drivers/me', route: driverAssociationRouter },
   { path: '/drivers', route: driverRouter },
+  { path: '/driver/location', route: driverLocationRouter },
+  { path: '/operator/drivers', route: operatorLocationRouter },
+  { path: '/fleet-manager/drivers', route: fleetManagerLocationRouter },
   { path: '/operator/vehicles', route: operatorVehicleRouter },
   { path: '/operator/assignments', route: operatorAssignmentRouter },
   { path: '/operator/driver-eligibility', route: operatorEligibilityRouter },
@@ -94,6 +101,7 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/admin/referrals', route: adminReferralRouter },
   { path: '/admin/users', route: adminUserReferralRouter },
   { path: '/admin/driver-eligibility', route: adminEligibilityRouter },
+  { path: '/admin', route: adminLocationRouter },
   { path: '/associations', route: adminAssociationRouter },
   { path: '/admin/fleet-managers', route: adminFleetManagerRouter },
   { path: '/fleet-manager-invitations', route: fleetManagerInvitationRouter },

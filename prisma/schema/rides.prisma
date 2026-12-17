@@ -204,6 +204,10 @@ model Ride {
   outboxEvents      RideEventOutbox[]
   dispatchSessions  DispatchSession[]
   dispatchAttempts  DispatchAttempt[]
+  locationStates    DriverLocationState[]   @relation("RideLocationState")
+  locationHistory   DriverLocationHistory[] @relation("RideLocationHistory")
+  locationRiskSignals LocationRiskSignal[]  @relation("RideLocationRiskSignals")
+  trackingSessions  RideTrackingSession[]   @relation("RideTrackingSessions")
 
   @@index([customerId, status])
   @@index([driverProfileId, status])

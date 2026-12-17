@@ -32,6 +32,19 @@ const RIDE_FIELDS = {
   requireArrivalLocation: same('rides.arrival.location_required'),
 } as const;
 
+const LOCATION_FIELDS = {
+  cacheTtlSeconds: same('location.cache.ttl_seconds'),
+  accuracyMaxMeters: same('location.accuracy.max_meters'),
+  updateMaxAgeSeconds: same('location.update.max_age_seconds'),
+  validationMaxSpeedKmh: same('location.validation.max_speed_kmh'),
+  suspicionEnabled: same('location.suspicion.enabled'),
+  suspicionMaxSpeedKmh: same('location.suspicion.max_speed_kmh'),
+  suspicionMaxJumpMeters: same('location.suspicion.max_jump_meters'),
+  historyStorageStrategy: same('location.history.storage_strategy'),
+  historySampleIntervalSeconds: same('location.history.sample_interval_seconds'),
+  arrivalDistanceMeters: same('location.arrival.distance_meters'),
+} as const;
+
 type WorkerFields = Partial<
   Pick<typeof dispatchWorkerConfig, 'outboxMaxAttempts' | 'outboxFailedRequeueMs'>
 >;
@@ -62,6 +75,10 @@ export const overrideDispatchConfig = (
 export const overrideRideConfig = (
   values: Partial<Pick<RideRuntimeConfig, keyof typeof RIDE_FIELDS>>,
 ): void => apply(RIDE_FIELDS, values);
+
+export const overrideLocationConfig = (
+  values: Partial<Record<keyof typeof LOCATION_FIELDS, unknown>>,
+): void => apply(LOCATION_FIELDS, values);
 
 export const resetSettingOverrides = (): void => {
   ConfigProvider.clearOverrides();
