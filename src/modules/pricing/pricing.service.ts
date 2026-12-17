@@ -2,10 +2,8 @@ import { Prisma, VehicleType } from '@prisma/client';
 import prisma from '../../config/db';
 import { getMultiStopRouteData, type Coordinate } from '../../utils/map.service';
 import { isPointInPolygon, parsePolygon, haversineKm } from '../../utils/geo.utils';
-import { NotFoundError } from '../../utils/errors';
 import { PromotionService } from '../promotion/promotion.service';
 import { getPromoUnavailableReason } from '../promotion/promotion.util';
-import type { UpdatePricingRuleInput } from './pricing.validation';
 import { calculateFare } from './pricing.calculator';
 import {
   listActiveConfigs,
@@ -230,33 +228,6 @@ const calculateFinalFare = async (
   breakdown.zoneSurcharges = zoneSurcharges;
   breakdown.zoneSurchargeTotal = sumZoneSurcharges(zoneSurcharges);
   return breakdown;
-};
-
-/** Legacy PricingRule admin CRUD retained until the 16B versioned config API replaces it. */
-const listPricingRules = async () => {
-  return prisma.pricingRule.findMany({
-    orderBy: { vehicleType: 'asc' },
-  });
-};
-
-const updatePricingRule = async (vehicleType: VehicleType, payload: UpdatePricingRuleInput) => {
-  const rule = await prisma.pricingRule.findUnique({
-    where: { vehicleType },
-  });
-
-  if (!rule) {
-    throw new NotFoundError('PricingRule');
-  }
-
-  return prisma.pricingRule.update({
-    where: { vehicleType },
-    data: payload,
-  });
-};
-
-export const PricingRuleService = {
-  listPricingRules,
-  updatePricingRule,
 };
 
 export const PricingService = {

@@ -3,6 +3,7 @@ import { adminActionContext } from '../admin/admin-actor';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 import { PricingConfigService } from './pricing.config.service';
+import { PricingMonitoringService } from './pricing.monitoring.service';
 import type {
   CreatePricingConfigInput,
   DeactivatePricingConfigSchema,
@@ -112,6 +113,15 @@ const getHistory = catchAsync(async (req, res) => {
   });
 });
 
+const getMonitoring = catchAsync(async (_req, res) => {
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Pricing monitoring snapshot retrieved successfully',
+    data: await PricingMonitoringService.getMonitoringSnapshot(),
+  });
+});
+
 export const AdminPricingController = {
   createConfig,
   listConfigs,
@@ -120,4 +130,5 @@ export const AdminPricingController = {
   activateConfig,
   deactivateConfig,
   getHistory,
+  getMonitoring,
 };

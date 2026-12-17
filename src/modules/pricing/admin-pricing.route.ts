@@ -67,4 +67,10 @@ router.get(
   AdminPricingController.getHistory,
 );
 
+router.get(
+  '/monitoring',
+  requireAdminPermission('admin:pricing-config:view'),
+  AdminPricingController.getMonitoring,
+);
+
 export const adminPricingRouter = router;
