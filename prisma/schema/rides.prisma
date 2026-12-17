@@ -195,19 +195,25 @@ model Ride {
   tickets     SupportTicket[]
   stops       RideStop[]
 
+  fareQuoteId     String?             @unique
+  fareQuote       FareQuote?          @relation("RideFareQuote", fields: [fareQuoteId], references: [id], onDelete: SetNull)
+  rideFare        RideFare?           @relation("RideFinalFare")
+  fareAdjustments FareAdjustment[]    @relation("RideFareAdjustments")
+  waitingCharges  FareWaitingCharge[] @relation("RideFareWaitingCharges")
+
   qualifiedReferrals Referral[]  @relation("ReferralQualifyingRide")
   offers             RideOffer[]
 
-  statusHistory     RideStatusHistory[]
-  assignments       RideAssignment[]
-  idempotencyRecord RideIdempotencyRecord?
-  outboxEvents      RideEventOutbox[]
-  dispatchSessions  DispatchSession[]
-  dispatchAttempts  DispatchAttempt[]
-  locationStates    DriverLocationState[]   @relation("RideLocationState")
-  locationHistory   DriverLocationHistory[] @relation("RideLocationHistory")
-  locationRiskSignals LocationRiskSignal[]  @relation("RideLocationRiskSignals")
-  trackingSessions  RideTrackingSession[]   @relation("RideTrackingSessions")
+  statusHistory       RideStatusHistory[]
+  assignments         RideAssignment[]
+  idempotencyRecord   RideIdempotencyRecord?
+  outboxEvents        RideEventOutbox[]
+  dispatchSessions    DispatchSession[]
+  dispatchAttempts    DispatchAttempt[]
+  locationStates      DriverLocationState[]   @relation("RideLocationState")
+  locationHistory     DriverLocationHistory[] @relation("RideLocationHistory")
+  locationRiskSignals LocationRiskSignal[]    @relation("RideLocationRiskSignals")
+  trackingSessions    RideTrackingSession[]   @relation("RideTrackingSessions")
 
   @@index([customerId, status])
   @@index([driverProfileId, status])
@@ -386,8 +392,8 @@ model RideOffer {
   dispatchSessionId String?
   dispatchSession   DispatchSession? @relation(fields: [dispatchSessionId], references: [id], onDelete: SetNull)
 
-  status         RideOfferStatus      @default(PENDING)
-  deliveryStatus OfferDeliveryStatus  @default(PERSISTED)
+  status         RideOfferStatus     @default(PENDING)
+  deliveryStatus OfferDeliveryStatus @default(PERSISTED)
 
   offeredAt           DateTime  @default(now())
   sentAt              DateTime?

@@ -114,6 +114,18 @@ export const config = {
     historyCleanupBatchSize: env.LOCATION_HISTORY_CLEANUP_BATCH_SIZE,
   },
 
+  pricing: {
+    quoteExpiryMinutes: env.PRICING_QUOTE_EXPIRY_MINUTES,
+    maxBillableDistanceKm: env.PRICING_MAX_BILLABLE_DISTANCE_KM,
+    maxBillableDurationMinutes: env.PRICING_MAX_BILLABLE_DURATION_MINUTES,
+    surgeEnabled: env.PRICING_SURGE_ENABLED === true,
+    surgeMaxMultiplier: env.PRICING_SURGE_MAX_MULTIPLIER,
+    maintenanceIntervalSeconds: env.PRICING_MAINTENANCE_INTERVAL_SECONDS,
+    tripDataMinAccuracyMeters: env.PRICING_TRIP_DATA_MIN_ACCURACY_METERS,
+    tripDataMaxGapSeconds: env.PRICING_TRIP_DATA_MAX_GAP_SECONDS,
+    tripDataMinCoveragePercent: env.PRICING_TRIP_DATA_MIN_COVERAGE_PERCENT,
+  },
+
   association: {
     allowDriverInitiated: env.ALLOW_DRIVER_INITIATED_ASSOCIATION ?? false,
     requireTerminationConfirmation: env.ASSOCIATION_TERMINATION_REQUIRES_CONFIRMATION ?? true,
