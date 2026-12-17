@@ -140,6 +140,8 @@ const mkRide = async (status: RideStatus, crew?: Crew) => {
       dropoffLatitude: 38.7633,
       dropoffLongitude: -9.095,
       estimatedFare: 12,
+      startedAt: status === 'IN_PROGRESS' ? new Date(Date.now() - 600_000) : null,
+      completedAt: status === 'COMPLETED' ? new Date() : null,
     },
   });
   return { ...ride, customerUserId: customer.userId };
@@ -322,7 +324,8 @@ async function main(): Promise<void> {
     await UserService.updateUserStatus(asAdmin(adminId), customer.userId, {
       status: 'SUSPENDED',
       // Free text that the audit log accepts; it must still stay out of every event.
-      reason: 'Complaint about Rua Augusta' });
+      reason: 'Complaint about Rua Augusta',
+    });
     const rows = await eventsOf(customer.customerId);
     assert.ok(!JSON.stringify(rows.map((row) => row.payload)).includes('Rua Augusta'));
   });
@@ -452,7 +455,8 @@ async function main(): Promise<void> {
     const ride = await mkRide('IN_PROGRESS', own);
     await UserService.updateUserStatus(asAdmin(adminId), own.driverUserId, {
       status: 'SUSPENDED',
-      reason: 'suspended mid-ride' });
+      reason: 'suspended mid-ride',
+    });
     await sleep(500);
     await drain();
     assert.deepEqual(await releaseRidesOfIneligibleDrivers([own.driverId]), []);
@@ -468,7 +472,8 @@ async function main(): Promise<void> {
     const ride = await mkRide('DRIVER_ASSIGNED', own);
     await UserService.updateUserStatus(asAdmin(adminId), own.driverUserId, {
       status: 'SUSPENDED',
-      reason: 'account suspended' });
+      reason: 'account suspended',
+    });
     await eventually(released(ride.id));
     await assertReleased(ride.id);
   });
@@ -490,7 +495,8 @@ async function main(): Promise<void> {
     });
     await UserService.updateUserStatus(asAdmin(adminId), operator.userId, {
       status: 'SUSPENDED',
-      reason: 'licence under review' });
+      reason: 'licence under review',
+    });
     await eventually(released(ride.id));
     await assertReleased(ride.id);
   });

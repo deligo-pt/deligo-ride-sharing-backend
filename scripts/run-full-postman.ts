@@ -295,7 +295,12 @@ async function main(): Promise<number> {
     part14Fixtures = await createPart13Fixtures(prisma);
     setEnv(
       'part14DriverToken',
-      await login(baseUrl, '/auth/driver/login', part14Fixtures.driverEmail, part14Fixtures.password),
+      await login(
+        baseUrl,
+        '/auth/driver/login',
+        part14Fixtures.driverEmail,
+        part14Fixtures.password,
+      ),
     );
     setEnv(
       'part14SecondDriverToken',
@@ -447,7 +452,12 @@ async function main(): Promise<number> {
     if (!customerUser.customerProfile) throw new Error('Part 15 Customer profile missing');
     setEnv(
       'part15DriverToken',
-      await login(baseUrl, '/auth/driver/login', part15Fixtures.driverEmail, part15Fixtures.password),
+      await login(
+        baseUrl,
+        '/auth/driver/login',
+        part15Fixtures.driverEmail,
+        part15Fixtures.password,
+      ),
     );
     setEnv(
       'part15OperatorToken',
@@ -469,12 +479,7 @@ async function main(): Promise<number> {
     );
     setEnv(
       'part15AdminToken',
-      await login(
-        baseUrl,
-        '/auth/admin/login',
-        part15Fixtures.adminEmail,
-        part15Fixtures.password,
-      ),
+      await login(baseUrl, '/auth/admin/login', part15Fixtures.adminEmail, part15Fixtures.password),
     );
     const foreignOperatorUser = await prisma.user.create({
       data: {
@@ -562,6 +567,81 @@ async function main(): Promise<number> {
     void fleetUser;
   } catch (err) {
     console.warn('Part 15 fixtures could not be created; Part 15 folder will fail:', err);
+  }
+
+  // Part 16 fixtures: dedicated Admin/Super Admin/Customer sessions and one completed Ride with an
+  // authoritative final fare so the Part 16 folder works regardless of earlier session rotation.
+  try {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const jwt = require('jsonwebtoken') as typeof import('jsonwebtoken');
+    const { config } = require('../src/config') as typeof import('../src/config');
+    const { PricingFinalFareService } =
+      require('../src/modules/pricing/pricing.final.service') as typeof import('../src/modules/pricing/pricing.final.service');
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    const sessionToken = async (user: { id: string; role: string }): Promise<string> => {
+      const session = await prisma.session.create({
+        data: {
+          userId: user.id,
+          tokenHash: crypto.randomBytes(24).toString('hex'),
+          expiresAt: new Date(Date.now() + 3_600_000),
+          mfaVerifiedAt: new Date(),
+        },
+      });
+      return jwt.sign(
+        {
+          sub: user.id,
+          role: user.role,
+          sessionId: session.id,
+          jti: crypto.randomUUID(),
+          iatMs: Date.now(),
+        },
+        config.jwt.accessSecret,
+        { algorithm: 'HS256', expiresIn: 600 },
+      );
+    };
+    const [p16Admin, p16SuperAdmin, p16Customer] = await Promise.all([
+      prisma.user.findUniqueOrThrow({ where: { email: 'admin@deligo.test' } }),
+      prisma.user.findUniqueOrThrow({ where: { email: 'superadmin@deligo.test' } }),
+      prisma.user.findUniqueOrThrow({
+        where: { email: 'customer@deligo.test' },
+        include: { customerProfile: true },
+      }),
+    ]);
+    const p16Driver = await prisma.driverProfile.findFirst({
+      where: { user: { email: 'driver.ready@deligo.test' } },
+      select: { id: true },
+    });
+    if (p16Driver && p16Customer.customerProfile) {
+      const now = new Date();
+      const ride = await prisma.ride.create({
+        data: {
+          rideReference: `RIDE-P16-FULL-${RUN}`,
+          customerId: p16Customer.customerProfile.id,
+          driverProfileId: p16Driver.id,
+          status: 'COMPLETED',
+          vehicleType: 'Sedan',
+          vehicleClass: 'COMFORT',
+          pickupAddress: 'Aeroporto de Lisboa',
+          pickupLatitude: 38.7742,
+          pickupLongitude: -9.1342,
+          dropoffAddress: 'Gare do Oriente',
+          dropoffLatitude: 38.7678,
+          dropoffLongitude: -9.099,
+          estimatedFare: 10,
+          startedAt: new Date(now.getTime() - 10 * 60_000),
+          completedAt: now,
+        },
+      });
+      const fare = await PricingFinalFareService.recoverFinalFareForRide(ride.id);
+      if (!fare) throw new Error('Part 16 fixture fare could not be calculated');
+      setEnv('part16AdminToken', await sessionToken(p16Admin));
+      setEnv('part16SuperAdminToken', await sessionToken(p16SuperAdmin));
+      setEnv('part16CustomerToken', await sessionToken(p16Customer));
+      setEnv('part16RideId', ride.id);
+      setEnv('part16Run', String(Date.now()));
+    }
+  } catch (err) {
+    console.warn('Part 16 fixtures could not be created; Part 16 folder will fail:', err);
   }
 
   fs.mkdirSync(TEMP_DIR, { recursive: true });

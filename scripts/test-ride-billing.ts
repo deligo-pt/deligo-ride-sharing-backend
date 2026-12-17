@@ -11,7 +11,6 @@ import http from 'node:http';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
-import { SERVICE_FEE, TAX_RATE } from '../src/modules/ride/pricing.constant';
 
 const AIRPORT = { lat: 38.7742, lng: -9.1342 };
 const ORIENTE = { lat: 38.7678, lng: -9.099 };
@@ -89,11 +88,17 @@ async function run(): Promise<void> {
   try {
     const promo = await prisma.promoCode.findUnique({ where: { code: PROMO_CODE } });
     const rule = await prisma.pricingRule.findUnique({ where: { vehicleType: 'Sedan' } });
+    const pricingConfig = await prisma.pricingConfig.findUnique({
+      where: { name_version: { name: 'baseline-sedan', version: 1 } },
+    });
     const driver = await prisma.user.findUnique({
       where: { email: driverEmail },
       include: { driverProfile: true },
     });
-    assert.ok(promo && rule && driver?.driverProfile, 'Seed data missing: run pnpm run seed:dev');
+    assert.ok(
+      promo && rule && pricingConfig && driver?.driverProfile,
+      'Seed data missing: run pnpm run seed:dev',
+    );
     assert.ok(
       driver.driverProfile.isAvailable,
       `${driverEmail} is not available: finish or cancel its active ride first`,
@@ -157,6 +162,28 @@ async function run(): Promise<void> {
     for (const status of ['DRIVER_ARRIVED', 'IN_PROGRESS']) {
       ok(await call('PATCH', `/rides/${ride.id}/status`, driverToken, { status }), status);
     }
+    // Part 16 final fare uses verified Part 15 tracking and authoritative Ride timestamps.
+    const startedAt = new Date(Date.now() - (TRIP.actualDurationMinutes * 60_000 - 2_000));
+    await prisma.ride.update({ where: { id: ride.id }, data: { startedAt } });
+    const deltaLat = TRIP.actualDistanceKm / 111.195;
+    const acceptedRide = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
+    for (let index = 0; index <= 28; index += 1) {
+      const recordedAt = new Date(startedAt.getTime() + index * 40_000);
+      await prisma.driverLocationHistory.create({
+        data: {
+          driverProfileId: acceptedRide.driverProfileId!,
+          rideId: ride.id,
+          latitude: AIRPORT.lat + (deltaLat * index) / 28,
+          longitude: AIRPORT.lng,
+          accuracy: 10,
+          recordedAt,
+          receivedAt: recordedAt,
+          sequence: index + 1,
+          source: 'GPS',
+          dedupeKey: `billing:verified:${ride.id}:${index}`,
+        },
+      });
+    }
     const completion = ok(
       await call('PATCH', `/rides/${ride.id}/status`, driverToken, {
         status: 'COMPLETED',
@@ -165,25 +192,33 @@ async function run(): Promise<void> {
       'complete',
     );
 
-    // Worked out here from the stored rates, independently of the pricing service.
+    // Worked out here from the stored configuration, independently of the pricing service:
+    // metered -> minimum fare -> booking fee/zones -> discount -> tax (Part 16 §14.2 order).
     const metered = round2(
       round2(rule.baseFare) +
         round2(TRIP.actualDistanceKm * rule.perKmRate) +
         round2(TRIP.actualDurationMinutes * rule.perMinRate),
     );
-    const beforeTax = round2(metered + 7.5);
-    const total = round2(beforeTax + SERVICE_FEE + round2((beforeTax + SERVICE_FEE) * TAX_RATE));
-    const discount = Math.min(round2(total * 0.2), 5);
-    const expectedFinal = round2(total - discount);
+    const minimumFare = Number(pricingConfig.minimumFare);
+    const afterMinimum = Math.max(metered, minimumFare);
+    const beforeDiscount = round2(afterMinimum + Number(pricingConfig.bookingFee) + 7.5);
+    const discount = Math.min(round2(beforeDiscount * 0.2), 5);
+    const tax = round2(beforeDiscount * 0.05);
+    const expectedFinal = round2(beforeDiscount - discount + tax);
 
     const completed = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
     assert.equal(Number(completed.finalFare), expectedFinal, 'final fare');
     assert.equal(completion.fareBreakdown.zoneSurchargeTotal, 7.5);
     assert.equal(completion.fareBreakdown.discountAmount, discount);
     assert.equal(Number(completed.promoDiscount), discount);
+    assert.ok(
+      completion.fareBreakdown.components && completion.fareBreakdown.components.length > 0,
+    );
     const usage = await prisma.promoUsage.findFirstOrThrow({ where: { rideId: ride.id } });
     assert.equal(usage.discountApplied, discount);
-    step(`final fare ${expectedFinal} = ${total} (includes 7.50 zones) - ${discount} promo`);
+    step(
+      `final fare ${expectedFinal} = ${beforeDiscount} (includes 7.50 zones) - ${discount} promo + ${tax} tax`,
+    );
 
     const [second] = ok(await call('POST', '/rides/estimate', customer, estimateBody), 'estimate');
     assert.equal(second.discountAmount, 0);
