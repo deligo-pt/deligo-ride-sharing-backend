@@ -3,6 +3,23 @@
 For the Admin panel developer. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
+## Permissions
+
+The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes. "Step-up" means the request also needs
+`X-Step-Up-Token`
+([how](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)).
+
+| Endpoint | Permission | Step-up |
+|---|---|---|
+| `GET /admin/rides`, `/metrics`, `/:rideId`, `/:rideId/history` | `admin:ride:view` | none |
+| `POST /admin/rides/:rideId/cancel` (and `PATCH /rides/:id/admin-cancel`) | `admin:ride:cancel` | `ACCOUNT_SECURITY_CHANGE` |
+| `POST /admin/rides/:rideId/terminate` | `admin:ride:terminate` | `ACCOUNT_SECURITY_CHANGE` |
+| `POST /admin/approvals/:approvalId/approve`, `/reject` (terminations) | `admin:ride:terminate-approve` | `ACCOUNT_SECURITY_CHANGE` |
+| `POST /admin/rides/:rideId/reassign` | `admin:dispatch:reassign` | `ACCOUNT_SECURITY_CHANGE` |
+| `GET /admin/approvals`, `/:approvalId` | `admin:approval:view` | none |
+| `POST /rides/recurring/evaluate` | `admin:dispatch:retry` | none |
+
 ## 1. List/search rides
 
 ### `GET /api/v1/admin/rides`
@@ -82,11 +99,9 @@ The history is append-only; show it as a timeline.
 
 Counters are process-local since boot; `searchingNow`/`activeNow` come from the database.
 
-## 4. Cancel
+## 4. Cancel (rides that have not started)
 
 ### `POST /api/v1/admin/rides/:rideId/cancel`
-
-Normal cancellation:
 
 ```json
 {
@@ -96,22 +111,12 @@ Normal cancellation:
 }
 ```
 
-Exceptional cancellation of an `IN_PROGRESS` ride:
-
-```json
-{
-  "reason": "Safety incident reported",
-  "exceptional": true,
-  "exceptionalApprovalReference": "CASE-2026-001",
-  "note": "Approved by operations"
-}
-```
-
 Rules:
 
 - `reason` 5-500 chars.
 - Not allowed for `COMPLETED` (`409 RIDE_ALREADY_COMPLETED`) or `CANCELLED` (idempotent return).
-- `IN_PROGRESS` requires `exceptional: true` **and** `exceptionalApprovalReference`.
+- A ride that is `IN_PROGRESS`, or in `EMERGENCY` after it started, **cannot** be cancelled here:
+  `403 RIDE_CANCELLATION_NOT_ALLOWED`. Use termination (section 4a). There is no `exceptional` flag.
 - Stores `cancelledById`, `cancelledByRole: "ADMIN"`, reason/note/fee reference. The note and actor id
   stay Admin-only and are not present in Customer/Driver ride projections.
 - Closes the active assignment, releases promo, withdraws every outstanding offer, resumes the Driver
@@ -122,6 +127,80 @@ Rules:
   audit insert fails the cancellation rolls back.
 - Notifies the customer, assigned Driver and Drivers who still had an offer.
 - The legacy `PATCH /api/v1/rides/:id/admin-cancel` is still accepted.
+
+## 4a. Terminate a ride in progress (two administrators)
+
+A ride under way ends without its Driver only this way: one administrator asks, a **different** one
+approves.
+
+### Step 1: `POST /api/v1/admin/rides/:rideId/terminate`
+
+Send `X-Step-Up-Token`. An `Idempotency-Key` header is optional but recommended.
+
+```json
+{
+  "outcome": "CANCELLED",
+  "reason": "Safety incident reported",
+  "finalDistanceKm": 4.2,
+  "finalDurationMinutes": 11
+}
+```
+
+| Field | Rule |
+|---|---|
+| `outcome` | `CANCELLED` or `COMPLETED` |
+| `reason` | 5-500 chars |
+| `finalDistanceKm`, `finalDurationMinutes` | Optional positive numbers, used to price a `COMPLETED` ride |
+
+Unknown fields are `422`.
+
+`202`:
+
+```json
+{
+  "success": true,
+  "statusCode": 202,
+  "message": "The termination is awaiting a second approval",
+  "data": {
+    "approvalId": "ap1...",
+    "status": "PENDING",
+    "expiresAt": "2026-12-12T12:00:00.000Z",
+    "payloadHash": "<64 hex characters>"
+  }
+}
+```
+
+**The ride has not changed yet.** Show "awaiting approval".
+
+### Step 2: the second administrator
+
+1. `GET /api/v1/admin/approvals` (default `scope=awaiting_me`), then
+   `GET /api/v1/admin/approvals/:approvalId`. Show the ride, outcome and reason.
+2. `POST /api/v1/admin/approvals/:approvalId/approve` with `X-Step-Up-Token`:
+
+   ```json
+   { "expectedPayloadHash": "<payloadHash of what was reviewed>", "note": "Confirmed with support" }
+   ```
+
+   `note` is optional (3-500). `200` `Request approved`; the ride is cancelled or completed in the same
+   step.
+3. Or `POST /api/v1/admin/approvals/:approvalId/reject` with `{ "note": "..." }` (3-500, required).
+
+The requester can withdraw it with `POST /api/v1/admin/approvals/:approvalId/cancel`
+`{ "reason": "..." }`.
+
+### Termination errors
+
+| Status | `code` | Cause |
+|---|---|---|
+| `409` | `RIDE_EXCEPTIONAL_TERMINATION_DISABLED` | The server setting `rides.in_progress_cancellation.enabled` is off. It is **off by default**: hide the action or explain |
+| `409` | `INVALID_RIDE_STATUS` | The ride is not `IN_PROGRESS` or `EMERGENCY` |
+| `409` | `ADMIN_APPROVAL_ALREADY_PENDING` | A request for this ride is already waiting |
+| `409` | `ADMIN_APPROVER_UNAVAILABLE` | No other administrator can approve |
+| `403` | `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN` | The requester tried to approve |
+| `409` | `ADMIN_APPROVAL_PAYLOAD_CHANGED` | `expectedPayloadHash` does not match: reload |
+| `409` | `ADMIN_APPROVAL_STALE` | The ride changed since the request: submit again |
+| `409` | `ADMIN_APPROVAL_EXPIRED` / `ADMIN_APPROVAL_NOT_PENDING` | Too late, or already decided |
 
 ## 5. Reassign
 
@@ -159,7 +238,7 @@ Use Socket.IO for live operations and the admin detail/history endpoints for a d
 
 - Show the canonical status and timestamps; map legacy `ACCEPTED` to "Driver assigned".
 - Show `EMERGENCY` prominently.
-- Admin cancel requires a reason; exceptional IN_PROGRESS requires the approval reference.
+- Admin cancel requires a reason. For a ride under way offer **Terminate** (section 4a), not Cancel.
 - Do not cancel a completed ride; use the payment/refund screen.
 - For an already cancelled ride, show the original actor/reason.
 - Operator/Fleet screens should show masked customer data; Admin screens may show contact details.
@@ -169,7 +248,9 @@ Use Socket.IO for live operations and the admin detail/history endpoints for a d
 | Status | `code` | Cause |
 |---|---|---|
 | `400` | `BAD_REQUEST` / `PAYMENT_*` | Bad id/body or incomplete policy input |
-| `403` | `FORBIDDEN` / `RIDE_CANCELLATION_NOT_ALLOWED` | Non-Admin or stage/exceptional rule |
+| `403` | `RBAC_ROLE_FORBIDDEN` / `RBAC_PERMISSION_DENIED` | Not an Admin, or missing the permission |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Missing or wrong step-up token |
+| `403` | `RIDE_CANCELLATION_NOT_ALLOWED` | The ride's stage does not allow cancellation |
 | `404` | `RIDE_NOT_FOUND` | Ride missing |
 | `409` | `RIDE_ALREADY_COMPLETED`, `INVALID_RIDE_STATUS`, `RIDE_OPERATION_CONFLICT` | State/race |
 | `422` | `VALIDATION_ERROR` | Reason/body validation |

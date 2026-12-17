@@ -114,8 +114,9 @@ The verdict is authoritative, not a cached/optimistic online state. Refetch
 
 ### An active ride is running when eligibility is lost
 
-Expected. Part 10 never cancels an active ride; new offers stop and the Driver stays offline after
-the ride.
+Expected for an `IN_PROGRESS` ride: it is never cancelled for this; new offers stop and the Driver
+stays offline after it. A ride that has **not started** is released back to `SEARCHING` instead, and
+trip actions on it answer `403`.
 
 ## 5. UI error mapping
 

@@ -24,10 +24,20 @@ an uploaded file.
 
 ## 2. Reviewing Operator/Driver files
 
-- Operator documents and vehicle documents are public URLs; open them directly.
-- Driver identity documents are private; request a signed link:
-  `GET /api/v1/driver-documents/files/:fileId/download-url`.
-- Do not re-upload a document to view it.
+Driver, Operator and Vehicle documents are all private. Stored values are keys, not links; request a
+short-lived signed link when the user clicks:
+
+| Document | Endpoint | Permission |
+|---|---|---|
+| Driver | `GET /api/v1/driver-documents/files/:fileId/download-url` | `admin:driver-document:download` + step-up `SENSITIVE_DATA_ACCESS` |
+| Vehicle | `GET /api/v1/vehicles/:id/documents/:documentId/download-url?reason=` (3-500 characters) | `admin:vehicle-document:download` + step-up `SENSITIVE_DATA_ACCESS` |
+| Operator document | `GET /api/v1/kyc/operators/documents/:documentId/download-url` | `admin:operator:review` |
+| Licence renewal evidence | `GET /api/v1/kyc/operators/licence-renewals/:requestId/download-url` | `admin:operator:review` |
+| Operator signature | `GET /api/v1/kyc/operators/:userId/signature/download-url` | `admin:operator:review` |
+
+`409 LEGACY_FILE` means an older row that holds a public URL: open that URL. Step-up:
+[`X-Step-Up-Token`](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up).
+Do not re-upload a document to view it.
 
 ## 3. Avatar
 

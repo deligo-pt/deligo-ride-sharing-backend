@@ -11,7 +11,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | Guide | Who it is for |
 |---|---|
 | [Operator panel: profile and company documents](tvde-operator-panel-profile-and-company-documents.md) | Company record, documents, locked-after-approval behavior |
-| [Operator panel: IMT licence and Fleet Managers](tvde-operator-panel-licence-and-fleet-managers.md) | Licence dates, member list, RBAC permissions, missing creation API |
+| [Operator panel: IMT licence and Fleet Managers](tvde-operator-panel-licence-and-fleet-managers.md) | Licence dates, Fleet Manager invitation and management, RBAC permissions |
 | [Operator panel: associations and contracts](tvde-operator-panel-associations-and-contracts.md) | Invite, confirm, reject, contract, suspend, terminate |
 | [Fleet Manager panel: RBAC and associations](fleet-manager-panel-rbac-and-associations.md) | What a Fleet Manager can do and what is owner-only |
 | [Driver app: associations and contracts](driver-app-associations-and-contracts.md) | Available Operators, accept/reject, contract, termination |
@@ -34,8 +34,15 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | PATCH | `/api/v1/operator/licence` | `TVDE_OPERATOR` (`APPROVED`; creates a pending renewal) |
 | GET | `/api/v1/operator/members` | Operator owner only |
 | PATCH | `/api/v1/operator/members/:memberId/permissions` | Operator owner only |
+| POST | `/api/v1/operator/members/invitations` | Operator owner only |
+| POST | `/api/v1/operator/members/:memberId/resend-invitation` | Operator owner only |
+| PATCH | `/api/v1/operator/members/:memberId/suspend`, `/reactivate`, `/deactivate`, `/remove` | Operator owner only |
+| POST | `/api/v1/fleet-manager-invitations/accept`, `/reject` | Public, with the e-mail token |
 
 ### Operator / Fleet Manager associations
+
+A Fleet Manager of several Operators sends `X-Operator-Id` on these requests
+([details](fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).
 
 | Method | Path | Permission |
 |---|---|---|
@@ -212,11 +219,20 @@ A new association can become `ACTIVE` only when:
 Contract completeness for activation: `contractType`, `contractReference`, `contractStartDate`,
 `contractDocumentUrl`, `contractStatus: SIGNED`, `contractSignedAt`.
 
-## 6. No Fleet Manager creation API
+## 6. Fleet Manager lifecycle
 
-There is **no** `POST /operator/members`, no Fleet Manager invite endpoint and no remove endpoint.
-The API can only list existing members and replace permissions. A Fleet Manager account must be
-provisioned outside this HTTP API. Do not build a "Create Fleet Manager" form until that endpoint
-exists.
+The Operator owner invites, suspends, reactivates, deactivates and removes Fleet Managers. The
+invited person accepts by e-mail link. A Fleet Manager of several Operators must send
+`X-Operator-Id`.
+
+| Request | Who |
+|---|---|
+| `POST /operator/members/invitations`, `POST /operator/members/:memberId/resend-invitation` | Owner |
+| `PATCH /operator/members/:memberId/suspend`, `/reactivate`, `/deactivate`, `/remove` | Owner |
+| `GET /operator/members`, `PATCH /operator/members/:memberId/permissions` | Owner |
+| `POST /fleet-manager-invitations/accept`, `/reject` | Invited person, no sign-in |
+| `GET /admin/fleet-managers`, `PATCH .../:memberId/suspend`, `/reactivate` | Admin with `admin:fleet-manager:*` |
+
+Bodies, states and errors: [fleet-manager-panel-rbac-and-associations.md](fleet-manager-panel-rbac-and-associations.md#8-fleet-manager-lifecycle).
 
 Details: [tvde-operator-panel-licence-and-fleet-managers.md](tvde-operator-panel-licence-and-fleet-managers.md).

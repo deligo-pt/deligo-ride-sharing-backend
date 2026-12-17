@@ -3,6 +3,17 @@
 For the Admin panel developer. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
+## Permissions
+
+| Endpoint | Permission |
+|---|---|
+| `GET /promotions` | `admin:promotion:view` |
+| `POST /promotions` | `admin:promotion:manage` |
+| `PATCH /promotions/:id` | `admin:promotion:manage` |
+
+The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes.
+
 ## 1. Create a promo code
 
 ### `POST /api/v1/promotions`
@@ -103,4 +114,4 @@ There is **no** full-edit endpoint in the mounted router. This route only change
 | `409` | Duplicate code (Prisma unique conflict) |
 | `404` | Promo id missing |
 | `422` | Bad type/value/date/cap |
-| `403` | Non-Admin |
+| `403` | Non-Admin (`RBAC_ROLE_FORBIDDEN`) or `ADMIN` without the permission (`RBAC_PERMISSION_DENIED`) |

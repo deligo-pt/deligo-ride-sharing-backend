@@ -57,7 +57,7 @@ Driver: gets KYC notification; checks eligibility separately
 Operator: sign up and verify email
 Operator: GET /operator/onboarding/status
 Operator: PATCH business, location, bank
-Operator: upload documents via POST /upload, then PATCH /operator/onboarding/documents
+Operator: upload private documents, then PATCH /operator/onboarding/documents with their keys
 Operator: POST /operator/onboarding/submit
 Admin:    GET /kyc/pending?role=TVDE_OPERATOR
 Admin:    PATCH /kyc/:userId/accept-user or /reject-user
@@ -136,11 +136,11 @@ These still work but are not the recommended path for new screens:
 
 | Method | Path | Use |
 |---|---|---|
-| POST | `/api/v1/kyc/documents` | Old all-five-at-once KYC submission using public upload URLs |
 | GET | `/api/v1/kyc/status` | Old KYC status |
 | GET | `/api/v1/kyc/documents/me` | Old Driver document row |
 | GET | `/api/v1/kyc/documents/pending` | Old Admin pending list |
 | GET | `/api/v1/kyc/documents/all` | Old Admin all list |
 | PATCH | `/api/v1/kyc/documents/:id/review` | Old document-set review |
 
-Use `/driver-documents` for new Driver document screens.
+The old KYC submission (POST to `/api/v1/kyc/documents`) is **retired** and answers
+`410 ENDPOINT_RETIRED`. Use `/driver-documents` for Driver document screens.

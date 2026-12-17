@@ -1,21 +1,28 @@
-# Driver and Operator: Public Document Uploads
+# Driver and Operator Documents: Which Upload to Use
 
-This page covers public uploads used by Driver registration (avatar), Operator onboarding, vehicles,
-contracts and support. Driver identity documents use the private API instead.
+Identity, company and vehicle documents are **private**. `POST /upload` is only for public files.
 
 ## 1. Folder map
+
+Public uploads (`POST /upload`, send the returned URL):
 
 | Portal/use | Folder | Where the URL goes |
 |---|---|---|
 | Driver profile photo | `avatars` | `PUT /driver-registrations/me` `profilePicture` |
 | Operator photo | `fleet-documents` | `PATCH /operator/onboarding/documents` `photoUrl` |
-| Operator company documents | `fleet-documents` | `...Url` fields |
-| Operator signature | `fleet-documents` | `POST /operator/onboarding/submit` `signatureUrl` |
 | Vehicle photos | `vehicle-photos` | `POST /operator/vehicles/:id/photos` |
-| Vehicle documents | `vehicle-documents` | vehicle document `fileUrl` |
 | Association contract | `association-contracts` | `contractDocumentUrl` |
 | Support attachment | `support-attachments` | ticket/support payload |
-| Driver identity documents | **private** | `POST /driver-documents/uploads` |
+
+Private uploads (send the returned `storageKey`):
+
+| Portal/use | Upload route | Where the key goes |
+|---|---|---|
+| Driver identity documents | `POST /driver-documents/uploads` | `POST /driver-documents` `storageKey` |
+| Operator company documents | `POST /operator/documents/uploads` | `PATCH /operator/onboarding/documents` `...Key` fields |
+| Operator signature | `POST /operator/documents/uploads` (`documentType=SIGNATURE`) | `POST /operator/onboarding/submit` `signatureKey` |
+| Operator licence renewal evidence | `POST /operator/documents/uploads` | `PATCH /operator/licence` `documentKey` |
+| Vehicle documents | `POST /operator/vehicles/documents/uploads` | vehicle `...Key` fields and document `storageKey` |
 
 ## 2. Upload
 
@@ -34,22 +41,27 @@ For multiple files:
 
 `POST /api/v1/upload/multiple` with `files` (max 10) and `folder`. `201` returns an array in `data`.
 
-## 3. Driver identity documents
+## 3. Private documents
 
-Do **not** use `/upload` for these. Use:
+Do **not** use `/upload` for these; public URLs are refused.
 
-1. `POST /api/v1/driver-documents/uploads` with `documentType`, `role`, `file`;
-2. `POST /api/v1/driver-documents` with the returned `storageKey`.
+| Owner | Upload fields | Open a file |
+|---|---|---|
+| Driver | `documentType`, `role`, `file` | `GET /driver-documents/files/:fileId/download-url` |
+| Operator | `documentType`, `file` | `GET /operator/documents/:documentId/download-url` |
+| Vehicle | `file` | `GET /operator/vehicles/:id/documents/:documentId/download-url` |
 
-The private route returns no URL and stores the file in private storage. See
-[folder 04](../04-driver-documents-and-qualifications/README.md).
+Uploads return no URL. Field rules:
+[folder 04](../04-driver-documents-and-qualifications/README.md) (Driver),
+[folder 05](../05-operator-fleet-and-associations/tvde-operator-panel-profile-and-company-documents.md#5-company-documents) (Operator),
+[folder 06](../06-vehicles-and-vehicle-documents/operator-panel.md#6-documents) (Vehicle).
 
 ## 4. Rules
 
 - Max 10 MB per file.
 - Content must match the declared MIME.
-- Operator/vehicle/contract files are public to anyone with the URL.
-- A new version of a public document is a new upload; old files remain.
+- Operator photo, vehicle photos, contracts and attachments are public to anyone with the URL.
+- A new version of a document is a new upload; old files remain.
 - There is no delete API.
 - The URL from upload is required by the target validator; arbitrary external URLs are rejected.
 

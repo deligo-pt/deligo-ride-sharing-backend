@@ -50,12 +50,12 @@ Compress/resize. The limit is per file, not per request.
 | Field | Folder |
 |---|---|
 | Customer/Driver avatar | `avatars` |
-| Operator photo/docs/signature | `fleet-documents` |
+| Operator photo | `fleet-documents` |
 | Vehicle photos | `vehicle-photos` |
-| Vehicle docs | `vehicle-documents` |
+| Operator documents and signature | private route, no folder field |
+| Vehicle docs | private route, no folder field |
 | Contract | `association-contracts` |
 | Support attachment | `support-attachments` |
-| Legacy KYC document URL | `kyc-documents` |
 | Driver identity document | private route, no folder field |
 
 ## 4. UI checklist

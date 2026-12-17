@@ -88,7 +88,7 @@ Requires a `TVDE_OPERATOR` token. Fleet Managers cannot use this route.
           "id": "d1...",
           "operatorId": "o9b8...",
           "type": "IMT_LICENCE_CERTIFICATE",
-          "fileUrl": "https://files.example.com/fleet-documents/imt.pdf",
+          "fileUrl": "operator-documents/o9b8.../IMT_LICENCE_CERTIFICATE/6f1c....pdf",
           "version": 1,
           "isCurrent": true,
           "status": "VERIFIED",
@@ -161,6 +161,10 @@ Its effective access comes from:
 The owner manages members and permissions in the
 [operator/fleet/association guide](../05-operator-fleet-and-associations/README.md).
 
+Company documents are private: `documents[].fileUrl` and `signatureUrl` hold storage keys, not links.
+Open a document with `GET /api/v1/operator/documents/:documentId/download-url`. Uploading is covered in
+[profile and company documents](../05-operator-fleet-and-associations/tvde-operator-panel-profile-and-company-documents.md#5-company-documents).
+
 ## 5. IMT licence renewal
 
 `PATCH /api/v1/operator/licence`
@@ -169,12 +173,13 @@ The owner manages members and permissions in the
 {
   "licenceIssuedAt": "2025-01-01T00:00:00Z",
   "licenceExpiresAt": "2027-12-31T00:00:00Z",
-  "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf"
+  "documentKey": "operator-documents/<operatorId>/IMT_LICENCE_CERTIFICATE/<uuid>.pdf"
 }
 ```
 
 `licenceExpiresAt` is required, must be in the future and after `licenceIssuedAt`. `licenceIssuedAt`
-and `documentUrl` are optional. The Operator must be `APPROVED` and already have an
+and `documentKey` are optional. `documentKey` is the `storageKey` from
+`POST /api/v1/operator/documents/uploads`; the old `documentUrl` is `422`. The Operator must be `APPROVED` and already have an
 `imtLicenceNumber`.
 
 `202` returns a pending renewal request. The licence dates change only when an Admin approves it.

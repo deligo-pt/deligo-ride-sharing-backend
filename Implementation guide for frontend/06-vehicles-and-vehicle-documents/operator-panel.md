@@ -6,6 +6,9 @@ For the TVDE Operator and Fleet Manager panel. All paths start with `/api/v1`. S
 Permissions are listed per endpoint. The Operator owner has all; a Fleet Manager needs the specific
 permission.
 
+**Fleet Managers of several Operators** send `X-Operator-Id: <TvdeOperator id>` on every request
+in this guide, otherwise `400 RBAC_OPERATOR_SCOPE_REQUIRED` ([details](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).
+
 ## 1. List vehicles
 
 ### `GET /api/v1/operator/vehicles`
@@ -87,22 +90,22 @@ Optional:
   "registrationAuthority": "IMT",
   "registrationDate": "2022-01-15T00:00:00Z",
   "registrationExpiryDate": "2030-12-31T00:00:00Z",
-  "registrationDocumentUrl": "https://files.example.com/vehicle-documents/registration.pdf",
+  "registrationDocumentKey": "vehicle-documents/<operatorId>/<uuid>.pdf",
   "insuranceProvider": "Deligo Seguros",
   "insurancePolicyNumber": "POL-2026-001",
   "insuranceStartDate": "2025-01-01T00:00:00Z",
   "insuranceExpiryDate": "2030-12-31T00:00:00Z",
-  "insuranceDocumentUrl": "https://files.example.com/vehicle-documents/insurance.pdf",
+  "insuranceDocumentKey": "vehicle-documents/<operatorId>/<uuid>.pdf",
   "inspectionType": "PERIODIC",
   "inspectionDate": "2025-01-10T00:00:00Z",
   "inspectionExpiryDate": "2030-12-31T00:00:00Z",
-  "inspectionDocumentUrl": "https://files.example.com/vehicle-documents/inspection.pdf",
+  "inspectionDocumentKey": "vehicle-documents/<operatorId>/<uuid>.pdf",
   "imtRegistrationNumber": "IMT-VEH-001",
   "imtRegistrationDate": "2022-01-15T00:00:00Z",
   "tvdeRegistrationNumber": "TVDE-VEH-001",
   "tvdeRegistrationDate": "2022-01-15T00:00:00Z",
   "tvdeRegistrationExpiryDate": "2030-12-31T00:00:00Z",
-  "tvdeRegistrationEvidenceUrl": "https://files.example.com/vehicle-documents/tvde.pdf"
+  "tvdeRegistrationEvidenceKey": "vehicle-documents/<operatorId>/<uuid>.pdf"
 }
 ```
 
@@ -115,7 +118,12 @@ Rules:
 - `vin`: optional, 17 characters, letters I/O/Q not allowed, unique.
 - `capacity`: positive integer, max 60.
 - Dates are ISO UTC.
-- The vehicle belongs to the authenticated Operator. Never send `operatorId`.
+- The vehicle belongs to the authenticated Operator. Do not send `operatorId` in the body; a Fleet
+  Manager of several Operators uses the `X-Operator-Id` header.
+
+The four `...Key` values are `storageKey`s from the private upload (section 6). The old `...Url`
+names are `422`. In responses the same values come back under the old names (`registrationDocumentUrl`
+and so on): they hold keys, **not links**.
 
 `201` returns the full vehicle detail. The status is always `DRAFT`.
 
@@ -171,7 +179,48 @@ The total cannot exceed 5. Existing approved/expired vehicle moves to `PENDING_R
 
 ## 6. Documents
 
-Use `POST /api/v1/upload` with `folder=vehicle-documents`, then save the URL.
+Vehicle documents are **private**. Upload the file first, then send its `storageKey`. Vehicle photos
+are the only public vehicle files.
+
+### 6.0 Upload a document file
+
+`POST /api/v1/operator/vehicles/documents/uploads`
+
+Permission: `VEHICLE_DOCUMENT_MANAGE`. `multipart/form-data` with one field, `file`: JPEG, PNG, WEBP
+or PDF, at most 10 MB, and the content must match the type.
+
+`201`:
+
+```json
+{
+  "success": true,
+  "statusCode": 201,
+  "message": "Document file uploaded successfully",
+  "data": {
+    "storageKey": "vehicle-documents/<operatorId>/<uuid>.pdf",
+    "mimeType": "application/pdf",
+    "sizeBytes": 48213
+  }
+}
+```
+
+The key belongs to one Operator: a Fleet Manager of several Operators must send the same
+`X-Operator-Id` on the upload and on the call that uses the key. Limited to 30 requests a minute.
+
+| Status | `code` | Cause |
+|---|---|---|
+| `400` | `INVALID_FILE_CONTENT` | The file content does not match its type |
+| `400` | `PRIVATE_FILE_REQUIRED` | A URL, or a key from another Operator, was sent where a key is needed |
+| `400` | `PRIVATE_FILE_NOT_FOUND` | The key points to no stored file. Upload again |
+| `503` | `PRIVATE_STORAGE_UNAVAILABLE` | Storage is down. Try again later |
+
+### 6.0.1 Open a document file
+
+`GET /api/v1/operator/vehicles/:id/documents/:documentId/download-url`
+
+Permission: `VEHICLE_VIEW`. `200`: `data: { url, expiresAt }`. The link is short-lived: request it on
+click, open it unchanged and do not store it. `409 LEGACY_FILE` means an older row whose `fileUrl` is
+still a public URL: open that URL. At most 60 links a minute.
 
 ### 6.1 Add/replace a document version
 
@@ -183,7 +232,7 @@ Permission: `VEHICLE_DOCUMENT_MANAGE`.
 {
   "category": "INSURANCE_CERTIFICATE",
   "documentNumber": "POL-2026-001",
-  "fileUrl": "https://files.example.com/vehicle-documents/insurance.pdf",
+  "storageKey": "vehicle-documents/<operatorId>/<uuid>.pdf",
   "issuedAt": "2026-01-01T00:00:00Z",
   "expiresAt": "2027-01-01T00:00:00Z"
 }
@@ -194,7 +243,7 @@ Permission: `VEHICLE_DOCUMENT_MANAGE`.
 | `category` | `VEHICLE_REGISTRATION_CERTIFICATE`, `INSURANCE_CERTIFICATE`, `PERIODIC_INSPECTION_CERTIFICATE`, `TVDE_REGISTRATION_EVIDENCE`, `OTHER` |
 | `label` | Required when category is `OTHER`; max 120 |
 | `documentNumber` | Optional, max 120 |
-| `fileUrl` | Required, from `vehicle-documents` |
+| `storageKey` | Required, from the upload in 6.0. Sending `fileUrl` is `422` |
 | `issuedAt` | Optional ISO date |
 | `expiresAt` | Required for registration, insurance and inspection; future; after issue when both sent |
 
@@ -233,6 +282,7 @@ Permission: `VEHICLE_VIEW`.
 Each document has `id`, `vehicleId`, `category`, `label`, `documentNumber`, `fileUrl`, `issuedAt`,
 `expiresAt`, `version`, `isCurrent`, `status`, `uploadedById`, `submittedAt`, `reviewedById`,
 `reviewedAt`, `rejectionReason`, `isExpired`, `uploadedBy`, `reviewedBy`, `createdAt`, `updatedAt`.
+`fileUrl` holds the private storage key, not a link: use the download route in 6.0.1.
 
 `status`: `SUBMITTED`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`, `RESUBMISSION_REQUIRED`, `EXPIRED`,
 `SUPERSEDED`.

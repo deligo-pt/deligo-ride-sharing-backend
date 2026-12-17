@@ -3,7 +3,10 @@
 This folder covers the Admin dashboard, trends, CSV export, financial ledger and pricing rules.
 
 Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md). All routes are
-Admin-only.
+Admin-only, and the `ADMIN` role alone grants nothing: each route needs the permission below, else
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes. Step-up means the request also needs
+`X-Step-Up-Token` with that scope
+([how](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)).
 
 ## 1. Guides
 
@@ -16,14 +19,14 @@ Admin-only.
 
 ## 2. Endpoint map
 
-| Method | Path | Response |
-|---|---|---|
-| GET | `/api/v1/analytics/dashboard` | JSON envelope |
-| GET | `/api/v1/analytics/trends` | JSON envelope |
-| GET | `/api/v1/analytics/export` | Raw CSV |
-| GET | `/api/v1/finances/ledger` | JSON envelope |
-| GET | `/api/v1/pricing` | JSON envelope |
-| PATCH | `/api/v1/pricing/:vehicleType` | JSON envelope |
+| Method | Path | Response | Permission | Step-up |
+|---|---|---|---|---|
+| GET | `/api/v1/analytics/dashboard` | JSON envelope | `admin:dashboard:view` | none |
+| GET | `/api/v1/analytics/trends` | JSON envelope | `admin:report:view` | none |
+| GET | `/api/v1/analytics/export` | Raw CSV | `admin:report:export` | `SENSITIVE_DATA_ACCESS` |
+| GET | `/api/v1/finances/ledger` | JSON envelope | `admin:wallet-ledger:view` | none |
+| GET | `/api/v1/pricing` | JSON envelope | `admin:pricing-config:view` | none |
+| PATCH | `/api/v1/pricing/:vehicleType` | JSON envelope | `admin:pricing-config:manage` | `GLOBAL_PRICING_CONFIG_CHANGE` |
 
 ## 3. Important
 

@@ -153,18 +153,28 @@ Prefer the dedicated routes.
 
 ### Eligibility or account changes during a ride
 
-A restriction only blocks **new** dispatch. It never cancels an active ride:
+Losing eligibility (including a suspension of the Driver, the Vehicle or the Operator) always stops
+new dispatch. What happens to the current ride depends on whether the trip has started:
 
-- `DRIVER_ASSIGNED` / `DRIVER_ARRIVING` / `DRIVER_ARRIVED` / `IN_PROGRESS` continue;
-- the Driver can still arrive/start/complete;
-- the Driver is put back online after completion only if they were online before the ride **and**
-  are still eligible.
+| Ride status | What happens |
+|---|---|
+| `DRIVER_ASSIGNED`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED` | The ride is **taken away** and returns to `SEARCHING` for another Driver. The customer is told "Looking for another driver" |
+| `IN_PROGRESS` | Continues. The Driver completes it; it is never cancelled for this reason |
+
+- The release normally happens within moments of the change. Pressing **Start** before it has
+  happened answers `403 DRIVER_NOT_ELIGIBLE` (reason in `errorSources`) and releases the ride.
+- After a release, trip actions answer `403` and the ride is no longer the Driver's current ride.
+- The Driver is put back online after a completed ride only if they were online before it **and** are
+  still eligible.
 
 Driver-app rules:
 
-- Keep trip actions available; do not overlay a "blocked" wall on an active ride.
-- Show a non-blocking banner ("New ride requests are paused until eligibility is restored").
-- After completion, refetch `GET /api/v1/drivers/me/eligibility` before showing the online toggle.
+- On a `403` from a trip action, on `ride_status_updated` and on app resume, refetch the current ride.
+  If it is gone, leave the trip screen and explain why, using
+  `GET /api/v1/drivers/me/eligibility`.
+- During an `IN_PROGRESS` trip, keep the trip actions available and show only a non-blocking banner
+  ("New ride requests are paused until eligibility is restored").
+- After completion, refetch eligibility before showing the online toggle.
 
 See [shared-dispatch-integration.md](../08-driver-eligibility-management/shared-dispatch-integration.md).
 
@@ -177,12 +187,13 @@ See [shared-dispatch-integration.md](../08-driver-eligibility-management/shared-
 ```
 
 Allowed from `DRIVER_ASSIGNED`, `DRIVER_ARRIVING` and `DRIVER_ARRIVED` (and legacy `ACCEPTED`). A
-trip already `IN_PROGRESS` is not driver-cancellable; an Admin can use the exceptional workflow.
+trip already `IN_PROGRESS` is not driver-cancellable; it can end early only through an Admin
+termination that a second Admin approves.
 The legacy `POST /api/v1/rides/:id/cancel` also accepts a Driver participant. The response is the
 cancelled ride with `cancelledByRole: "DRIVER"` and `cancellationReason`; internal `cancelledById`
 and `cancellationNote` are not returned to Driver or Customer responses.
 
-Assigned Driver can cancel before completion. The ride becomes `CANCELLED`; promo released; Driver
+Assigned Driver can cancel before the trip starts. The ride becomes `CANCELLED`; promo released; Driver
 returns online if eligible; customer notified.
 
 ## 7. Share

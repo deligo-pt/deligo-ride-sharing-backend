@@ -226,8 +226,8 @@ A Driver whose KYC is rejected or suspended is moved to `PENDING_VERIFICATION` o
 sessions are ended. After a rejection the Driver signs in again, corrects documents and resubmits.
 After a suspension only an Admin unblock can restore access.
 
-A Driver with a ride in progress is not interrupted by an account status change; the ride finishes,
-then the Driver stays offline.
+A Driver with a ride `IN_PROGRESS` is not interrupted by an account status change; the ride finishes,
+then the Driver stays offline. A ride that has not started is released to another Driver.
 
 ## 4. FCM token
 

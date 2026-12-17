@@ -3,8 +3,11 @@
 For the TVDE Operator and Fleet Manager panel. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
-Access requires `DRIVER_VIEW`. The Operator is resolved from the owner/membership; never send
-`operatorId`. A Driver outside the Operator's live associations is `404`.
+Access requires `DRIVER_VIEW`. The Operator is resolved from the owner/membership. A Driver outside
+the Operator's live associations is `404`.
+
+**Fleet Managers of several Operators** send `X-Operator-Id: <TvdeOperator id>` on every request
+in this guide, otherwise `400 RBAC_OPERATOR_SCOPE_REQUIRED` ([details](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).
 
 ## 1. List eligible/ineligible Drivers
 
@@ -25,7 +28,7 @@ Query:
 | `page` | ≥ 1, default 1 |
 | `limit` | 1–100, default 20 |
 
-`operatorId` is ignored on Operator routes.
+Do not send `operatorId`; a Fleet Manager names the Operator with the `X-Operator-Id` header.
 
 `200`:
 

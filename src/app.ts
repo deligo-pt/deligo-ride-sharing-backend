@@ -32,8 +32,6 @@ export function createApp(): Application {
         }
       },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      // The platform headers decide how the refresh token is delivered, and X-Auth-Portal names the
-      // portal (driver, operator, admin, customer) a shared auth route is used for (see auth.util.ts).
       allowedHeaders: [
         'Content-Type',
         'Authorization',
@@ -44,8 +42,9 @@ export function createApp(): Application {
         'X-Correlation-Id',
         'X-Operator-Id',
         'X-Step-Up-Token',
+        'Idempotency-Key',
       ],
-      exposedHeaders: ['X-Request-Id', 'X-Correlation-Id'],
+      exposedHeaders: ['X-Request-Id', 'X-Correlation-Id', 'Idempotent-Replay'],
       credentials: true,
     }),
   );

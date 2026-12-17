@@ -27,9 +27,12 @@ refresh-cookie name.
 `SUPER_ADMIN` satisfies every `ADMIN` route. It is still a distinct role: only a `SUPER_ADMIN` can
 invite another `SUPER_ADMIN`, or change another administrator's account status.
 
-Fleet Managers do **not** have a self-service sign-up and there is no API that creates one. An
-existing Fleet Manager signs in with `POST /api/v1/auth/fleet-manager/login` and needs an `ACTIVE`
-membership under an Operator; otherwise sign-in is `403`.
+Fleet Managers have no self-service sign-up. The Operator owner invites one
+(`POST /api/v1/operator/members/invitations`) and the person accepts from the e-mail link
+(`POST /api/v1/fleet-manager-invitations/accept`). They then sign in with
+`POST /api/v1/auth/fleet-manager/login` and need an `ACTIVE` membership; otherwise sign-in is `403`.
+A Fleet Manager of several Operators sends `X-Operator-Id` on Operator requests. See the
+[Fleet Manager guide](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md).
 
 ## 2. The API in one minute
 
@@ -163,7 +166,7 @@ sign in -> invite other administrators
 | [Admin panel: verification and reconciliation](04-driver-documents-and-qualifications/admin-panel-verification-and-reconciliation.md) | Pending queue, review, reject, reconcile |
 | [Shared: document types, versions and expiry](04-driver-documents-and-qualifications/shared-document-types-versions-and-expiry.md) | Types, roles, statuses, expiry rules |
 | [Shared: private file downloads](04-driver-documents-and-qualifications/shared-private-file-downloads.md) | Signed URLs and legacy files |
-| [Legacy KYC documents and reconciliation](04-driver-documents-and-qualifications/legacy-kyc-documents-and-reconciliation.md) | Old URL-based KYC flow |
+| [Legacy KYC documents and reconciliation](04-driver-documents-and-qualifications/legacy-kyc-documents-and-reconciliation.md) | Old URL-based KYC records and review (upload retired) |
 | [Errors and edge cases](04-driver-documents-and-qualifications/errors-and-edge-cases.md) | Document error handling |
 
 ### 05 — Operator, fleet and associations
@@ -280,7 +283,7 @@ sign in -> invite other administrators
 |---|---|
 | [Folder index](14-files-and-uploads/README.md) | Upload endpoints/folders |
 | [Customer app: avatars](14-files-and-uploads/customer-app-avatars.md) | Avatar flow |
-| [Driver and Operator documents](14-files-and-uploads/driver-and-operator-documents.md) | Public document uploads |
+| [Driver and Operator documents](14-files-and-uploads/driver-and-operator-documents.md) | Public and private uploads |
 | [Admin panel: uploads](14-files-and-uploads/admin-panel-uploads.md) | Support/review assets |
 | [Shared: upload API](14-files-and-uploads/shared-upload-api.md) | Fields and response |
 | [Shared: public vs private](14-files-and-uploads/shared-public-vs-private-files.md) | Which route to use |
@@ -335,7 +338,8 @@ vehicle status yourself.
 Eligibility is enforced on every dispatch path (Part 10): only `ELIGIBLE` Drivers can go online or
 receive requests, a refused go-online is `403 DRIVER_NOT_ELIGIBLE` with reasons in `errorSources`,
 `dispatchedDriverIds` only lists Drivers who passed the final check, restoration never auto-onlines,
-and an eligibility change never cancels an active ride. See
+and losing eligibility releases a ride that has not started back to `SEARCHING` (an `IN_PROGRESS` ride
+continues). See
 [08 — shared dispatch integration](08-driver-eligibility-management/shared-dispatch-integration.md).
 
 ## 6. Local development accounts

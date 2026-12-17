@@ -121,4 +121,6 @@ Legacy/support: `SCHEDULED` (future recurring ride), `ACCEPTED` (treat as `DRIVE
 | `NOT_ELIGIBLE` / `TEMPORARILY_BLOCKED` / `ELIGIBILITY_REVIEW` | no | no | `403 DRIVER_NOT_ELIGIBLE` |
 
 Assignment additionally requires an active Operator association, an approved vehicle and an active
-vehicle assignment. An existing active ride continues even if the Driver's standing changes.
+vehicle assignment. If the assigned Driver, Vehicle or Operator stops qualifying **before the trip
+starts**, the ride returns to `SEARCHING` for another Driver. A ride already `IN_PROGRESS`
+continues.

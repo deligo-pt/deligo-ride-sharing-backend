@@ -30,6 +30,8 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | POST | `/api/v1/operator/vehicles/:id/submit` | `VEHICLE_UPDATE` |
 | POST | `/api/v1/operator/vehicles/:id/documents` | `VEHICLE_DOCUMENT_MANAGE` |
 | GET | `/api/v1/operator/vehicles/:id/documents` | `VEHICLE_VIEW` |
+| POST | `/api/v1/operator/vehicles/documents/uploads` | `VEHICLE_DOCUMENT_MANAGE` |
+| GET | `/api/v1/operator/vehicles/:id/documents/:documentId/download-url` | `VEHICLE_VIEW` |
 | PATCH | `/api/v1/operator/vehicles/:id/suspend` | `VEHICLE_SUSPEND` |
 | PATCH | `/api/v1/operator/vehicles/:id/deactivate` | `VEHICLE_DEACTIVATE` |
 
@@ -40,6 +42,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | GET | `/api/v1/vehicles` | Global list |
 | GET | `/api/v1/vehicles/:id` | Detail, documents, history |
 | PATCH | `/api/v1/vehicles/:id/review` | Approve/reject vehicle |
+| GET | `/api/v1/vehicles/:id/documents/:documentId/download-url?reason=` | Private link to a document file |
 | PATCH | `/api/v1/vehicles/:id/documents/:documentId/review` | Review a current document |
 | PATCH | `/api/v1/vehicles/:id/suspend` | Suspend an approved vehicle |
 | PATCH | `/api/v1/vehicles/:id/deactivate` | Deactivate |
@@ -100,23 +103,23 @@ The API returns both stored and Part 7 business names:
   "registrationNumber": "REG-DEV-100001",
   "registrationAuthority": "IMT",
   "registrationDate": "2022-01-15T00:00:00.000Z",
-  "registrationDocumentUrl": "https://files.example.com/vehicle-documents/registration.pdf",
+  "registrationDocumentUrl": "vehicle-documents/o9b8.../5a1c....pdf",
   "registrationExpiryDate": "2030-12-31T00:00:00.000Z",
   "insuranceProvider": "Deligo Seguros",
   "insurancePolicyNumber": "POL-DEV-100001",
   "insuranceStartDate": "2025-01-01T00:00:00.000Z",
-  "insuranceDocumentUrl": "https://files.example.com/vehicle-documents/insurance.pdf",
+  "insuranceDocumentUrl": "vehicle-documents/o9b8.../8b2d....pdf",
   "insuranceExpiryDate": "2030-12-31T00:00:00.000Z",
   "inspectionType": "PERIODIC",
   "inspectionDate": "2025-01-10T00:00:00.000Z",
   "inspectionExpiryDate": "2030-12-31T00:00:00.000Z",
-  "inspectionDocumentUrl": "https://files.example.com/vehicle-documents/inspection.pdf",
+  "inspectionDocumentUrl": "vehicle-documents/o9b8.../c3e9....pdf",
   "imtRegistrationNumber": "IMT-VEH-100001",
   "imtRegistrationDate": "2022-01-15T00:00:00.000Z",
   "tvdeRegistrationNumber": "TVDE-VEH-100001",
   "tvdeRegistrationDate": "2022-01-15T00:00:00.000Z",
   "tvdeRegistrationExpiryDate": "2030-12-31T00:00:00.000Z",
-  "tvdeRegistrationEvidenceUrl": "https://files.example.com/vehicle-documents/tvde.pdf",
+  "tvdeRegistrationEvidenceUrl": "vehicle-documents/o9b8.../f4a0....pdf",
   "photoUrls": [],
   "previousStatus": null,
   "adminNote": null,
@@ -144,6 +147,11 @@ The API returns both stored and Part 7 business names:
 
 Detail responses add `documents`, `currentDocuments` and `history`.
 
+The `...DocumentUrl`, `tvdeRegistrationEvidenceUrl` and `documents[].fileUrl` fields hold private
+storage keys, **not links**, despite their names. You write them as `...Key` / `storageKey` after
+uploading to `POST /api/v1/operator/vehicles/documents/uploads`
+([Operator guide](operator-panel.md#6-documents)).
+
 ## 5. Approval is separate from assignment
 
 An `APPROVED` vehicle is not automatically assigned to a Driver. The Operator must create a
@@ -166,5 +174,6 @@ Do not calculate `EXPIRED` on the client.
 | `VEHICLE_SUSPEND` | Suspend |
 | `VEHICLE_DEACTIVATE` | Deactivate |
 
-The Operator owner implicitly has all. Fleet Managers need the specific permission. Admin routes
-use the Admin role, not Fleet Manager permissions.
+The Operator owner implicitly has all. Fleet Managers need the specific permission. Admin routes do
+not use Fleet Manager permissions: they need `admin:*` permissions, listed in
+[admin-panel.md](admin-panel.md#permissions). The `ADMIN` role alone grants nothing.

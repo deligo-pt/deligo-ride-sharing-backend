@@ -83,19 +83,22 @@ UI rules:
 - Do not poll to detect restoration; refetch on screen focus and after document/association/vehicle
   actions.
 
-## 5. Active ride continuation (mid-ride eligibility change)
+## 5. Current ride when eligibility is lost
 
-An eligibility restriction only blocks **new** dispatch. It never cancels an active ride:
+An eligibility restriction always blocks **new** dispatch. The current ride depends on its stage:
 
-- `ACCEPTED`, `DRIVER_ARRIVED`, `IN_PROGRESS` and `EMERGENCY` rides continue;
-- the Driver finishes the current ride and then stays offline;
+- `DRIVER_ASSIGNED`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED` (not started): the ride is released back to
+  `SEARCHING` for another Driver and the customer is told "Looking for another driver". Pressing Start
+  before the release answers `403 DRIVER_NOT_ELIGIBLE` and releases it;
+- `IN_PROGRESS`: the Driver finishes it and then stays offline;
 - `resumeOnlineAfterRide` only puts them back online if they were online before the ride **and** are
   still eligible.
 
 UI rules for the Driver app:
 
-- Keep the in-progress ride screen and trip actions available; do not show a "you are blocked" wall
-  over an active ride.
+- Keep the screen and actions of an `IN_PROGRESS` trip available; do not show a "you are blocked"
+  wall over it. For a ride that has not started, refetch it and leave the trip screen if it was
+  released.
 - Show a non-blocking banner ("New ride requests are paused until your eligibility is restored").
 - After the ride completes, refetch eligibility before showing the online toggle; if not eligible,
   show the reason screen instead of "online".
@@ -141,7 +144,8 @@ The detail endpoints (`GET .../driver-eligibility/:id`) also return the current
 - Treat a Redis/optimistic "online" state as proof the Driver is dispatchable.
 - Auto-set `isAvailable: true` after restoration.
 - Retry a `403 DRIVER_NOT_ELIGIBLE` in a loop.
-- Cancel or hide an active ride because eligibility changed.
+- Cancel an `IN_PROGRESS` ride on the client because eligibility changed, or keep showing a released
+  ride as the Driver's own.
 
 ## Stale locations and ride offers
 

@@ -6,6 +6,17 @@ For the Admin and Super Admin panel developer. All paths start with `/api/v1`. S
 Admins approve or reject vehicles, review current documents, and manage suspension/deactivation.
 Admin routes do not use Fleet Manager permissions.
 
+## Permissions
+
+The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes.
+
+| Endpoint | Permission | Step-up |
+|---|---|---|
+| `GET /vehicles`, `GET /vehicles/:id` | `admin:vehicle:view` | none |
+| `GET /vehicles/:id/documents/:documentId/download-url?reason=` | `admin:vehicle-document:download` | `SENSITIVE_DATA_ACCESS` |
+| All `PATCH /vehicles/...` routes (review, document review, suspend, deactivate, reinstate, reactivate) | `admin:vehicle-document:verify` | none |
+
 ## 1. Global list
 
 ### `GET /api/v1/vehicles`
@@ -45,6 +56,17 @@ Query:
 
 `200` returns the vehicle plus `documents` (all versions), `currentDocuments` and `history`
 (newest first). Another Operator's vehicle is visible to Admin (global), so no scope error.
+
+Vehicle documents are private. The `fileUrl` and `...DocumentUrl` fields hold storage keys, **not
+links**. To open a file:
+
+### `GET /api/v1/vehicles/:id/documents/:documentId/download-url?reason=...`
+
+`reason` is required (3 to 500 characters) and is written to the audit log. `200`:
+`data: { url, expiresAt }`. The link is short-lived: request it on click, open it unchanged, do not
+store it. Needs `admin:vehicle-document:download` and a step-up token with scope
+`SENSITIVE_DATA_ACCESS` in `X-Step-Up-Token` ([step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)). `409 LEGACY_FILE` means an older row that holds a
+public URL: open that URL. At most 60 links a minute.
 
 ## 3. Review a document
 
@@ -210,5 +232,8 @@ date lapses. The Admin does not need to press a button. The list/detail endpoint
 | `400` | `VEHICLE_OPERATOR_REQUIRED` | Vehicle has no Operator |
 | `400` | `VEHICLE_OPERATOR_NOT_APPROVED` | Operator not approved |
 | `400` | `VEHICLE_REJECTION_REASON_REQUIRED` | Rejecting without reason |
+| `403` | `RBAC_PERMISSION_DENIED` | `ADMIN` without the permission |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Download link without a valid step-up token |
 | `404` | `NOT_FOUND` | Vehicle/document missing |
+| `409` | `LEGACY_FILE` | Private link requested for an old public-URL file |
 | `422` | `VALIDATION_ERROR` | Bad body/id/reason |

@@ -3,6 +3,8 @@
 For the Admin panel developer. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
+Both routes need the permission `admin:notification-campaign:manage`. The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets `403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes.
+
 ## 1. Broadcast a notification
 
 ### `POST /api/v1/notifications/broadcast`
@@ -90,7 +92,7 @@ Admin only. This sends a real SMS through the configured provider.
 
 | Status | Cause |
 |---|---|
-| `403` | Non-Admin |
+| `403` | Non-Admin (`RBAC_ROLE_FORBIDDEN`) or `ADMIN` without the permission (`RBAC_PERMISSION_DENIED`) |
 | `422` | Missing/long title/message, bad targetRole |
 | `429` | Rate limit/provider |
 | `502` | SMS provider failure |

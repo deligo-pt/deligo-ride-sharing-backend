@@ -235,8 +235,10 @@ When no Driver/location is available, `available` is `false`, `driver`/`location
 ```
 
 `reason` required (max 500). Customer or assigned Driver. Completed -> `409 RIDE_ALREADY_COMPLETED`;
-a stage that is not cancellable -> `403 RIDE_CANCELLATION_NOT_ALLOWED`. `IN_PROGRESS` is only
-cancellable by an Admin exceptional workflow. A duplicate cancellation returns the existing
+a stage that is not cancellable -> `403 RIDE_CANCELLATION_NOT_ALLOWED`. An `IN_PROGRESS` ride cannot be
+cancelled from the app; only an Admin termination approved by a second Admin ends it early. Before the
+trip starts, an assigned ride can also return to `SEARCHING` (the Driver is no longer eligible): show
+"Looking for another driver". A duplicate cancellation returns the existing
 cancelled ride without overwriting the reason. The promo is released, the assignment is closed and
 the other party is notified.
 

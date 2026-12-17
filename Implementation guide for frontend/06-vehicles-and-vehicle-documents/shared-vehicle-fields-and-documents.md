@@ -17,22 +17,22 @@
 | `registrationAuthority` | No at create | Max 120; required at submit |
 | `registrationDate` | No at create | ISO; required at submit |
 | `registrationExpiryDate` | No at create | ISO; future; required at submit |
-| `registrationDocumentUrl` | No | `vehicle-documents` URL summary |
+| `registrationDocumentKey` | No | Private `storageKey`; returned as `registrationDocumentUrl` |
 | `insuranceProvider` | No at create | Max 120; required at submit |
 | `insurancePolicyNumber` | No at create | Max 120; required at submit |
 | `insuranceStartDate` | No at create | ISO; required at submit |
 | `insuranceExpiryDate` | No at create | ISO; future; required at submit |
-| `insuranceDocumentUrl` | No | `vehicle-documents` URL summary |
+| `insuranceDocumentKey` | No | Private `storageKey`; returned as `insuranceDocumentUrl` |
 | `inspectionType` | No at create | `PERIODIC`, `EXTRAORDINARY`, `INITIAL`, `OTHER`; required at submit |
 | `inspectionDate` | No at create | ISO; required at submit |
 | `inspectionExpiryDate` | No at create | ISO; future; required at submit |
-| `inspectionDocumentUrl` | No | `vehicle-documents` URL summary |
+| `inspectionDocumentKey` | No | Private `storageKey`; returned as `inspectionDocumentUrl` |
 | `imtRegistrationNumber` | No | Max 80 |
 | `imtRegistrationDate` | No | ISO |
 | `tvdeRegistrationNumber` | No | Max 80 |
 | `tvdeRegistrationDate` | No | ISO |
 | `tvdeRegistrationExpiryDate` | No | ISO; future if set |
-| `tvdeRegistrationEvidenceUrl` | No | `vehicle-documents` URL |
+| `tvdeRegistrationEvidenceKey` | No | Private `storageKey`; returned as `tvdeRegistrationEvidenceUrl` |
 
 Every date pair must be ordered: expiry after start/issue.
 
@@ -68,7 +68,7 @@ Vehicles approved earlier without it.
   "category": "INSURANCE_CERTIFICATE",
   "label": null,
   "documentNumber": "POL-2026-001",
-  "fileUrl": "https://files.example.com/vehicle-documents/insurance.pdf",
+  "fileUrl": "vehicle-documents/o9b8.../8b2d....pdf",
   "issuedAt": "2026-01-01T00:00:00.000Z",
   "expiresAt": "2027-01-01T00:00:00.000Z",
   "version": 1,
@@ -86,6 +86,9 @@ Vehicles approved earlier without it.
   "updatedAt": "2026-12-10T10:00:00.000Z"
 }
 ```
+
+`fileUrl` is a private storage key, not a link. Open it through the download route:
+[Operator](operator-panel.md#601-open-a-document-file), [Admin](admin-panel.md#2-detail).
 
 ## 5. Photo rules
 

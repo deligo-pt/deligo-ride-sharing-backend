@@ -10,7 +10,7 @@
 | `avatar` | No | URL from `POST /upload` with `folder=avatars` |
 | `countryCode` | No | ISO 3166-1 alpha-2, any case |
 | `preferredLanguage` | No | `en` or `pt`, any case |
-| `homeAddress`, `workAddress` | No | Text |
+| `homeAddress`, `workAddress` | No | Place object (`formattedAddress`, `latitude`, `longitude` required), `null` or `""`. A changed plain string is `400 PROFILE_ADDRESS_COORDINATES_REQUIRED` |
 | `emergencyContactNumber` | No | Text |
 | `phone` | No | Always rejected (`422`) |
 | `email` | No | Unknown field, silently ignored |

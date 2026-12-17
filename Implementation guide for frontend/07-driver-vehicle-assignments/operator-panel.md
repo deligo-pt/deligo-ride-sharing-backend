@@ -7,6 +7,9 @@ Permissions: `ASSIGNMENT_VIEW`, `ASSIGNMENT_CREATE`, `ASSIGNMENT_UPDATE`, `ASSIG
 `ASSIGNMENT_REACTIVATE`, `ASSIGNMENT_TERMINATE`. The owner has all; a Fleet Manager needs the
 specific permission.
 
+**Fleet Managers of several Operators** send `X-Operator-Id: <TvdeOperator id>` on every request
+in this guide, otherwise `400 RBAC_OPERATOR_SCOPE_REQUIRED` ([details](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).
+
 ## 1. Eligible Drivers
 
 ### `GET /api/v1/operator/assignments/eligible-drivers`

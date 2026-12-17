@@ -20,6 +20,9 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
 ### Operator / Fleet Manager — `/operator/assignments`
 
+A Fleet Manager of several Operators also sends `X-Operator-Id: <TvdeOperator id>` on these requests,
+otherwise `400 RBAC_OPERATOR_SCOPE_REQUIRED` ([details](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).
+
 | Method | Path | Permission |
 |---|---|---|
 | GET | `/api/v1/operator/assignments/eligible-drivers` | `ASSIGNMENT_VIEW` |

@@ -33,11 +33,15 @@ fields and the response shape, and adds deprecation headers.
 
 | Old field | New field |
 |---|---|
-| `businessLicenseUrl` | `imtLicenceCertificateUrl` |
-| `idProofFrontUrl` | `representativeIdFrontUrl` |
-| `idProofBackUrl` | `representativeIdBackUrl` |
-| `addressProofUrl` | `proofOfRegisteredAddressUrl` |
-| `activityDocumentUrl` | `companyRegistrationCertificateUrl` |
+| `businessLicenseKey` | `imtLicenceCertificateKey` |
+| `idProofFrontKey` | `representativeIdFrontKey` |
+| `idProofBackKey` | `representativeIdBackKey` |
+| `addressProofKey` | `proofOfRegisteredAddressKey` |
+| `activityDocumentKey` | `companyRegistrationCertificateKey` |
+
+`ibanProofKey`, `signatureKey` and `photoUrl` use the same names as the new routes. Keys come from
+`POST /api/v1/operator/documents/uploads`; there is no legacy upload route. The old `...Url` document
+fields and `signatureUrl` are rejected with `422`.
 
 ### Submit
 
@@ -88,6 +92,9 @@ The alias returns the old `FleetManagerProfile`:
   "updatedAt": "..."
 }
 ```
+
+The response keeps the old `...Url` names. Apart from `photoUrl`, they now hold private storage keys
+(or a public URL for files saved before private storage), so they are not links.
 
 `verificationStatus` mapping:
 

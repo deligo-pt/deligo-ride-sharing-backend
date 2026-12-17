@@ -61,7 +61,8 @@ account:
 | FLEET_MANAGER | Sessions revoked; membership is separate | Needs an active membership and `ACTIVE` account |
 | ADMIN / SUPER_ADMIN | Sessions revoked | Sign in again; last active Super Admin cannot be blocked |
 
-A Driver already on a ride finishes it. The status change only stops future dispatch.
+A Driver whose trip is `IN_PROGRESS` finishes it. A ride that has not started is released back to
+`SEARCHING` for another Driver.
 
 ## 5. KYC block versus user status
 

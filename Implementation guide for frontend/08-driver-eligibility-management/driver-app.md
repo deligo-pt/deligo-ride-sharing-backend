@@ -162,8 +162,8 @@ Handling:
   [shared-verdict-and-reason-catalog.md](shared-verdict-and-reason-catalog.md).
 - If `errorSources` is empty, call `GET /api/v1/drivers/me/eligibility` for `canonicalReasons`.
 - Going offline (`isAvailable: false`) is always allowed.
-- A Driver already on a ride finishes it.
-- A Driver whose eligibility is revoked mid-ride stays offline afterwards.
+- A Driver whose trip is `IN_PROGRESS` finishes it and then stays offline.
+- A ride that has not started is taken away (back to `SEARCHING`) when the Driver loses eligibility.
 
 ### Restoration (no auto-online)
 

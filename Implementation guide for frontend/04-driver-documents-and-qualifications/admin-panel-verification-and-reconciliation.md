@@ -3,6 +3,17 @@
 For the Admin panel developer. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
+## Permissions
+
+The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes.
+
+| Endpoint | Permission | Step-up |
+|---|---|---|
+| `GET /driver-documents/records/pending`, `GET /driver-documents/drivers/:driverProfileId` | `admin:driver-document:view` | none |
+| `GET /driver-documents/files/:fileId/download-url` | `admin:driver-document:download` | `SENSITIVE_DATA_ACCESS` (`X-Step-Up-Token`, [step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)) |
+| `PATCH /driver-documents/records/:recordId/review`, `.../reconcile` | `admin:driver-document:verify` | none |
+
 ## 1. Two queues
 
 | Queue | Endpoint | Use |
@@ -293,6 +304,8 @@ Do not approve KYC before all five documents are `VERIFIED` and the registration
 
 | Status | `code` | Cause | What to do |
 |---|---|---|---|
+| `403` | `RBAC_PERMISSION_DENIED` | Missing `admin:*` permission | Hide or disable the action |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Download link without a valid step-up token | Ask for the code, retry once |
 | `404` | `NOT_FOUND` | Record/file/Driver missing | Reload |
 | `409` | `CONFLICT` | Not awaiting review, newer version, expired, missing side/expiry, reconciliation, suspended | Reload and show `message` |
 | `409` | `LEGACY_FILE` | Private link requested for a legacy file | Open `legacyUrl` |

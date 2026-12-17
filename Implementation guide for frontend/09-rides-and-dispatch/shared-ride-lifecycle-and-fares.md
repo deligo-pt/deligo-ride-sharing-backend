@@ -12,6 +12,10 @@ REQUESTED -> SEARCHING -> DRIVER_ASSIGNED -> DRIVER_ARRIVING -> DRIVER_ARRIVED -
 
 `COMPLETED`, `CANCELLED`, `NO_DRIVER_FOUND` and `EXPIRED` are terminal.
 
+A ride in `DRIVER_ASSIGNED`, `DRIVER_ARRIVING` or `DRIVER_ARRIVED` can go **back to `SEARCHING`**, for
+example when its Driver, Vehicle or Operator stops qualifying. Clients must accept this backwards
+move and drop the old Driver details.
+
 Legacy/support values:
 
 | Value | Client treatment |

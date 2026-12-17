@@ -5,6 +5,9 @@ For the Operator panel developer. All paths start with `/api/v1`. Shared rules a
 
 The Operator owner has every permission. A Fleet Manager needs the permission shown.
 
+A Fleet Manager of several Operators also sends `X-Operator-Id: <TvdeOperator id>` on these requests,
+otherwise `400 RBAC_OPERATOR_SCOPE_REQUIRED` ([details](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).
+
 ## 1. Find a Driver and invite
 
 ### `GET /api/v1/operator/drivers`

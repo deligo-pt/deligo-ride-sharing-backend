@@ -77,8 +77,8 @@ For dispatch, the vehicle must also:
 ## 6. Renewal flow
 
 ```text
-1. Upload the new document file with POST /upload (vehicle-documents)
-2. POST /operator/vehicles/:id/documents with the new file and expiry
+1. Upload the new document file with POST /operator/vehicles/documents/uploads
+2. POST /operator/vehicles/:id/documents with the returned storageKey and expiry
 3. POST /operator/vehicles/:id/submit
 4. Admin reviews each current document
 5. Admin approves the vehicle

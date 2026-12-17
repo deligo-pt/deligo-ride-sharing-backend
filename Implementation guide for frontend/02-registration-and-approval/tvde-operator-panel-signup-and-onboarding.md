@@ -94,7 +94,7 @@ Requires a `TVDE_OPERATOR` Bearer token.
       "signerType": "AUTHORIZED_REPRESENTATIVE",
       "representativeName": "Maria Costa",
       "representativeIdNumber": "12345678",
-      "signatureUrl": "https://files.example.com/fleet-documents/signature.png",
+      "signatureUrl": "operator-documents/o9b8.../SIGNATURE/7a2e....png",
       "termsAcceptedAt": "2026-12-10T09:00:00.000Z",
       "privacyAcceptedAt": "2026-12-10T09:00:00.000Z",
       "status": "SUBMITTED",
@@ -106,7 +106,7 @@ Requires a `TVDE_OPERATOR` Bearer token.
           "id": "d1...",
           "operatorId": "o9b8...",
           "type": "IMT_LICENCE_CERTIFICATE",
-          "fileUrl": "https://files.example.com/fleet-documents/imt.pdf",
+          "fileUrl": "operator-documents/o9b8.../IMT_LICENCE_CERTIFICATE/6f1c....pdf",
           "version": 1,
           "isCurrent": true,
           "status": "SUBMITTED",
@@ -132,6 +132,9 @@ Requires a `TVDE_OPERATOR` Bearer token.
   }
 }
 ```
+
+`photoUrl` is a public URL. `signatureUrl` and `documents[].fileUrl` are private storage keys, **not
+links**, despite their names.
 
 `completedSteps`:
 
@@ -223,34 +226,82 @@ This save replaces the step; omitted optional fields are cleared.
 
 ## 8. Documents
 
-First upload each file with `POST /api/v1/upload`, `folder=fleet-documents`, then send the returned
-URL. The upload route requires a Bearer token. These files are **public to anyone with the URL**.
+Company documents and the signature go to **private** storage. Only the Operator photo is a public
+file.
+
+| File | Upload with | Send back |
+|---|---|---|
+| Operator photo | `POST /api/v1/upload`, `folder=fleet-documents` | the returned URL, as `photoUrl` |
+| Company documents and signature | `POST /api/v1/operator/documents/uploads` | the returned `storageKey` |
+
+### `POST /api/v1/operator/documents/uploads`
+
+`multipart/form-data` with two fields and a `TVDE_OPERATOR` Bearer token:
+
+| Field | Rule |
+|---|---|
+| `documentType` | `IMT_LICENCE_CERTIFICATE`, `REPRESENTATIVE_ID_FRONT`, `REPRESENTATIVE_ID_BACK`, `PROOF_OF_REGISTERED_ADDRESS`, `COMPANY_REGISTRATION_CERTIFICATE`, `IBAN_PROOF` or `SIGNATURE` |
+| `file` | JPEG, PNG, WEBP or PDF, at most 10 MB. The content must match the type |
+
+`201`:
+
+```json
+{
+  "success": true,
+  "statusCode": 201,
+  "message": "Document file uploaded successfully",
+  "data": {
+    "storageKey": "operator-documents/<operatorId>/IBAN_PROOF/<uuid>.pdf",
+    "mimeType": "application/pdf",
+    "sizeBytes": 48213,
+    "documentType": "IBAN_PROOF"
+  }
+}
+```
+
+The upload only stores the file. It is attached when you send the key in the next call. The route is
+limited to 30 requests a minute.
+
+### Opening your own document
+
+`GET /api/v1/operator/documents/:documentId/download-url` returns `{ "url": "...", "expiresAt": "..." }`.
+The link is short-lived: ask for it when the user clicks, and do not store it. A document saved before
+private storage still holds a public URL in `fileUrl` and this route answers `409 LEGACY_FILE`.
+There is no route for the Operator to download their own signature.
+
+| Status | `code` | Cause |
+|---|---|---|
+| `400` | `PRIVATE_FILE_REQUIRED` | A URL, or a key that is not from your own upload |
+| `400` | `PRIVATE_FILE_NOT_FOUND` | The key points to no stored file. Upload again |
+| `400` | `INVALID_FILE_CONTENT` | The file content does not match its type |
+| `422` | `VALIDATION_ERROR` | An old `...Url` document field, `signatureUrl` or `documentUrl` was sent |
+| `503` | `PRIVATE_STORAGE_UNAVAILABLE` | Storage is down. Try again later |
 
 ### `PATCH /api/v1/operator/onboarding/documents`
 
 Takes any subset, at least one field.
 
-| URL field | Expiry field (optional) |
+| Field | Expiry field (optional) |
 |---|---|
-| `photoUrl` (Operator photo) | none |
-| `imtLicenceCertificateUrl` | none; the Admin records the IMT expiry |
-| `representativeIdFrontUrl` | `representativeIdFrontExpiresAt` |
-| `representativeIdBackUrl` | `representativeIdBackExpiresAt` |
-| `proofOfRegisteredAddressUrl` | `proofOfRegisteredAddressExpiresAt` |
-| `companyRegistrationCertificateUrl` | `companyRegistrationCertificateExpiresAt` |
-| `ibanProofUrl` | `ibanProofExpiresAt` |
+| `photoUrl` (public URL) | none |
+| `imtLicenceCertificateKey` | none; the Admin records the IMT expiry |
+| `representativeIdFrontKey` | `representativeIdFrontExpiresAt` |
+| `representativeIdBackKey` | `representativeIdBackExpiresAt` |
+| `proofOfRegisteredAddressKey` | `proofOfRegisteredAddressExpiresAt` |
+| `companyRegistrationCertificateKey` | `companyRegistrationCertificateExpiresAt` |
+| `ibanProofKey` | `ibanProofExpiresAt` |
 
 ```json
 {
   "photoUrl": "https://files.example.com/fleet-documents/operator.jpg",
-  "imtLicenceCertificateUrl": "https://files.example.com/fleet-documents/imt.pdf",
-  "representativeIdFrontUrl": "https://files.example.com/fleet-documents/id-front.jpg",
+  "imtLicenceCertificateKey": "operator-documents/<operatorId>/IMT_LICENCE_CERTIFICATE/<uuid>.pdf",
+  "representativeIdFrontKey": "operator-documents/<operatorId>/REPRESENTATIVE_ID_FRONT/<uuid>.jpg",
   "representativeIdFrontExpiresAt": "2030-12-31T00:00:00Z",
-  "representativeIdBackUrl": "https://files.example.com/fleet-documents/id-back.jpg",
+  "representativeIdBackKey": "operator-documents/<operatorId>/REPRESENTATIVE_ID_BACK/<uuid>.jpg",
   "representativeIdBackExpiresAt": "2030-12-31T00:00:00Z",
-  "proofOfRegisteredAddressUrl": "https://files.example.com/fleet-documents/address.pdf",
-  "companyRegistrationCertificateUrl": "https://files.example.com/fleet-documents/company.pdf",
-  "ibanProofUrl": "https://files.example.com/fleet-documents/iban.pdf"
+  "proofOfRegisteredAddressKey": "operator-documents/<operatorId>/PROOF_OF_REGISTERED_ADDRESS/<uuid>.pdf",
+  "companyRegistrationCertificateKey": "operator-documents/<operatorId>/COMPANY_REGISTRATION_CERTIFICATE/<uuid>.pdf",
+  "ibanProofKey": "operator-documents/<operatorId>/IBAN_PROOF/<uuid>.pdf"
 }
 ```
 
@@ -262,9 +313,9 @@ Rules:
 - `imtLicenceCertificateExpiresAt` is not accepted here. Sending it is `422`.
 - `data` is the Operator with its current `documents[]`.
 
-Required for submission: `photoUrl` and all six document URL fields:
-`imtLicenceCertificateUrl`, `representativeIdFrontUrl`, `representativeIdBackUrl`,
-`proofOfRegisteredAddressUrl`, `companyRegistrationCertificateUrl`, `ibanProofUrl`.
+Required for submission: `photoUrl` and all six documents: `imtLicenceCertificateKey`,
+`representativeIdFrontKey`, `representativeIdBackKey`, `proofOfRegisteredAddressKey`,
+`companyRegistrationCertificateKey`, `ibanProofKey`.
 
 ## 9. Sign and submit
 
@@ -275,7 +326,7 @@ Required for submission: `photoUrl` and all six document URL fields:
   "signerType": "AUTHORIZED_REPRESENTATIVE",
   "representativeName": "Maria Costa",
   "representativeIdNumber": "12345678",
-  "signatureUrl": "https://files.example.com/fleet-documents/signature.png",
+  "signatureKey": "operator-documents/<operatorId>/SIGNATURE/<uuid>.png",
   "termsAccepted": true,
   "privacyAccepted": true
 }
@@ -286,7 +337,7 @@ Required for submission: `photoUrl` and all six document URL fields:
 | `signerType` | `MYSELF` or `AUTHORIZED_REPRESENTATIVE` |
 | `representativeName` | Required when `signerType` is `AUTHORIZED_REPRESENTATIVE` |
 | `representativeIdNumber` | Optional |
-| `signatureUrl` | Required; URL from `POST /upload` |
+| `signatureKey` | Required; `storageKey` from `POST /operator/documents/uploads` with `documentType=SIGNATURE` |
 | `termsAccepted` | Must be exactly `true` |
 | `privacyAccepted` | Must be exactly `true` |
 
@@ -310,7 +361,7 @@ available after onboarding is locked.
 {
   "licenceIssuedAt": "2025-01-01T00:00:00Z",
   "licenceExpiresAt": "2027-12-31T00:00:00Z",
-  "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf"
+  "documentKey": "operator-documents/<operatorId>/IMT_LICENCE_CERTIFICATE/<uuid>.pdf"
 }
 ```
 
@@ -318,7 +369,7 @@ available after onboarding is locked.
 |---|---|
 | `licenceExpiresAt` | Required; future; after `licenceIssuedAt` |
 | `licenceIssuedAt` | Optional; omitted keeps the stored value; cannot be in the future |
-| `documentUrl` | Optional evidence; a file URL returned by `POST /api/v1/upload` |
+| `documentKey` | Optional evidence; `storageKey` from `POST /operator/documents/uploads` (`documentType=IMT_LICENCE_CERTIFICATE`). `documentUrl` is `422` |
 
 Requires an existing `imtLicenceNumber`; otherwise `400`.
 
@@ -352,12 +403,20 @@ Accepting an Operator sets its current documents to `VERIFIED` (except expired o
 rejection/suspension reasons, and activates the account. Rejecting sets the current submitted
 documents to `REJECTED` and leaves the account `PENDING_VERIFICATION`.
 
-The Admin has no endpoint to view an Operator's address, bank details or signature, and no list of
-approved Operators. Keep the queue item while reviewing.
+An Admin opens documents, renewal evidence and the signature through private download routes (see
+the [Admin review guide](admin-and-super-admin-reviewing-registrations.md#7-reviewing-a-tvde-operator)).
+There is no Admin endpoint for an Operator's address or bank details, and no list of approved
+Operators. Keep the queue item while reviewing.
 
 ## 12. Fleet Managers
 
-There is no API that creates a Fleet Manager. An existing Fleet Manager signs in with
+The Operator owner invites Fleet Managers with `POST /api/v1/operator/members/invitations`
+(`{ "email", "permissions": [] }`, Operator `APPROVED`); the person accepts from the e-mail link with
+`POST /api/v1/fleet-manager-invitations/accept`. The full lifecycle, and the `X-Operator-Id` header for
+Fleet Managers of several Operators, are in the
+[Fleet Manager guide](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md).
+
+A Fleet Manager signs in with
 `POST /api/v1/auth/fleet-manager/login` or `/auth/login` with `X-Auth-Portal: operator`, and needs an
 `ACTIVE` membership under an Operator. They cannot use the onboarding routes.
 
@@ -384,6 +443,7 @@ use `/operator/onboarding/*`.
 | `400` | `BAD_REQUEST` `The IMT licence expiry date must be in the future...` | Expired licence | Correct the date |
 | `400` | `BAD_REQUEST` `Cannot set ...ExpiresAt: no ... document is on file yet...` | Expiry sent without file | Upload first |
 | `422` | `VALIDATION_ERROR` | Bad field, unknown field, bad date, IMT expiry sent by Operator | Map fields |
+| `400` | `PRIVATE_FILE_REQUIRED` / `PRIVATE_FILE_NOT_FOUND` | Wrong or missing storage key | Upload again |
 | `404` | `NOT_FOUND` | No Operator profile | Restart sign-up/support |
 | `401` | `UNAUTHORIZED` | Token expired/revoked | Refresh or sign in |
 | `403` | `FORBIDDEN` | Account suspended/deactivated | Contact support |

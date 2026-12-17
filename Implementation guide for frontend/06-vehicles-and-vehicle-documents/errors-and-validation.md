@@ -15,13 +15,17 @@
 | `*Date` / `*ExpiryDate` | Bad ISO date or wrong order |
 | `photos` | Not 1–5 URLs, duplicate, over 5 total |
 | `category` | Unknown category |
-| `fileUrl` | Not a `vehicle-documents` upload URL |
+| `storageKey` / `...Key` | Missing or empty |
+| `fileUrl` / `...DocumentUrl` / `...EvidenceUrl` | Sent at all: public URLs are no longer accepted |
 | `label` | Missing for `OTHER` |
 
 ## 2. Domain errors
 
 | Status | `code` | Cause |
 |---|---|---|
+| `400` | `PRIVATE_FILE_REQUIRED` | A URL or another Operator's key was sent as a storage key |
+| `400` | `PRIVATE_FILE_NOT_FOUND` | The key points to no stored file |
+| `409` | `LEGACY_FILE` | Download link asked for an older public-URL file |
 | `400` | `VEHICLE_INVALID_STATE` | Edit/submit/review/status action not allowed |
 | `400` | `VEHICLE_INCOMPLETE` | Required fields missing at submit |
 | `400` | `VEHICLE_DATA_EXPIRED` | Mandatory vehicle/TVDE date expired |
