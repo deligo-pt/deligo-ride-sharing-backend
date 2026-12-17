@@ -303,6 +303,12 @@ sign in -> invite other administrators
 | [Customer, Driver and Operator apps: referrals and wallet](16-referrals-and-wallet/user-apps-referrals-and-wallet.md) | Share screen, referral list, wallet balance and history |
 | [Admin panel: referral program](16-referrals-and-wallet/admin-panel-referral-program.md) | Program settings, referral oversight, voiding, custom (vanity) codes |
 
+### 17 - Real-Time Location Tracking (Part 15)
+
+| Guide | Contents |
+|---|---|
+| [Real-Time Location Tracking](17-real-time-location-tracking/README.md) | Driver GPS submission HTTP/Socket.IO, Customer live tracking join/snapshots/reconnect/reassignment, Operator/Fleet/Admin monitoring, freshness handling, error codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
@@ -534,6 +540,8 @@ Implementation guide for frontend/
     |-- README.md
     |-- admin-panel-referral-program.md
     `-- user-apps-referrals-and-wallet.md
+`-- 17-real-time-location-tracking/
+    `-- README.md
 ```
 
 ## 10. Quick-start checklist for frontend developers
