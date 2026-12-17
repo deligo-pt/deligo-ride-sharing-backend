@@ -479,7 +479,9 @@ const cleanup = async (): Promise<void> => {
     where: { userId: { in: userIds } },
     select: { id: true },
   });
-  await prisma.adminAuditLog.deleteMany({
+  // Admin audit rows are append-only and may reference fixture accounts. Keep only the accounts
+  // referenced by those immutable rows; the database is thrown away.
+  const auditRefs = await prisma.adminAuditLog.findMany({
     where: {
       OR: [
         { actorUserId: { in: userIds } },
@@ -487,11 +489,27 @@ const cleanup = async (): Promise<void> => {
         { actorAdminProfileId: { in: adminProfiles.map((profile) => profile.id) } },
       ],
     },
+    select: { actorUserId: true, targetUserId: true, actorAdminProfileId: true },
   });
-  await prisma.adminProfile.deleteMany({ where: { userId: { in: userIds } } });
+  const auditedUserIds = new Set(
+    auditRefs.flatMap((row) =>
+      [row.actorUserId, row.targetUserId].filter((id): id is string => typeof id === 'string'),
+    ),
+  );
+  const auditedAdminProfileIds = new Set(
+    auditRefs
+      .map((row) => row.actorAdminProfileId)
+      .filter((id): id is string => typeof id === 'string'),
+  );
+  const removableAdminProfileIds = adminProfiles
+    .map((profile) => profile.id)
+    .filter((id) => !auditedAdminProfileIds.has(id));
+  await prisma.adminProfile.deleteMany({ where: { id: { in: removableAdminProfileIds } } });
   await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
-  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.user.deleteMany({
+    where: { id: { in: userIds.filter((id) => !auditedUserIds.has(id)) } },
+  });
   await prisma.zone.deleteMany({ where: { name: { startsWith: `Part14-Zone-${RUN}` } } });
   await redis.flushdb().catch(() => undefined);
 };

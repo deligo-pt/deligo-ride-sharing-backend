@@ -9,6 +9,7 @@
  * Run: `npm run test:postman:full`
  */
 import 'dotenv/config';
+import './helpers/without-step-up';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -17,6 +18,9 @@ import { spawn } from 'node:child_process';
 import { createPart9Fixtures } from './helpers/part9-fixtures';
 import { createPart10Fixtures } from './helpers/part10-fixtures';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
+import { currentAdminCode, giveAdminMfa } from './helpers/admin-mfa';
+import { DriverAvailabilityService } from '../src/utils/redis';
+import { asDriverId } from '../src/types/identity';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 const refuse = (reason: string): never => {
@@ -158,16 +162,39 @@ async function login(
   email: string,
   password: string,
 ): Promise<string> {
+  const adminLogin = route.includes('/auth/admin/');
+  if (adminLogin) await giveAdminMfa(email);
   const response = await fetch(`${baseUrl}${route}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
   const payload = (await response.json()) as {
-    data?: { tokens?: { accessToken?: string } };
+    data?: {
+      tokens?: { accessToken?: string };
+      mfaChallengeToken?: string;
+    };
     message?: string;
   };
-  const token = payload.data?.tokens?.accessToken;
+  let token = payload.data?.tokens?.accessToken;
+  if (!token && adminLogin && payload.data?.mfaChallengeToken) {
+    const finish = await fetch(`${baseUrl}/auth/login/mfa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mfaChallengeToken: payload.data.mfaChallengeToken,
+        code: currentAdminCode(),
+      }),
+    });
+    const finished = (await finish.json()) as {
+      data?: { tokens?: { accessToken?: string } };
+      message?: string;
+    };
+    token = finished.data?.tokens?.accessToken;
+    if (!finish.ok || !token) {
+      throw new Error(`Admin MFA failed for ${route}: ${finish.status} ${finished.message ?? ''}`);
+    }
+  }
   if (!response.ok || !token) {
     throw new Error(`Login failed for ${route}: ${response.status} ${payload.message ?? ''}`);
   }
@@ -378,6 +405,165 @@ async function main(): Promise<number> {
     );
   }
 
+  let part15Fixtures: Awaited<ReturnType<typeof createPart13Fixtures>> | undefined;
+  const part15State = {
+    customerEmails: [] as string[],
+    rideId: '',
+    geofenceName: `Postman Part15 Geofence ${RUN}`,
+    foreignOperatorId: '',
+    foreignDriverProfileId: '',
+    foreignUserIds: [] as string[],
+  };
+  try {
+    setEnv('part15Sequence', '0');
+    setEnv('part15Timestamp', '');
+    setEnv('part15GeofenceId', '');
+    setEnv('part15Latitude', '38.7742');
+    setEnv('part15Longitude', '-9.1342');
+    part15Fixtures = await createPart13Fixtures(prisma);
+    await prisma.driverProfile.update({
+      where: { id: part15Fixtures.driverProfileId },
+      data: { isAvailable: true },
+    });
+    await DriverAvailabilityService.markAvailable(asDriverId(part15Fixtures.driverProfileId));
+    const driverUser = await prisma.user.findUniqueOrThrow({
+      where: { email: part15Fixtures.driverEmail },
+    });
+    const operatorUser = await prisma.user.findUniqueOrThrow({
+      where: { email: part15Fixtures.operatorEmail },
+    });
+    const fleetUser = await prisma.user.findUniqueOrThrow({
+      where: { email: part15Fixtures.fleetEmail },
+    });
+    const part15CustomerEmail = `part15.${RUN}.customer@deligo.test`;
+    const part15OtherCustomerEmail = `part15.${RUN}.other-customer@deligo.test`;
+    part15State.customerEmails.push(part15CustomerEmail, part15OtherCustomerEmail);
+    setEnv('part15CustomerToken', await customerSignIn(baseUrl, part15CustomerEmail));
+    setEnv('part15OtherCustomerToken', await customerSignIn(baseUrl, part15OtherCustomerEmail));
+    const customerUser = await prisma.user.findUniqueOrThrow({
+      where: { email: part15CustomerEmail },
+      include: { customerProfile: true },
+    });
+    if (!customerUser.customerProfile) throw new Error('Part 15 Customer profile missing');
+    setEnv(
+      'part15DriverToken',
+      await login(baseUrl, '/auth/driver/login', part15Fixtures.driverEmail, part15Fixtures.password),
+    );
+    setEnv(
+      'part15OperatorToken',
+      await login(
+        baseUrl,
+        '/auth/operator/login',
+        part15Fixtures.operatorEmail,
+        part15Fixtures.password,
+      ),
+    );
+    setEnv(
+      'part15FleetManagerToken',
+      await login(
+        baseUrl,
+        '/auth/fleet-manager/login',
+        part15Fixtures.fleetEmail,
+        part15Fixtures.password,
+      ),
+    );
+    setEnv(
+      'part15AdminToken',
+      await login(
+        baseUrl,
+        '/auth/admin/login',
+        part15Fixtures.adminEmail,
+        part15Fixtures.password,
+      ),
+    );
+    const foreignOperatorUser = await prisma.user.create({
+      data: {
+        email: `part15.${RUN}.foreign-operator@deligo.test`,
+        firstName: 'Part15',
+        lastName: 'ForeignOperator',
+        role: 'TVDE_OPERATOR',
+        status: 'ACTIVE',
+        isEmailVerified: true,
+        referralCode: `P15O${crypto.randomBytes(4).toString('hex')}`.toUpperCase(),
+      },
+    });
+    const foreignDriverUser = await prisma.user.create({
+      data: {
+        email: `part15.${RUN}.foreign-driver@deligo.test`,
+        phone: `+3519${crypto.randomInt(10_000_000, 99_999_999)}`,
+        firstName: 'Part15',
+        lastName: 'ForeignDriver',
+        role: 'DRIVER',
+        status: 'ACTIVE',
+        isEmailVerified: true,
+        referralCode: `P15D${crypto.randomBytes(4).toString('hex')}`.toUpperCase(),
+      },
+    });
+    part15State.foreignUserIds.push(foreignOperatorUser.id, foreignDriverUser.id);
+    const foreignOperator = await prisma.tvdeOperator.create({
+      data: {
+        userId: foreignOperatorUser.id,
+        tradingName: `Part15 Foreign Operator ${RUN}`,
+        imtLicenceNumber: `P15-FOREIGN-${RUN}`,
+        status: 'APPROVED',
+        submittedAt: new Date(),
+        reviewedAt: new Date(),
+      },
+    });
+    part15State.foreignOperatorId = foreignOperator.id;
+    const foreignDriver = await prisma.driverProfile.create({
+      data: {
+        userId: foreignDriverUser.id,
+        accountStatus: 'ACTIVE',
+        kycStatus: 'APPROVED',
+        isAvailable: false,
+      },
+    });
+    part15State.foreignDriverProfileId = foreignDriver.id;
+    await prisma.driverOperatorAssociation.create({
+      data: {
+        driverProfileId: foreignDriver.id,
+        tvdeOperatorId: foreignOperator.id,
+        status: 'ACTIVE',
+        initiatedBy: 'OPERATOR',
+        requestedById: foreignOperatorUser.id,
+        driverConsentAt: new Date(),
+        operatorApprovedAt: new Date(),
+        activatedAt: new Date(),
+      },
+    });
+    const part15Ride = await prisma.ride.create({
+      data: {
+        rideReference: `RIDE-P15-FULL-${RUN}`,
+        customerId: customerUser.customerProfile.id,
+        driverProfileId: part15Fixtures.driverProfileId,
+        operatorId: part15Fixtures.operatorId,
+        status: 'DRIVER_ASSIGNED',
+        vehicleClass: 'ECONOMY',
+        vehicleType: 'Sedan',
+        pickupAddress: 'Aeroporto de Lisboa',
+        pickupLatitude: 38.7742,
+        pickupLongitude: -9.1342,
+        dropoffAddress: 'Gare do Oriente',
+        dropoffLatitude: 38.7678,
+        dropoffLongitude: -9.099,
+        estimatedFare: 20,
+        estimatedDistance: 5,
+        estimatedDuration: 900,
+        currency: 'EUR',
+      },
+    });
+    part15State.rideId = part15Ride.id;
+    setEnv('part15DriverProfileId', part15Fixtures.driverProfileId);
+    setEnv('part15RideId', part15Ride.id);
+    setEnv('part15OtherDriverId', foreignDriver.id);
+    void driverUser;
+    void operatorUser;
+    void fleetUser;
+  } catch (err) {
+    console.warn('Part 15 fixtures could not be created; Part 15 folder will fail:', err);
+  }
+
   fs.mkdirSync(TEMP_DIR, { recursive: true });
   fs.writeFileSync(
     TEMP_ENVIRONMENT,
@@ -435,6 +621,39 @@ async function main(): Promise<number> {
     await cleanupPart13Customer(part14CustomerEmail).catch(() => undefined);
     if (part13Fixtures) await part13Fixtures.cleanup().catch(() => undefined);
     if (part14Fixtures) await part14Fixtures.cleanup().catch(() => undefined);
+    for (const email of part15State.customerEmails) {
+      await cleanupPart13Customer(email).catch(() => undefined);
+    }
+    if (part15State.rideId) {
+      await prisma.rideTrackingSession
+        .deleteMany({ where: { rideId: part15State.rideId } })
+        .catch(() => undefined);
+    }
+    await prisma.geofence
+      .deleteMany({ where: { name: part15State.geofenceName } })
+      .catch(() => undefined);
+    if (part15State.foreignDriverProfileId) {
+      await prisma.driverOperatorAssociation
+        .deleteMany({ where: { driverProfileId: part15State.foreignDriverProfileId } })
+        .catch(() => undefined);
+      await prisma.driverProfile
+        .deleteMany({ where: { id: part15State.foreignDriverProfileId } })
+        .catch(() => undefined);
+    }
+    if (part15State.foreignOperatorId) {
+      await prisma.tvdeOperator
+        .deleteMany({ where: { id: part15State.foreignOperatorId } })
+        .catch(() => undefined);
+    }
+    if (part15State.foreignUserIds.length > 0) {
+      await prisma.session
+        .deleteMany({ where: { userId: { in: part15State.foreignUserIds } } })
+        .catch(() => undefined);
+      await prisma.user
+        .deleteMany({ where: { id: { in: part15State.foreignUserIds } } })
+        .catch(() => undefined);
+    }
+    if (part15Fixtures) await part15Fixtures.cleanup().catch(() => undefined);
     if (part9Fixtures) await part9Fixtures.cleanup();
     if (part10Fixtures) await part10Fixtures.cleanup();
     if (process.env.KEEP_POSTMAN_REPORT !== 'true') {

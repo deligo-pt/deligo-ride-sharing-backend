@@ -24224,7 +24224,7 @@
                   "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
                   "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
                   "pm.test('Status code is 403', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(403); });",
-                  "pm.test('Error code is FORBIDDEN', () => { pm.expect(json.code).to.eql('FORBIDDEN'); });"
+                  "pm.test('Error code is RBAC_ROLE_FORBIDDEN', () => { pm.expect(json.code).to.eql('RBAC_ROLE_FORBIDDEN'); });"
                 ]
               }
             }
