@@ -70,14 +70,17 @@ export const LocationGeofenceService = {
         receivedAt: true,
       },
     });
+    const fallback =
+      input.fallbackLocation && validCoordinates(input.fallbackLocation.lat, input.fallbackLocation.lng)
+        ? input.fallbackLocation
+        : null;
     const state =
       stored ??
-      (input.fallbackLocation &&
-      validCoordinates(input.fallbackLocation.lat, input.fallbackLocation.lng)
+      (fallback
         ? {
-            latitude: input.fallbackLocation.lat,
-            longitude: input.fallbackLocation.lng,
-            accuracy: input.fallbackLocation.accuracy ?? config.accuracyMaxMeters,
+            latitude: fallback.lat,
+            longitude: fallback.lng,
+            accuracy: fallback.accuracy ?? config.accuracyMaxMeters,
             freshness: 'FRESH' as const,
             receivedAt: new Date(),
           }
@@ -100,15 +103,25 @@ export const LocationGeofenceService = {
     const locationFresh =
       state.freshness === 'FRESH' && ageMs <= config.updateMaxAgeSeconds * 1_000;
     const accuracyAccepted = state.accuracy > 0 && state.accuracy <= config.accuracyMaxMeters;
-    const distanceMeters =
-      Math.round(
-        haversineDistanceMeters(
-          state.latitude,
-          state.longitude,
-          input.pickupLatitude,
-          input.pickupLongitude,
-        ) * 100,
-      ) / 100;
+    const storedDistanceMeters = haversineDistanceMeters(
+      state.latitude,
+      state.longitude,
+      input.pickupLatitude,
+      input.pickupLongitude,
+    );
+    // When a legacy arrival body carries its own point alongside a validated latest state, the
+    // backend still checks that claimed point against the pickup radius. Neither the stored state
+    // nor the client point can override the other: both must be inside the geofence to verify.
+    const fallbackDistanceMeters =
+      stored && fallback
+        ? haversineDistanceMeters(
+            fallback.lat,
+            fallback.lng,
+            input.pickupLatitude,
+            input.pickupLongitude,
+          )
+        : 0;
+    const distanceMeters = Math.round(Math.max(storedDistanceMeters, fallbackDistanceMeters) * 100) / 100;
 
     let reason: GeofenceVerificationDetail['reason'] = 'VERIFIED';
     if (!locationFresh) reason = 'LOCATION_STALE';
