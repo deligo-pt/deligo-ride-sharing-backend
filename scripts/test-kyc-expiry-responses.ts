@@ -277,7 +277,7 @@ async function run(): Promise<void> {
       assert.ok(row, `${path}: driver row present`);
       assert.deepEqual(
         Object.keys(row).sort(),
-        ['document', 'id', 'licenseNumber', 'user'],
+        ['document', 'driverReference', 'id', 'licenseNumber', 'user'],
         `${path}: row keys`,
       );
       assert.deepEqual(Object.keys(row.user).sort(), [

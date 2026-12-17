@@ -97,6 +97,7 @@ from. Call it after sign-in, and again after `RBAC_MEMBERSHIP_INACTIVE`.
       "permissions": ["DRIVER_VIEW", "VEHICLE_VIEW"],
       "activatedAt": "2026-12-10T09:00:00.000Z",
       "operator": {
+        "operatorReference": "TO-6C1A9F3E",
         "tradingName": "Deligo Urban",
         "legalCompanyName": "Deligo Urban Lda",
         "status": "APPROVED"

@@ -30,7 +30,7 @@ emergency contacts and the profile's own status. Email, phone, password and avat
   "message": "Profile retrieved",
   "data": {
     "customerId": "c1...",
-    "customerReference": "CUS-...",
+    "customerReference": "C-3F8A1C0B",
     "accountStatus": "ACTIVE",
     "firstName": "Maria",
     "lastName": "Costa",

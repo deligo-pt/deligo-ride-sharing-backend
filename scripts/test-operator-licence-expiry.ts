@@ -707,6 +707,7 @@ async function run(): Promise<void> {
           'legalCompanyName',
           'licenceExpiresAt',
           'nif',
+          'operatorReference',
           'photoUrl',
           'status',
           'submittedAt',

@@ -167,7 +167,7 @@ List query: `status` (`PENDING_VERIFICATION`, `ACTIVE`, `SUSPENDED`, `DEACTIVATE
 ```json
 {
   "customerId": "c1...",
-  "customerReference": "CUS-...",
+  "customerReference": "C-3F8A1C0B",
   "userId": "u1...",
   "accountStatus": "ACTIVE",
   "statusSource": "SYSTEM",
