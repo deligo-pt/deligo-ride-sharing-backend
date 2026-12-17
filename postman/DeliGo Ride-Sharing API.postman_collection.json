@@ -2097,7 +2097,8 @@
                       "type": "string"
                     }
                   ]
-                }
+                },
+                "description": "Returns the signed-in user. `data.referenceCode` is the human-readable code: `C-XXXXXXXX` for a Customer, `D-XXXXXXXX` for a Driver, `TO-XXXXXXXX` for a TVDE Operator (null for other roles). It is for people and support; APIs still take UUIDs."
               },
               "event": [
                 {
@@ -2119,6 +2120,8 @@
                       "  });",
                       "  pm.test('The profile belongs to a CUSTOMER', () => pm.expect(json.data.role).to.eql('CUSTOMER'));",
                       "  pm.test('The customer id is stored', () => pm.environment.set('customerId', json.data.id));",
+                      "  pm.test('A C- reference code is returned', () => pm.expect(json.data.referenceCode).to.match(/^C-[0-9A-F]{8}$/));",
+                      "  pm.environment.set('customerReferenceCode', json.data.referenceCode);",
                       "}"
                     ]
                   }
@@ -15133,6 +15136,54 @@
               "response": []
             },
             {
+              "name": "Find a Customer by reference code",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                      "pm.test('Exactly the matching Customer is returned', () => { pm.expect(json.data.map((c) => c.customerReference)).to.eql([pm.environment.get('customerReferenceCode')]); });"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/customers?q={{customerReferenceCode}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "customers"
+                  ],
+                  "query": [
+                    {
+                      "key": "q",
+                      "value": "{{customerReferenceCode}}"
+                    }
+                  ]
+                },
+                "description": "Admin finds a Customer by `C-XXXXXXXX` code (case-insensitive) or by user id. Run **Get my profile** in the Customer Panel first to fill `customerReferenceCode`. **Who:** ADMIN with `admin:customer:view`.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
               "name": "Suspend the new Customer (review action)",
               "request": {
                 "method": "PATCH",
@@ -21744,6 +21795,59 @@
           }
         },
         {
+          "name": "13b - Driver reads ride history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('The completed ride is in the history', () => { pm.expect(json.data.rides.map((r) => r.id)).to.include(pm.environment.get('part13RideId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/rides/history?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "rides",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Driver lists their own rides. Accepts the ride list filters, for example `status`, `fromDate` and `toDate`. **Who:** DRIVER.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part13DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "14 - Admin searches the ride by reference",
           "event": [
             {
@@ -25225,7 +25329,8 @@
                 "exec": [
                   "const seq = Number(pm.environment.get('part15Sequence') || 0) + 1;",
                   "pm.environment.set('part15Sequence', String(seq));",
-                  "pm.environment.set('part15Timestamp', new Date(Date.now() + seq * 25).toISOString());"
+                  "pm.environment.set('part15Timestamp', new Date(Date.now() + seq * 25).toISOString());",
+                  "if (seq === 1 || !pm.environment.get('part15SessionId')) { pm.environment.set('part15SessionId', 'postman-' + Date.now()); }"
                 ]
               }
             },
@@ -25263,10 +25368,10 @@
                 "location"
               ]
             },
-            "description": "Driver submits a validated GPS payload. **Who:** DRIVER `{{part15DriverToken}}`.",
+            "description": "Driver submits a validated GPS payload. **Who:** DRIVER `{{part15DriverToken}}`.\n\n`sessionId` (optional, 1-120 characters) identifies one app tracking session; send a new one after an app restart or reinstall. `sequence` (optional integer) is compared only between updates with the same `sessionId`; a lower value in the same session returns `409 LOCATION_SEQUENCE_CONFLICT`. `deviceId` is also accepted.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"latitude\": 38.7742,\n  \"longitude\": -9.1342,\n  \"accuracy\": 10,\n  \"altitude\": 25,\n  \"heading\": 180,\n  \"speed\": 35,\n  \"timestamp\": \"{{part15Timestamp}}\"\n}",
+              "raw": "{\n  \"latitude\": 38.7742,\n  \"longitude\": -9.1342,\n  \"accuracy\": 10,\n  \"altitude\": 25,\n  \"heading\": 180,\n  \"speed\": 35,\n  \"timestamp\": \"{{part15Timestamp}}\",\n  \"sequence\": {{part15Sequence}},\n  \"sessionId\": \"{{part15SessionId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -26122,6 +26227,59 @@
                 }
               }
             },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part15AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "16b - Admin lists geofences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('The created geofence is listed', () => { pm.expect(json.data.geofences.map((g) => g.id)).to.include(pm.environment.get('part15GeofenceId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/location/geofences?page=1&limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "location",
+                "geofences"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": "Admin lists geofences, newest first. Optional query: `status` (ACTIVE or INACTIVE), `page`, `limit` (max 100). **Who:** ADMIN with `admin:geofence:view`; the read is audited.",
             "auth": {
               "type": "bearer",
               "bearer": [
