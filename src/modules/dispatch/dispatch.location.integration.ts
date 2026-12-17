@@ -2,6 +2,7 @@ import {
   ACTIVE_DRIVERS_GEO_KEY,
   DispatchKeys,
   driverHeartbeatKey,
+  locationFreshnessSeconds,
   redis,
   type DriverLocationRecord,
 } from '../../utils/redis';
@@ -33,7 +34,9 @@ export const DispatchLocationIntegration = {
     // availability state. Part 14's own availability/eligibility filtering remains authoritative.
     await redis.set(driverHeartbeatKey(driverId), now, 'EX', ttl);
     await redis.geoadd(ACTIVE_DRIVERS_GEO_KEY, lng, lat, driverId);
-    await redis.expire(ACTIVE_DRIVERS_GEO_KEY, ttl);
+    // The GEO set is shared by every online Driver, so it always gets the full freshness window.
+    // `ttl` is this Driver's own remaining freshness and applies to their heartbeat only.
+    await redis.expire(ACTIVE_DRIVERS_GEO_KEY, await locationFreshnessSeconds());
     return true;
   },
 
@@ -49,7 +52,7 @@ export const DispatchLocationIntegration = {
 
   /**
    * Rebuilds the GEO entry during reconciliation without extending freshness. Only online Drivers
-   * with remaining freshness are indexed, using the remaining TTL.
+   * with remaining freshness are indexed, and their heartbeat keeps only that remaining TTL.
    */
   async reconcileOnlinePresence(
     driverId: DriverId,
