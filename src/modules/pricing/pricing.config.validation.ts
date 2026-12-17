@@ -7,12 +7,11 @@ const moneyAmount = (label: string) =>
     .finite(`${label} must be finite`)
     .min(0, `${label} cannot be negative`);
 
-const optionalDate = z
-  .string()
-  .datetime({ message: 'must be a valid ISO 8601 datetime string' })
-  .transform((value) => new Date(value))
-  .nullable()
-  .optional();
+const isoDate = z
+  .union([z.string().datetime({ message: 'must be a valid ISO 8601 datetime string' }), z.date()])
+  .transform((value) => (typeof value === 'string' ? new Date(value) : value));
+
+const optionalDate = isoDate.nullable().optional();
 
 const TaxPolicySchema = z
   .object({
@@ -88,10 +87,7 @@ const baseFields = {
     .optional()
     .default('EUR'),
   taxPolicy: TaxPolicySchema.nullable().optional(),
-  effectiveFrom: z
-    .string()
-    .datetime({ message: 'effectiveFrom must be a valid ISO 8601 datetime string' })
-    .transform((value) => new Date(value)),
+  effectiveFrom: isoDate,
   effectiveUntil: optionalDate,
   additionalCharges: z.array(AdditionalChargeSchema).max(50).optional().default([]),
   reason: z.string().trim().min(3, 'reason is required').max(500),
@@ -153,11 +149,7 @@ export const UpdatePricingConfigSchema = z
       .regex(/^[A-Z]{3}$/, 'currency must be a 3-letter ISO 4217 code')
       .optional(),
     taxPolicy: TaxPolicySchema.nullable().optional(),
-    effectiveFrom: z
-      .string()
-      .datetime({ message: 'effectiveFrom must be a valid ISO 8601 datetime string' })
-      .transform((value) => new Date(value))
-      .optional(),
+    effectiveFrom: isoDate.optional(),
     effectiveUntil: optionalDate,
     additionalCharges: z.array(AdditionalChargeSchema).max(50).optional(),
     reason: z.string().trim().min(3, 'reason is required').max(500),

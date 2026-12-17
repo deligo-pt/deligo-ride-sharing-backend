@@ -1,0 +1,785 @@
+import { Prisma, type FareQuote, type Ride, type RideFare } from '@prisma/client';
+import prisma, { type TransactionClient } from '../../config/db';
+import { AppError } from '../../utils/errors';
+import { enqueueOutboxEvent } from '../../utils/outbox';
+import { getMultiStopRouteData, type Coordinate } from '../../utils/map.service';
+import { roundQuantity, toMoneyNumber } from '../../utils/money';
+import {
+  LocationTripDataService,
+  type VerifiedTripData,
+} from '../location/location.trip-data.service';
+import { isAdminRole } from '../../utils/roles';
+import { assertOperatorCanViewRide, resolveRideOperator } from '../ride/ride.access';
+import { calculateFare } from './pricing.calculator';
+import { loadPricingConfig, type PricingRuntimeConfig } from './pricing.config';
+import {
+  resolveApplicablePricingConfig,
+  resolvePricingConfigById,
+  toCalculatorConfig,
+} from './pricing.config.resolver';
+import { PricingErrors } from './pricing.errors';
+import { CALCULATION_VERSION, PRICING_EVENT_NAMES } from './pricing.constants';
+import { PricingMetrics, logPricing } from './pricing.observability';
+import {
+  configAdditionalChargeLines,
+  tollChargeLine,
+  zoneChargeLines,
+} from './pricing.additional-charge.service';
+import { parseZoneSurcharges, sumZoneSurcharges, vehicleClassOf } from './pricing.service';
+import type { FareBreakdown, PromoDiscountTerms, ZoneSurcharge } from './pricing.interface';
+
+export interface FinalFareHints {
+  finalDistanceKm?: number;
+  finalDurationMinutes?: number;
+  actualDistanceKm?: number;
+  actualDurationMinutes?: number;
+  tolls?: number;
+  waitingTimeMinutes?: number;
+}
+
+export interface FinalFareCalculationResult {
+  rideFare: RideFare;
+  breakdown: FareBreakdown;
+  existing: boolean;
+}
+
+const jsonValue = (value: unknown): Prisma.InputJsonValue =>
+  JSON.parse(JSON.stringify(value ?? null)) as Prisma.InputJsonValue;
+
+const resolveHintDistance = (hints: FinalFareHints): number | undefined =>
+  hints.actualDistanceKm ?? hints.finalDistanceKm;
+
+const resolveHintDuration = (hints: FinalFareHints): number | undefined =>
+  hints.actualDurationMinutes ?? hints.finalDurationMinutes;
+
+/**
+ * Validates driver-submitted completion telemetry as non-authoritative hints (Part 16 §7.6, §8.4,
+ * §29.4). The values are bounded, must be finite/positive and must stay within deviation limits from
+ * the accepted estimate. Authoritative distance/duration resolution happens separately.
+ */
+export const validateCompletionHints = async (
+  ride: Pick<Ride, 'estimatedDistance' | 'estimatedDuration'>,
+  hints: FinalFareHints,
+): Promise<void> => {
+  const runtime = await loadPricingConfig();
+  const submittedDistance = resolveHintDistance(hints);
+  const submittedDuration = resolveHintDuration(hints);
+
+  if (submittedDistance !== undefined) {
+    if (!Number.isFinite(submittedDistance) || submittedDistance <= 0) {
+      throw PricingErrors.distanceInvalid('The final distance must be a positive number.');
+    }
+    if (submittedDistance > runtime.maxBillableDistanceKm) {
+      throw PricingErrors.distanceExcessive(
+        `The final distance cannot exceed ${runtime.maxBillableDistanceKm} km for a single ride.`,
+        { distanceKm: submittedDistance, maxDistanceKm: runtime.maxBillableDistanceKm },
+      );
+    }
+    if (ride.estimatedDistance !== null && ride.estimatedDistance > 0) {
+      const maxDistance = Math.max(
+        ride.estimatedDistance * runtime.distanceDeviationFactor,
+        ride.estimatedDistance + runtime.distanceDeviationGraceKm,
+      );
+      if (submittedDistance > maxDistance) {
+        throw PricingErrors.distanceDeviation(
+          'The final distance deviates unreasonably from the estimated route and was rejected.',
+          {
+            distanceKm: submittedDistance,
+            estimatedDistanceKm: ride.estimatedDistance,
+            maxDistanceKm: Math.round(maxDistance * 100) / 100,
+          },
+        );
+      }
+    }
+  }
+
+  if (submittedDuration !== undefined) {
+    if (!Number.isFinite(submittedDuration) || submittedDuration <= 0) {
+      throw PricingErrors.durationInvalid('The final duration must be a positive number.');
+    }
+    if (submittedDuration > runtime.maxBillableDurationMinutes) {
+      throw PricingErrors.durationExcessive(
+        `The final duration cannot exceed ${runtime.maxBillableDurationMinutes} minutes for a single ride.`,
+        {
+          durationMinutes: submittedDuration,
+          maxDurationMinutes: runtime.maxBillableDurationMinutes,
+        },
+      );
+    }
+    if (ride.estimatedDuration !== null && ride.estimatedDuration > 0) {
+      const maxDuration = Math.max(
+        ride.estimatedDuration * runtime.durationDeviationFactor,
+        ride.estimatedDuration + runtime.durationDeviationGraceMinutes,
+      );
+      if (submittedDuration > maxDuration) {
+        throw PricingErrors.durationDeviation(
+          'The final duration deviates unreasonably from the estimated route and was rejected.',
+          {
+            durationMinutes: submittedDuration,
+            estimatedDurationMinutes: ride.estimatedDuration,
+            maxDurationMinutes: maxDuration,
+          },
+        );
+      }
+    }
+  }
+
+  if (hints.tolls !== undefined) {
+    if (!Number.isFinite(hints.tolls) || hints.tolls < 0 || hints.tolls > runtime.maxTolls) {
+      throw PricingErrors.tollsInvalid(`Tolls must be between 0 and ${runtime.maxTolls}.`);
+    }
+  }
+  if (hints.waitingTimeMinutes !== undefined) {
+    if (
+      !Number.isFinite(hints.waitingTimeMinutes) ||
+      hints.waitingTimeMinutes < 0 ||
+      hints.waitingTimeMinutes > runtime.maxWaitingMinutes
+    ) {
+      throw PricingErrors.waitingInvalid(
+        `Waiting time must be between 0 and ${runtime.maxWaitingMinutes} minutes.`,
+      );
+    }
+  }
+};
+
+interface ResolvedDistance {
+  distanceKm: number;
+  distanceSource: string;
+  method: string;
+  tripData: VerifiedTripData;
+}
+
+const resolveAuthoritativeDistance = async (
+  tx: TransactionClient,
+  ride: Ride,
+  runtime: PricingRuntimeConfig,
+): Promise<ResolvedDistance> => {
+  const tripData = await LocationTripDataService.getVerifiedTripData(ride.id, tx);
+
+  if (
+    tripData.verified &&
+    tripData.distanceKm !== null &&
+    Number.isFinite(tripData.distanceKm) &&
+    tripData.distanceKm > 0
+  ) {
+    if (tripData.distanceKm > runtime.maxBillableDistanceKm) {
+      throw PricingErrors.distanceExcessive(
+        `The verified final distance exceeds ${runtime.maxBillableDistanceKm} km and requires review.`,
+        { distanceKm: tripData.distanceKm, maxDistanceKm: runtime.maxBillableDistanceKm },
+      );
+    }
+    return {
+      distanceKm: tripData.distanceKm,
+      distanceSource: 'VERIFIED_TRACKING',
+      method: tripData.distanceCalculationMethod,
+      tripData,
+    };
+  }
+
+  if (runtime.distanceFallbackStrategy === 'MANUAL_REVIEW') {
+    throw PricingErrors.reviewRequired(
+      'The final distance could not be verified from tracking data and requires manual review.',
+      { tripData: summarizeTripData(tripData) },
+    );
+  }
+
+  // Explicitly approved fallback: recompute the route distance on the backend. Driver-submitted
+  // values are never used as the authoritative distance.
+  const stops = await tx.rideStop.findMany({
+    where: { rideId: ride.id },
+    orderBy: { sequence: 'asc' },
+    select: { lat: true, lng: true },
+  });
+  const coordinates: Coordinate[] = [
+    { lat: ride.pickupLatitude, lng: ride.pickupLongitude },
+    ...stops.map((stop) => ({ lat: stop.lat, lng: stop.lng })),
+    { lat: ride.dropoffLatitude, lng: ride.dropoffLongitude },
+  ];
+  let routeData: Awaited<ReturnType<typeof getMultiStopRouteData>>;
+  try {
+    routeData = await getMultiStopRouteData(coordinates);
+  } catch {
+    throw PricingErrors.distanceUnverified(
+      'The final distance could not be verified and the routing fallback is unavailable.',
+      { tripData: summarizeTripData(tripData) },
+    );
+  }
+  const distanceKm = roundQuantity(routeData.distanceMeters / 1_000, 2).toNumber();
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
+    throw PricingErrors.distanceUnverified(
+      'The final distance could not be verified from an approved source.',
+      { tripData: summarizeTripData(tripData) },
+    );
+  }
+  if (distanceKm > runtime.maxBillableDistanceKm) {
+    throw PricingErrors.distanceExcessive(
+      `The final distance exceeds ${runtime.maxBillableDistanceKm} km and requires review.`,
+      { distanceKm, maxDistanceKm: runtime.maxBillableDistanceKm },
+    );
+  }
+  return {
+    distanceKm,
+    distanceSource: 'ROUTING_FALLBACK',
+    method: `ROUTING_FALLBACK:${routeData.source}`,
+    tripData,
+  };
+};
+
+const summarizeTripData = (tripData: VerifiedTripData) => ({
+  verified: tripData.verified,
+  trackingQuality: tripData.trackingQuality,
+  completenessStatus: tripData.completenessStatus,
+  distanceCalculationMethod: tripData.distanceCalculationMethod,
+  locationHistoryReference: tripData.locationHistoryReference,
+  dataCompleteness: tripData.dataCompleteness,
+});
+
+const resolveDurationMinutes = (
+  ride: Ride,
+  runtime: PricingRuntimeConfig,
+): { durationMinutes: number; durationSource: string } => {
+  if (!ride.startedAt || !ride.completedAt) {
+    throw PricingErrors.durationInvalid('The Ride has no valid start and completion timestamps.');
+  }
+  const diffMs = ride.completedAt.getTime() - ride.startedAt.getTime();
+  if (diffMs < 0) {
+    throw PricingErrors.durationInvalid(
+      'The completion timestamp cannot precede the start timestamp.',
+    );
+  }
+  const durationMinutes = Math.ceil(diffMs / 60_000);
+  if (!Number.isFinite(durationMinutes) || durationMinutes < 0) {
+    throw PricingErrors.durationInvalid('The final duration is invalid.');
+  }
+  if (durationMinutes > runtime.maxBillableDurationMinutes) {
+    throw PricingErrors.durationExcessive(
+      `The final duration exceeds ${runtime.maxBillableDurationMinutes} minutes and requires review.`,
+      { durationMinutes, maxDurationMinutes: runtime.maxBillableDurationMinutes },
+    );
+  }
+  if (ride.estimatedDuration !== null && ride.estimatedDuration > 0) {
+    const maxDuration = Math.max(
+      ride.estimatedDuration * runtime.durationDeviationFactor,
+      ride.estimatedDuration + runtime.durationDeviationGraceMinutes,
+    );
+    if (durationMinutes > maxDuration) {
+      throw PricingErrors.durationDeviation(
+        'The final duration deviates unreasonably from the estimated route and was rejected.',
+        {
+          durationMinutes,
+          estimatedDurationMinutes: ride.estimatedDuration,
+          maxDurationMinutes: maxDuration,
+        },
+      );
+    }
+  }
+  return { durationMinutes, durationSource: 'RIDE_TIMESTAMPS' };
+};
+
+const resolvePromoTerms = async (
+  tx: TransactionClient,
+  ride: Ride,
+  quote: FareQuote | null,
+): Promise<PromoDiscountTerms | null> => {
+  const discountSnapshot = quote?.discountSnapshot;
+  const snapshotLines = Array.isArray(discountSnapshot)
+    ? (discountSnapshot as Array<Record<string, unknown>>)
+    : [];
+  const promoCodeIdFromQuote =
+    typeof snapshotLines[0]?.promoCodeId === 'string' ? snapshotLines[0].promoCodeId : null;
+  const promoCodeId = promoCodeIdFromQuote ?? ride.promoCodeId ?? null;
+  if (!promoCodeId) return null;
+  const promo = await tx.promoCode.findUnique({ where: { id: promoCodeId } });
+  if (!promo) return null;
+  return {
+    code: promo.code,
+    discountType: promo.discountType,
+    discountValue: promo.discountValue,
+    maxDiscountCap: promo.maxDiscountCap,
+    minRideValue: promo.minRideValue,
+  };
+};
+
+const resolveWaitingMinutes = (
+  ride: Ride,
+  hints: FinalFareHints,
+  runtime: PricingRuntimeConfig,
+): { waitingMinutes: number; derived: boolean } => {
+  let derivedWaitingMinutes = 0;
+  if (ride.arrivedAt && ride.startedAt && ride.startedAt >= ride.arrivedAt) {
+    derivedWaitingMinutes = Math.ceil(
+      (ride.startedAt.getTime() - ride.arrivedAt.getTime()) / 60_000,
+    );
+  }
+  const hintWaiting = hints.waitingTimeMinutes ?? 0;
+  const waitingMinutes = Math.min(
+    runtime.maxWaitingMinutes,
+    Math.max(derivedWaitingMinutes, Math.round(hintWaiting)),
+  );
+  return { waitingMinutes, derived: derivedWaitingMinutes >= waitingMinutes };
+};
+
+const recordWaitingCharge = async (
+  tx: TransactionClient,
+  params: {
+    ride: Ride;
+    rideFareId: string;
+    waitingMinutes: number;
+    breakdown: FareBreakdown;
+    config: { id: string; freeWaitingMinutes: number; waitingChargePerMinute: Prisma.Decimal };
+    derived: boolean;
+  },
+): Promise<void> => {
+  if (params.waitingMinutes <= 0) return;
+  const { ride, waitingMinutes, breakdown, config, derived } = params;
+  const endBase = ride.startedAt ?? ride.completedAt ?? new Date();
+  const startTimestamp =
+    derived && ride.arrivedAt
+      ? ride.arrivedAt
+      : new Date(endBase.getTime() - waitingMinutes * 60_000);
+  const endTimestamp = derived && ride.startedAt ? ride.startedAt : endBase;
+  const safeStart =
+    endTimestamp > startTimestamp ? startTimestamp : new Date(endTimestamp.getTime() - 60_000);
+  const source = derived ? 'RIDE_ARRIVED_TO_STARTED' : 'COMPLETION_WAITING_EVIDENCE';
+  await tx.fareWaitingCharge.createMany({
+    data: [
+      {
+        rideId: ride.id,
+        rideFareId: params.rideFareId,
+        startTimestamp: safeStart,
+        endTimestamp,
+        billableDurationMinutes: breakdown.billableWaitingMinutes ?? 0,
+        freeWaitingMinutes: config.freeWaitingMinutes,
+        appliedRate: config.waitingChargePerMinute,
+        calculatedAmount: breakdown.waitingCharge ?? 0,
+        currency: breakdown.currency ?? 'EUR',
+        source,
+        verified: derived,
+      },
+    ],
+    skipDuplicates: true,
+  });
+};
+
+/**
+ * Authoritative final fare workflow (Part 16 §14). Must be called inside the Ride completion
+ * transaction or the recovery transaction. The existing RideFare is checked FIRST, so a repeated
+ * request never recalculates with newer configuration or duplicates financial records.
+ */
+export const calculateFinalFareInTx = async (
+  tx: TransactionClient,
+  rideInput: Pick<Ride, 'id'>,
+  hints: FinalFareHints = {},
+  options: {
+    actorType?: string;
+    actorId?: string | null;
+    correlationId?: string | null;
+  } = {},
+): Promise<FinalFareCalculationResult> => {
+  const startedAt = Date.now();
+  const existing = await tx.rideFare.findUnique({
+    where: { rideId: rideInput.id },
+    include: { adjustments: true },
+  });
+  if (existing) {
+    PricingMetrics.increment('finalFareReplays');
+    return {
+      rideFare: existing,
+      breakdown: existing.fareBreakdown as unknown as FareBreakdown,
+      existing: true,
+    };
+  }
+
+  const ride = await tx.ride.findUniqueOrThrow({ where: { id: rideInput.id } });
+  if (ride.status !== 'COMPLETED' && ride.status !== 'EMERGENCY') {
+    throw new AppError(
+      'Final fare can only be calculated for a completed Ride.',
+      409,
+      'FARE_FINAL_RIDE_NOT_COMPLETED',
+    );
+  }
+  const runtime = await loadPricingConfig();
+  await validateCompletionHints(ride, hints);
+
+  const quote = ride.fareQuoteId
+    ? await tx.fareQuote.findUnique({ where: { id: ride.fareQuoteId } })
+    : null;
+  const configRecord = quote
+    ? await resolvePricingConfigById(quote.pricingConfigId, tx)
+    : await resolveApplicablePricingConfig({
+        vehicleType: ride.vehicleType,
+        now: ride.completedAt ?? new Date(),
+        db: tx,
+      });
+  if (quote && configRecord.version !== quote.pricingConfigVersion) {
+    throw PricingErrors.configConflict();
+  }
+  const config = toCalculatorConfig(configRecord);
+  const category = config.vehicleCategory ?? ride.vehicleType;
+
+  const resolvedDistance = await resolveAuthoritativeDistance(tx, ride, runtime);
+  const { durationMinutes, durationSource } = resolveDurationMinutes(ride, runtime);
+  const { waitingMinutes, derived } = resolveWaitingMinutes(ride, hints, runtime);
+  const tolls = hints.tolls ?? 0;
+  const zoneSurcharges: ZoneSurcharge[] = parseZoneSurcharges(ride.zoneSurcharges);
+  const zoneIds = zoneSurcharges.map((zone) => zone.zoneId);
+  const additionalLines = [
+    ...zoneChargeLines(zoneSurcharges, config.currency),
+    ...tollChargeLine(tolls, config.currency),
+    ...configAdditionalChargeLines(config, {
+      vehicleType: category,
+      zoneIds,
+    }),
+  ];
+  const promo = await resolvePromoTerms(tx, ride, quote);
+  // An accepted quote's disclosed surge value is used; no undisclosed surge is applied later.
+  const surgeMultiplier = quote ? Number(quote.surgeMultiplier) : 1;
+
+  const breakdown = calculateFare({
+    config,
+    vehicleType: category,
+    vehicleClass: vehicleClassOf(category),
+    distanceKm: resolvedDistance.distanceKm,
+    durationMinutes,
+    waitingMinutes,
+    additionalCharges: additionalLines,
+    surgeMultiplier,
+    promo,
+    now: ride.completedAt ?? new Date(),
+  });
+  breakdown.zoneSurcharges = zoneSurcharges;
+  breakdown.zoneSurchargeTotal = sumZoneSurcharges(zoneSurcharges);
+  breakdown.distanceSource = resolvedDistance.distanceSource;
+  breakdown.durationSource = durationSource;
+
+  const calculatedAt = new Date();
+  const pricingSnapshot = {
+    calculationVersion: CALCULATION_VERSION,
+    pricingConfigId: config.id,
+    pricingConfigVersion: config.version,
+    configuration: breakdown.pricingSnapshot,
+    inputs: {
+      distanceKm: resolvedDistance.distanceKm,
+      durationMinutes,
+      waitingMinutes,
+      distanceSource: resolvedDistance.distanceSource,
+      durationSource,
+      distanceCalculationMethod: resolvedDistance.method,
+      tripData: summarizeTripData(resolvedDistance.tripData),
+      tolls,
+    },
+    applied: {
+      minimumFareApplied: breakdown.minimumFareApplied ?? false,
+      minimumFareAdjustment: breakdown.minimumFareAdjustment ?? 0,
+      waitingCharge: breakdown.waitingCharge ?? 0,
+      additionalCharges: breakdown.additionalCharges ?? [],
+      surgeMultiplier: breakdown.surgeMultiplier,
+      surgeAmount: breakdown.surgeAmount,
+      discountAmount: breakdown.discountAmount,
+      discounts: breakdown.discounts ?? [],
+      taxSnapshot: breakdown.taxSnapshot ?? null,
+    },
+    calculationTimestamp: calculatedAt.toISOString(),
+    finalPayableAmount: breakdown.grandTotal,
+    currency: config.currency,
+    fareBreakdown: breakdown,
+  };
+
+  const rideFare = await tx.rideFare.create({
+    data: {
+      rideId: ride.id,
+      quoteId: quote?.id ?? null,
+      customerId: ride.customerId,
+      driverId: ride.driverProfileId,
+      operatorId: ride.operatorId,
+      pricingConfigId: config.id,
+      pricingConfigVersion: config.version,
+      distance: new Prisma.Decimal(resolvedDistance.distanceKm.toFixed(2)),
+      duration: durationMinutes,
+      waitingDuration: waitingMinutes,
+      distanceSource: resolvedDistance.distanceSource,
+      durationSource,
+      fareBreakdown: jsonValue(breakdown),
+      pricingSnapshot: jsonValue(pricingSnapshot),
+      subtotal: new Prisma.Decimal(breakdown.subtotal.toFixed(2)),
+      discountAmount: new Prisma.Decimal(breakdown.discountAmount.toFixed(2)),
+      taxAmount: new Prisma.Decimal(breakdown.taxAmount.toFixed(2)),
+      finalPayableAmount: new Prisma.Decimal(breakdown.grandTotal.toFixed(2)),
+      currency: config.currency,
+      calculationVersion: CALCULATION_VERSION,
+      calculatedAt,
+    },
+    include: { adjustments: true },
+  });
+
+  await recordWaitingCharge(tx, {
+    ride,
+    rideFareId: rideFare.id,
+    waitingMinutes,
+    breakdown,
+    config: {
+      id: config.id,
+      freeWaitingMinutes: config.freeWaitingMinutes,
+      waitingChargePerMinute: new Prisma.Decimal(config.waitingChargePerMinute.toString()),
+    },
+    derived,
+  });
+
+  // Compatibility projection on Ride (Part 13 columns) — Part 16 never changes Ride status.
+  await tx.ride.update({
+    where: { id: ride.id },
+    data: {
+      finalFare: rideFare.finalPayableAmount,
+      finalFareBreakdown: jsonValue(breakdown),
+      promoDiscount: rideFare.discountAmount,
+      distanceKm: resolvedDistance.distanceKm,
+      durationMinutes,
+    },
+  });
+
+  // Discount redemption is already recorded at booking; this is an idempotent amount projection.
+  if (ride.promoCodeId) {
+    await tx.promoUsage.updateMany({
+      where: { rideId: ride.id },
+      data: { discountApplied: breakdown.discountAmount },
+    });
+  }
+
+  await enqueueOutboxEvent(tx, {
+    eventName: PRICING_EVENT_NAMES.FINAL_CALCULATED,
+    aggregateType: 'RIDE',
+    aggregateId: ride.id,
+    actorType: options.actorType,
+    actorId: options.actorId ?? null,
+    correlationId: options.correlationId ?? null,
+    payload: {
+      rideId: ride.id,
+      rideFareId: rideFare.id,
+      fareCalculationReference: rideFare.id,
+      customerId: ride.customerId,
+      driverId: ride.driverProfileId,
+      operatorId: ride.operatorId,
+      pricingConfigId: rideFare.pricingConfigId,
+      pricingConfigVersion: rideFare.pricingConfigVersion,
+      pricingSnapshotReference: rideFare.id,
+      breakdownReference: rideFare.id,
+      paymentIdempotencyReference: `fare.final:${ride.id}`,
+      distanceKm: resolvedDistance.distanceKm,
+      durationMinutes,
+      waitingDurationMinutes: waitingMinutes,
+      subtotal: breakdown.subtotal,
+      discountAmount: breakdown.discountAmount,
+      taxAmount: breakdown.taxAmount,
+      finalPayableAmount: breakdown.grandTotal,
+      currency: rideFare.currency,
+      calculationVersion: CALCULATION_VERSION,
+      calculatedAt: calculatedAt.toISOString(),
+    },
+  });
+
+  await tx.fareCalculationIssue.updateMany({
+    where: { rideId: ride.id, status: { in: ['PENDING', 'FAILED', 'NEEDS_REVIEW'] } },
+    data: { status: 'RESOLVED', resolvedAt: new Date() },
+  });
+
+  PricingMetrics.increment('finalFaresCalculated');
+  PricingMetrics.increment('finalFareTotal', breakdown.grandTotal);
+  PricingMetrics.observeLatency(Date.now() - startedAt);
+  return { rideFare, breakdown, existing: false };
+};
+
+const recordIssue = async (rideId: string, error: unknown): Promise<void> => {
+  const code = error instanceof AppError ? error.code : 'FARE_CALCULATION_FAILED';
+  const message = error instanceof Error ? error.message : 'Final fare calculation failed';
+  const needsReview =
+    error instanceof AppError &&
+    [
+      'FARE_CALCULATION_REVIEW_REQUIRED',
+      'FARE_DISTANCE_UNVERIFIED',
+      'FARE_DISTANCE_EXCESSIVE',
+      'FARE_DISTANCE_DEVIATION',
+      'FARE_DURATION_EXCESSIVE',
+      'FARE_DURATION_DEVIATION',
+      'FARE_DURATION_INVALID',
+      'FARE_DISTANCE_INVALID',
+    ].includes(error.code);
+  const status = needsReview ? 'NEEDS_REVIEW' : 'FAILED';
+  await prisma.fareCalculationIssue.upsert({
+    where: { rideId },
+    create: {
+      rideId,
+      status,
+      errorCode: code,
+      errorMessage: message.slice(0, 2000),
+      attempts: 1,
+      lastAttemptAt: new Date(),
+    },
+    update: {
+      status,
+      errorCode: code,
+      errorMessage: message.slice(0, 2000),
+      attempts: { increment: 1 },
+      lastAttemptAt: new Date(),
+    },
+  });
+  PricingMetrics.increment('finalFareFailures');
+  logPricing('error', {
+    operation: 'final:calculate',
+    rideId,
+    code,
+    metadata: { needsReview },
+  });
+};
+
+/**
+ * Idempotent recovery/event trigger (Part 16 §22, §24.3). Re-reads the Ride, returns an existing
+ * RideFare when present, and records failures for review without creating duplicates.
+ */
+export const recoverFinalFareForRide = async (
+  rideId: string,
+): Promise<FinalFareCalculationResult | null> => {
+  const ride = await prisma.ride.findUnique({ where: { id: rideId } });
+  if (!ride) return null;
+  if (ride.status !== 'COMPLETED' && ride.status !== 'EMERGENCY') return null;
+  const existing = await prisma.rideFare.findUnique({
+    where: { rideId },
+    include: { adjustments: true },
+  });
+  if (existing) {
+    PricingMetrics.increment('finalFareReplays');
+    return {
+      rideFare: existing,
+      breakdown: existing.fareBreakdown as unknown as FareBreakdown,
+      existing: true,
+    };
+  }
+  try {
+    return await prisma.$transaction(
+      (tx) => calculateFinalFareInTx(tx, ride, {}, { actorType: 'SYSTEM' }),
+      { timeout: 20_000 },
+    );
+  } catch (error) {
+    await recordIssue(rideId, error);
+    return null;
+  }
+};
+
+export const handleRideCompletedEvent = async (rideId: string): Promise<void> => {
+  await recoverFinalFareForRide(rideId);
+};
+
+const presentRideFare = (rideFare: RideFare & { adjustments?: Array<Record<string, unknown>> }) => {
+  const adjustments: Array<Record<string, unknown>> = (rideFare.adjustments ?? []).map(
+    (adjustment) => ({
+      ...adjustment,
+      originalAmount: toMoneyNumber(adjustment.originalAmount),
+      adjustmentAmount: toMoneyNumber(adjustment.adjustmentAmount),
+      adjustedAmount: toMoneyNumber(adjustment.adjustedAmount),
+      createdAt:
+        adjustment.createdAt instanceof Date
+          ? adjustment.createdAt.toISOString()
+          : adjustment.createdAt,
+      updatedAt:
+        adjustment.updatedAt instanceof Date
+          ? adjustment.updatedAt.toISOString()
+          : adjustment.updatedAt,
+    }),
+  );
+  const approvedAdjustments = adjustments.filter(
+    (adjustment) => adjustment.approvalStatus === 'APPROVED',
+  );
+  const adjustedPayableAmount =
+    approvedAdjustments.length > 0
+      ? toMoneyNumber(approvedAdjustments[approvedAdjustments.length - 1].adjustedAmount)
+      : toMoneyNumber(rideFare.finalPayableAmount);
+  return {
+    id: rideFare.id,
+    rideId: rideFare.rideId,
+    quoteId: rideFare.quoteId,
+    customerId: rideFare.customerId,
+    driverId: rideFare.driverId,
+    operatorId: rideFare.operatorId,
+    pricingConfigId: rideFare.pricingConfigId,
+    pricingConfigVersion: rideFare.pricingConfigVersion,
+    distance: Number(rideFare.distance),
+    duration: rideFare.duration,
+    waitingDuration: rideFare.waitingDuration,
+    distanceSource: rideFare.distanceSource,
+    durationSource: rideFare.durationSource,
+    fareBreakdown: rideFare.fareBreakdown,
+    pricingSnapshot: rideFare.pricingSnapshot,
+    subtotal: toMoneyNumber(rideFare.subtotal),
+    discountAmount: toMoneyNumber(rideFare.discountAmount),
+    taxAmount: toMoneyNumber(rideFare.taxAmount),
+    finalPayableAmount: toMoneyNumber(rideFare.finalPayableAmount),
+    adjustedPayableAmount,
+    currency: rideFare.currency,
+    calculationVersion: rideFare.calculationVersion,
+    calculatedAt: rideFare.calculatedAt.toISOString(),
+    createdAt: rideFare.createdAt.toISOString(),
+    adjustments,
+  };
+};
+
+export interface FareViewer {
+  id: string;
+  role: string;
+  operatorId?: string;
+}
+
+const assertCanViewRideFare = async (viewer: FareViewer, rideId: string): Promise<void> => {
+  if (isAdminRole(viewer.role)) return;
+  const ride = await prisma.ride.findFirst({
+    where: { id: rideId, isDeleted: false },
+    select: {
+      id: true,
+      customerProfile: { select: { userId: true } },
+      driverProfile: { select: { userId: true } },
+    },
+  });
+  if (!ride) throw PricingErrors.finalNotFound();
+  if (viewer.role === 'CUSTOMER' && ride.customerProfile.userId === viewer.id) return;
+  if (viewer.role === 'DRIVER' && ride.driverProfile?.userId === viewer.id) return;
+  if (viewer.role === 'TVDE_OPERATOR' || viewer.role === 'FLEET_MANAGER') {
+    const operator = await resolveRideOperator({
+      id: viewer.id,
+      role: viewer.role,
+      operatorId: viewer.operatorId,
+    });
+    await assertOperatorCanViewRide(operator.operatorId, rideId);
+    return;
+  }
+  throw PricingErrors.quoteAccessDenied();
+};
+
+export const getRideFareForViewer = async (viewer: FareViewer, rideId: string) => {
+  const ride = await prisma.ride.findFirst({
+    where: { id: rideId, isDeleted: false },
+    select: { id: true },
+  });
+  if (!ride) throw PricingErrors.finalNotFound();
+  await assertCanViewRideFare(viewer, rideId);
+  const rideFare = await prisma.rideFare.findUnique({
+    where: { rideId },
+    include: { adjustments: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!rideFare) throw PricingErrors.finalNotFound();
+  const presented = presentRideFare(rideFare);
+  if (isAdminRole(viewer.role)) return presented;
+  return {
+    ...presented,
+    adjustments: presented.adjustments.filter(
+      (adjustment) => adjustment.approvalStatus === 'APPROVED',
+    ),
+  };
+};
+
+export const PricingFinalFareService = {
+  validateCompletionHints,
+  calculateFinalFareInTx,
+  recoverFinalFareForRide,
+  handleRideCompletedEvent,
+  getRideFareForViewer,
+  presentRideFare,
+  resolvePromoTerms,
+};

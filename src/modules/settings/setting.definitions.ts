@@ -398,6 +398,13 @@ export const SETTING_DEFINITIONS = {
     10_000,
     dispatchTunable,
   ),
+  'pricing.distance.fallback_strategy': define(
+    'ENUM',
+    'pricing',
+    'Approved fallback when Part 15 tracking cannot verify the final distance.',
+    'ROUTING',
+    { allowedValues: ['ROUTING', 'MANUAL_REVIEW'], ...dispatchTunable },
+  ),
   'pricing.duration.max_billable_minutes': int(
     'pricing',
     'Largest billable Ride duration in minutes.',

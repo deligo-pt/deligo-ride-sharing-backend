@@ -2,6 +2,7 @@ import { EligibilityService } from '../driver/eligibility.service';
 import { releaseRidesOfIneligibleDrivers } from '../ride/ride.suspension.service';
 import { DispatchLocationIntegration } from '../dispatch/dispatch.location.integration';
 import { LocationTrackingService } from '../location/location.tracking.service';
+import { PricingFinalFareService } from '../pricing/pricing.final.service';
 import { asDriverId } from '../../types/identity';
 import { subscribeDomainEvent, type DomainEventEnvelope } from './outbox.relay';
 
@@ -63,6 +64,14 @@ const onDriverAvailabilityChanged = async (event: DomainEventEnvelope): Promise<
   await LocationTrackingService.handleDriverAvailabilityChanged(driverId);
 };
 
+/** Part 16 consumes `ride.completed` as an idempotent final-fare safeguard/recovery trigger. */
+const onRideCompletedPricing = async (event: DomainEventEnvelope): Promise<void> => {
+  const payload = payloadOf(event);
+  const rideId = typeof payload.rideId === 'string' ? payload.rideId : event.aggregateId;
+  if (!rideId) return;
+  await PricingFinalFareService.handleRideCompletedEvent(rideId);
+};
+
 export const registerDomainEventSubscribers = (): void => {
   subscribeDomainEvent('driver.account.status.changed', onDriverAccountStatusChanged);
   subscribeDomainEvent('driver.eligibility.changed', onDriverEligibilityChanged);
@@ -79,4 +88,5 @@ export const registerDomainEventSubscribers = (): void => {
   ]) {
     subscribeDomainEvent(eventName, onRideTrackingEvent);
   }
+  subscribeDomainEvent('ride.completed', onRideCompletedPricing);
 };

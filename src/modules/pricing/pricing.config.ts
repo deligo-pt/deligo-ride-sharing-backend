@@ -12,6 +12,7 @@ export const loadPricingConfig = async () => {
     maxBillableDistanceKm,
     distanceDeviationFactor,
     distanceDeviationGraceKm,
+    distanceFallbackStrategy,
     maxBillableDurationMinutes,
     durationDeviationFactor,
     durationDeviationGraceMinutes,
@@ -30,6 +31,7 @@ export const loadPricingConfig = async () => {
     ConfigProvider.getNumber('pricing.distance.max_billable_km'),
     ConfigProvider.getNumber('pricing.distance.max_deviation_factor'),
     ConfigProvider.getNumber('pricing.distance.deviation_grace_km'),
+    ConfigProvider.getString('pricing.distance.fallback_strategy'),
     ConfigProvider.getNumber('pricing.duration.max_billable_minutes'),
     ConfigProvider.getNumber('pricing.duration.max_deviation_factor'),
     ConfigProvider.getNumber('pricing.duration.deviation_grace_minutes'),
@@ -50,6 +52,10 @@ export const loadPricingConfig = async () => {
     maxBillableDistanceKm,
     distanceDeviationFactor,
     distanceDeviationGraceKm,
+    distanceFallbackStrategy:
+      distanceFallbackStrategy === 'MANUAL_REVIEW'
+        ? ('MANUAL_REVIEW' as const)
+        : ('ROUTING' as const),
     maxBillableDurationMinutes,
     durationDeviationFactor,
     durationDeviationGraceMinutes,

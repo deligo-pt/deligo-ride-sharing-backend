@@ -1,6 +1,7 @@
 import { Prisma, type Ride } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
-import { PricingService } from './pricing.service';
+import { AppError } from '../../utils/errors';
+import { PricingFinalFareService } from '../pricing/pricing.final.service';
 import type { FareBreakdown } from './pricing.interface';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { EligibilityService } from '../driver/eligibility.service';
@@ -10,17 +11,7 @@ import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
 import { transitionRide, type RideTransitionActor } from './ride.lifecycle.service';
 import { closeActiveRideAssignment } from './ride.assignment.service';
-import {
-  FINAL_DISTANCE_DEVIATION_GRACE_KM,
-  FINAL_DURATION_DEVIATION_GRACE_MINUTES,
-  MAX_FINAL_DISTANCE_DEVIATION_FACTOR,
-  MAX_FINAL_DISTANCE_KM,
-  MAX_FINAL_DURATION_DEVIATION_FACTOR,
-  MAX_FINAL_DURATION_MINUTES,
-  MAX_FINAL_TOLLS,
-  MAX_FINAL_WAITING_MINUTES,
-  canonicalRideStatus,
-} from './ride.constant';
+import { canonicalRideStatus } from './ride.constant';
 import { loadLocationConfig } from '../location/location.config';
 import { LocationGeofenceService } from '../location/location.geofence.service';
 import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
@@ -453,162 +444,41 @@ export interface CompleteRideResult {
   alreadyCompleted: boolean;
 }
 
-const jsonValue = (value: unknown): Prisma.InputJsonValue =>
-  JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+type CompletionHints = Pick<
+  CompleteRideInput,
+  | 'actualDistanceKm'
+  | 'finalDistanceKm'
+  | 'actualDurationMinutes'
+  | 'finalDurationMinutes'
+  | 'tolls'
+  | 'waitingTimeMinutes'
+>;
 
-const finalTelemetryInvalid = (message: string, details?: unknown): never => {
-  throw RideErrors.finalTelemetryInvalid(message, details);
+const mapTelemetryError = (error: unknown): never => {
+  if (error instanceof AppError) {
+    throw RideErrors.finalTelemetryInvalid(error.message, error.details);
+  }
+  throw error;
 };
 
 /**
- * Part 13 §8.1 — validates the final distance/duration before any fare is calculated or written.
- *
- * Client values are bounded, compared with the estimate the Customer accepted, and never allowed to
- * exceed the hard caps. Only when a client value is absent do we fall back to the values the backend
- * already stored (estimate); for legacy rides without an estimate the straight-line route is used.
+ * Part 13 validates the completion telemetry through Part 16's authoritative hint validation.
+ * The driver-submitted values are hints only and can never become the authoritative fare input.
  */
-const resolveFinalTelemetry = (
-  ride: Ride,
-  input: Pick<
-    CompleteRideInput,
-    | 'actualDistanceKm'
-    | 'finalDistanceKm'
-    | 'actualDurationMinutes'
-    | 'finalDurationMinutes'
-    | 'tolls'
-    | 'waitingTimeMinutes'
-  >,
-): { distanceKm: number; durationMinutes: number } => {
-  const submittedDistance = input.actualDistanceKm ?? input.finalDistanceKm;
-  const submittedDuration = input.actualDurationMinutes ?? input.finalDurationMinutes;
-
-  if (submittedDistance !== undefined) {
-    if (!Number.isFinite(submittedDistance) || submittedDistance <= 0) {
-      finalTelemetryInvalid('The final distance must be a positive number.');
-    }
-    if (submittedDistance > MAX_FINAL_DISTANCE_KM) {
-      finalTelemetryInvalid(
-        `The final distance cannot exceed ${MAX_FINAL_DISTANCE_KM} km for a single ride.`,
-        { distanceKm: submittedDistance, maxDistanceKm: MAX_FINAL_DISTANCE_KM },
-      );
-    }
+export const validateCompletionTelemetry = async (
+  ride: Pick<Ride, 'estimatedDistance' | 'estimatedDuration'>,
+  input: CompletionHints,
+): Promise<void> => {
+  try {
+    await PricingFinalFareService.validateCompletionHints(ride, input);
+  } catch (error) {
+    mapTelemetryError(error);
   }
-
-  if (submittedDuration !== undefined) {
-    if (!Number.isFinite(submittedDuration) || submittedDuration <= 0) {
-      finalTelemetryInvalid('The final duration must be a positive number.');
-    }
-    if (submittedDuration > MAX_FINAL_DURATION_MINUTES) {
-      finalTelemetryInvalid(
-        `The final duration cannot exceed ${MAX_FINAL_DURATION_MINUTES} minutes for a single ride.`,
-        { durationMinutes: submittedDuration, maxDurationMinutes: MAX_FINAL_DURATION_MINUTES },
-      );
-    }
-  }
-
-  if (input.tolls !== undefined) {
-    if (!Number.isFinite(input.tolls) || input.tolls < 0 || input.tolls > MAX_FINAL_TOLLS) {
-      finalTelemetryInvalid(`Tolls must be between 0 and ${MAX_FINAL_TOLLS}.`);
-    }
-  }
-  if (input.waitingTimeMinutes !== undefined) {
-    if (
-      !Number.isFinite(input.waitingTimeMinutes) ||
-      input.waitingTimeMinutes < 0 ||
-      input.waitingTimeMinutes > MAX_FINAL_WAITING_MINUTES
-    ) {
-      finalTelemetryInvalid(
-        `Waiting time must be between 0 and ${MAX_FINAL_WAITING_MINUTES} minutes.`,
-      );
-    }
-  }
-
-  const distanceKm =
-    submittedDistance ??
-    ride.distanceKm ??
-    ride.estimatedDistance ??
-    PricingService.haversineKm(
-      ride.pickupLatitude,
-      ride.pickupLongitude,
-      ride.dropoffLatitude,
-      ride.dropoffLongitude,
-    );
-  const durationMinutes = submittedDuration ?? ride.durationMinutes ?? ride.estimatedDuration ?? 0;
-
-  if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
-    finalTelemetryInvalid('The final distance could not be verified.');
-  }
-  if (distanceKm > MAX_FINAL_DISTANCE_KM) {
-    finalTelemetryInvalid(
-      `The final distance cannot exceed ${MAX_FINAL_DISTANCE_KM} km for a single ride.`,
-      { distanceKm, maxDistanceKm: MAX_FINAL_DISTANCE_KM },
-    );
-  }
-  if (!Number.isFinite(durationMinutes) || durationMinutes < 0) {
-    finalTelemetryInvalid('The final duration could not be verified.');
-  }
-  if (durationMinutes > MAX_FINAL_DURATION_MINUTES) {
-    finalTelemetryInvalid(
-      `The final duration cannot exceed ${MAX_FINAL_DURATION_MINUTES} minutes for a single ride.`,
-      { durationMinutes, maxDurationMinutes: MAX_FINAL_DURATION_MINUTES },
-    );
-  }
-
-  if (ride.estimatedDistance !== null && ride.estimatedDistance > 0) {
-    const maxDistance = Math.max(
-      ride.estimatedDistance * MAX_FINAL_DISTANCE_DEVIATION_FACTOR,
-      ride.estimatedDistance + FINAL_DISTANCE_DEVIATION_GRACE_KM,
-    );
-    if (distanceKm > maxDistance) {
-      finalTelemetryInvalid(
-        'The final distance deviates unreasonably from the estimated route and was rejected.',
-        {
-          distanceKm,
-          estimatedDistanceKm: ride.estimatedDistance,
-          maxDistanceKm: Math.round(maxDistance * 100) / 100,
-        },
-      );
-    }
-  }
-
-  if (ride.estimatedDuration !== null && ride.estimatedDuration > 0) {
-    const maxDuration = Math.max(
-      ride.estimatedDuration * MAX_FINAL_DURATION_DEVIATION_FACTOR,
-      ride.estimatedDuration + FINAL_DURATION_DEVIATION_GRACE_MINUTES,
-    );
-    if (durationMinutes > maxDuration) {
-      finalTelemetryInvalid(
-        'The final duration deviates unreasonably from the estimated route and was rejected.',
-        {
-          durationMinutes,
-          estimatedDurationMinutes: ride.estimatedDuration,
-          maxDurationMinutes: maxDuration,
-        },
-      );
-    }
-  }
-
-  return { distanceKm, durationMinutes };
 };
 
 export type CompletionRide = Ride & {
   customerProfile: { id: string; userId: string };
   driverProfile: { id: string; userId: string | null } | null;
-};
-
-/** The fare a completion with this telemetry would charge. Refuses implausible telemetry. */
-export const quoteFinalFare = async (
-  ride: Ride,
-  input: Parameters<typeof resolveFinalTelemetry>[1],
-): Promise<FareBreakdown> => {
-  const { distanceKm, durationMinutes } = resolveFinalTelemetry(ride, input);
-
-  return PricingService.calculateFinalFare(ride.vehicleType, distanceKm, durationMinutes, {
-    tolls: input.tolls,
-    waitingTimeMinutes: input.waitingTimeMinutes,
-    zoneSurcharges: PricingService.parseZoneSurcharges(ride.zoneSurcharges),
-    redeemedPromo: await prisma.promoCode.findUnique({ where: { id: ride.promoCodeId ?? '' } }),
-  });
 };
 
 interface CompletedBy {
@@ -625,13 +495,14 @@ interface CompletedBy {
 export const completeRideInTx = async (
   tx: TransactionClient,
   ride: CompletionRide,
-  fareBreakdown: FareBreakdown,
+  hints: CompletionHints,
   by: CompletedBy,
 ) => {
   const driverProfileId = ride.driverProfile!.id;
   const driverUserId = userIdOfDriver(ride.driverProfile!);
 
-  await transitionRide({
+  // 1) Part 13 validates and performs the authorized status transition.
+  const transition = await transitionRide({
     tx,
     ride,
     action: 'COMPLETE',
@@ -642,23 +513,24 @@ export const completeRideInTx = async (
     exceptional: by.exceptional !== undefined,
     correlationId: by.correlationId,
     data: {
-      finalFare: fareBreakdown.grandTotal,
-      promoDiscount: fareBreakdown.discountAmount,
-      distanceKm: fareBreakdown.distanceKm,
-      durationMinutes: fareBreakdown.estimatedDurationMinutes,
-      finalFareBreakdown: jsonValue(fareBreakdown),
       ratingEligible: true,
     },
   });
 
-  await closeActiveRideAssignment(tx, ride.id, 'Ride completed');
+  // 2) Part 16 is the single authority for the final fare, snapshot and fare event.
+  const finalFare = await PricingFinalFareService.calculateFinalFareInTx(
+    tx,
+    transition.ride,
+    hints,
+    {
+      actorType: by.source === 'ADMIN_API' ? 'ADMIN' : 'DRIVER',
+      actorId: by.actor.id,
+      correlationId: by.correlationId ?? null,
+    },
+  );
+  const fareBreakdown = finalFare.breakdown;
 
-  if (ride.promoCodeId) {
-    await tx.promoUsage.updateMany({
-      where: { rideId: ride.id },
-      data: { discountApplied: fareBreakdown.discountAmount },
-    });
-  }
+  await closeActiveRideAssignment(tx, ride.id, 'Ride completed');
 
   await tx.driverProfile.update({
     where: { id: driverProfileId },
@@ -694,7 +566,7 @@ export const completeRideInTx = async (
       driverProfileId,
       customerProfileId: ride.customerProfile.id,
       finalFare: fareBreakdown.grandTotal,
-      currency: ride.currency,
+      currency: finalFare.rideFare.currency,
       distanceKm: fareBreakdown.distanceKm,
       durationMinutes: fareBreakdown.estimatedDurationMinutes,
       completedAt: completedRide.completedAt?.toISOString() ?? new Date().toISOString(),
@@ -704,7 +576,7 @@ export const completeRideInTx = async (
     },
   });
 
-  return { ride: completedRide, standing, qualifiedReferralIds };
+  return { ride: completedRide, standing, qualifiedReferralIds, fareBreakdown };
 };
 
 /** Referral payout, receipt, real-time and notification work after a committed completion. */
@@ -766,6 +638,16 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
   const { ride, driverProfileId } = await assignedRide(input.driverUserId, input.rideId);
   const status = canonicalRideStatus(ride.status);
 
+  // Part 16 §22.2 — look up an existing idempotent result BEFORE resolving fresh inputs.
+  const existingFare = await prisma.rideFare.findUnique({ where: { rideId: ride.id } });
+  if (existingFare) {
+    return {
+      ride,
+      fareBreakdown: existingFare.fareBreakdown as unknown as FareBreakdown,
+      alreadyCompleted: status === 'COMPLETED',
+    };
+  }
+
   if (status === 'COMPLETED') {
     return {
       ride,
@@ -777,14 +659,14 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
     throw RideErrors.invalidStatus(ride.status, 'complete');
   }
 
-  const fareBreakdown = await quoteFinalFare(ride, input);
+  await validateCompletionTelemetry(ride, input);
   const actor: RideTransitionActor = { id: input.driverUserId, role: 'DRIVER' };
 
   let completed: Awaited<ReturnType<typeof completeRideInTx>>;
   try {
     const own = { ...ride, driverProfile: { id: driverProfileId, userId: input.driverUserId } };
     completed = await prisma.$transaction((tx) =>
-      completeRideInTx(tx, own, fareBreakdown, {
+      completeRideInTx(tx, own, input, {
         actor,
         source: 'DRIVER_APP',
         reason: 'Driver completed the ride at the destination',
@@ -806,5 +688,5 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
 
   await afterRideCompleted(ride, completed, input.correlationId, actor);
 
-  return { ride: completed.ride, fareBreakdown, alreadyCompleted: false };
+  return { ride: completed.ride, fareBreakdown: completed.fareBreakdown, alreadyCompleted: false };
 };

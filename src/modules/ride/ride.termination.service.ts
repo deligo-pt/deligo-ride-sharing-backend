@@ -18,7 +18,7 @@ import { RideErrors } from './ride.errors';
 import {
   afterRideCompleted,
   completeRideInTx,
-  quoteFinalFare,
+  validateCompletionTelemetry,
   type CompletionRide,
 } from './ride.operation.service';
 
@@ -71,7 +71,12 @@ const request = async (
   if (input.outcome === 'COMPLETED') {
     // Implausible telemetry is refused now, not when the second administrator approves.
     const current = await prisma.ride.findFirst({ where: { id: rideId, isDeleted: false } });
-    if (current && active(current.status)) await quoteFinalFare(current, input);
+    if (current && active(current.status)) {
+      await validateCompletionTelemetry(current, {
+        finalDistanceKm: input.finalDistanceKm,
+        finalDurationMinutes: input.finalDurationMinutes,
+      });
+    }
   }
   return prisma.$transaction(async (tx) => {
     const ride = await tx.ride.findFirst({
@@ -119,8 +124,7 @@ const stillTerminable = async (
     where: { id: approval.subjectId },
     select: { status: true, version: true, isDeleted: true },
   });
-  const unchanged =
-    ride && !ride.isDeleted && subjectVersionOf(ride) === approval.subjectVersion;
+  const unchanged = ride && !ride.isDeleted && subjectVersionOf(ride) === approval.subjectVersion;
   if (!unchanged || !(await enabled())) throw approvalError('ADMIN_APPROVAL_STALE');
 };
 
@@ -163,14 +167,18 @@ export const rideTerminationExecutor: ApprovalExecutor = {
         driverProfile: { select: { id: true, userId: true } },
       },
     });
-    const fare = await quoteFinalFare(ride, { finalDistanceKm, finalDurationMinutes });
-    const completed = await completeRideInTx(tx, ride, fare, {
-      actor,
-      source: 'ADMIN_API',
-      reason: approval.requestReason,
-      correlationId: approval.correlationId,
-      exceptional: metadata,
-    });
+    const completed = await completeRideInTx(
+      tx,
+      ride,
+      { finalDistanceKm, finalDurationMinutes },
+      {
+        actor,
+        source: 'ADMIN_API',
+        reason: approval.requestReason,
+        correlationId: approval.correlationId,
+        exceptional: metadata,
+      },
+    );
     return {
       executionRef: { rideId, outcome },
       afterCommit: () => afterRideCompleted(ride, completed, approval.correlationId, actor),

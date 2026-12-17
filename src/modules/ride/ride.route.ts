@@ -9,6 +9,7 @@ import { rideRateLimiter } from '../../middlewares/rateLimiter';
 import { adminRoute } from '../../middlewares/protect';
 import { requirePermissionForAdmins } from '../../middlewares/adminPermission';
 import { requireCustomerFor } from '../customer/customer.middleware';
+import { PricingFareController } from '../pricing/pricing.fare.controller';
 
 const router: Router = Router();
 
@@ -128,6 +129,15 @@ router.patch(
 );
 
 router.post('/:id/share', authenticate, authorize('CUSTOMER', 'DRIVER'), RideController.shareRide);
+
+router.get(
+  '/:rideId/fare',
+  authenticate,
+  authorize('CUSTOMER', 'DRIVER', 'ADMIN'),
+  requirePermissionForAdmins('admin:ride:view'),
+  validateRequest({ params: RideValidation.adminRide.params }),
+  PricingFareController.getRideFare,
+);
 
 router.get(
   '/:rideId/tracking',

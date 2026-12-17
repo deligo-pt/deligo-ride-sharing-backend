@@ -386,20 +386,20 @@ const resolveQuote = async (
   const effectivePromo = dto.quoteId
     ? (requestedPromo ?? estimate.promoCode ?? null)
     : requestedPromo;
-  if (!dto.quoteId && requestedPromo !== (estimate.promoCode ?? null)) {
-    throw fareMismatch(
-      'The promo code does not match the latest estimate. Send the same promoCode used for the estimate, or request a new estimate.',
-    );
-  }
-
   const preDiscountSubtotal =
     estimate.preDiscountSubtotal ?? round2(estimate.grandTotal + estimate.discountAmount);
+  // Reuse the Coupon & Offer validation first so an ineligible/used code keeps its own error.
   const validated = effectivePromo
     ? await PromotionService.validatePromoCode(customerUserId, {
         code: effectivePromo,
         estimatedFare: preDiscountSubtotal,
       })
     : null;
+  if (!dto.quoteId && requestedPromo !== (estimate.promoCode ?? null)) {
+    throw fareMismatch(
+      'The promo code does not match the latest estimate. Send the same promoCode used for the estimate, or request a new estimate.',
+    );
+  }
 
   if (!validated) return { estimate, promo: null, quoteId };
 
@@ -588,7 +588,7 @@ export const createRide = async (
           estimatedFare: estimate.grandTotal,
           estimatedDistance,
           estimatedDuration,
-          currency: 'EUR',
+          currency: estimate.currency ?? 'EUR',
           zoneSurcharges: estimate.zoneSurcharges.map(({ zoneId, zoneName, amount }) => ({
             zoneId,
             zoneName,
