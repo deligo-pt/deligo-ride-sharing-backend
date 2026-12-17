@@ -176,6 +176,29 @@ const envObject = z.object({
   EXPIRY_REMINDER_RECIPIENTS: z.string().optional(),
   BULKGATE_APPLICATION_ID: z.string().optional(),
   BULKGATE_APPLICATION_TOKEN: z.string().optional(),
+  // OTP autofill in texted codes. Unset leaves the message as it is; a malformed value stops startup,
+  // because it would otherwise break autofill silently.
+  SMS_ANDROID_APP_HASH: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9+/]{11}$/, 'SMS_ANDROID_APP_HASH must be the 11-character app hash')
+      .optional(),
+  ),
+  SMS_WEB_OTP_DOMAIN: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(100)
+      .regex(
+        /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/,
+        'SMS_WEB_OTP_DOMAIN must be a bare host name, such as app.example.com',
+      )
+      .optional(),
+  ),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_ANDROID_CLIENT_ID: z.string().optional(),
   GOOGLE_IOS_CLIENT_ID: z.string().optional(),

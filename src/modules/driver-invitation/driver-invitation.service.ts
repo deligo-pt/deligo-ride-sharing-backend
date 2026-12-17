@@ -34,6 +34,7 @@ import type {
   DriverInvitationListQuery,
   InviteDriverInput,
 } from './driver-invitation.validation';
+import { generateReferenceCode, retryOnReferenceCollision } from '../../utils/referenceCode';
 
 const invitationSelect = {
   id: true,
@@ -94,7 +95,11 @@ const createPreAccountProfile = async (
   initiatedByUserId: string,
 ): Promise<string> => {
   const profile = await tx.driverProfile.create({
-    data: { kycStatus: 'NOT_SUBMITTED', isAvailable: false },
+    data: {
+      driverReference: generateReferenceCode('driver'),
+      kycStatus: 'NOT_SUBMITTED',
+      isAvailable: false,
+    },
     select: { id: true },
   });
   await tx.driverRegistration.create({
@@ -134,57 +139,59 @@ const invite = async (actor: AssociationActor, { email }: InviteDriverInput) => 
   assertInvitationLinksConfigured();
   const issued = issueInvitationToken();
 
-  const invitation = await prisma.$transaction(async (tx) => {
-    await lockAddress(tx, email);
-    await tx.driverInvitation.updateMany({
-      where: {
-        tvdeOperatorId: ctx.operatorId,
-        contactValue: email,
-        status: 'PENDING',
-        expiresAt: { lte: new Date() },
-      },
-      data: { status: 'EXPIRED' },
-    });
-    const pending = await tx.driverInvitation.findFirst({
-      where: { tvdeOperatorId: ctx.operatorId, contactValue: email, status: 'PENDING' },
-      select: { id: true },
-    });
-    if (pending) {
-      throw new AppError(
-        'An invitation is already waiting for this address. Resend it instead.',
-        409,
-        'INVITATION_ALREADY_PENDING',
-      );
-    }
-
-    const created = await tx.driverInvitation.create({
-      data: {
-        tvdeOperatorId: ctx.operatorId,
-        invitedById: actor.id,
-        contactValue: email,
-        tokenHash: issued.tokenHash,
-        expiresAt: issued.expiresAt,
-      },
-      select: invitationSelect,
-    });
-
-    if (!(await findUserByEmail(email, tx)) && !(await findPreAccountProfile(tx, email))) {
-      const driverId = await createPreAccountProfile(tx, created.id, actor.id);
-      await publishRegistrationStatus(tx, driverId, null, 'INVITED', {
-        type: actor.role,
-        id: actor.id,
+  const invitation = await retryOnReferenceCollision(() =>
+    prisma.$transaction(async (tx) => {
+      await lockAddress(tx, email);
+      await tx.driverInvitation.updateMany({
+        where: {
+          tvdeOperatorId: ctx.operatorId,
+          contactValue: email,
+          status: 'PENDING',
+          expiresAt: { lte: new Date() },
+        },
+        data: { status: 'EXPIRED' },
       });
-    }
+      const pending = await tx.driverInvitation.findFirst({
+        where: { tvdeOperatorId: ctx.operatorId, contactValue: email, status: 'PENDING' },
+        select: { id: true },
+      });
+      if (pending) {
+        throw new AppError(
+          'An invitation is already waiting for this address. Resend it instead.',
+          409,
+          'INVITATION_ALREADY_PENDING',
+        );
+      }
 
-    await writeOperatorAudit(tx, {
-      tvdeOperatorId: ctx.operatorId,
-      action: 'DRIVER_INVITED',
-      actorId: actor.id,
-      actorRole: actor.role,
-      metadata: { invitationId: created.id },
-    });
-    return created;
-  });
+      const created = await tx.driverInvitation.create({
+        data: {
+          tvdeOperatorId: ctx.operatorId,
+          invitedById: actor.id,
+          contactValue: email,
+          tokenHash: issued.tokenHash,
+          expiresAt: issued.expiresAt,
+        },
+        select: invitationSelect,
+      });
+
+      if (!(await findUserByEmail(email, tx)) && !(await findPreAccountProfile(tx, email))) {
+        const driverId = await createPreAccountProfile(tx, created.id, actor.id);
+        await publishRegistrationStatus(tx, driverId, null, 'INVITED', {
+          type: actor.role,
+          id: actor.id,
+        });
+      }
+
+      await writeOperatorAudit(tx, {
+        tvdeOperatorId: ctx.operatorId,
+        action: 'DRIVER_INVITED',
+        actorId: actor.id,
+        actorRole: actor.role,
+        metadata: { invitationId: created.id },
+      });
+      return created;
+    }),
+  );
 
   const emailDelivery = await emailInvitation(ctx.operatorId, email, issued.token);
   return { invitation: present(invitation), emailDelivery };

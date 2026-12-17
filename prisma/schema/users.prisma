@@ -318,7 +318,7 @@ model CustomerProfile {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   /// Safe to show to support staff. Immutable, non-sequential.
-  customerReference     String                @unique @default(dbgenerated("('CUS-'::text || upper(\"substring\"(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 12)))"))
+  customerReference     String                @unique @default(dbgenerated("('C-'::text || upper(\"substring\"(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))"))
   accountStatus         CustomerAccountStatus @default(PENDING_VERIFICATION)
   /// Why the status holds: decides who may reverse it.
   statusSource          CustomerStatusSource  @default(SYSTEM)

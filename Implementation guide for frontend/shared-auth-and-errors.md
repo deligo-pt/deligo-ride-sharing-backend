@@ -229,6 +229,40 @@ route gets `401 UNAUTHORIZED` ("This account is not active..."), not `403`. The 
 | Password length | 8–72 characters |
 | Password complexity | At least one uppercase, one lowercase, one number and one special character |
 
+### OTP autofill
+
+Use this input for every code field. It gives a numeric keyboard and lets iOS and Android suggest the
+code:
+
+```html
+<input type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" />
+```
+
+A **texted** code can also fill itself in. The server adds a last line to the SMS when it is
+configured to:
+
+| Server setting | Enables | Last line of the SMS |
+|---|---|---|
+| neither | the keyboard suggestion only | none |
+| `SMS_ANDROID_APP_HASH` | Android SMS Retriever API | `FA+9qCX9VSu` |
+| `SMS_WEB_OTP_DOMAIN` | WebOTP (web), iOS domain-bound codes | `@app.example.com #123456` |
+| both | all of the above | `@app.example.com #123456 FA+9qCX9VSu` |
+
+```text
+Your Deligo verification code is: 123456. Valid for 5 minutes.
+
+@app.example.com #123456 FA+9qCX9VSu
+```
+
+- Tell the backend team your Android app's 11-character hash and your web app's host name. The hash
+  differs per app and signing key, and only **one** can be configured.
+- Android: start the SMS Retriever **before** requesting the code.
+- Web: WebOTP needs the page on the configured host over HTTPS:
+  `navigator.credentials.get({ otp: { transport: ['sms'] }, signal })`.
+- Read the code from the message by pattern, not by position: the sentence differs by flow and
+  language, and may be shortened to fit Android's 140-byte limit.
+- Email codes do not use this format.
+
 ## 10. Rate limits
 
 | Where | Limit |
@@ -330,3 +364,18 @@ Rules:
 
 With `NODE_ENV=development`, any `@deligo.test` email and any `+35191000000X` phone uses `123456`
 and sends no real message. Never run an internet-reachable server in development mode.
+
+## 13. Reference codes
+
+Customers, Drivers and TVDE Operators have a short code to read out to support. `id` values stay UUIDs: send those to
+the API, never a reference code.
+
+| Role | Format | Field |
+|---|---|---|
+| Customer | `C-3F8A1C0B` | `customerReference` |
+| Driver | `D-9B2E07AF` | `driverReference` |
+| TVDE Operator | `TO-6C1A9F3E` | `operatorReference` |
+
+The signed-in `user` object (sign-in and code verification responses) and `GET /profile/me` carry the
+account's own code as `referenceCode`. It is `null` for every other role. Admin user lists carry
+`referenceCode` too.

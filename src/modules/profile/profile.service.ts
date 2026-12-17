@@ -6,6 +6,7 @@ import type { UserWithProfiles } from './profile.interface';
 import { EligibilityService } from '../driver/eligibility.service';
 import { driverAccountError } from '../driver/driver-account.errors';
 import { applyLegacyCustomerFields, readLegacyCustomerFields } from './profile.legacy-fields';
+import { ProfileReference } from './profile.reference';
 
 const getMyProfile = async (userId: string, userRole: string) => {
   const user = await prisma.user.findUnique({
@@ -68,6 +69,7 @@ const getMyProfile = async (userId: string, userRole: string) => {
 
   return {
     ...userBase,
+    referenceCode: await ProfileReference.findReferenceCode({ id: userId, role: userBase.role }),
     avatar: profilePicture,
     preferredLanguage: preferredLanguage === 'PT' ? 'pt' : 'en',
     profile: customerProfile ?? driverProfile ?? null,

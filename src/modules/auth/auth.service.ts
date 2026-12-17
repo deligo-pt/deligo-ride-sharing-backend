@@ -94,6 +94,8 @@ import {
   REFERRAL_CODE_GENERATION_ATTEMPTS,
 } from './auth.constant';
 import { CustomerProvisioner } from '../customer/customer.provisioner';
+import { generateReferenceCode, retryOnReferenceCollision } from '../../utils/referenceCode';
+import { ProfileReference } from '../profile/profile.reference';
 
 const {
   otpSessionKey,
@@ -143,13 +145,13 @@ export const googleAuthClient = new OAuth2Client();
 const APPLE_JWKS = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
 
 const ensureCustomerRecords = async (userId: string): Promise<void> => {
-  await prisma.$transaction([
-    prisma.customerProfile.createMany({ data: [{ userId }], skipDuplicates: true }),
-    prisma.wallet.createMany({
+  await prisma.$transaction(async (tx) => {
+    await CustomerProvisioner.createIfMissing(tx, userId);
+    await tx.wallet.createMany({
       data: [{ userId, balance: 0, currency: WALLET_CURRENCY }],
       skipDuplicates: true,
-    }),
-  ]);
+    });
+  });
 };
 
 const lockUserSessions = async (tx: TransactionClient, userId: string): Promise<void> => {
@@ -470,7 +472,7 @@ export const issueSessionAndTokens = async (
   });
 
   return {
-    user: sanitizeUser(user),
+    user: { ...sanitizeUser(user), referenceCode: await ProfileReference.findReferenceCode(user) },
     tokens: {
       accessToken,
       refreshToken,
@@ -1004,63 +1006,67 @@ const verifySignupOtp = async (
   const role = flowType === 'OPERATOR' ? 'TVDE_OPERATOR' : 'DRIVER';
   let createdUser;
   try {
-    createdUser = await createWithUniqueReferralCode((ownReferralCode) =>
-      prisma.$transaction(async (tx) => {
-        const referrerId = await referrerForNewAccount(session.payload.referralCode, tx);
-        const user = await tx.user.create({
-          data: {
-            email: session.payload.email ?? null,
-            phone: session.payload.contactNumber ?? null,
-            firstName: null,
-            lastName: null,
-            role,
-            status: 'PENDING_VERIFICATION',
-            referralCode: ownReferralCode,
-            referrerId,
-            isEmailVerified: session.otp.channel === 'EMAIL',
-            isPhoneVerified: session.otp.channel === 'PHONE',
-          },
-        });
-        await recordReferral(tx, referrerId, user, session.payload.referralCode);
-
-        await tx.account.create({
-          data: {
-            userId: user.id,
-            provider: 'CREDENTIALS',
-            providerAccountId: user.id,
-            email: session.payload.email ?? null,
-            phone: session.payload.contactNumber ?? null,
-            passwordHash: session.payload.passwordHash ?? null,
-          },
-        });
-
-        if (role === 'DRIVER') {
-          await tx.driverProfile.create({
+    createdUser = await retryOnReferenceCollision(() =>
+      createWithUniqueReferralCode((ownReferralCode) =>
+        prisma.$transaction(async (tx) => {
+          const referrerId = await referrerForNewAccount(session.payload.referralCode, tx);
+          const user = await tx.user.create({
             data: {
-              userId: user.id,
-              kycStatus: 'NOT_SUBMITTED',
-              isAvailable: false,
+              email: session.payload.email ?? null,
+              phone: session.payload.contactNumber ?? null,
+              firstName: null,
+              lastName: null,
+              role,
+              status: 'PENDING_VERIFICATION',
+              referralCode: ownReferralCode,
+              referrerId,
+              isEmailVerified: session.otp.channel === 'EMAIL',
+              isPhoneVerified: session.otp.channel === 'PHONE',
             },
           });
-        } else {
-          await tx.tvdeOperator.create({
+          await recordReferral(tx, referrerId, user, session.payload.referralCode);
+
+          await tx.account.create({
             data: {
               userId: user.id,
-              status: 'DRAFT',
+              provider: 'CREDENTIALS',
+              providerAccountId: user.id,
+              email: session.payload.email ?? null,
+              phone: session.payload.contactNumber ?? null,
+              passwordHash: session.payload.passwordHash ?? null,
             },
           });
-        }
 
-        await tx.wallet.create({
-          data: {
-            userId: user.id,
-            balance: 0,
-            currency: WALLET_CURRENCY,
-          },
-        });
+          if (role === 'DRIVER') {
+            await tx.driverProfile.create({
+              data: {
+                userId: user.id,
+                driverReference: generateReferenceCode('driver'),
+                kycStatus: 'NOT_SUBMITTED',
+                isAvailable: false,
+              },
+            });
+          } else {
+            await tx.tvdeOperator.create({
+              data: {
+                userId: user.id,
+                operatorReference: generateReferenceCode('operator'),
+                status: 'DRAFT',
+              },
+            });
+          }
 
-        return user;
-      }),
+          await tx.wallet.create({
+            data: {
+              userId: user.id,
+              balance: 0,
+              currency: WALLET_CURRENCY,
+            },
+          });
+
+          return user;
+        }),
+      ),
     );
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

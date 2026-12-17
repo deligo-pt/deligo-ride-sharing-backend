@@ -55,6 +55,8 @@ enum ComplianceCheckStatus {
 
 model DriverProfile {
   id     String @id @default(uuid())
+  /// Human-readable, D-XXXXXXXX. Never a foreign key.
+  driverReference String @unique @default(dbgenerated("('D-'::text || upper(\"substring\"(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))"))
   /// Null until an invited Driver has an account (ADR-002). Such a Driver has no login and is never
   /// eligible.
   userId String? @unique

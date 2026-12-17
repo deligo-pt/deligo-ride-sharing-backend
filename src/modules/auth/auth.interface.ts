@@ -70,6 +70,8 @@ export interface SanitizedUser {
   profilePicture: string | null;
   preferredLanguage: string | null;
   referralCode: string;
+  /** Set on sign-in. Null for roles without a reference code. */
+  referenceCode?: string | null;
   isEmailVerified: boolean;
   isPhoneVerified: boolean;
   createdAt: Date;

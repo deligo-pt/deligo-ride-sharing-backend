@@ -53,6 +53,8 @@ enum VehicleType {
 
 model TvdeOperator {
   id     String @id @default(uuid())
+  /// Human-readable, TO-XXXXXXXX. Never a foreign key.
+  operatorReference String @unique @default(dbgenerated("('TO-'::text || upper(\"substring\"(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))"))
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
 

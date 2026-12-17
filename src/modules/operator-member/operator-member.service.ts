@@ -481,7 +481,14 @@ const listOwnMemberships = async (userId: string) => {
       status: true,
       permissions: true,
       activatedAt: true,
-      tvdeOperator: { select: { tradingName: true, legalCompanyName: true, status: true } },
+      tvdeOperator: {
+        select: {
+          operatorReference: true,
+          tradingName: true,
+          legalCompanyName: true,
+          status: true,
+        },
+      },
     },
     orderBy: [{ activatedAt: 'asc' }, { id: 'asc' }],
   });

@@ -115,6 +115,7 @@ export type KycDocumentPayload = Prisma.DriverDocumentGetPayload<{ select: typeo
 
 export const driverDocumentListSelect = {
   id: true,
+  driverReference: true,
   licenseNumber: true,
   user: {
     select: {
@@ -408,6 +409,7 @@ const reviewDocument = async (
 
 export const driverProfileKycSelect = {
   id: true,
+  driverReference: true,
   licenseNumber: true,
   kycStatus: true,
   isAvailable: true,
@@ -543,6 +545,7 @@ export const pendingKycSelect = {
   driverProfile: {
     select: {
       id: true,
+      driverReference: true,
       licenseNumber: true,
       licenseExpiresAt: true,
       kycStatus: true,
@@ -567,6 +570,7 @@ export const pendingKycSelect = {
   tvdeOperatorProfile: {
     select: {
       id: true,
+      operatorReference: true,
       tradingName: true,
       legalCompanyName: true,
       imtLicenceNumber: true,
