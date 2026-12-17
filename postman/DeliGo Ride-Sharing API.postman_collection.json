@@ -26422,6 +26422,853 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "16 - Part 16 Fare Calculation & Pricing",
+      "description": "Versioned pricing configuration, Maker-Checker activation, customer FareQuote estimate/accept, Ride fare breakdown, fare adjustments and monitoring. Run on a local throwaway database; fare read/adjustments use part13RideId when present.",
+      "item": [
+        {
+          "name": "00 - Admin creates DRAFT pricing config",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pricing/configs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "pricing",
+                "configs"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"postman-pricing-{{part16Run}}\",\n  \"vehicleCategory\": \"Motorcycle\",\n  \"baseFare\": 2,\n  \"pricePerKm\": 1,\n  \"pricePerMinute\": 0.4,\n  \"minimumFare\": 4,\n  \"waitingChargePerMinute\": 0.2,\n  \"freeWaitingMinutes\": 3,\n  \"bookingFee\": 0.5,\n  \"surgeMultiplier\": 1,\n  \"surgeEnabled\": false,\n  \"surgeEligibleComponents\": [],\n  \"currency\": \"EUR\",\n  \"effectiveFrom\": \"2026-01-01T00:00:00.000Z\",\n  \"additionalCharges\": [],\n  \"reason\": \"Postman Part 16 pricing configuration\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:pricing-config:manage`, step-up GLOBAL_PRICING_CONFIG_CHANGE) creates a versioned DRAFT pricing configuration. Requires reason."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('part16Run')) pm.environment.set('part16Run', String(Date.now()));",
+                  "if (!pm.environment.get('part16ConfigName')) pm.environment.set('part16ConfigName', 'postman-pricing-' + pm.environment.get('part16Run'));",
+                  "const email = pm.environment.get('customerEmail');",
+                  "if (!pm.environment.get('part16RideId') && pm.environment.get('part13RideId')) pm.environment.set('part16RideId', pm.environment.get('part13RideId'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "const cfg = json && json.data && json.data.config;",
+                  "pm.test('Draft configuration created', () => { pm.expect(cfg && cfg.status).to.eql('DRAFT'); });",
+                  "if (cfg && cfg.id) pm.environment.set('part16ConfigId', cfg.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "01 - Admin lists pricing configs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pricing/configs?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "pricing",
+                "configs?limit=50"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:pricing-config:view`) lists pricing configurations; the newly created draft is present."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "const ids = ((json && json.data && json.data.configs) || []).map((c) => c.id);",
+                  "pm.test('Created config is listed', () => pm.expect(ids).to.include(pm.environment.get('part16ConfigId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Admin updates pricing draft config",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pricing/configs/{{part16ConfigId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "pricing",
+                "configs",
+                "{{part16ConfigId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"baseFare\": 2.25,\n  \"reason\": \"Postman draft update\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin updates a DRAFT configuration. Active/Scheduled configurations are immutable and return 409 PRICING_CONFIG_NOT_EDITABLE."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Draft updated', () => { pm.expect(Number(json.data.config.baseFare)).to.eql(2.25); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Admin requests pricing config activation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pricing/configs/{{part16ConfigId}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "pricing",
+                "configs",
+                "{{part16ConfigId}}",
+                "activate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman activation request\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:pricing-config:approve`) submits a Maker-Checker PRICING_CONFIG_ACTIVATION request and receives the approvalId + payloadHash."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 202', () => { pm.expect(pm.response.code).to.eql(202); });",
+                  "const approval = json && json.data && json.data.approval;",
+                  "pm.test('Approval request created', () => { pm.expect(approval && approval.approvalId).to.be.a('string'); });",
+                  "if (approval) { pm.environment.set('part16ApprovalId', approval.approvalId); pm.environment.set('part16ApprovalHash', approval.payloadHash); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Super Admin approves pricing activation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/approvals/{{part16ApprovalId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "approvals",
+                "{{part16ApprovalId}}",
+                "approve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedPayloadHash\": \"{{part16ApprovalHash}}\",\n  \"note\": \"Approved in Postman Part 16 flow\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16SuperAdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Second authorized administrator approves exactly the submitted payload. Self-approval is refused by the shared approval engine."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - Admin reads active pricing config",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pricing/configs/{{part16ConfigId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "pricing",
+                "configs",
+                "{{part16ConfigId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin reads the configuration after approval; status is ACTIVE (or SCHEDULED for a future effectiveFrom)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Config is ACTIVE', () => { pm.expect(json.data.config.status).to.eql('ACTIVE'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - Admin reads pricing history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pricing/history?pricingConfigId={{part16ConfigId}}&limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "pricing",
+                "history?pricingConfigId={{part16ConfigId}}&limit=50"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin reads immutable price configuration history (CREATED/UPDATED/ACTIVATED/SCHEDULED/DEACTIVATED)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "const actions = ((json && json.data && json.data.history) || []).map((h) => h.action);",
+                  "pm.test('History records updates and activation', () => { pm.expect(actions).to.include('ACTIVATED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 - Admin reads pricing monitoring",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/pricing/monitoring",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "pricing",
+                "monitoring"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin reads Part 16 monitoring totals, quote/config counts, failures, reconciliation and fare event counts."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Monitoring totals present', () => { pm.expect(json.data && json.data.totals).to.be.an('object'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 - Customer estimates fare (creates FareQuote)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pricing/estimate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pricing",
+                "estimate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickup\": { \"lat\": 38.7742, \"lng\": -9.1342, \"address\": \"Aeroporto de Lisboa\" },\n  \"destination\": { \"lat\": 38.7678, \"lng\": -9.099, \"address\": \"Gare do Oriente\" },\n  \"vehicleType\": \"Motorcycle\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Active Customer calculates an estimated fare; backend persists FareQuote with full breakdown/snapshot, expiry and fare.quote.created event."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "const quote = json && json.data && json.data.quotes && json.data.quotes[0];",
+                  "pm.test('Quote active with breakdown', () => { pm.expect(quote && quote.status).to.eql('ACTIVE'); pm.expect(quote.fareBreakdown.components).to.be.an('array'); });",
+                  "if (quote) pm.environment.set('part16QuoteId', quote.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 - Customer retrieves own quote",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pricing/quotes/{{part16QuoteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pricing",
+                "quotes",
+                "{{part16QuoteId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer retrieves own quote. Cross-customer quote access returns 404 FARE_QUOTE_NOT_FOUND."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Own quote returned', () => { pm.expect(json.data.quote.id).to.eql(pm.environment.get('part16QuoteId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 - Customer accepts quote",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pricing/quotes/{{part16QuoteId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pricing",
+                "quotes",
+                "{{part16QuoteId}}",
+                "accept"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer accepts own ACTIVE quote. Acceptance is idempotent until Ride creation consumes it once."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Quote accepted', () => { pm.expect(json.data.quote.status).to.eql('ACCEPTED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 - Customer reads completed Ride fare",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part16RideId}}/fare",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part16RideId}}",
+                "fare"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Owning Customer reads authoritative RideFare breakdown, snapshot and authorized adjustments from the completed Ride."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Fare breakdown returned', () => { pm.expect(json.data.fare.fareBreakdown).to.be.an('object'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 - Admin reads completed Ride fare",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/rides/{{part16RideId}}/fare",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "rides",
+                "{{part16RideId}}",
+                "fare"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:ride:view`) reads any completed Ride authoritative fare breakdown and snapshot."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Snapshot present', () => { pm.expect(json.data.fare.pricingSnapshot).to.be.an('object'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13 - Admin creates fare adjustment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "postman-part16-{{part16Run}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/rides/{{part16RideId}}/fare-adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "rides",
+                "{{part16RideId}}",
+                "fare-adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"adjustmentType\": \"DISCOUNT\",\n  \"adjustmentAmount\": -1,\n  \"reason\": \"Postman approved fare adjustment\",\n  \"evidenceReference\": \"POSTMAN-P16\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:fare-adjustment:create`, step-up FINANCIAL_ADJUSTMENT) records a separate fare adjustment; original RideFare is preserved, audit + fare.adjusted event created. Idempotency-Key supports safe replay."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201 or replay 200', () => { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('Adjustment recorded', () => { pm.expect(json.data.adjustment && json.data.adjustment.id).to.be.a('string'); });",
+                  "if (json && json.data && json.data.adjustment) pm.environment.set('part16AdjustmentId', json.data.adjustment.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14 - Admin lists fare adjustments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/rides/{{part16RideId}}/fare-adjustments?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "rides",
+                "{{part16RideId}}",
+                "fare-adjustments?limit=50"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin lists fare adjustments for the Ride, including original, adjustment and adjusted amounts and approval status."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "const ids = ((json && json.data && json.data.adjustments) || []).map((a) => a.id);",
+                  "pm.test('Adjustment listed', () => pm.expect(ids).to.include(pm.environment.get('part16AdjustmentId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "15 - Customer cannot create fare adjustment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/rides/{{part16RideId}}/fare-adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "rides",
+                "{{part16RideId}}",
+                "fare-adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"adjustmentType\": \"DISCOUNT\",\n  \"adjustmentAmount\": -1,\n  \"reason\": \"Customer is not allowed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part16CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer role is forbidden from creating fare adjustments (403 RBAC permission denied)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 403', () => { pm.expect(pm.response.code).to.eql(403); });"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('part16AdminToken')) { const v = pm.environment.get('part13AdminToken') || pm.environment.get('adminToken'); if (v) pm.environment.set('part16AdminToken', v); }",
+              "if (!pm.environment.get('part16SuperAdminToken')) { const v = pm.environment.get('superAdminToken'); if (v) pm.environment.set('part16SuperAdminToken', v); }",
+              "if (!pm.environment.get('part16CustomerToken')) { const v = pm.environment.get('part13CustomerToken') || pm.environment.get('customerToken'); if (v) pm.environment.set('part16CustomerToken', v); }",
+              "if (!pm.environment.get('part16RideId')) { const v = pm.environment.get('part13RideId'); if (v) pm.environment.set('part16RideId', v); }",
+              "if (!pm.environment.get('part16Run')) pm.environment.set('part16Run', String(Date.now()));"
+            ]
+          }
+        }
+      ]
     }
   ],
   "auth": {

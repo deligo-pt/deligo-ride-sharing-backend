@@ -317,6 +317,12 @@ sign in -> invite other administrators
 |---|---|
 | [Real-Time Location Tracking](17-real-time-location-tracking/README.md) | Driver GPS submission HTTP/Socket.IO, Customer live tracking join/snapshots/reconnect/reassignment, Operator/Fleet/Admin monitoring, freshness handling, error codes |
 
+### 18 - Fare Calculation & Pricing (Part 16)
+
+| Guide | Contents |
+|---|---|
+| [Fare Calculation & Pricing](18-fare-calculation-and-pricing/README.md) | Versioned pricing configs, Maker-Checker activation, estimate/FareQuote, quote consumption, final fare breakdown, adjustments, monitoring, error codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
