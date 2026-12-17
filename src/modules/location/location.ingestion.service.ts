@@ -336,8 +336,7 @@ const broadcastToTrackingRooms = async (input: {
   const io = NotificationService.getIo();
   if (io) {
     const rideRoom = TRACKING_ROOM_PREFIXES.ride(input.rideId);
-    const customerRoom = TRACKING_ROOM_PREFIXES.customer(context.session.customerProfileId);
-    let emitter = io.to(rideRoom).to(customerRoom);
+    let emitter = io.to(rideRoom);
     const operatorIds = new Set<string>();
     if (context.ride.operatorId) operatorIds.add(context.ride.operatorId);
     try {

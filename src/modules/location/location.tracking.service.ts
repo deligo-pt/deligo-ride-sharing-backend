@@ -210,6 +210,16 @@ const emitSessionRevoked = async (input: {
           allowed: false,
         },
       );
+      io.to(TRACKING_ROOM_PREFIXES.driver(input.session.driverProfileId)).emit(
+        'driver:tracking:stopped',
+        {
+          driverId: input.session.driverProfileId,
+          rideId: input.session.rideId,
+          sessionId: input.session.id,
+          status: input.nextStatus,
+          reason: input.reason,
+        },
+      );
       io.in(TRACKING_ROOM_PREFIXES.ride(input.session.rideId)).socketsLeave(
         TRACKING_ROOM_PREFIXES.ride(input.session.rideId),
       );
@@ -397,6 +407,15 @@ const ensureActiveSessionForRide = async (
         connectionStatus: 'LIVE',
         driverId: ride.driverProfileId,
       });
+      io.to(TRACKING_ROOM_PREFIXES.driver(ride.driverProfileId)).emit(
+        'driver:tracking:started',
+        {
+          driverId: ride.driverProfileId,
+          rideId: ride.id,
+          sessionId: session.id,
+          status: 'ACTIVE',
+        },
+      );
     }
     return session;
   } catch (err) {
@@ -510,34 +529,9 @@ export const LocationTrackingService = {
       eventName === 'ride.driver.reassigned' ||
       eventName === 'ride.started'
     ) {
-      const session = await ensureActiveSessionForRide(ride);
-      if (eventName === 'ride.driver.assigned' && session) {
-        const io = NotificationService.getIo();
-        io?.to(TRACKING_ROOM_PREFIXES.driver(session.driverProfileId)).emit(
-          'driver:tracking:started',
-          {
-            driverId: session.driverProfileId,
-            rideId: session.rideId,
-            sessionId: session.id,
-            status: 'ACTIVE',
-          },
-        );
-      }
-      if (
-        (eventName === 'ride.completed' || eventName === 'ride.cancelled') &&
-        session === null
-      ) {
-        const io = NotificationService.getIo();
-        const driverId =
-          typeof payload.driverId === 'string' ? payload.driverId : null;
-        if (driverId) {
-          io?.to(TRACKING_ROOM_PREFIXES.driver(driverId)).emit('driver:tracking:stopped', {
-            driverId,
-            rideId,
-            status: eventName === 'ride.completed' ? 'COMPLETED' : 'CANCELLED',
-          });
-        }
-      }
+      // Re-reads the authoritative Ride; session creation/revocation emits the rider/driver socket
+      // and internal events exactly once per lifecycle transition.
+      await ensureActiveSessionForRide(ride);
     }
   },
 
@@ -549,6 +543,7 @@ export const LocationTrackingService = {
     if (!ride) throw LocationErrors.rideNotFound();
     if (ride.customerUserId !== customerUserId) {
       // Hide the existence of another Customer's Ride, matching the existing tracking endpoint.
+      LocationMetrics.increment('unauthorizedTrackingAttempts');
       throw LocationErrors.rideNotFound();
     }
     const config = await loadLocationConfig();
@@ -568,7 +563,7 @@ export const LocationTrackingService = {
     const freshness = trackingActive ? locationInfo.freshness : 'UNAVAILABLE';
     const stale = trackingActive ? locationInfo.stale : true;
     const location = trackingActive ? locationInfo.location : null;
-    const lastKnownLocation = locationInfo.location;
+    const lastKnownLocation = trackingActive ? locationInfo.location : null;
     const available = Boolean(trackingActive && ride.driver && locationInfo.state);
 
     return {
@@ -592,7 +587,7 @@ export const LocationTrackingService = {
       },
       freshness,
       stale,
-      lastUpdatedAt: locationInfo.state?.receivedAt.toISOString() ?? null,
+      lastUpdatedAt: trackingActive ? locationInfo.state?.receivedAt.toISOString() ?? null : null,
       lastKnownLocation,
       trackingEnabled: trackingActive,
       canTrack: trackingActive,
@@ -646,7 +641,6 @@ export const LocationTrackingService = {
       }
       return { allowed: true, snapshot };
     } catch (err) {
-      LocationMetrics.increment('unauthorizedTrackingAttempts');
       const message = err instanceof Error ? err.message : 'You are not allowed to track this Ride.';
       return { allowed: false, reason: message };
     }
@@ -696,7 +690,14 @@ export const LocationTrackingService = {
       },
       select: { id: true },
     });
-    if (activeRide) return;
+    if (activeRide) {
+      // Ordinary offline must remove dispatch GEO presence through the Part 14 boundary while the
+      // active Ride keeps receiving required location updates and fresh tracking state.
+      await DispatchLocationIntegration.onDriverLocationStale(asDriverId(driverProfileId)).catch(
+        () => undefined,
+      );
+      return;
+    }
     const changed = await prisma.driverLocationState.updateMany({
       where: { driverProfileId, freshness: 'FRESH' },
       data: { freshness: 'STALE', staleAt: new Date() },

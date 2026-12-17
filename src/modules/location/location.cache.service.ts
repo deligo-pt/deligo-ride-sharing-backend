@@ -130,7 +130,8 @@ export const LocationCacheService = {
     const ageOk =
       Number.isFinite(receivedAtMs) &&
       (maxAgeMs === null ? true : Date.now() - receivedAtMs <= maxAgeMs);
-    const metaOk = meta ? meta.status === 'FRESH' && Date.parse(meta.freshUntil) > Date.now() : true;
+    const metaOk =
+      meta !== null && meta.status === 'FRESH' && Date.parse(meta.freshUntil) > Date.now();
     return { location, meta, fresh: Boolean(ageOk && metaOk) };
   },
 

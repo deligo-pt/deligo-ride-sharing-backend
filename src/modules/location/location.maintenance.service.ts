@@ -1,6 +1,6 @@
 import { asDriverId } from '../../types/identity';
 import prisma from '../../config/db';
-import { redis } from '../../utils/redis';
+import { DriverAvailabilityService, redis } from '../../utils/redis';
 import { NotificationService } from '../notification/notification.service';
 import { DispatchLocationIntegration } from '../dispatch/dispatch.location.integration';
 import { loadLocationConfig, locationMaintenanceConfig } from './location.config';
@@ -171,6 +171,7 @@ export const runLocationMaintenance = async (
         where: { freshness: 'FRESH' },
         orderBy: { receivedAt: 'asc' },
         take: limit,
+        include: { driverProfile: { select: { isAvailable: true, isDeleted: true } } },
       });
       for (const state of freshStates) {
         try {
@@ -198,7 +199,13 @@ export const runLocationMaintenance = async (
             }
             continue;
           }
-          const remainingTtlSeconds = Math.max(1, Math.ceil(remainingMs / 1_000));
+          const remainingTtlSeconds = Math.max(
+            1,
+            Math.min(
+              config.cacheTtlSeconds,
+              Math.ceil(remainingMs / 1_000),
+            ),
+          );
           const cached = await LocationCacheService.readLatest(state.driverProfileId, config);
           const cachedMatchesState =
             cached.location !== null &&
@@ -238,12 +245,26 @@ export const runLocationMaintenance = async (
               LocationMetrics.increment('cacheEntriesRebuilt');
             }
           }
-          await DispatchLocationIntegration.reconcileOnlinePresence(
-            asDriverId(state.driverProfileId),
-            state.longitude,
-            state.latitude,
-            remainingTtlSeconds,
-          ).catch(() => undefined);
+          const online =
+            !state.driverProfile.isDeleted &&
+            (state.driverProfile.isAvailable ||
+              (await DriverAvailabilityService.isAvailable(
+                asDriverId(state.driverProfileId),
+              ).catch(() => false)));
+          if (online) {
+            await DispatchLocationIntegration.reconcileOnlinePresence(
+              asDriverId(state.driverProfileId),
+              state.longitude,
+              state.latitude,
+              remainingTtlSeconds,
+            ).catch(() => undefined);
+          } else {
+            // Active-Ride tracking may keep a fresh location while the Driver is offline for new
+            // dispatch; reconciliation must never re-index an offline Driver in Part 14 GEO.
+            await DispatchLocationIntegration.onDriverLocationStale(
+              asDriverId(state.driverProfileId),
+            ).catch(() => undefined);
+          }
         } catch (err) {
           workerErrors += 1;
           LocationMetrics.increment('reconciliationFailures');
@@ -295,22 +316,6 @@ export const runLocationMaintenance = async (
           asDriverId(state.driverProfileId),
         ).catch(() => undefined);
       }
-      // 4. Retention cleanup (Part 27 DataRetentionPolicy seam).
-      historyRecordsDeleted = await LocationHistoryService.cleanupExpired({
-        now,
-        retentionDays: locationMaintenanceConfig.historyRetentionDays,
-        batchSize: locationMaintenanceConfig.historyCleanupBatchSize,
-      });
-      return {
-        staleDriversMarked,
-        sessionsClosed,
-        cacheEntriesRebuilt,
-        trackingKeysRebuilt,
-        orphanedTrackingKeysRemoved,
-        historyRecordsDeleted,
-        redisAvailable,
-        workerErrors,
-      };
     } catch (err) {
       workerErrors += 1;
       redisAvailable = false;
@@ -321,6 +326,23 @@ export const runLocationMaintenance = async (
         metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
       });
     }
+  }
+
+  // 4. Retention cleanup (Part 27 DataRetentionPolicy seam). Runs even when Redis is down.
+  try {
+    historyRecordsDeleted = await LocationHistoryService.cleanupExpired({
+      now,
+      retentionDays: locationMaintenanceConfig.historyRetentionDays,
+      batchSize: locationMaintenanceConfig.historyCleanupBatchSize,
+    });
+  } catch (err) {
+    workerErrors += 1;
+    LocationMetrics.increment('backgroundJobFailures');
+    logLocation('error', {
+      operation: 'maintenance:history-retention',
+      code: 'LOCATION_HISTORY_RETENTION_FAILED',
+      metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+    });
   }
 
   return {

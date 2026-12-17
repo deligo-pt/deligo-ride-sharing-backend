@@ -44,7 +44,7 @@ const { LocationGeofenceService } = require('../src/modules/location/location.ge
 const { LocationCacheService } = require('../src/modules/location/location.cache.service') as typeof import('../src/modules/location/location.cache.service');
 const { LocationHistoryService } = require('../src/modules/location/location.history.service') as typeof import('../src/modules/location/location.history.service');
 const { runLocationMaintenance } = require('../src/modules/location/location.maintenance.service') as typeof import('../src/modules/location/location.maintenance.service');
-const { LocationMetrics } = require('../src/modules/location/location.observability') as typeof import('../src/modules/location/location.observability');
+const { LocationMetrics, logLocation } = require('../src/modules/location/location.observability') as typeof import('../src/modules/location/location.observability');
 
 const PICKUP = { lat: 38.7742, lng: -9.1342 };
 const DROP_OFF = { lat: 38.7678, lng: -9.099 };
@@ -566,6 +566,16 @@ const main = async (): Promise<void> => {
         data: { isAvailable: false },
       });
       await DriverAvailabilityService.removeAvailability(asDriverId(driver.profileId));
+      await LocationTrackingService.handleDriverAvailabilityChanged(driver.profileId);
+      assert.equal(
+        await redis.zscore(ACTIVE_DRIVERS_GEO_KEY, driver.profileId),
+        null,
+        'going offline removes Part 14 GEO presence even during an active Ride',
+      );
+      const stateDuringRide = await prisma.driverLocationState.findUniqueOrThrow({
+        where: { driverProfileId: driver.profileId },
+      });
+      assert.equal(stateDuringRide.freshness, 'FRESH', 'active Ride tracking keeps freshness');
       await redis.del(`driver:location:${driver.profileId}`);
       await redis.del(driverHeartbeatKey(asDriverId(driver.profileId)));
 
@@ -583,6 +593,11 @@ const main = async (): Promise<void> => {
       assert.equal(duringActiveRide.body.data.accepted, true);
       assert.equal(duringActiveRide.body.data.trackingActive, true);
       assert.equal(duringActiveRide.body.data.geoUpdated, false);
+      assert.equal(
+        await redis.zscore(ACTIVE_DRIVERS_GEO_KEY, driver.profileId),
+        null,
+        'offline active-Ride updates must not re-index the Driver for dispatch',
+      );
 
       await prisma.ride.update({ where: { id: ride.id }, data: { status: 'COMPLETED' } });
       await LocationTrackingService.syncFromRideEvent('ride.completed', {
@@ -679,6 +694,18 @@ const main = async (): Promise<void> => {
       assert.equal(rebuilt.sequence, 2);
       const ttl = await redis.ttl(`driver:location:${driver.profileId}`);
       assert.ok(ttl > 0 && ttl <= 120);
+
+      // Missing freshness metadata is fail-closed and must be rebuilt with remaining TTL.
+      const metaKey = `driver:location:meta:${driver.profileId}`;
+      const locationKey = `driver:location:${driver.profileId}`;
+      await redis.del(metaKey);
+      const metaMaintenance = await runLocationMaintenance({ limit: 500 });
+      assert.ok(metaMaintenance.cacheEntriesRebuilt >= 1);
+      assert.equal(await redis.exists(metaKey), 1);
+      const metaTtl = await redis.ttl(metaKey);
+      const locationTtl = await redis.ttl(locationKey);
+      assert.ok(metaTtl > 0 && metaTtl <= 120);
+      assert.ok(locationTtl > 0 && locationTtl <= 120);
     });
 
     await test('15C stale detection marks state stale, emits driver.location.stale and removes Part 14 GEO presence', async () => {
@@ -880,10 +907,26 @@ const main = async (): Promise<void> => {
       });
       const cross = await crossPromise;
       assert.equal(cross.rideId, ride.id);
+      // Let the Redis adapter finish any in-flight publish/ack work before its connections close.
+      await new Promise((resolve) => setTimeout(resolve, 100));
       await closePublisher();
 
       const leaveAck = await customerSocket.emitWithAck('ride:tracking:leave', { rideId: ride.id });
       assert.equal(leaveAck.acknowledged, true);
+      let afterLeaveUpdates = 0;
+      customerSocket.on('ride:tracking:location', () => {
+        afterLeaveUpdates += 1;
+      });
+      await driverSocket.emitWithAck(
+        'driver:location:update',
+        locationPayload({
+          sequence: 4,
+          latitude: PICKUP.lat + 0.0015,
+          timestamp: new Date(Date.now() + 40).toISOString(),
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(afterLeaveUpdates, 0, 'leave stops live location broadcasts to that socket');
       driverSocket.close();
       customerSocket.close();
       otherSocket.close();
@@ -915,9 +958,17 @@ const main = async (): Promise<void> => {
         where: { id: ride.id },
         data: { driverProfileId: driverB.profileId, customerId: customerB.profile.id },
       });
+      const driverStartedPromise = onceWithTimeout(driverSocketB, 'driver:tracking:started');
+      const driverAStoppedPromise = onceWithTimeout(driverSocketA, 'driver:tracking:stopped');
       await LocationTrackingService.syncFromRideEvent('ride.driver.reassigned', {
         rideId: ride.id,
       });
+      const driverStarted = await driverStartedPromise;
+      assert.equal(driverStarted.driverId, driverB.profileId);
+      assert.equal(driverStarted.status, 'ACTIVE');
+      const driverAStopped = await driverAStoppedPromise;
+      assert.equal(driverAStopped.driverId, driverA.profileId);
+      assert.equal(driverAStopped.status, 'REVOKED');
 
       const revokedCount = await prisma.rideTrackingSession.count({
         where: { rideId: ride.id, status: 'REVOKED' },
@@ -950,10 +1001,14 @@ const main = async (): Promise<void> => {
 
       // Completion closes/revokes the session and room access.
       await prisma.ride.update({ where: { id: ride.id }, data: { status: 'COMPLETED' } });
+      const driverStoppedPromise = onceWithTimeout(driverSocketB, 'driver:tracking:stopped');
       await LocationTrackingService.syncFromRideEvent('ride.completed', {
         rideId: ride.id,
         driverId: driverB.profileId,
       });
+      const driverStopped = await driverStoppedPromise;
+      assert.equal(driverStopped.driverId, driverB.profileId);
+      assert.equal(driverStopped.status, 'COMPLETED');
       const deniedCompleted = await customerSocketB.emitWithAck('ride:tracking:join', { rideId: ride.id });
       assert.equal(deniedCompleted.acknowledged, false);
       const completedSession = await prisma.rideTrackingSession.findFirst({
@@ -968,6 +1023,12 @@ const main = async (): Promise<void> => {
       expectStatus(finalSnapshot, 200);
       assert.equal(finalSnapshot.body.data.trackingActive, false);
       assert.equal(finalSnapshot.body.data.connectionStatus, 'ENDED');
+      const terminalSnapshot = await call('GET', `/rides/${ride.id}/tracking`, customerB.token);
+      expectStatus(terminalSnapshot, 200);
+      assert.equal(terminalSnapshot.body.data.tracking.active, false);
+      assert.equal(terminalSnapshot.body.data.location, null);
+      assert.equal(terminalSnapshot.body.data.lastKnownLocation, null);
+      assert.equal(terminalSnapshot.body.data.lastUpdatedAt, null);
 
       driverSocketA.close();
       driverSocketB.close();
@@ -1289,6 +1350,27 @@ const main = async (): Promise<void> => {
       for (const signal of riskSignals) {
         assert.equal(JSON.stringify(signal.details ?? {}).includes('latitude'), false);
       }
+      const capturedLogs: string[] = [];
+      const originalWarn = console.warn;
+      console.warn = (...args: unknown[]) => {
+        capturedLogs.push(args.map(String).join(' '));
+      };
+      try {
+        logLocation('warn', {
+          operation: 'test:log-redaction',
+          metadata: {
+            latitude: 38.7742,
+            longitude: -9.1342,
+            message: 'latitude: 38.7742, longitude: -9.1342',
+          } as never,
+        });
+      } finally {
+        console.warn = originalWarn;
+      }
+      assert.equal(capturedLogs.length, 1);
+      assert.equal(capturedLogs[0].includes('38.7742'), false);
+      assert.equal(capturedLogs[0].includes('-9.1342'), false);
+      assert.equal(capturedLogs[0].includes('"latitude"'), false);
     });
 
     console.log(`\nPart 15 location suite passed (${passed} checks).`);

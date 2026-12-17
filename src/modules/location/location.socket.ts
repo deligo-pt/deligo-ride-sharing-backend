@@ -112,6 +112,7 @@ const handleDriverLocationUpdate = async (
 ): Promise<void> => {
   const { role, driverProfileId, sessionId } = socket.data.user;
   if (role !== 'DRIVER' || !driverProfileId) {
+    LocationMetrics.increment('unauthorizedTrackingAttempts');
     const error: DriverLocationErrorEventPayload = {
       acknowledged: false,
       code: 'LOCATION_TRACKING_NOT_AUTHORIZED',
@@ -124,7 +125,7 @@ const handleDriverLocationUpdate = async (
   if (!(await checkSocketRateLimit(driverProfileId))) {
     const error: DriverLocationErrorEventPayload = {
       acknowledged: false,
-      code: 'LOCATION_RATE_LIMIT_EXCEEDED',
+      code: 'RATE_LIMIT_EXCEEDED',
       message: 'Too many location updates. Please slow down.',
     };
     socket.emit('driver:location:error', error);
@@ -341,13 +342,30 @@ export const attachLocationSocketFeatures = (
   const { id: userId, role, driverProfileId, customerProfileId } = socket.data.user;
 
   if (role === 'DRIVER' && driverProfileId) {
-    void socket.join(TRACKING_ROOM_PREFIXES.driver(driverProfileId));
+    void Promise.resolve(socket.join(TRACKING_ROOM_PREFIXES.driver(driverProfileId))).catch(
+      (err: unknown) => {
+        logLocation('warn', {
+          operation: 'socket:driver-room',
+          driverId: driverProfileId,
+          code: 'LOCATION_SOCKET_ROOM_JOIN_FAILED',
+          metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+        });
+      },
+    );
     void getDriverStatusPayload(driverProfileId)
       .then((status) => socket.emit('driver:location:status', status))
       .catch(() => undefined);
   }
   if (role === 'CUSTOMER' && customerProfileId) {
-    void socket.join(TRACKING_ROOM_PREFIXES.customer(customerProfileId));
+    void Promise.resolve(socket.join(TRACKING_ROOM_PREFIXES.customer(customerProfileId))).catch(
+      (err: unknown) => {
+        logLocation('warn', {
+          operation: 'socket:customer-room',
+          code: 'LOCATION_SOCKET_ROOM_JOIN_FAILED',
+          metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+        });
+      },
+    );
   }
   if (role === 'TVDE_OPERATOR') {
     void prisma.tvdeOperator
@@ -393,17 +411,30 @@ export const attachLocationSocketFeatures = (
       });
   }
 
+  const safeHandle = (operation: string, action: Promise<void>): void => {
+    void action.catch((err: unknown) => {
+      logLocation('warn', {
+        operation,
+        code: 'LOCATION_SOCKET_HANDLER_FAILED',
+        metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+      });
+    });
+  };
+
   socket.on('driver:location:update', (payload, ack) => {
-    void handleDriverLocationUpdate(socket, payload, ack);
+    safeHandle('socket:driver-location-update', handleDriverLocationUpdate(socket, payload, ack));
   });
   socket.on('driver_location_update', (payload) => {
-    void handleLegacyDriverLocationUpdate(socket, payload);
+    safeHandle(
+      'socket:legacy-driver-location-update',
+      handleLegacyDriverLocationUpdate(socket, payload),
+    );
   });
   socket.on('ride:tracking:join', (payload, ack) => {
-    void handleRideTrackingJoin(socket, payload, ack);
+    safeHandle('socket:ride-tracking-join', handleRideTrackingJoin(socket, payload, ack));
   });
   socket.on('ride:tracking:leave', (payload, ack) => {
-    void handleRideTrackingLeave(socket, payload, ack);
+    safeHandle('socket:ride-tracking-leave', handleRideTrackingLeave(socket, payload, ack));
   });
 };
 

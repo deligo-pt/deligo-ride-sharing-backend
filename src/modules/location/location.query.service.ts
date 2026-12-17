@@ -167,6 +167,7 @@ export const LocationQueryService = {
 
   async listAdminDriverLocations(query: ListLocationsQuery) {
     const config = await loadLocationConfig();
+    const freshCutoff = new Date(Date.now() - config.updateMaxAgeSeconds * 1_000);
     const conditions: Prisma.DriverProfileWhereInput[] = [];
     if (query.driverId) conditions.push({ id: query.driverId });
     if (query.operatorId) {
@@ -183,11 +184,20 @@ export const LocationQueryService = {
         ? query.stale
           ? {
               OR: [
-                { locationState: { freshness: 'STALE' } },
+                { locationState: { is: { freshness: 'STALE' } } },
                 { locationState: { is: null } },
+                {
+                  locationState: {
+                    is: { freshness: 'FRESH', receivedAt: { lt: freshCutoff } },
+                  },
+                },
               ],
             }
-          : { locationState: { freshness: 'FRESH' } }
+          : {
+              locationState: {
+                is: { freshness: 'FRESH', receivedAt: { gte: freshCutoff } },
+              },
+            }
         : {}),
     };
 

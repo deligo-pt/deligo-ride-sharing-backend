@@ -10,22 +10,31 @@ import { subscribeDomainEvent, type DomainEventEnvelope } from './outbox.relay';
 const payloadOf = (event: DomainEventEnvelope): Record<string, unknown> =>
   (event.payload ?? {}) as Record<string, unknown>;
 
+const driverIdOf = (event: DomainEventEnvelope): string | null => {
+  const payload = payloadOf(event);
+  if (typeof payload.driverId === 'string') return payload.driverId;
+  if (typeof payload.driverProfileId === 'string') return payload.driverProfileId;
+  return null;
+};
+
 /**
  * Part 9 recalculates on every account change, whichever path made it (a User cascade and a role
  * revocation are database triggers, so no service call announces them).
  */
 const onDriverAccountStatusChanged = async (event: DomainEventEnvelope): Promise<void> => {
-  const { driverId } = payloadOf(event);
-  if (typeof driverId !== 'string') return;
+  const driverId = driverIdOf(event);
+  if (!driverId) return;
   await EligibilityService.observeDriverByProfileId(driverId, 'USER_STATUS_CHANGE');
   await releaseRidesOfIneligibleDrivers([driverId]);
+  await LocationTrackingService.handleDriverAvailabilityChanged(driverId);
 };
 
 /** Documents, licences, Vehicle and Operator standing all reach the Driver as eligibility. */
 const onDriverEligibilityChanged = async (event: DomainEventEnvelope): Promise<void> => {
-  const { driverId } = payloadOf(event);
-  if (typeof driverId !== 'string') return;
+  const driverId = driverIdOf(event);
+  if (!driverId) return;
   await releaseRidesOfIneligibleDrivers([driverId]);
+  await LocationTrackingService.handleDriverAvailabilityChanged(driverId);
 };
 
 /**
@@ -38,8 +47,8 @@ const onRideTrackingEvent = async (event: DomainEventEnvelope): Promise<void> =>
 };
 
 const onDriverLocationStale = async (event: DomainEventEnvelope): Promise<void> => {
-  const { driverId } = payloadOf(event);
-  if (typeof driverId !== 'string') return;
+  const driverId = driverIdOf(event);
+  if (!driverId) return;
   await DispatchLocationIntegration.onDriverLocationStale(asDriverId(driverId));
 };
 
@@ -49,8 +58,8 @@ const onDriverLocationStale = async (event: DomainEventEnvelope): Promise<void> 
  * receiving required location updates even while the Driver is offline for new dispatch.
  */
 const onDriverAvailabilityChanged = async (event: DomainEventEnvelope): Promise<void> => {
-  const { driverId } = payloadOf(event);
-  if (typeof driverId !== 'string') return;
+  const driverId = driverIdOf(event);
+  if (!driverId) return;
   await LocationTrackingService.handleDriverAvailabilityChanged(driverId);
 };
 

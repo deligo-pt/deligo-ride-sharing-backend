@@ -24,14 +24,14 @@ export function registerSocketHandlers(io: IoServer): void {
   io.on('connection', (socket: AuthenticatedSocket) => {
     const { id: userId, role, sessionId, driverProfileId } = socket.data.user;
 
-    void socket.join(userRoom(userId));
+    void Promise.resolve(socket.join(userRoom(userId))).catch(() => undefined);
 
-    void socket.join(sessionRoom(sessionId));
+    void Promise.resolve(socket.join(sessionRoom(sessionId))).catch(() => undefined);
 
     // Server-derived authenticated Driver dispatch room: a Driver can only ever join their own
     // room because the room id comes from the verified session's DriverProfile, never the client.
     if (role === 'DRIVER' && driverProfileId) {
-      void socket.join(driverDispatchRoom(driverProfileId));
+      void Promise.resolve(socket.join(driverDispatchRoom(driverProfileId))).catch(() => undefined);
     }
 
     // The ADMIN role alone grants nothing: the SOS feed needs the same code as its HTTP route.

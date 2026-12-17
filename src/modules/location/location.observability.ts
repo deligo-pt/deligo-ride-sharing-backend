@@ -19,6 +19,28 @@ export interface LocationLogContext {
  * The logger accepts only allow-listed identifiers, codes and counts; there is deliberately no
  * place for latitude/longitude in `LocationLogContext`.
  */
+const COORDINATE_KEY = /^(lat|latitude|lng|longitude|coordinates?|location)$/i;
+
+const redactCoordinateText = (value: string): string =>
+  value
+    .replace(
+      /\b(latitude|longitude|lat|lng)\b(\s*[:=]\s*)-?\d+(?:\.\d+)?/gi,
+      '$1$2[redacted]',
+    )
+    .slice(0, 500);
+
+const sanitizeMetadata = (
+  metadata?: Record<string, string | number | boolean | null> | null,
+): Record<string, string | number | boolean | null> => {
+  if (!metadata) return {};
+  const safe: Record<string, string | number | boolean | null> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    if (COORDINATE_KEY.test(key)) continue;
+    safe[key] = typeof value === 'string' ? redactCoordinateText(value) : value;
+  }
+  return safe;
+};
+
 export const logLocation = (level: LocationLogLevel, ctx: LocationLogContext): void => {
   const line = JSON.stringify({
     scope: 'location',
@@ -34,7 +56,7 @@ export const logLocation = (level: LocationLogLevel, ctx: LocationLogContext): v
     actorId: ctx.actorId ?? undefined,
     actorRole: ctx.actorRole ?? undefined,
     durationMs: ctx.durationMs ?? undefined,
-    ...(ctx.metadata ?? {}),
+    ...sanitizeMetadata(ctx.metadata),
   });
   if (level === 'error') console.error(line);
   else if (level === 'warn') console.warn(line);
