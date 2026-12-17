@@ -32,7 +32,8 @@ Driver only.
 }
 ```
 
-Also emits live location to the ride room over Socket.IO after joining it.
+This call only stores the location. It sends **nothing** over Socket.IO, so it does not move the car
+on the customer's map. During a ride, also emit `driver_location_update` (section 8).
 
 Keep sending the location while online, well within every 5 minutes. Without it the Driver drops out
 of search.
@@ -178,6 +179,14 @@ Driver-app rules:
 
 See [shared-dispatch-integration.md](../08-driver-eligibility-management/shared-dispatch-integration.md).
 
+### Emergency rides
+
+After an SOS the ride is `EMERGENCY`: arriving, arrived, start and complete answer
+`409 INVALID_RIDE_STATUS`, and cancel answers `403 RIDE_CANCELLATION_NOT_ALLOWED`. No
+`ride_status_updated` is sent when it starts, so refetch the current ride after an SOS and after a
+refused action. Hide the trip buttons until an Admin closes the alert and the ride returns to its
+previous status. See [emergency rides](shared-ride-lifecycle-and-fares.md#9-emergency-rides-sos).
+
 ## 6. Cancel
 
 ### `POST /api/v1/driver/rides/:rideId/cancel`
@@ -193,30 +202,48 @@ The legacy `POST /api/v1/rides/:id/cancel` also accepts a Driver participant. Th
 cancelled ride with `cancelledByRole: "DRIVER"` and `cancellationReason`; internal `cancelledById`
 and `cancellationNote` are not returned to Driver or Customer responses.
 
-Assigned Driver can cancel before the trip starts. The ride becomes `CANCELLED`; promo released; Driver
-returns online if eligible; customer notified.
+What a Driver cancel does before the trip starts depends on the platform setting
+`dispatch.reassignment.auto_cases`. Both cancel routes behave the same way.
+
+| Setting | Result |
+|---|---|
+| Does not contain `DRIVER_CANCELLATION` (the default) | The ride becomes `CANCELLED`; promo released; the Driver returns online if eligible; customer notified |
+| Contains `DRIVER_CANCELLATION` | The Driver is released and the ride is dispatched again. It does **not** become `CANCELLED` |
+
+In the second case the `200` response is a reduced ride object, with no `cancelledByRole` or
+`cancellationReason`: `id`, `rideReference`, `status` (for example `SEARCHING`), `vehicleType`,
+`vehicleClass`, pickup and drop-off addresses and coordinates, `estimatedFare`, `currency`,
+`requestedAt`, `searchStartedAt`, `createdAt`, `updatedAt`. In both cases, close the trip screen: the
+ride is no longer the Driver's.
 
 ## 7. Share
 
 ### `POST /api/v1/rides/:id/share`
 
-Assigned Driver or customer. `201` returns `{ trackingToken, trackingUrl }`, 24-hour link.
+Assigned Driver or customer. `201` returns `{ trackingToken, trackingUrl }`, valid for 24 hours.
+
+> **The link does not work yet.** This backend has no route that reads the token, and the
+> `https://deligo.com/track/` base is hardcoded. Do not offer "Share trip" unless another service
+> is confirmed to serve that URL.
 
 ## 8. Socket.IO
 
-Join the ride room with `join_ride { rideId }`. Then:
+Join the ride room with `join_ride { rideId }` (only the assigned Driver is let in). Then:
 
 - emit `driver_location_update { lat, lng, heading?, speed? }`;
 - receive `new_chat_message` / emit `message`;
 - receive `ride_status_updated`;
-- customer receives `live_location`.
+- the other members of the room receive `live_location`.
 
-The REST location route is for storing location; the socket is for live streaming.
+The two location paths are separate and the app needs **both**: the REST route stores the location
+(search, arrival check, tracking) and the socket event only relays it live, without saving it.
 
 ## 9. UI rules
 
-- Do not show "Accept" unless the ride is `REQUESTED` and you are online/eligible.
-- On accept failure, refresh nearby/assigned rides.
+- Show "Accept" for an unexpired `SENT` offer (from the `driver_offer` event or
+  `GET /api/v1/driver/dispatch/offers`) while online and eligible. The ride itself is `SEARCHING` at
+  that point, not `REQUESTED`.
+- On accept failure, refresh offers and the current ride.
 - Show the next status button only for the next valid transition.
 - For `COMPLETED`, send actual distance/duration; the fare is server-computed.
 - Do not let the Driver set `EMERGENCY`; that is SOS.
@@ -227,8 +254,9 @@ The REST location route is for storing location; the socket is for live streamin
 | Status | Code | Cause |
 |---|---|---|
 | `403` | `DRIVER_NOT_ELIGIBLE` | Eligibility check failed |
-| `403` | `FORBIDDEN` | Not the assigned Driver; ride not offered to you |
-| `400` | `BAD_REQUEST` | Invalid transition, not available, already finished |
-| `404` | `NOT_FOUND` | Ride/Driver profile missing |
-| `409` | `CONFLICT` | Concurrent change / active ride |
+| `403` | `RIDE_DRIVER_NOT_ASSIGNED` / `RIDE_ACCESS_DENIED` | Not the assigned Driver; ride not offered to you |
+| `403` | `RIDE_CANCELLATION_NOT_ALLOWED` | The stage does not allow a Driver cancel |
+| `404` | `RIDE_NOT_FOUND` | Ride missing (a missing Driver profile is also a `404`) |
+| `409` | `INVALID_RIDE_STATUS`, `RIDE_ALREADY_STARTED` | The action is not valid for the ride now |
+| `409` | `DRIVER_NOT_AVAILABLE`, `RIDE_ALREADY_ASSIGNED`, `RIDE_OPERATION_CONFLICT` | Busy/offline, taken, or changed at the same time |
 | `422` | `VALIDATION_ERROR` | Bad status/numbers |

@@ -465,6 +465,34 @@ const reject = async (token: string) => {
   return { memberId: invitation.id };
 };
 
+// ---- The Fleet Manager themselves -----------------------------------------------------------------
+
+/**
+ * The Operators a Fleet Manager may act for now (ADR-014). A client reads this to choose the
+ * `X-Operator-Id` value, so it is not scoped to one Operator itself. An Operator that is not
+ * APPROVED is listed too, with its status: its membership still counts when scope is resolved.
+ */
+const listOwnMemberships = async (userId: string) => {
+  const rows = await prisma.operatorMember.findMany({
+    where: { userId, status: 'ACTIVE' },
+    select: {
+      id: true,
+      tvdeOperatorId: true,
+      status: true,
+      permissions: true,
+      activatedAt: true,
+      tvdeOperator: { select: { tradingName: true, legalCompanyName: true, status: true } },
+    },
+    orderBy: [{ activatedAt: 'asc' }, { id: 'asc' }],
+  });
+  return rows.map(({ id, tvdeOperatorId, tvdeOperator, ...membership }) => ({
+    memberId: id,
+    operatorId: tvdeOperatorId,
+    ...membership,
+    operator: tvdeOperator,
+  }));
+};
+
 // ---- Administrator -------------------------------------------------------------------------------
 
 const adminList = async ({ status, operatorId, page, limit }: AdminMemberListQuery) => {
@@ -565,6 +593,7 @@ export const OperatorMemberService = {
   ownerChange,
   accept,
   reject,
+  listOwnMemberships,
   adminList,
   adminSuspend,
   adminReactivate,

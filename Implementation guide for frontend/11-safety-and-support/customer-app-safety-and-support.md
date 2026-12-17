@@ -5,61 +5,63 @@ For the customer app developer. All paths start with `/api/v1`. Shared rules are
 
 ## 1. Emergency contacts
 
-### `POST /api/v1/support/emergency-contacts`
+Use the `/customers/me/emergency-contacts` routes. Customer role only; reading works for a suspended
+or deactivated profile, changes need an `ACTIVE` one (`403 CUSTOMER_NOT_ACTIVE`).
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/v1/customers/me/emergency-contacts` | List, primary first |
+| POST | `/api/v1/customers/me/emergency-contacts` | `201`, new contact |
+| PATCH | `/api/v1/customers/me/emergency-contacts/:contactId` | Updated contact |
+| DELETE | `/api/v1/customers/me/emergency-contacts/:contactId` | `204`, no body |
+| POST | `/api/v1/customers/me/emergency-contacts/:contactId/primary` | Make it the primary contact |
+
+Add:
 
 ```json
 {
-  "name": "Maria Costa",
+  "fullName": "Maria Costa",
   "phoneNumber": "+351912345678",
-  "relation": "Sister"
+  "relationship": "SIBLING",
+  "attestation": true
 }
 ```
 
 | Field | Rule |
 |---|---|
-| `name` | 1–100 |
-| `phoneNumber` | 7–20 |
-| `relation` | 1–50 |
+| `fullName` | 1–100 |
+| `phoneNumber` | 3–32 characters, a valid number |
+| `relationship` | `SPOUSE_OR_PARTNER`, `PARENT`, `CHILD`, `SIBLING`, `FRIEND`, `COLLEAGUE`, `OTHER` |
+| `isPrimary` | Optional. The first contact is always primary |
+| `attestation` | Must be `true`: the Customer confirms this person agreed to be a contact |
 
-A user can have at most **3** contacts.
+Unknown fields are refused. An edit takes the same fields, all optional, but a new `phoneNumber`
+needs `"attestation": true` again.
 
-`201`:
-
-```json
-{
-  "success": true,
-  "statusCode": 201,
-  "message": "Emergency contact added successfully",
-  "data": {
-    "contact": {
-      "id": "ec1...",
-      "userId": "u1...",
-      "name": "Maria Costa",
-      "phoneNumber": "+351912345678",
-      "relation": "Sister",
-      "createdAt": "2026-12-10T09:00:00.000Z"
-    }
-  }
-}
-```
-
-Fourth contact: `400 BAD_REQUEST` with a maximum-3 message. There is no delete route.
-
-### `GET /api/v1/support/emergency-contacts`
+The contact object:
 
 ```json
 {
-  "success": true,
-  "statusCode": 200,
-  "message": "Emergency contacts retrieved successfully",
-  "data": {
-    "contacts": [],
-    "total": 0
-  }
+  "contactId": "ec1...",
+  "fullName": "Maria Costa",
+  "phoneNumber": "+351912345678",
+  "relationship": "SIBLING",
+  "isPrimary": true,
+  "attestedAt": "2026-12-10T09:00:00.000Z",
+  "createdAt": "2026-12-10T09:00:00.000Z"
 }
 ```
 
-Ordered oldest first.
+An unknown `:contactId` is `404 CUSTOMER_EMERGENCY_CONTACT_NOT_FOUND`. The limit, duplicate, number
+and cooldown errors are listed in the
+[shared rules](shared-sos-and-emergency-contacts.md#1-emergency-contacts).
+
+### Older routes
+
+`POST` and `GET /api/v1/support/emergency-contacts` still work, with the body
+`{ name, phoneNumber, relation }` and the contact returned as
+`{ id, userId, name, phoneNumber, relation, createdAt }`. They cannot edit or delete. Do not use them
+in new screens.
 
 ## 2. Trigger SOS
 
@@ -190,7 +192,8 @@ A customer cannot message a `RESOLVED` ticket. Another customer's ticket is `403
 
 | Status | Cause |
 |---|---|
-| `400` | 4th emergency contact, invalid SOS, resolved ticket message |
+| `400` | Invalid SOS, resolved ticket message |
+| `409` | Emergency contact limit or duplicate (section 1) |
 | `403` | Another user's ticket; not a ride participant |
 | `404` | Ticket/ride missing |
 | `422` | Field validation |

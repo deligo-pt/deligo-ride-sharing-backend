@@ -20,8 +20,10 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
 | Method | Path | Access |
 |---|---|---|
-| POST | `/api/v1/support/emergency-contacts` | Any signed-in role |
-| GET | `/api/v1/support/emergency-contacts` | Any signed-in role |
+| GET, POST | `/api/v1/customers/me/emergency-contacts` | Customer |
+| PATCH, DELETE | `/api/v1/customers/me/emergency-contacts/:contactId` | Customer |
+| POST | `/api/v1/customers/me/emergency-contacts/:contactId/primary` | Customer |
+| GET, POST | `/api/v1/support/emergency-contacts` | Any signed-in role (add and list only) |
 | POST | `/api/v1/safety/sos` | Customer, Driver |
 | GET | `/api/v1/safety/sos/active` | Admin |
 | PATCH | `/api/v1/safety/sos/:id/resolve` | Admin |
@@ -51,7 +53,8 @@ Admin PATCH /support/admin/tickets/:id -> status/priority
 
 ## 5. Emergency contacts
 
-Maximum 3 per user. There is no delete endpoint in the mounted router.
+Maximum set by the platform (default 3). Customers can edit, delete and choose a primary contact;
+other roles can only add and list. See [shared rules](shared-sos-and-emergency-contacts.md#1-emergency-contacts).
 
 ## 6. UI rules
 

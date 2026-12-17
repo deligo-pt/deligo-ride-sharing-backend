@@ -117,6 +117,8 @@ Rules:
 - Not allowed for `COMPLETED` (`409 RIDE_ALREADY_COMPLETED`) or `CANCELLED` (idempotent return).
 - A ride that is `IN_PROGRESS`, or in `EMERGENCY` after it started, **cannot** be cancelled here:
   `403 RIDE_CANCELLATION_NOT_ALLOWED`. Use termination (section 4a). There is no `exceptional` flag.
+- A ride in `EMERGENCY` that never started (`startedAt` is null) can be cancelled. Reassign is
+  refused with `409` for any ride in `EMERGENCY`; see [emergency rides](shared-ride-lifecycle-and-fares.md#9-emergency-rides-sos).
 - Stores `cancelledById`, `cancelledByRole: "ADMIN"`, reason/note/fee reference. The note and actor id
   stay Admin-only and are not present in Customer/Driver ride projections.
 - Closes the active assignment, releases promo, withdraws every outstanding offer, resumes the Driver

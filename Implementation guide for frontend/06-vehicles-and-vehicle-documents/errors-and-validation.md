@@ -48,8 +48,8 @@
 | Situation | UI |
 |---|---|
 | `VEHICLE_INVALID_STATE` | Reload status; hide invalid action |
-| `VEHICLE_INCOMPLETE` | Show `details.missingFields` |
-| `VEHICLE_DATA_EXPIRED` | Show `details.expiredFields`; renew |
+| `VEHICLE_INCOMPLETE` | Show the `errorSources` with `path: "missingFields"` |
+| `VEHICLE_DATA_EXPIRED` | Show the `expiredFields` entries, or `message` if there are none; renew |
 | `VEHICLE_DOCUMENTS_NOT_READY` | Show missing/invalid/expired document lists |
 | `VEHICLE_DOCUMENT_EXPIRY_REQUIRED` | Open document form with expiry |
 | `VEHICLE_DOCUMENT_EXPIRED` | Replace the document |
@@ -57,6 +57,36 @@
 | `VEHICLE_NOT_COMPLIANT` | Show unverified document categories |
 | `VEHICLE_OPERATOR_NOT_APPROVED` | Disable approval/reinstatement |
 | `CONFLICT` plate/VIN | Show field error |
+
+### Reading the extra facts
+
+There is **no `details` key** in an error response. The facts arrive in `errorSources`: `path` names
+the list and each entry carries one value in `message`.
+
+```json
+{
+  "success": false,
+  "statusCode": 400,
+  "message": "Vehicle information is incomplete. Complete the required fields before submitting.",
+  "code": "VEHICLE_INCOMPLETE",
+  "errorSources": [
+    { "path": "missingFields", "message": "registrationNumber" },
+    { "path": "missingFields", "message": "insuranceExpiryDate" }
+  ]
+}
+```
+
+| `code` | `path` values | `message` holds |
+|---|---|---|
+| `VEHICLE_INCOMPLETE` | `missingFields` | A field name |
+| `VEHICLE_DATA_EXPIRED` | `expiredFields` (none when only the TVDE registration expired: one entry with `path: ""`) | A field name |
+| `VEHICLE_DOCUMENTS_NOT_READY` | `missingDocuments`, `invalidDocuments`, `expiredDocuments` | A readable name such as `insurance certificate` |
+| `VEHICLE_NOT_COMPLIANT` | `unverifiedDocuments` | A readable name |
+
+```js
+const list = (error, path) =>
+  error.errorSources.filter((source) => source.path === path).map((source) => source.message);
+```
 
 ## 4. Status/action matrix
 

@@ -203,7 +203,9 @@ returned to `ACTIVE`.
 | `DEACTIVATED` | Sign-in `403`; existing sessions are revoked |
 | `PENDING_VERIFICATION` | Not a normal customer state; do not build a customer onboarding gate for it |
 
-There is no customer self-service "delete account" endpoint in this API.
+There is no customer self-service "delete account" endpoint in this API. A Customer can deactivate
+their Customer profile (not the account) when the platform allows it: see
+[deactivate and reactivate](customer-app-customer-module.md#6-deactivate-and-reactivate).
 
 ## 6. FCM token
 

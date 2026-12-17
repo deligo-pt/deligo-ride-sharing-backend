@@ -33,6 +33,7 @@ The exact permission is required for each action. The role alone is not enough.
 | List associations | `GET /operator/associations` | `DRIVER_VIEW` |
 | Get association | `GET /operator/associations/:id` | `DRIVER_VIEW` |
 | Invite a Driver | `POST /operator/associations` | `DRIVER_INVITE` |
+| [Invite a new Driver by email](driver-invitations.md) | `/operator/driver-invitations*` | `DRIVER_INVITE` |
 | Update contract | `PATCH /operator/associations/:id/contract` | `DRIVER_INVITE` or `ASSOCIATION_REVIEW` |
 | Confirm | `PATCH /operator/associations/:id/confirm` | `ASSOCIATION_REVIEW` |
 | Reject/cancel | `PATCH /operator/associations/:id/reject` | `ASSOCIATION_REVIEW` |
@@ -76,10 +77,45 @@ The value is only a request: the server re-reads the membership every time. A re
 Operator returns `404`, not `403`, to prevent probing. When the user switches Operator, clear cached
 lists and permissions.
 
-**Current API limit:** no endpoint returns the list of a Fleet Manager's own Operators or their ids,
-and accepting an invitation does not return the Operator id. A panel that supports several Operators
-has to obtain the ids some other way (for example the owner shares the Operator id) until the backend
-adds such an endpoint. Show the `RBAC_OPERATOR_SCOPE_REQUIRED` message rather than guessing.
+### Listing your Operators
+
+`GET /api/v1/fleet-manager/memberships`
+
+Requires a `FLEET_MANAGER` Bearer token. It needs **no** `X-Operator-Id`: this is where the id comes
+from. Call it after sign-in, and again after `RBAC_MEMBERSHIP_INACTIVE`.
+
+```json
+{
+  "success": true,
+  "statusCode": 200,
+  "message": "Operator memberships retrieved successfully",
+  "data": [
+    {
+      "memberId": "m1...",
+      "operatorId": "o9b8...",
+      "status": "ACTIVE",
+      "permissions": ["DRIVER_VIEW", "VEHICLE_VIEW"],
+      "activatedAt": "2026-12-10T09:00:00.000Z",
+      "operator": {
+        "tradingName": "Deligo Urban",
+        "legalCompanyName": "Deligo Urban Lda",
+        "status": "APPROVED"
+      }
+    }
+  ]
+}
+```
+
+| Field | Use |
+|---|---|
+| `operatorId` | Send as `X-Operator-Id` |
+| `permissions` | Show only the actions allowed **for this Operator** |
+| `operator.status` | An Operator that is not `APPROVED` is listed, but actions that need approval return `403 RBAC_OPERATOR_INACTIVE` |
+| `operator.tradingName` | Label in the Operator switcher; can be `null` |
+
+Only your own `ACTIVE` memberships are returned, oldest first, without pagination. The list is empty
+when none is active. With two or more entries, show an Operator switcher and send the header; with
+one, you may omit it.
 
 ## 5. Association actions
 

@@ -267,10 +267,11 @@ timestamp). Missing session: `404 DISPATCH_SESSION_NOT_FOUND`.
   "statusCode": 200,
   "data": {
     "ride": { "id": "ride-uuid", "rideReference": "RIDE-...", "status": "SEARCHING" },
-    "attempts": [ /* same attempt shape as session details */ ]
+    "attempts": []
   }
 }
 ```
+`attempts[]` has the same shape as in the session details.
 Unknown Ride: `404 RIDE_NOT_FOUND`.
 
 ### `POST /api/v1/admin/dispatch/rides/:rideId/retry`
@@ -329,8 +330,9 @@ Branch on `code`, never on message text. Retry on `409 RIDE_OPERATION_CONFLICT`/
 
 - Part 14 dispatch starts when Part 13 commits a Ride in `SEARCHING`; customers continue using Part 13
   booking/tracking endpoints and receive normal Ride notifications/status updates.
-- Driver cancellation before pickup may trigger automatic reassignment only when backend
-  `DISPATCH_AUTO_REASSIGN_CASES` includes `DRIVER_CANCELLATION`; otherwise the existing Part 13
-  cancellation behaviour applies.
+- A Driver cancellation before the trip starts re-dispatches the ride only when the platform setting
+  `dispatch.reassignment.auto_cases` includes `DRIVER_CANCELLATION` (its default comes from the
+  `DISPATCH_AUTO_REASSIGN_CASES` environment variable, empty unless set); otherwise the ride is
+  cancelled.
 - Offers and sessions are time-limited; always show remaining time from `expiresAt` and refresh
   offers/status on reconnect/resume.

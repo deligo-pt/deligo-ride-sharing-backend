@@ -20,7 +20,7 @@
 
 | Field | Required | Rule |
 |---|---|---|
-| `firstName`, `lastName` | No | Text, at least 1 character |
+| `firstName`, `lastName` | No | Text, at least 1 character. A change after the registration is submitted is `409 DRIVER_PROFILE_FIELD_LOCKED` |
 | `isAvailable` | No | Boolean; eligibility-gated when `true` |
 | `currentLatitude`, `currentLongitude` | No | Numbers |
 | `phone` | No | Always rejected (`422`) |

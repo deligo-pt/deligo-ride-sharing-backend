@@ -36,7 +36,7 @@ All paths in this guide are written as full paths, for example `/api/v1/auth/log
 | `X-Auth-Portal: customer \| driver \| operator \| admin` | `POST /api/v1/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | Required on these shared password routes. Also send it on refresh/logout when the browser may hold more than one portal cookie. |
 | `X-Client-Platform: mobile` | Native apps | `mobile`, `android` or `ios` makes the response include `data.tokens.refreshToken`. `X-Platform` is accepted as an alias. |
 | `X-Step-Up-Token: <stepUpToken>` | Admin panel, sensitive actions | From `POST /api/v1/auth/step-up`. See [Admin step-up](01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up). |
-| `X-Operator-Id: <operatorId>` | Fleet Managers of more than one Operator, on Operator routes | Names the Operator you are acting for. See [Fleet Manager guide](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md). |
+| `X-Operator-Id: <operatorId>` | Fleet Managers of more than one Operator, on Operator routes | Names the Operator you are acting for. Get the ids from [`GET /fleet-manager/memberships`](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#listing-your-operators). |
 | `Idempotency-Key: <unique value>` | Endpoints that document it | Repeating a request with the same key does not repeat the action. |
 | `X-Request-Id`, `X-Correlation-Id` | Optional | For tracing. Both are also returned on responses. |
 | `includeRefreshToken: true` | Native apps, body fallback | Used only when no platform header is present. Prefer the header. |
@@ -161,12 +161,7 @@ lists default to `50`; most other lists default to `20`.
 | `401` | `UNAUTHORIZED` | Missing, expired, invalid or revoked access token; wrong password; invalid refresh token. Refresh once and retry, or sign in. |
 | `401` | `INVALID_TOKEN` / `TOKEN_EXPIRED` | JWT parsing failure. Sign in again. |
 | `401` | `AUTH_MFA_INVALID` | Admin two-step sign-in or step-up: wrong or already used code. Ask again; do not refresh. |
-| `403` | `FORBIDDEN` | A refusal from sign-in or a business rule. Do not refresh. |
-| `403` | `RBAC_ROLE_FORBIDDEN` | Your role cannot use this route. |
-| `403` | `RBAC_PERMISSION_DENIED` | An `ADMIN` without the required `admin:*` permission, or a Fleet Manager without the required permission. |
-| `403` | `RBAC_MEMBERSHIP_INACTIVE`, `RBAC_OPERATOR_INACTIVE`, `RBAC_RESOURCE_FORBIDDEN` | No active Operator membership, the Operator is not active, or the record belongs to someone else. |
-| `403` | `AUTH_ACCOUNT_PENDING_VERIFICATION` | The account is not verified yet; only verification routes work. |
-| `403` | `AUTH_STEP_UP_REQUIRED`, `AUTH_STEP_UP_INVALID` | Admin step-up needed. Get a token from `POST /auth/step-up` and retry once. |
+| `403` | See [403 codes](#403-codes) | Signed in, but not allowed. Do not refresh. |
 | `400` | `RBAC_OPERATOR_SCOPE_REQUIRED`, `RBAC_OPERATOR_SCOPE_CONFLICT` | Send one Operator id (`X-Operator-Id`). |
 | `404` | `NOT_FOUND` | Unknown id, someone else's resource, expired OTP/reset session, or unknown URL. |
 | `409` | `CONFLICT` | Duplicate, or the current state does not allow the action. Reload and show `message`. |
@@ -195,6 +190,30 @@ Wrong OTP example:
 ```
 
 When the last attempt is used, the status becomes `429` and `meta.attemptsRemaining` is `0`.
+
+### 403 codes
+
+A `403` never means "refresh the token". Branch on `code`:
+
+| `code` | When | What the client does |
+|---|---|---|
+| `RBAC_ROLE_FORBIDDEN` | Your role cannot use this route, or the role was revoked | Hide the screen |
+| `RBAC_PERMISSION_DENIED` | An `ADMIN` without the required `admin:*` permission, or a Fleet Manager without the required permission for this Operator | Hide or disable the action |
+| `RBAC_MEMBERSHIP_INACTIVE` | A Fleet Manager with no `ACTIVE` membership of the Operator (none at all, or not of the one named) | Reload [memberships](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#listing-your-operators) |
+| `RBAC_OPERATOR_INACTIVE` | The Operator must be `APPROVED` for this action and is not | Show the Operator's status |
+| `RBAC_RESOURCE_FORBIDDEN` | A `TVDE_OPERATOR` named another Operator | Remove the id; use your own |
+| `AUTH_ACCOUNT_PENDING_VERIFICATION` | A Driver or Operator still `PENDING_VERIFICATION` used a route outside verification | Return to the onboarding screens |
+| `AUTH_STEP_UP_REQUIRED` | Admin action needs step-up | Call `POST /auth/step-up`, retry once |
+| `AUTH_STEP_UP_INVALID` | The step-up token is expired, for another scope or another session | Get a new one, retry once |
+| `FORBIDDEN` | Sign-in or refresh by a suspended, deactivated or deleted account, and other business refusals | Show `message`. After a refused refresh, sign out |
+
+Modules also return their own `403` codes, such as `DRIVER_ACCOUNT_SUSPENDED`, `CUSTOMER_NOT_ACTIVE`
+or `MEMBER_SUSPENDED_BY_ADMIN`; each module guide lists them. Treat an unknown `403` code as "not
+allowed".
+
+A suspended, deactivated or deleted account that sends a still-unexpired access token to a protected
+route gets `401 UNAUTHORIZED` ("This account is not active..."), not `403`. The one exception is
+[ride cancel for a suspended Customer](09-rides-and-dispatch/customer-app-booking-and-fares.md#suspended-customers).
 
 ## 9. OTP and password rules
 

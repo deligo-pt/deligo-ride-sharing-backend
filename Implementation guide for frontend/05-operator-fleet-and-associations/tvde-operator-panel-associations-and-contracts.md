@@ -10,6 +10,9 @@ otherwise `400 RBAC_OPERATOR_SCOPE_REQUIRED` ([details](../05-operator-fleet-and
 
 ## 1. Find a Driver and invite
 
+This invites a Driver who is already on the platform with an `ACTIVE` Driver account. To bring in
+someone new by email, send a [Driver invitation](driver-invitations.md) first.
+
 ### `GET /api/v1/operator/drivers`
 
 Permission: `DRIVER_VIEW`.

@@ -18,7 +18,16 @@ The Driver uses the same support and safety endpoints as the Customer. The SOS i
 }
 ```
 
-Maximum 3 contacts. Same fields/limits as the Customer guide. There is no delete endpoint.
+| Field | Rule |
+|---|---|
+| `name` | 1–100 |
+| `phoneNumber` | 7–20, a valid number |
+| `relation` | 1–50 |
+
+The response contact is `{ id, userId, name, phoneNumber, relation, createdAt }`. Drivers have no edit
+or delete route, so confirm the number before saving. The limit (default 3) and the
+`409` / `422` / `429` errors are in the
+[shared rules](shared-sos-and-emergency-contacts.md#1-emergency-contacts).
 
 ## 2. SOS
 
@@ -36,7 +45,8 @@ Maximum 3 contacts. Same fields/limits as the Customer guide. There is no delete
 
 The Driver must be a participant in `rideId` if supplied. The API sends SMS to the Driver's emergency
 contacts and emits `sos_alert` to the Admin security desk. If the ride permits it, the ride becomes
-`EMERGENCY`.
+`EMERGENCY`: trip actions are refused until an Admin closes the alert, and no `ride_status_updated`
+is sent, so refetch the current ride. See [emergency rides](../09-rides-and-dispatch/shared-ride-lifecycle-and-fares.md#9-emergency-rides-sos).
 
 ## 3. Support tickets
 
@@ -73,7 +83,8 @@ The `message` event requires a ride room.
 
 | Status | Cause |
 |---|---|
-| `400` | 4th contact, invalid SOS, resolved ticket |
+| `400` | Invalid SOS, resolved ticket |
+| `409` | Emergency contact limit or duplicate (section 1) |
 | `403` | Not a ride participant, another Driver's ticket |
 | `404` | Ride/ticket missing |
 | `422` | Field validation |

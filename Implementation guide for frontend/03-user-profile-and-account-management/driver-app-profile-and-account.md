@@ -195,6 +195,11 @@ The Driver schema accepts only these fields:
 The names and the coordinates are saved; the availability change is a separate eligibility-gated
 action.
 
+**The legal name is locked once the registration is submitted.** A changed `firstName` or `lastName`
+is then `409 DRIVER_PROFILE_FIELD_LOCKED` and nothing is saved; sending the stored value is accepted.
+Show the names read-only from submission on. See
+[name lock and identity lock](../02-registration-and-approval/driver-app-registration-from-signup-to-approval.md#10-name-lock-and-identity-lock).
+
 ### Going online
 
 `PATCH /api/v1/profile/me` with `{ "isAvailable": true }`:
@@ -214,6 +219,9 @@ live dispatch location is also updated by `PATCH /api/v1/rides/location` and the
 route for a saved last position.
 
 ## 3. Driver account status
+
+This table is the **user** (sign-in) status. The separate Driver account status, with
+self-deactivation, is in [Driver account lifecycle](driver-account-lifecycle.md).
 
 | Status | Sign-in | Onboarding |
 |---|---|---|

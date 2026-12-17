@@ -49,6 +49,10 @@ export const OperatorMemberController = {
     const result = await OperatorMemberService.reject((req.body as { token: string }).token);
     ok(res, 'Invitation rejected', result);
   }),
+  listOwnMemberships: catchAsync(async (req, res) => {
+    const result = await OperatorMemberService.listOwnMemberships(req.user!.id);
+    ok(res, 'Operator memberships retrieved successfully', result);
+  }),
   adminList: catchAsync(async (req, res) => {
     const result = await OperatorMemberService.adminList(
       req.query as unknown as AdminMemberListQuery,

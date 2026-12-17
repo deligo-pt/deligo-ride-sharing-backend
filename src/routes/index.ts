@@ -15,6 +15,7 @@ import { operatorRouter } from '../modules/operator/operator.route';
 import {
   adminFleetManagerRouter,
   fleetManagerInvitationRouter,
+  fleetManagerMembershipRouter,
   operatorMemberRouter,
 } from '../modules/operator-member/operator-member.route';
 import {
@@ -108,6 +109,7 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/admin/approvals', route: approvalRouter },
   { path: '/admin/settings', route: adminSettingRouter },
   { path: '/operator/rides', route: operatorRideRouter },
+  { path: '/fleet-manager/memberships', route: fleetManagerMembershipRouter },
   { path: '/fleet-manager/rides', route: fleetManagerRideRouter },
   { path: '/rides', route: rideRouter },
   { path: '/promotions', route: promotionRouter },

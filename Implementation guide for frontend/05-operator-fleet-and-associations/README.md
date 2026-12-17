@@ -12,6 +12,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 |---|---|
 | [Operator panel: profile and company documents](tvde-operator-panel-profile-and-company-documents.md) | Company record, documents, locked-after-approval behavior |
 | [Operator panel: IMT licence and Fleet Managers](tvde-operator-panel-licence-and-fleet-managers.md) | Licence dates, Fleet Manager invitation and management, RBAC permissions |
+| [Driver invitations](driver-invitations.md) | Bring a new Driver onto the platform by email; the accept page |
 | [Operator panel: associations and contracts](tvde-operator-panel-associations-and-contracts.md) | Invite, confirm, reject, contract, suspend, terminate |
 | [Fleet Manager panel: RBAC and associations](fleet-manager-panel-rbac-and-associations.md) | What a Fleet Manager can do and what is owner-only |
 | [Driver app: associations and contracts](driver-app-associations-and-contracts.md) | Available Operators, accept/reject, contract, termination |
@@ -38,6 +39,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | POST | `/api/v1/operator/members/:memberId/resend-invitation` | Operator owner only |
 | PATCH | `/api/v1/operator/members/:memberId/suspend`, `/reactivate`, `/deactivate`, `/remove` | Operator owner only |
 | POST | `/api/v1/fleet-manager-invitations/accept`, `/reject` | Public, with the e-mail token |
+| GET | `/api/v1/fleet-manager/memberships` | Fleet Manager: own Operators and ids ([details](fleet-manager-panel-rbac-and-associations.md#listing-your-operators)) |
 
 ### Operator / Fleet Manager associations
 
@@ -231,6 +233,7 @@ invited person accepts by e-mail link. A Fleet Manager of several Operators must
 | `PATCH /operator/members/:memberId/suspend`, `/reactivate`, `/deactivate`, `/remove` | Owner |
 | `GET /operator/members`, `PATCH /operator/members/:memberId/permissions` | Owner |
 | `POST /fleet-manager-invitations/accept`, `/reject` | Invited person, no sign-in |
+| `GET /fleet-manager/memberships` | Fleet Manager |
 | `GET /admin/fleet-managers`, `PATCH .../:memberId/suspend`, `/reactivate` | Admin with `admin:fleet-manager:*` |
 
 Bodies, states and errors: [fleet-manager-panel-rbac-and-associations.md](fleet-manager-panel-rbac-and-associations.md#8-fleet-manager-lifecycle).

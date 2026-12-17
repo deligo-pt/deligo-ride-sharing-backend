@@ -6,6 +6,10 @@ in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 This is the complete self-registration journey: sign-up, personal details, Portuguese address, five
 private documents, submission, Admin review, rejection/resubmission and KYC approval.
 
+A Driver invited by an Operator first accepts on the
+[invitation accept page](../05-operator-fleet-and-associations/driver-invitations.md#2-accept-page), then
+signs in and continues from step 2 below.
+
 ## 1. The whole flow
 
 ```text
@@ -401,7 +405,20 @@ There is no separate "reject registration" endpoint. A rejected document or KYC 
 `editable` true again. A rejected renewal of a document that is still validly approved reopens
 nothing.
 
-## 10. After KYC approval: identity lock
+## 10. Name lock and identity lock
+
+### Legal name: locked from submission
+
+Once the registration is submitted, `firstName` and `lastName` cannot be changed through
+`PATCH /profile/me`: a changed value is `409 DRIVER_PROFILE_FIELD_LOCKED`, with one `errorSources`
+entry per field (`path: "firstName"` or `"lastName"`) and nothing saved. Sending the stored value
+again is accepted. Make the name fields read-only in the profile screen from submission on, including
+after approval.
+
+The lock is lifted when the registration is cancelled, or goes back to `DRAFT` because an editable
+registration was saved again. A wrong name on an approved Driver is corrected by support.
+
+### After KYC approval: identity lock
 
 When `identityLocked` is `true`:
 
@@ -413,8 +430,6 @@ When `identityLocked` is `true`:
 - The address can still be changed while `DRAFT`, `CANCELLED` or `COMPLETED`, not while `SUBMITTED`.
 
 Ask the Driver to check these values before the first save. No endpoint corrects them after approval.
-`PATCH /profile/me` still accepts names for an approved Driver; do not offer name editing there when
-`identityLocked` is true.
 
 ## 11. Going online
 
@@ -450,6 +465,7 @@ newly registered Driver with no association stays at `OPERATOR_ASSOCIATION_MISSI
 | `409` | `LICENCE_NUMBER_ALREADY_IN_USE` | `PUT /me` | Nothing was saved; check the licence number |
 | `410` | `ENDPOINT_RETIRED` | `POST /kyc/documents` | Remove the call; use `/driver-documents` |
 | `409` | `IDENTITY_LOCKED_AFTER_KYC_APPROVAL` | `PUT /me` | Nothing was saved; identity is locked |
+| `409` | `DRIVER_PROFILE_FIELD_LOCKED` | `PATCH /profile/me` | Legal name is locked; make it read-only |
 | `409` | `CONFLICT` | registration, documents | State does not allow it (submitted/completed/suspended/file already submitted) |
 | `400` | `NO_FILE`, `INVALID_FILE_TYPE`, `INVALID_FILE_CONTENT` | upload | Missing, disallowed or mislabelled file |
 | `400` | `UNKNOWN_FILE` | submit document | Not your upload for this type and side |

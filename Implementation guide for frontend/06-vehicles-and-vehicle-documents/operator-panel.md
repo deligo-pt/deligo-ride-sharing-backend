@@ -311,7 +311,7 @@ Errors:
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `VEHICLE_INCOMPLETE` | Missing fields; `details.missingFields` |
+| `400` | `VEHICLE_INCOMPLETE` | Missing fields; `errorSources` entries with `path: "missingFields"` ([format](errors-and-validation.md#reading-the-extra-facts)) |
 | `400` | `VEHICLE_DATA_EXPIRED` | Expired mandatory date |
 | `400` | `VEHICLE_DOCUMENTS_NOT_READY` | Missing/invalid/expired document |
 | `400` | `VEHICLE_INVALID_STATE` | Not submittable status |

@@ -187,6 +187,9 @@ high-risk code was added and a second `SUPER_ADMIN` must approve it at
 `POST /admin/approvals/:approvalId/approve`. Codes marked `superAdminOnly` in the catalogue can never
 be granted to an `ADMIN`.
 
+Approvals, permission errors, settings and Customer administration are in
+[Admin platform APIs](../admin-panel-platform-apis.md).
+
 ## 3. Step-up: `POST /api/v1/auth/step-up`
 
 Some actions need proof that the administrator is present right now. Without it they answer

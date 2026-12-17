@@ -134,8 +134,8 @@ Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
 
 Coordinates must be in range and pickup/destination must differ by at least 50 m.
 
-Immediate rides move `REQUESTED -> SEARCHING`. The response includes
-`dispatchedDriverIds`, `scheduled` and `replayed`.
+Immediate rides move `REQUESTED -> SEARCHING`. `data` holds `ride`, `scheduled` and
+`dispatchedDriverIds`.
 
 `201`, immediate ride:
 
@@ -159,14 +159,13 @@ Immediate rides move `REQUESTED -> SEARCHING`. The response includes
       "requestedAt": "2026-12-10T09:00:00.000Z"
     },
     "scheduled": false,
-    "dispatchedDriverIds": ["u9..."],
-    "replayed": false
+    "dispatchedDriverIds": ["u9..."]
   }
 }
 ```
 
-A replay of the same key + payload returns the same ride with `Idempotent-Replay: true` and
-`replayed: true`. Reusing the key for a different payload is `409 DUPLICATE_RIDE_REQUEST`. The replay
+A replay of the same key + payload returns the same ride and adds the response **header**
+`Idempotent-Replay: true` (exposed to browsers by CORS). Nothing in the body marks a replay. Reusing the key for a different payload is `409 DUPLICATE_RIDE_REQUEST`. The replay
 is decided before a new quote is resolved, so it still works after the fare-estimate cache expires.
 
 Scheduled ride: `scheduled: true`, `ride.status: "SCHEDULED"`, `dispatchedDriverIds: []`, and the
@@ -210,8 +209,8 @@ RIDE_NOT_FOUND`.
 
 ### `GET /api/v1/rides/:id/tracking`
 
-Customer-only, own active ride. Returns the last-known authorized Driver location. GPS history and
-the live stream belong to Part 15.
+Customer-only, own active ride. Returns the last-known authorized Driver location. GPS history is
+not available yet; the live stream is in [section 6](#6-live-location).
 
 ```json
 {
@@ -247,6 +246,21 @@ the other party is notified.
 `cancellationNote` are deliberately absent from Customer/Driver responses; never expect or display
 them. Outstanding offers are withdrawn and offered Drivers are notified.
 
+### Suspended customers
+
+A Customer whose account is suspended may still cancel a ride that has not started, but only with the
+access token the app **already holds**, until it expires (15 minutes at most). This applies to
+`POST /api/v1/rides/:id/cancel` and nothing else: every other protected route answers `401`, and token
+refresh fails. So when a signed-in customer starts getting `401` and refresh fails while a ride is
+waiting for its trip to start, keep the access token long enough to offer one "Cancel ride" call
+before clearing the session. After the token expires, the customer must contact support.
+
+### During an emergency
+
+After an SOS the ride is `EMERGENCY` and cancel answers `403 RIDE_CANCELLATION_NOT_ALLOWED`. No
+`ride_status_updated` is sent when it starts, so refetch the ride after an SOS and after a refused
+action. See [emergency rides](shared-ride-lifecycle-and-fares.md#9-emergency-rides-sos).
+
 ## 5. Share a ride
 
 ### `POST /api/v1/rides/:id/share`
@@ -267,14 +281,18 @@ Customer or assigned Driver. Not for completed/cancelled rides.
 }
 ```
 
-The token lasts 24 hours. It is a public tracking link, not a replacement for the authenticated ride
-detail.
+The token lasts 24 hours.
+
+> **The link does not work yet.** This backend has no route that reads the token, and the
+> `https://deligo.com/track/` base is hardcoded. Do not offer "Share trip" unless another service
+> is confirmed to serve that URL.
 
 ## 6. Live location
 
-The Driver emits `driver_location_update` over Socket.IO after joining the ride room; the customer
-receives `live_location`. The REST route `PATCH /api/v1/rides/location` is Driver-only and updates
-the stored location.
+Send `join_ride { rideId }`, then listen for `live_location`
+(`{ driverId, lat, lng, heading, speed, timestamp }`; `driverId` is the `DriverProfile` id). It is
+relayed from the Driver app's `driver_location_update` socket event and is not replayed: read
+`GET /api/v1/rides/:id/tracking` for the last stored position when the screen opens.
 
 ## 7. UI rules
 

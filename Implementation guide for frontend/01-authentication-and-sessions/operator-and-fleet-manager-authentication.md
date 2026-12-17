@@ -12,6 +12,9 @@ This portal serves two roles:
   only sign in while it has an `ACTIVE` membership. One person may be a Fleet Manager of several
   Operators and then sends `X-Operator-Id` on Operator requests
   ([Fleet Manager guide](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md)).
+  Right after sign-in, call
+  [`GET /api/v1/fleet-manager/memberships`](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#listing-your-operators)
+  to get the `operatorId` values.
 
 Both roles use the same refresh cookie, `rt_operator`, and the same portal value, `operator`.
 

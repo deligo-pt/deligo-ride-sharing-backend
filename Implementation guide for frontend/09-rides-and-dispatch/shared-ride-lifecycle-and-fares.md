@@ -22,7 +22,7 @@ Legacy/support values:
 |---|---|
 | `SCHEDULED` | Future recurring ride, waiting for dispatch. |
 | `ACCEPTED` | Same meaning as `DRIVER_ASSIGNED` (old rows). |
-| `EMERGENCY` | SOS overlay; part of the safety flow. |
+| `EMERGENCY` | An SOS is open on the ride. See [section 9](#9-emergency-rides-sos). |
 
 ## 2. What each canonical status means
 
@@ -143,5 +143,37 @@ status. Poll the payment endpoint or listen for the notification; do not infer p
 ## 8. Socket events
 
 Join with `join_ride` after opening the ride screen. The server verifies access. Listen for
-`ride_status_updated`, notification events and `live_location` (Part 15). The room name is
-`ride_<rideId>`.
+`ride_status_updated`, notification events and `live_location`. The room name is `ride_<rideId>`.
+Who may join is listed in
+[room permissions](../11-safety-and-support/shared-realtime-events.md#2-rooms-and-permissions).
+
+## 9. Emergency rides (SOS)
+
+`EMERGENCY` is never set directly. A ride enters it only when a participant (Customer or assigned
+Driver) sends [`POST /api/v1/safety/sos`](../11-safety-and-support/shared-sos-and-emergency-contacts.md#2-sos)
+with the `rideId`.
+
+| Ride status when the SOS is sent | Result |
+|---|---|
+| `DRIVER_ASSIGNED`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED`, `IN_PROGRESS` (or legacy `ACCEPTED`) | Ride becomes `EMERGENCY`; the response has `rideStatusUpdated: true` |
+| Any other status | The alert is recorded and the ride is unchanged (`rideStatusUpdated: false`) |
+
+**Entering `EMERGENCY` sends no `ride_status_updated` event** (only `sos_alert` to the security
+desk). Re-read the ride after your own SOS, after any refused ride action and on resume. The other
+participant learns about it only by reading the ride.
+
+While the ride is in `EMERGENCY`:
+
+| Action | Answer |
+|---|---|
+| Customer or Driver cancel | `403 RIDE_CANCELLATION_NOT_ALLOWED` |
+| Driver arriving, arrived, start, complete | `409 INVALID_RIDE_STATUS` |
+| Admin reassign | `409` |
+| Admin cancel | Allowed only if the trip never started (`startedAt` is null), otherwise `403 RIDE_CANCELLATION_NOT_ALLOWED` |
+| Admin terminate | Allowed (two administrators) |
+
+**How it ends.** An Admin closes the alert with `PATCH /api/v1/safety/sos/:id/resolve`. When the last
+open alert on the ride is closed, the ride returns to the status it had before and
+`ride_status_updated` is emitted with `updatedBy: "ADMIN"` (a background sweep does the same with
+`"SYSTEM"` if a ride was left behind). Clients then show the normal actions for that status again.
+The Driver's current-ride endpoint keeps returning the ride while it is in `EMERGENCY`.
