@@ -35,7 +35,7 @@ Indexes: `(freshness, receivedAt)`, `(rideId)`, `(receivedAt)`.
 Append-only validated GPS history (Part 15 §12.1). Never updated after insert; removal only by the
 configured retention cleanup.
 
-Fields: `id`, `driverProfileId` (FK → `DriverProfile`, Restrict), `rideId` (nullable FK → `Ride`,
+Fields: `id`, `driverProfileId` (FK → `DriverProfile`, cascade), `rideId` (nullable FK → `Ride`,
 SetNull), `latitude`, `longitude`, `accuracy`, `altitude`, `heading`, `speed`, `recordedAt`
 (device time), `receivedAt` (server time), `sequence`, `source`, `deviceId`, `sessionId`,
 `dedupeKey` (unique, SHA-256 of driver + ride + recordedAt + sequence + coordinates + source),
@@ -53,8 +53,8 @@ CREATE UNIQUE INDEX "ride_tracking_sessions_one_active_per_ride"
   ON "ride_tracking_sessions"("rideId") WHERE "status" = 'ACTIVE';
 ```
 
-Fields: `id`, `rideId` (FK → `Ride`, cascade), `driverProfileId` (FK → `DriverProfile`, Restrict),
-`customerProfileId` (FK → `CustomerProfile`, Restrict), `status`, `startedAt`, `endedAt`,
+Fields: `id`, `rideId` (FK → `Ride`, cascade), `driverProfileId` (FK → `DriverProfile`, cascade),
+`customerProfileId` (FK → `CustomerProfile`, cascade), `status`, `startedAt`, `endedAt`,
 `revokedAt`, `revocationReason`, `metadata`, `createdAt`, `updatedAt`.
 
 Indexes: `(rideId, status)`, `(driverProfileId, status)`, `(customerProfileId, status)`,

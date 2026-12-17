@@ -33,9 +33,10 @@
 - `runLocationMaintenance` marks expired `DriverLocationState` rows `STALE`, emits
   `driver.location.stale`, asks Part 14 to remove GEO/heartbeat presence, marks Redis meta stale and
   updates monitoring metrics.
-- Driver going offline via Part 14: `driver.availability.changed` subscriber marks the latest state
-  stale, invalidates cache and removes Part 14 GEO/heartbeat presence only when no active Ride;
-  an active Ride continues required tracking (and remains online for tracking, not dispatch).
+- Driver going offline via Part 14: `driver.availability.changed` (and Driver account/eligibility
+  changes that make the Driver unavailable) marks the latest state stale, invalidates cache and
+  removes Part 14 GEO/heartbeat presence only when no active Ride; an active Ride continues
+  required tracking and its GEO presence is still removed (never re-indexed while offline).
 
 ## Part 14 integration (`dispatch.location.integration.ts`)
 
@@ -65,9 +66,13 @@ No second GEO index or availability state is created by Part 15.
   delayed event can never send a previous Customer new Driver updates.
 - Customer join validates ownership, assigned Driver, tracking-enabled status and active session;
   sends initial `ride:tracking:status` + `ride:tracking:location` snapshot (with stale flag) and
-  live updates to `ride:{rideId}` / `customer:{customerId}` rooms.
+  live updates to the authorized `ride:{rideId}` room (and authorized operator rooms). The
+  `customer:{customerId}` room is not used for live coordinates, so a Customer receives live
+  location only after a successful join and `ride:tracking:leave` stops those broadcasts.
 - Completion/cancellation removes room access and rejects later joins; HTTP returns terminal
-  `available:false`/ended status.
+  `available:false`/ended status with `location`, `lastKnownLocation` and `lastUpdatedAt` all null.
+- Session creation/revocation emits `driver:tracking:started`/`driver:tracking:stopped` to the
+  Driver room, including on reassignment (old Driver stopped, new Driver started).
 
 ## Geofence and pickup-arrival verification (`location.geofence.service.ts`)
 
@@ -96,10 +101,10 @@ No second GEO index or availability state is created by Part 15.
 1. stale detection + Part 14 stale notification + outbox event;
 2. tracking session cleanup / revocation / Redis cleanup;
 3. Redis reconciliation: detects Redis availability, rebuilds missing/mismatched latest cache/meta
-   from authoritative `DriverLocationState` with remaining TTL (never extends freshness), rebuilds
-   active tracking session cache, removes orphan ride tracking keys, reconciles Part 14 GEO
-   presence;
-4. history retention cleanup.
+   from authoritative `DriverLocationState` with remaining TTL (never extends freshness; missing
+   meta is fail-closed), rebuilds active tracking session cache, removes orphan ride tracking keys,
+   reconciles Part 14 GEO presence only for online Drivers;
+4. history retention cleanup (independent of Redis availability).
 
 After Redis outage/restart or backend restart, persisted `DriverLocationState`,
 `RideTrackingSession` and history allow reconciliation; Socket.IO clients reconnect and revalidate

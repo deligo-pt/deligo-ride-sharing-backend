@@ -23,15 +23,17 @@ npm run test:part15
 - tracking preference rules (active Ride cannot disable; disabled offline rejected);
 - legacy `PATCH /rides/location` delegates through validated ingestion;
 - Redis failure reports `cacheUpdated:false`, doesn't extend freshness; reconciliation rebuilds from
-  authoritative DB state with remaining TTL;
-- stale detection marks state stale, emits `driver.location.stale`, removes Part 14 GEO/heartbeat;
+  authoritative DB state with remaining TTL, and missing freshness meta is fail-closed/rebuilt;
+- stale detection marks state stale, emits `driver.location.stale`, removes Part 14 GEO/heartbeat,
+  including offline active-Ride flow that continues tracking without GEO re-indexing;
 - suspicious movement risk signals/events without auto-fraud; risk details no coordinates;
 - Ride tracking session creation, initial HTTP snapshot/status, customer ownership;
 - Socket.IO authenticated Driver update ack/error events;
 - Customer socket join/initial snapshot/live updates/cross-customer denial/multi-instance publisher
-  fan-out via existing Redis adapter;
-- reassignment revokes previous session/room (old Customer receives no updates), completion revokes
-  tracking and closes session;
+  fan-out via existing Redis adapter; leave stops live broadcasts to that socket;
+- reassignment revokes previous session/room (old Customer receives no updates), emits driver
+  tracking start/stop socket events, completion revokes tracking, closes session and returns no
+  last-known coordinates on terminal HTTP snapshot;
 - geofence pickup verification inside/outside/stale/poor accuracy/unavailable/invalid pickup and
   exact response shape; Ride status unchanged;
 - history strategy ALL_VALID, duplicate prevention, Admin history RBAC/audit, retention cleanup;

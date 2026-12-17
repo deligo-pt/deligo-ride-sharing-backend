@@ -27,8 +27,14 @@
   location APIs, Admin location/history/monitoring/geofence APIs with 4-layer auth pipeline,
   admin permission catalogue entries and step-up/data-access audit.
 - **Reliability:** `location-maintenance` worker (stale detection, session cleanup, Redis
-  reconciliation, retention cleanup), `location-history` retry worker, startup/shutdown wiring in
-  server and worker, availability/stale/lifecycle outbox subscribers.
+  reconciliation with fail-closed missing metadata and TTL cap, retention cleanup independent of
+  Redis availability), `location-history` retry worker, startup/shutdown wiring in server and
+  worker, availability/account/eligibility/stale/lifecycle outbox subscribers.
+- **Offline/security hardening:** offline active-Ride tracking removes Part 14 GEO presence and
+  never re-indexes it; live Customer coordinates are broadcast only to an authorized `ride:{id}`
+  room (not the customer room) and stop on leave; terminal snapshots return no last-known
+  coordinates; driver tracking start/stop socket events cover assignments, reassignments and
+  completion; unauthorized tracking metrics count denied access.
 - **Security/privacy:** coordinate-free logging/monitoring, audit trails for operator/fleet/admin
   access, rate limiters (HTTP + socket), data minimization, retention cleanup seam.
 - **Tests/docs/Postman:** Part 15 regression suite, runner/verify scripts, 19-request Postman folder

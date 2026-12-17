@@ -48,9 +48,10 @@ verification, stale/offline handling and background recovery.
 4. Server verifies Customer ownership, assigned Driver, tracking-enabled Ride status and active
    session; joins `ride:{rideId}` and emits `ride:tracking:status` + initial
    `ride:tracking:location` (`initial:true`), including stale/fresh flags.
-5. Each accepted Driver update broadcasts `ride:tracking:location` to `ride:{rideId}` /
-   `customer:{customerProfileId}` and permitted operator rooms.
-6. Customer `ride:tracking:leave` leaves the room.
+5. Each accepted Driver update broadcasts `ride:tracking:location` to the authorized `ride:{rideId}`
+   room and permitted operator rooms. The `customer` room is not used for live coordinates, so a
+   Customer must successfully join before receiving live updates.
+6. Customer `ride:tracking:leave` leaves the room and stops live broadcasts to that socket.
 
 ## 4. Reassignment / completion / cancellation
 
@@ -77,16 +78,17 @@ verification, stale/offline handling and background recovery.
 
 ## 6. Offline, stale and recovery
 
-- Driver goes offline (Part 14 availability event): no active Ride → latest state marked STALE and
-  cache marked stale/removed by Part 14; active Ride → tracking continues. Offline GPS updates are
-  rejected with `LOCATION_DRIVER_OFFLINE`.
+- Driver goes offline (Part 14 availability/account/eligibility event): no active Ride -> latest state marked STALE and
+  cache marked stale; GEO/heartbeat removed by Part 14/15 integration. Active Ride -> tracking continues
+  with fresh state, but GEO presence is removed and not re-indexed while offline. Offline GPS updates are rejected with `LOCATION_DRIVER_OFFLINE` when there is no active Ride.
 - `location-maintenance` job:
   1. marks expired fresh states STALE, emits `driver.location.stale`, calls Part 14 stale
      integration (GEO/heartbeat removal);
   2. cleans terminal/mismatched tracking sessions and orphan Redis ride keys;
   3. reconciles latest cache/meta and active tracking Redis state from PostgreSQL with remaining TTL
-     (never extends freshness); reconciles Part 14 GEO presence;
-  4. runs history retention cleanup.
+     (never extends freshness; missing meta is fail-closed); reconciles Part 14 GEO presence for
+     online Drivers only;
+  4. runs history retention cleanup even when Redis is unavailable.
 - Redis failure: ingestion persists authoritative state/history where configured but reports
   `cacheUpdated:false` (never claims cache success), skips GEO/broadcast-safe freshness extension;
   reconciliation repairs cache after recovery.

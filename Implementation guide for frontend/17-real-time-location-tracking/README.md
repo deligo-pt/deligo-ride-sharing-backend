@@ -176,10 +176,10 @@ buffered updates chronologically (do not send stale updates as latest).
 }
 ```
 
-When terminal/cancelled/completed/reassigned-away, `available` is false, `location` is null,
-`tracking.active` is false, `tracking.status` is `COMPLETED`/`CANCELLED`/`REVOKED`/`NONE`, and
-`connectionStatus` is `ENDED`. `GET /rides/:rideId/tracking/status` returns the same tracking state
-without the full snapshot.
+When terminal/cancelled/completed/reassigned-away, `available` is false, `location`,
+`lastKnownLocation` and `lastUpdatedAt` are null, `tracking.active` is false,
+`tracking.status` is `COMPLETED`/`CANCELLED`/`REVOKED`/`NONE`, and `connectionStatus` is `ENDED`.
+`GET /rides/:rideId/tracking/status` returns the same tracking state without the full snapshot.
 
 ### Socket.IO Customer flow
 
@@ -197,9 +197,10 @@ socket.emit('ride:tracking:leave', { rideId });
 - Initial snapshot arrives as `ride:tracking:location` with `initial: true` immediately after join,
   followed by `ride:tracking:status`. If no GPS has been received yet, no location event is emitted;
   status shows `freshness: "UNAVAILABLE"`/`stale: true`.
-- Live updates: `ride:tracking:location` has the same location fields (`driverId`, `rideId`, both
-  `lat/lng` and `latitude/longitude`, `accuracy`, `heading`, `speed`, `timestamp`,
-  `lastUpdatedAt`, `sequence`, `stale`, `freshness`).
+- Live updates: after a successful `ride:tracking:join`, `ride:tracking:location` has the same
+  location fields (`driverId`, `rideId`, both `lat/lng` and `latitude/longitude`, `accuracy`,
+  `heading`, `speed`, `timestamp`, `lastUpdatedAt`, `sequence`, `stale`, `freshness`). Sockets that
+  have not joined, or have emitted `ride:tracking:leave`, do not receive live coordinates.
 - `ride:tracking:status` values:
   - `ACTIVE` + `connectionStatus: LIVE` (fresh location) or `DEGRADED` (stale/expired GPS)
   - `COMPLETED` / `CANCELLED` / `REVOKED` + `connectionStatus: ENDED` on Ride end/reassignment/revocation

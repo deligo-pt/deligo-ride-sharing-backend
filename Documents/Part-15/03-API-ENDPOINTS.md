@@ -102,7 +102,8 @@ legacy location updates route through the validated pipeline.
 ### Rooms (server-authorized)
 
 - `driver:{driverId}` — derived from authenticated Driver session.
-- `customer:{customerId}` — derived from authenticated Customer profile.
+- `customer:{customerId}` - derived from authenticated Customer profile (lifecycle/status only;
+  live coordinates are sent only to an authorized `ride:{rideId}` room).
 - `ride:{rideId}` — joined only after `ride:tracking:join` authorization; left/removed on
   completion, cancellation or reassignment.
 - `operator:{operatorId}` — joined for approved Operator / active Fleet Manager with `DRIVER_VIEW`.
