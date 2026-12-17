@@ -10,6 +10,7 @@
  */
 import type { OperatorMemberStatus, Prisma } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
+import { disconnectUserSockets } from '../../sockets/socket.control';
 import { AppError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { enqueueOutboxEvent } from '../../utils/outbox';
 import { hashPassword } from '../../utils/password';
@@ -349,7 +350,7 @@ const ownerChange = async (
   if (action === 'reactivate') assertApproved(operator);
   const rule = OWNER_ACTIONS[action];
 
-  return prisma.$transaction(async (tx) => {
+  const member = await prisma.$transaction(async (tx) => {
     const current = await loadMember(tx, memberId, operator.id);
     if (!rule.from.includes(current.status)) throw invalidState(current.status, rule.verb);
     if (current.suspendedByAdmin && action !== 'remove') throw adminSuspended();
@@ -365,6 +366,11 @@ const ownerChange = async (
     await publishStatus(tx, current, current.status, rule.to, { type: actor.role, id: actor.id });
     return present(await loadMember(tx, memberId, operator.id));
   });
+
+  // An open socket keeps the rooms it joined while the membership was ACTIVE. After the commit, so
+  // that a reconnect reads the new status.
+  if (action !== 'reactivate' && member.userId) disconnectUserSockets(member.userId);
+  return member;
 };
 
 // ---- Invited person ------------------------------------------------------------------------------
@@ -548,8 +554,8 @@ const recordAdminChange = async (
   });
 };
 
-const adminSuspend = async (actor: AdminActionContext, memberId: string, reason: string) =>
-  prisma.$transaction(async (tx) => {
+const adminSuspend = async (actor: AdminActionContext, memberId: string, reason: string) => {
+  const member = await prisma.$transaction(async (tx) => {
     const current = await loadMember(tx, memberId);
     const suspendable =
       current.status === 'ACTIVE' || (current.status === 'SUSPENDED' && !current.suspendedByAdmin);
@@ -566,6 +572,10 @@ const adminSuspend = async (actor: AdminActionContext, memberId: string, reason:
     await recordAdminChange(tx, actor, 'suspended', current, after, reason);
     return present(after);
   });
+
+  if (member.userId) disconnectUserSockets(member.userId);
+  return member;
+};
 
 /** Also lifts the administrator's hold on a membership the Operator has since removed. */
 const adminReactivate = async (actor: AdminActionContext, memberId: string, reason?: string) =>

@@ -51,6 +51,13 @@ const rawSocketEmit = (
   (socket.emit as unknown as (event: string, payload: unknown) => boolean)(event, payload);
 };
 
+const rateLimitedError: DriverLocationErrorEventPayload = {
+  acknowledged: false,
+  code: 'RATE_LIMIT_EXCEEDED',
+  message: 'Too many location updates. Please slow down.',
+};
+
+/** One budget per Driver, shared by the current and the legacy location event. */
 const checkSocketRateLimit = async (driverProfileId: string): Promise<boolean> => {
   try {
     const key = `rl:location-socket:${driverProfileId}`;
@@ -123,13 +130,8 @@ const handleDriverLocationUpdate = async (
     return;
   }
   if (!(await checkSocketRateLimit(driverProfileId))) {
-    const error: DriverLocationErrorEventPayload = {
-      acknowledged: false,
-      code: 'RATE_LIMIT_EXCEEDED',
-      message: 'Too many location updates. Please slow down.',
-    };
-    socket.emit('driver:location:error', error);
-    ack?.(error);
+    socket.emit('driver:location:error', rateLimitedError);
+    ack?.(rateLimitedError);
     return;
   }
   try {
@@ -190,6 +192,11 @@ const handleLegacyDriverLocationUpdate = async (
   }
   if (!payload || typeof payload !== 'object') {
     socket.emit('error', { message: 'driver_location_update requires numeric lat and lng.' });
+    return;
+  }
+  if (!(await checkSocketRateLimit(driverProfileId))) {
+    socket.emit('driver:location:error', rateLimitedError);
+    socket.emit('error', { message: rateLimitedError.message });
     return;
   }
   try {

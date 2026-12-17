@@ -22,15 +22,19 @@ const coordinateSame = (lat1: number, lng1: number, lat2: number, lng2: number):
   Math.abs(lat1 - lat2) < 1e-7 && Math.abs(lng1 - lng2) < 1e-7;
 
 /**
- * Ordering/duplicate rules (§7.2, §7.3, §7.5). When both sides carry a sequence number, the
- * sequence and timestamp must both be non-regressing. Equal timestamp + equal sequence/coordinate is
- * a duplicate; equal timestamp with conflicting coordinates/sequence is rejected.
+ * Ordering/duplicate rules (§7.2, §7.3, §7.5). The timestamp must never regress. A sequence number
+ * is a counter the Driver app keeps per tracking session, so it is compared only between updates of
+ * the same `sessionId`: an app that restarts or is reinstalled counts from the start again. A newer
+ * update without a `sessionId` is ordered by its timestamp alone. Equal timestamp + equal
+ * sequence/coordinate is a duplicate; equal timestamp with conflicting coordinates/sequence is
+ * rejected.
  */
 export const classifyIncomingOrder = (
   existing: {
     recordedAt: Date;
     receivedAt: Date;
     sequence: number | null;
+    sessionId: string | null;
     latitude: number;
     longitude: number;
   },
@@ -42,7 +46,12 @@ export const classifyIncomingOrder = (
   if (incomingTs < existingTs) return 'OUT_OF_ORDER_UPDATE';
 
   if (incomingTs === existingTs) {
-    if (incoming.sequence !== null && existing.sequence !== null) {
+    // Two updates without a sessionId still use the sequence to break a timestamp tie.
+    if (
+      incoming.sessionId === existing.sessionId &&
+      incoming.sequence !== null &&
+      existing.sequence !== null
+    ) {
       if (incoming.sequence < existing.sequence) return 'SEQUENCE_CONFLICT';
       if (incoming.sequence === existing.sequence) {
         return coordinateSame(incoming.latitude, incoming.longitude, existing.latitude, existing.longitude)
@@ -59,6 +68,8 @@ export const classifyIncomingOrder = (
   }
 
   if (
+    incoming.sessionId !== null &&
+    incoming.sessionId === existing.sessionId &&
     incoming.sequence !== null &&
     existing.sequence !== null &&
     incoming.sequence < existing.sequence
@@ -91,6 +102,7 @@ export const LocationStateService = {
           recordedAt: true,
           receivedAt: true,
           sequence: true,
+          sessionId: true,
           latitude: true,
           longitude: true,
         },
