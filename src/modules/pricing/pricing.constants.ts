@@ -31,6 +31,7 @@ export const PRICING_AUDIT_EVENTS = {
   CONFIG_CREATED: 'pricing.config.created',
   CONFIG_UPDATED: 'pricing.config.updated',
   CONFIG_ACTIVATED: 'pricing.config.activated',
+  CONFIG_SCHEDULED: 'pricing.config.scheduled',
   CONFIG_DEACTIVATED: 'pricing.config.deactivated',
   FARE_ADJUSTED: 'pricing.fare.adjusted',
 } as const;

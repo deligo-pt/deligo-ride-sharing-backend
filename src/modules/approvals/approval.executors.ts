@@ -3,5 +3,6 @@
  * whatever can decide or close a request: the approval routes and the expiry worker.
  */
 import '../permission/permission.service';
+import '../pricing/pricing.config.service';
 import '../ride/ride.termination.service';
 import '../settings/setting.change.service';
