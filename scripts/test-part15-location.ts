@@ -1362,7 +1362,7 @@ const main = async (): Promise<void> => {
             latitude: 38.7742,
             longitude: -9.1342,
             message: 'latitude: 38.7742, longitude: -9.1342',
-          } as never,
+          },
         });
       } finally {
         console.warn = originalWarn;
