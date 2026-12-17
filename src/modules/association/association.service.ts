@@ -7,6 +7,7 @@ import {
   type OperatorStatus,
 } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
+import { disconnectUserSockets } from '../../sockets/socket.control';
 import { AssociationConfig } from './association.config';
 import { loadOperatorLicenceExpiryRequired } from '../eligibility/eligibility.policy-config';
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
@@ -1904,7 +1905,7 @@ const updateMemberPermissions = async (
 ) => {
   const operatorId = await getOwnOperatorId(actor);
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const member = await tx.operatorMember.findFirst({
       where: { id: memberId, tvdeOperatorId: operatorId },
       select: { id: true, status: true, permissions: true },
@@ -1949,6 +1950,12 @@ const updateMemberPermissions = async (
 
     return updated;
   });
+
+  // Without DRIVER_VIEW the Fleet Manager must leave the live location and ride rooms at once.
+  if (result.user && !result.permissions.includes('DRIVER_VIEW')) {
+    disconnectUserSockets(result.user.id);
+  }
+  return result;
 };
 
 export const AssociationService = {

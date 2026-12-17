@@ -395,6 +395,7 @@ const cleanup = async (): Promise<void> => {
     await prisma.vehicle.deleteMany({ where: { id: { in: vehicleIds } } });
     await prisma.driverProfile.deleteMany({ where: { id: { in: profileIds } } });
     await prisma.operatorMember.deleteMany({ where: { userId: { in: userIds } } });
+    await prisma.operatorAuditLog.deleteMany({ where: { tvdeOperatorId: { in: operatorIds } } });
     await prisma.tvdeOperator.deleteMany({ where: { id: { in: operatorIds } } });
     // Admin users and AdminAuditLog rows are append-only/restrict-referenced; they are kept with a
     // unique RUN prefix for this throwaway database.
@@ -464,7 +465,11 @@ const main = async (): Promise<void> => {
     await test('15B rejects invalid coordinates, timestamps, accuracy, speed/heading, duplicates and out-of-order updates', async () => {
       const operator = await makeOperator('invalid');
       const driver = await makeDriver('invalid-driver', operator.operator.id);
-      const basePayload = locationPayload({ sequence: 5, timestamp: new Date().toISOString() });
+      const basePayload = locationPayload({
+        sequence: 5,
+        sessionId: 'ordering-session',
+        timestamp: new Date().toISOString(),
+      });
 
       expectValidationFailure(await call('POST', '/driver/location', driver.token, locationPayload({ latitude: 91 })));
       expectValidationFailure(await call('POST', '/driver/location', driver.token, locationPayload({ longitude: 181 })));
@@ -494,7 +499,7 @@ const main = async (): Promise<void> => {
       expectStatus(older, 409);
       assert.equal(older.body.code, 'LOCATION_OUT_OF_ORDER_UPDATE');
 
-      // A newer timestamp cannot smuggle a lower sequence number.
+      // Within one session, a newer timestamp cannot smuggle a lower sequence number.
       const conflict = await call('POST', '/driver/location', driver.token, {
         ...basePayload,
         latitude: basePayload.latitude + 0.0001,
@@ -1371,6 +1376,215 @@ const main = async (): Promise<void> => {
       assert.equal(capturedLogs[0].includes('38.7742'), false);
       assert.equal(capturedLogs[0].includes('-9.1342'), false);
       assert.equal(capturedLogs[0].includes('"latitude"'), false);
+    });
+
+    await test('15B a restarted or reinstalled Driver app is not locked out by its old sequence counter', async () => {
+      const operator = await makeOperator('restart');
+      const customer = await makeCustomer('restart-customer');
+      const driver = await makeDriver('restart-driver', operator.operator.id);
+      const ride = await makeRide({ customer, driver, status: 'DRIVER_ARRIVING' });
+      const started = Date.now();
+      let tick = 0;
+      const send = (overrides: Record<string, unknown>) =>
+        call(
+          'POST',
+          '/driver/location',
+          driver.token,
+          locationPayload({ timestamp: new Date(started + (tick += 10)).toISOString(), ...overrides }),
+        );
+      const storedSequence = async () =>
+        (
+          await prisma.driverLocationState.findUniqueOrThrow({
+            where: { driverProfileId: driver.profileId },
+          })
+        ).sequence;
+
+      expectStatus(await send({ sessionId: 'first-run', sequence: 500 }), 200);
+      expectStatus(await send({ sessionId: 'second-run', sequence: 1 }), 200);
+      assert.equal(await storedSequence(), 1);
+
+      // The counter still guards ordering inside the new session.
+      expectStatus(await send({ sessionId: 'second-run', sequence: 5 }), 200);
+      const lower = await send({ sessionId: 'second-run', sequence: 4 });
+      expectStatus(lower, 409);
+      assert.equal(lower.body.code, 'LOCATION_SEQUENCE_CONFLICT');
+
+      // Nor does a new session get to replay an older timestamp.
+      const older = await send({
+        sessionId: 'third-run',
+        sequence: 1,
+        timestamp: new Date(started - 10_000).toISOString(),
+      });
+      expectStatus(older, 409);
+      assert.equal(older.body.code, 'LOCATION_OUT_OF_ORDER_UPDATE');
+
+      // An app that sends no sessionId is ordered by timestamp alone.
+      expectStatus(await send({ sequence: 700 }), 200);
+      expectStatus(await send({ sequence: 1, latitude: PICKUP.lat, longitude: PICKUP.lng }), 200);
+      assert.equal(await storedSequence(), 1);
+
+      const arrived = await call('POST', `/driver/rides/${ride.id}/arrived`, driver.token, {
+        lat: PICKUP.lat,
+        lng: PICKUP.lng,
+      });
+      expectStatus(arrived, 200);
+    });
+
+    await test('15D a Fleet Manager who loses viewing rights is disconnected from live tracking', async () => {
+      const operator = await makeOperator('revoke');
+      const customer = await makeCustomer('revoke-customer');
+      const driver = await makeDriver('revoke-driver', operator.operator.id);
+      const ride = await makeRide({ customer, driver });
+      const admin = await makeUser('ADMIN', 'revoke-admin');
+      await grantAdminPermissions(admin.id, ['admin:fleet-manager:suspend']);
+      const adminToken = await tokenFor(admin);
+
+      const member = async (label: string) => {
+        const manager = await makeFleetManager(label, operator.operator.id);
+        const socket = await connectSocket(manager.token);
+        const received: unknown[] = [];
+        socket.on('ride:tracking:location', (payload: unknown) => received.push(payload));
+        return { ...manager, socket, received };
+      };
+      const removed = await member('fm-removed');
+      const suspended = await member('fm-suspended');
+      const deactivated = await member('fm-deactivated');
+      const unpermitted = await member('fm-unpermitted');
+      const adminSuspended = await member('fm-admin-suspended');
+      const kept = await member('fm-kept');
+
+      const socketCount = async (room: string) =>
+        (await socketServer.in(room).fetchSockets()).length;
+      const operatorRoom = `operator:${operator.operator.id}`;
+      const waitFor = async (condition: () => Promise<boolean>, what: string) => {
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          if (await condition()) return;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.fail(`timeout waiting for ${what}`);
+      };
+      await waitFor(async () => (await socketCount(operatorRoom)) === 6, 'operator room joins');
+
+      // The legacy Ride room carries live_location too, so it has to be left as well.
+      const joined = onceWithTimeout(removed.socket, 'room_joined');
+      removed.socket.emit('join_ride', { rideId: ride.id });
+      await joined;
+
+      const driverSocket = await connectSocket(driver.token);
+      const update = async (sequence: number) => {
+        const ack = await driverSocket.emitWithAck(
+          'driver:location:update',
+          locationPayload({ sequence, latitude: PICKUP.lat + sequence * 0.0001 }),
+        );
+        assert.equal(ack.acknowledged, true, JSON.stringify(ack));
+      };
+      await update(1);
+      const all = [removed, suspended, deactivated, unpermitted, adminSuspended, kept];
+      await waitFor(
+        async () => all.every((manager) => manager.received.length === 1),
+        'every Fleet Manager to receive the first location',
+      );
+
+      const change = async (
+        manager: (typeof all)[number],
+        path: string,
+        token: string,
+        body?: unknown,
+      ) => {
+        const disconnected = onceWithTimeout(manager.socket, 'disconnect');
+        expectStatus(await call('PATCH', path, token, body), 200);
+        await disconnected;
+      };
+      const own = (manager: (typeof all)[number]) => `/operator/members/${manager.membership.id}`;
+      await change(removed, `${own(removed)}/remove`, operator.token);
+      await change(suspended, `${own(suspended)}/suspend`, operator.token, {
+        reason: 'Suspended by the test',
+      });
+      await change(deactivated, `${own(deactivated)}/deactivate`, operator.token);
+      await change(unpermitted, `${own(unpermitted)}/permissions`, operator.token, {
+        permissions: ['DRIVER_INVITE'],
+      });
+      await change(
+        adminSuspended,
+        `/admin/fleet-managers/${adminSuspended.membership.id}/suspend`,
+        adminToken,
+        { reason: 'Suspended by the test' },
+      );
+      expectStatus(
+        await call('PATCH', `${own(kept)}/permissions`, operator.token, {
+          permissions: ['DRIVER_VIEW', 'DRIVER_INVITE'],
+        }),
+        200,
+      );
+
+      assert.equal(await socketCount(operatorRoom), 1, 'only the permitted Fleet Manager remains');
+      assert.equal(await socketCount(`ride_${ride.id}`), 0);
+      await update(2);
+      await waitFor(async () => kept.received.length === 2, 'the kept Fleet Manager location');
+      for (const manager of all.slice(0, -1)) assert.equal(manager.received.length, 1);
+      assert.equal(kept.socket.connected, true);
+
+      // Reconnecting reads the membership again, so it does not restore access.
+      const again = await connectSocket(removed.token);
+      let receivedAgain = 0;
+      again.on('ride:tracking:location', () => {
+        receivedAgain += 1;
+      });
+      await update(3);
+      await waitFor(async () => kept.received.length === 3, 'the third location');
+      assert.equal(receivedAgain, 0);
+      assert.equal(await socketCount(operatorRoom), 1);
+    });
+
+    await test('15D legacy driver_location_update shares the Driver socket rate limit', async () => {
+      const operator = await makeOperator('flood');
+      const driver = await makeDriver('flood-driver', operator.operator.id);
+      const socket = await connectSocket(driver.token);
+      const budgetKey = `rl:location-socket:${driver.profileId}`;
+      let rejected = 0;
+      socket.on('driver:location:error', (error: { code?: string }) => {
+        if (error.code === 'RATE_LIMIT_EXCEEDED') rejected += 1;
+      });
+      const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const storedLatitude = async () =>
+        (
+          await prisma.driverLocationState.findUnique({
+            where: { driverProfileId: driver.profileId },
+          })
+        )?.latitude;
+
+      // A normal cadence is accepted.
+      for (let step = 1; step <= 3; step += 1) {
+        const latitude = PICKUP.lat + step * 0.0001;
+        socket.emit('driver_location_update', { lat: latitude, lng: PICKUP.lng });
+        for (let attempt = 0; attempt < 200 && (await storedLatitude()) !== latitude; attempt += 1) {
+          await pause(20);
+        }
+        assert.equal(await storedLatitude(), latitude);
+      }
+      assert.equal(rejected, 0);
+      assert.equal(await redis.get(budgetKey), '3');
+      const ttl = await redis.ttl(budgetKey);
+      assert.ok(ttl > 0 && ttl <= 60);
+
+      // A burst gets what is left of the minute's budget and the rest is refused.
+      await redis.set(budgetKey, '175', 'EX', 60);
+      for (let index = 0; index < 20; index += 1) {
+        socket.emit('driver_location_update', { lat: PICKUP.lat + 0.001, lng: PICKUP.lng });
+      }
+      for (let attempt = 0; attempt < 200 && rejected < 15; attempt += 1) await pause(20);
+      await pause(1_000);
+      assert.equal(rejected, 15);
+
+      // A refused update never reaches the database, and both events draw on the same budget.
+      const before = await storedLatitude();
+      socket.emit('driver_location_update', { lat: PICKUP.lat + 0.002, lng: PICKUP.lng });
+      const ack = await socket.emitWithAck('driver:location:update', locationPayload({ sequence: 1 }));
+      assert.equal(ack.code, 'RATE_LIMIT_EXCEEDED');
+      await pause(300);
+      assert.equal(rejected, 17);
+      assert.equal(await storedLatitude(), before);
+      socket.close();
     });
 
     console.log(`\nPart 15 location suite passed (${passed} checks).`);
