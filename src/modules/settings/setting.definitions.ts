@@ -444,12 +444,13 @@ export const SETTING_DEFINITIONS = {
     config.pricing.surgeEnabled,
     { ...dispatchTunable, requiresApproval: true },
   ),
-  'pricing.surge.max_multiplier': define(
-    'JSON',
+  'pricing.surge.max_multiplier': int(
     'pricing',
     'Largest permitted surge multiplier.',
     config.pricing.surgeMaxMultiplier,
-    { ...dispatchTunable },
+    1,
+    10,
+    dispatchTunable,
   ),
   'pricing.maintenance.interval_seconds': int(
     'pricing',

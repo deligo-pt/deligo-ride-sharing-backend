@@ -12,6 +12,11 @@ import {
   resolveApplicablePricingConfig,
   toCalculatorConfig,
 } from './pricing.config.resolver';
+import {
+  configAdditionalChargeLines,
+  tollChargeLine,
+  zoneChargeLines,
+} from './pricing.additional-charge.service';
 import type {
   AdditionalChargeLine,
   FareBreakdown,
@@ -20,6 +25,11 @@ import type {
 } from './pricing.interface';
 
 export type { FareBreakdown, PromoDiscountTerms, ZoneSurcharge };
+export {
+  zoneChargeLines,
+  tollChargeLine,
+  configAdditionalChargeLines,
+} from './pricing.additional-charge.service';
 
 /** The promo an estimate may quote: available to everyone and not yet used by this customer. */
 export const resolveEstimatePromo = async (
@@ -82,111 +92,6 @@ export const findZoneSurcharges = async (
     .map((zone) => ({ zoneId: zone.id, zoneName: zone.name, amount: zone.surchargeAmount }));
 };
 
-const zoneChargeLines = (surcharges: ZoneSurcharge[]): AdditionalChargeLine[] =>
-  surcharges.map((zone) => ({
-    chargeType: 'ZONE_SURCHARGE',
-    description: `Zone surcharge: ${zone.zoneName}`,
-    amount: zone.amount,
-    currency: 'EUR',
-    source: `ZONE:${zone.zoneId}`,
-    reference: zone.zoneId,
-    taxTreatment: null,
-    calculationMethod: 'FLAT',
-    inputQuantity: 1,
-    appliedRate: zone.amount,
-  }));
-
-const tollChargeLine = (tolls: number, currency: string): AdditionalChargeLine[] =>
-  tolls > 0
-    ? [
-        {
-          chargeType: 'TOLL',
-          description: 'Toll pass-through',
-          amount: tolls,
-          currency,
-          source: 'RIDE_TOLLS',
-          reference: null,
-          taxTreatment: null,
-          calculationMethod: 'PASS_THROUGH',
-          inputQuantity: 1,
-          appliedRate: tolls,
-        },
-      ]
-    : [];
-
-const applicabilityMatches = (
-  applicability: unknown,
-  context: {
-    vehicleType: string;
-    serviceAreaId?: string | null;
-    zoneIds: string[];
-    stops?: number;
-  },
-): boolean => {
-  if (!applicability || typeof applicability !== 'object') return true;
-  const rules = applicability as Record<string, unknown>;
-  const vehicles = rules.vehicleTypes ?? rules.vehicleCategories;
-  if (
-    Array.isArray(vehicles) &&
-    vehicles.length > 0 &&
-    !vehicles.map(String).includes(context.vehicleType)
-  ) {
-    return false;
-  }
-  if (
-    typeof rules.serviceAreaId === 'string' &&
-    rules.serviceAreaId !== (context.serviceAreaId ?? null)
-  ) {
-    return false;
-  }
-  if (Array.isArray(rules.zoneIds) && rules.zoneIds.length > 0) {
-    const matches = rules.zoneIds.some((zoneId) => context.zoneIds.includes(String(zoneId)));
-    if (!matches) return false;
-  }
-  if (typeof rules.minStops === 'number' && (context.stops ?? 0) < rules.minStops) {
-    return false;
-  }
-  return true;
-};
-
-const configAdditionalChargeLines = (
-  config: Awaited<ReturnType<typeof toCalculatorConfig>>,
-  context: {
-    vehicleType: string;
-    serviceAreaId?: string | null;
-    zoneIds: string[];
-    stops?: number;
-  },
-): AdditionalChargeLine[] => {
-  const lines: AdditionalChargeLine[] = [];
-  for (const charge of config.additionalCharges) {
-    if (
-      charge.chargeType === 'BOOKING_FEE' ||
-      charge.chargeType === 'ZONE_SURCHARGE' ||
-      charge.chargeType === 'TOLL'
-    ) {
-      // Booking fee is read from the dedicated bookingFee field; zones and tolls come from their
-      // authoritative runtime sources. Skip duplicates here.
-      continue;
-    }
-    if (!applicabilityMatches(charge.applicability, context)) continue;
-    const amount = new Prisma.Decimal(charge.amount.toString()).toNumber();
-    lines.push({
-      chargeType: charge.chargeType,
-      description: charge.description,
-      amount,
-      currency: charge.currency,
-      source: `PRICING_CONFIG_ADDITIONAL_CHARGE:${charge.id}`,
-      reference: charge.id,
-      taxTreatment: charge.taxTreatment,
-      calculationMethod: charge.calculationMethod,
-      inputQuantity: 1,
-      appliedRate: amount,
-    });
-  }
-  return lines;
-};
-
 const buildRouteCoordinates = (
   pickupLat: number,
   pickupLng: number,
@@ -244,10 +149,7 @@ const calculateEstimate = async (
   const roundedDuration = Math.ceil(durationMinutes);
   return configs.map((config) => {
     const category = config.vehicleCategory ?? vehicleType ?? 'Hatchback';
-    const zoneLines = zoneChargeLines(matchedZones).map((line) => ({
-      ...line,
-      currency: config.currency,
-    }));
+    const zoneLines = zoneChargeLines(matchedZones, config.currency);
     const extraLines = configAdditionalChargeLines(config, {
       vehicleType: category,
       zoneIds,
@@ -310,7 +212,7 @@ const calculateFinalFare = async (
   const config = toCalculatorConfig(resolved);
   const zoneIds = zoneSurcharges.map((zone) => zone.zoneId);
   const lines: AdditionalChargeLine[] = [
-    ...zoneChargeLines(zoneSurcharges).map((line) => ({ ...line, currency: config.currency })),
+    ...zoneChargeLines(zoneSurcharges, config.currency),
     ...tollChargeLine(tolls, config.currency),
     ...configAdditionalChargeLines(config, { vehicleType, zoneIds }),
   ];

@@ -36,7 +36,7 @@ export const loadPricingConfig = async () => {
     ConfigProvider.getNumber('pricing.waiting.max_minutes'),
     ConfigProvider.getNumber('pricing.tolls.max_amount'),
     ConfigProvider.getBoolean('pricing.surge.enabled'),
-    ConfigProvider.getJson<number>('pricing.surge.max_multiplier'),
+    ConfigProvider.getNumber('pricing.surge.max_multiplier'),
     ConfigProvider.getNumber('pricing.maintenance.interval_seconds'),
     ConfigProvider.getBoolean('pricing.recovery.enabled'),
     ConfigProvider.getBoolean('pricing.reconciliation.enabled'),

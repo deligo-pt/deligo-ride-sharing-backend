@@ -191,6 +191,7 @@ export interface FareBreakdown {
   distanceSource?: string;
   durationSource?: string;
   calculatedAt?: string;
+  quoteId?: string;
 }
 
 export interface FareCalculationInput {

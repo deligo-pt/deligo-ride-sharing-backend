@@ -21,6 +21,8 @@ export const PricingErrorCodes = {
   FARE_QUOTE_INVALID_DISTANCE: 'FARE_QUOTE_INVALID_DISTANCE',
   FARE_QUOTE_INVALID_DURATION: 'FARE_QUOTE_INVALID_DURATION',
   FARE_QUOTE_ROUTE_UNAVAILABLE: 'FARE_QUOTE_ROUTE_UNAVAILABLE',
+  FARE_QUOTE_INVALID_LOCATION: 'FARE_QUOTE_INVALID_LOCATION',
+  FARE_QUOTE_ROUTE_MISMATCH: 'FARE_QUOTE_ROUTE_MISMATCH',
   FARE_QUOTE_DISCOUNT_INVALID: 'FARE_QUOTE_DISCOUNT_INVALID',
 
   FARE_FINAL_NOT_FOUND: 'FARE_FINAL_NOT_FOUND',
@@ -147,6 +149,12 @@ export const PricingErrors = {
       'Route information is temporarily unavailable. Please try again.',
       503,
     ),
+
+  quoteInvalidLocation: (message: string): AppError =>
+    pricingError(PricingErrorCodes.FARE_QUOTE_INVALID_LOCATION, message, 400),
+
+  quoteRouteMismatch: (message: string): AppError =>
+    pricingError(PricingErrorCodes.FARE_QUOTE_ROUTE_MISMATCH, message, 400),
 
   distanceInvalid: (message: string, details?: unknown): AppError =>
     pricingError(PricingErrorCodes.FARE_DISTANCE_INVALID, message, 400, details),
