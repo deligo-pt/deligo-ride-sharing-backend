@@ -195,6 +195,11 @@ The Driver schema accepts only these fields:
 The names and the coordinates are saved; the availability change is a separate eligibility-gated
 action.
 
+**The legal name is locked once the registration is submitted.** A changed `firstName` or `lastName`
+is then `409 DRIVER_PROFILE_FIELD_LOCKED` and nothing is saved; sending the stored value is accepted.
+Show the names read-only from submission on. See
+[name lock and identity lock](../02-registration-and-approval/driver-app-registration-from-signup-to-approval.md#10-name-lock-and-identity-lock).
+
 ### Going online
 
 `PATCH /api/v1/profile/me` with `{ "isAvailable": true }`:
@@ -215,6 +220,9 @@ route for a saved last position.
 
 ## 3. Driver account status
 
+This table is the **user** (sign-in) status. The separate Driver account status, with
+self-deactivation, is in [Driver account lifecycle](driver-account-lifecycle.md).
+
 | Status | Sign-in | Onboarding |
 |---|---|---|
 | `PENDING_VERIFICATION` | Allowed | Registration and document endpoints work |
@@ -226,8 +234,8 @@ A Driver whose KYC is rejected or suspended is moved to `PENDING_VERIFICATION` o
 sessions are ended. After a rejection the Driver signs in again, corrects documents and resubmits.
 After a suspension only an Admin unblock can restore access.
 
-A Driver with a ride in progress is not interrupted by an account status change; the ride finishes,
-then the Driver stays offline.
+A Driver with a ride `IN_PROGRESS` is not interrupted by an account status change; the ride finishes,
+then the Driver stays offline. A ride that has not started is released to another Driver.
 
 ## 4. FCM token
 

@@ -299,7 +299,14 @@ For a customer. Send only the fields that changed.
   "lastName": "Costa",
   "countryCode": "PT",
   "preferredLanguage": "pt",
-  "homeAddress": "Rua Augusta 1, Lisboa"
+  "homeAddress": {
+    "formattedAddress": "Rua Augusta 1, Lisboa",
+    "latitude": 38.7101,
+    "longitude": -9.1366,
+    "locality": "Lisboa",
+    "postalCode": "1100-048",
+    "countryCode": "PT"
+  }
 }
 ```
 
@@ -309,11 +316,30 @@ For a customer. Send only the fields that changed.
 | `avatar` | URL from `POST /api/v1/upload` with `folder=avatars` |
 | `countryCode` | ISO 3166-1 alpha-2, for example `PT`; any letter case |
 | `preferredLanguage` | `en` or `pt`, any letter case |
-| `homeAddress`, `workAddress`, `emergencyContactNumber` | Text |
+| `homeAddress`, `workAddress` | A place object, `null` or `""`: see below |
+| `emergencyContactNumber` | Text (a phone number); `""` removes it |
 | `phone` | **Cannot be edited here.** Sending it, even as `null`, returns `422`. |
 | `email` | Not editable here; unknown fields are silently dropped. |
 
-Do **not** send `null`; these fields do not accept it. Do not send the whole profile object back.
+Do **not** send `null` for any other field. Do not send the whole profile object back.
+
+`homeAddress` and `workAddress` take a **place with coordinates**, not free text:
+
+| Place field | Rule |
+|---|---|
+| `formattedAddress` | Required, 1 to 300 characters |
+| `latitude`, `longitude` | Required numbers |
+| `locality` | Optional, up to 100 characters, or `null` |
+| `postalCode` | Optional, `NNNN-NNN`, or `null` |
+| `countryCode` | Optional, only `PT` |
+| `placeReference` | Optional, up to 255 characters, or `null` |
+| `additionalInfo` | Optional, up to 200 characters, or `null` |
+
+Other keys inside the place are `422`. Send `null` or `""` to remove the saved address. A plain string
+is accepted only when it equals the address already saved (nothing changes); any other string is
+`400 PROFILE_ADDRESS_COORDINATES_REQUIRED`. A place outside the supported region can be
+`422 CUSTOMER_ADDRESS_OUTSIDE_SUPPORTED_REGION`. The response still returns each address as a string
+(the formatted address).
 
 `200` returns the full profile in the same shape as `GET`.
 

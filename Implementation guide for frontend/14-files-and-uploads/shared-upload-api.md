@@ -69,6 +69,10 @@ deleted (best effort).
 `avatars`, `kyc-documents`, `fleet-documents`, `vehicle-photos`, `vehicle-documents`,
 `support-attachments`, `association-contracts`, `general`.
 
+`kyc-documents` and `vehicle-documents` are still accepted as folder names, and `fleet-documents`
+holds the Operator photo, but no document field accepts a public URL any more. See
+[which upload to use](driver-and-operator-documents.md).
+
 ## 5. File checks
 
 - MIME allow-list: JPEG/JPG, PNG, WEBP, PDF.

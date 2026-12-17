@@ -116,7 +116,7 @@ Always send the header instead of relying on 2 or 3. Logout returns no tokens, s
 - If your web app and the API are on **different sites**, a `Lax` cookie is not sent with your requests. Ask the backend team to set `SAMESITE_COOKIE=none` (this needs HTTPS). Browsers that block third-party cookies may still block it.
 - Your web origin must exactly match an entry in the server's `CORS_ORIGIN` setting. A development server with nothing set allows `http://localhost:3000` and `http://localhost:5173`. A blocked origin gets a `500` response without CORS headers, so the browser shows a CORS/network error.
 - If the same browser may also hold a driver, operator or admin session, send `X-Auth-Portal: customer` on refresh and logout, otherwise refresh answers `400 AMBIGUOUS_PORTAL`.
-- The only request headers allowed cross-origin are `Content-Type`, `Authorization`, `X-Client-Platform`, `X-Platform` and `X-Auth-Portal`.
+- The only request headers allowed cross-origin are `Content-Type`, `Authorization`, `X-Client-Platform`, `X-Platform`, `X-Auth-Portal`, `X-Request-Id`, `X-Correlation-Id`, `X-Operator-Id`, `X-Step-Up-Token` and `Idempotency-Key`. Scripts can read the `X-Request-Id`, `X-Correlation-Id` and `Idempotent-Replay` response headers.
 - If the cookie is in the request and the body has no `refreshToken`, a refresh **never** returns the refresh token in JSON.
 
 ### Minimal request examples
@@ -623,7 +623,14 @@ All fields are optional. Send only what changed.
   "lastName": "Costa",
   "countryCode": "PT",
   "preferredLanguage": "pt",
-  "homeAddress": "Rua Augusta 1, Lisboa"
+  "homeAddress": {
+    "formattedAddress": "Rua Augusta 1, Lisboa",
+    "latitude": 38.7101,
+    "longitude": -9.1366,
+    "locality": "Lisboa",
+    "postalCode": "1100-048",
+    "countryCode": "PT"
+  }
 }
 ```
 
@@ -633,11 +640,29 @@ All fields are optional. Send only what changed.
 | `avatar`                                               | A URL from our upload API, `avatars` folder (see below)   |
 | `countryCode`                                          | 2-letter ISO country code, such as `PT` (any letter case) |
 | `preferredLanguage`                                    | `en` or `pt` (any letter case)                            |
-| `homeAddress`, `workAddress`, `emergencyContactNumber` | Text                                                      |
+| `homeAddress`, `workAddress`, `emergencyContactNumber` | Addresses: see below. Number: text, `""` removes it       |
 
-- Don't send `null`; these fields don't accept it.
+- Only `homeAddress` and `workAddress` accept `null`.
 - **`phone` cannot be edited here.** Sending it, even as `null`, returns `422`. So don't send the whole profile object back.
 - `email` can't be edited here either. It is **silently ignored** (`200`, nothing changes), like other unknown fields.
+
+`homeAddress` and `workAddress` take a **place with coordinates**, not free text:
+
+| Place field | Rule |
+|---|---|
+| `formattedAddress` | Required, 1 to 300 characters |
+| `latitude`, `longitude` | Required numbers |
+| `locality` | Optional, up to 100 characters, or `null` |
+| `postalCode` | Optional, `NNNN-NNN`, or `null` |
+| `countryCode` | Optional, only `PT` |
+| `placeReference` | Optional, up to 255 characters, or `null` |
+| `additionalInfo` | Optional, up to 200 characters, or `null` |
+
+Other keys inside the place are `422`. Send `null` or `""` to remove the saved address. A plain string
+is accepted only when it equals the address already saved (nothing changes); any other string is
+`400 PROFILE_ADDRESS_COORDINATES_REQUIRED`. A place outside the supported region can be
+`422 CUSTOMER_ADDRESS_OUTSIDE_SUPPORTED_REGION`. The response still returns each address as a string
+(the formatted address).
 
 Response `200` has the message `Profile updated successfully` and the full profile in `data`, in the same shape as `GET`.
 

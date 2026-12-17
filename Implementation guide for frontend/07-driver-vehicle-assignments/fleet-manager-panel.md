@@ -4,8 +4,10 @@ For the Fleet Manager panel. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
 A Fleet Manager uses the same assignment endpoints as the Operator owner, but needs the specific
-permission and an `ACTIVE` membership. The Operator is resolved from the membership; never send
-`operatorId`.
+permission and an `ACTIVE` membership. With one membership the Operator is implicit.
+
+**Fleet Managers of several Operators** send `X-Operator-Id: <TvdeOperator id>` on every request
+in this guide, otherwise `400 RBAC_OPERATOR_SCOPE_REQUIRED` ([details](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).
 
 ## 1. Permission matrix
 

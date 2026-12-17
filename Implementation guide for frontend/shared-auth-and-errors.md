@@ -35,10 +35,16 @@ All paths in this guide are written as full paths, for example `/api/v1/auth/log
 | `Content-Type: application/json` | Every JSON body | Required. |
 | `X-Auth-Portal: customer \| driver \| operator \| admin` | `POST /api/v1/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | Required on these shared password routes. Also send it on refresh/logout when the browser may hold more than one portal cookie. |
 | `X-Client-Platform: mobile` | Native apps | `mobile`, `android` or `ios` makes the response include `data.tokens.refreshToken`. `X-Platform` is accepted as an alias. |
+| `X-Step-Up-Token: <stepUpToken>` | Admin panel, sensitive actions | From `POST /api/v1/auth/step-up`. See [Admin step-up](01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up). |
+| `X-Operator-Id: <operatorId>` | Fleet Managers of more than one Operator, on Operator routes | Names the Operator you are acting for. Get the ids from [`GET /fleet-manager/memberships`](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#listing-your-operators). |
+| `Idempotency-Key: <unique value>` | Endpoints that document it | Repeating a request with the same key does not repeat the action. |
+| `X-Request-Id`, `X-Correlation-Id` | Optional | For tracing. Both are also returned on responses. |
 | `includeRefreshToken: true` | Native apps, body fallback | Used only when no platform header is present. Prefer the header. |
 
 These are the only cross-origin request headers the API allows: `Content-Type`, `Authorization`,
-`X-Client-Platform`, `X-Platform`, `X-Auth-Portal`.
+`X-Client-Platform`, `X-Platform`, `X-Auth-Portal`, `X-Request-Id`, `X-Correlation-Id`,
+`X-Operator-Id`, `X-Step-Up-Token`, `Idempotency-Key`. Browser code can read the response headers
+`X-Request-Id`, `X-Correlation-Id` and `Idempotent-Replay`.
 
 ## 4. Portal and cookie matrix
 
@@ -57,7 +63,7 @@ Cookie properties:
 | `Path` | `/api/v1/auth` |
 | `SameSite` | `Lax` by default; server setting `SAMESITE_COOKIE` |
 | `Secure` | On in production, and whenever `SAMESITE_COOKIE=none` |
-| `Max-Age` | 1 day, or 30 days with `rememberMe: true` |
+| `Max-Age` | 1 day, or 30 days with `rememberMe: true`. `rt_admin`: 8 hours, and `rememberMe` is ignored |
 
 A browser can hold cookies for several portals on the same host. If more than one portal cookie is
 present and the request does not name the portal, refresh answers `400 AMBIGUOUS_PORTAL`.
@@ -68,6 +74,11 @@ present and the request does not name the portal, refresh answers `400 AMBIGUOUS
 |---|---|---|
 | Access token | 15 minutes (`expiresIn: 900`) | Keep in memory. |
 | Refresh token | 1 day, or 30 days with `rememberMe: true` | Browser: HttpOnly `rt_<portal>` cookie. Native: `data.tokens.refreshToken`. |
+
+Administrators (`ADMIN`, `SUPER_ADMIN`) are stricter: sign-in needs a second factor
+([two-step sign-in](01-authentication-and-sessions/admin-authentication-and-invitations.md#1-sign-in)),
+and the session ends after 15 minutes without a request or 8 hours after sign-in, whichever comes
+first (server defaults).
 
 Rules:
 
@@ -149,7 +160,9 @@ lists default to `50`; most other lists default to `20`.
 | `400` | `NO_PASSWORD` | `change-password` on a passwordless account. |
 | `401` | `UNAUTHORIZED` | Missing, expired, invalid or revoked access token; wrong password; invalid refresh token. Refresh once and retry, or sign in. |
 | `401` | `INVALID_TOKEN` / `TOKEN_EXPIRED` | JWT parsing failure. Sign in again. |
-| `403` | `FORBIDDEN` | Wrong role or portal, inactive account, suspended/deactivated account, missing Operator membership or Fleet Manager permission. Do not refresh. |
+| `401` | `AUTH_MFA_INVALID` | Admin two-step sign-in or step-up: wrong or already used code. Ask again; do not refresh. |
+| `403` | See [403 codes](#403-codes) | Signed in, but not allowed. Do not refresh. |
+| `400` | `RBAC_OPERATOR_SCOPE_REQUIRED`, `RBAC_OPERATOR_SCOPE_CONFLICT` | Send one Operator id (`X-Operator-Id`). |
 | `404` | `NOT_FOUND` | Unknown id, someone else's resource, expired OTP/reset session, or unknown URL. |
 | `409` | `CONFLICT` | Duplicate, or the current state does not allow the action. Reload and show `message`. |
 | `409` | `REFERRAL_NOT_VOIDABLE`, `REFERRAL_CODE_TAKEN` | Referral program conflicts. See [16 — Referrals and wallet](16-referrals-and-wallet/README.md#6-errors-specific-to-this-folder). |
@@ -178,6 +191,30 @@ Wrong OTP example:
 
 When the last attempt is used, the status becomes `429` and `meta.attemptsRemaining` is `0`.
 
+### 403 codes
+
+A `403` never means "refresh the token". Branch on `code`:
+
+| `code` | When | What the client does |
+|---|---|---|
+| `RBAC_ROLE_FORBIDDEN` | Your role cannot use this route, or the role was revoked | Hide the screen |
+| `RBAC_PERMISSION_DENIED` | An `ADMIN` without the required `admin:*` permission, or a Fleet Manager without the required permission for this Operator | Hide or disable the action |
+| `RBAC_MEMBERSHIP_INACTIVE` | A Fleet Manager with no `ACTIVE` membership of the Operator (none at all, or not of the one named) | Reload [memberships](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#listing-your-operators) |
+| `RBAC_OPERATOR_INACTIVE` | The Operator must be `APPROVED` for this action and is not | Show the Operator's status |
+| `RBAC_RESOURCE_FORBIDDEN` | A `TVDE_OPERATOR` named another Operator | Remove the id; use your own |
+| `AUTH_ACCOUNT_PENDING_VERIFICATION` | A Driver or Operator still `PENDING_VERIFICATION` used a route outside verification | Return to the onboarding screens |
+| `AUTH_STEP_UP_REQUIRED` | Admin action needs step-up | Call `POST /auth/step-up`, retry once |
+| `AUTH_STEP_UP_INVALID` | The step-up token is expired, for another scope or another session | Get a new one, retry once |
+| `FORBIDDEN` | Sign-in or refresh by a suspended, deactivated or deleted account, and other business refusals | Show `message`. After a refused refresh, sign out |
+
+Modules also return their own `403` codes, such as `DRIVER_ACCOUNT_SUSPENDED`, `CUSTOMER_NOT_ACTIVE`
+or `MEMBER_SUSPENDED_BY_ADMIN`; each module guide lists them. Treat an unknown `403` code as "not
+allowed".
+
+A suspended, deactivated or deleted account that sends a still-unexpired access token to a protected
+route gets `401 UNAUTHORIZED` ("This account is not active..."), not `403`. The one exception is
+[ride cancel for a suspended Customer](09-rides-and-dispatch/customer-app-booking-and-fares.md#suspended-customers).
+
 ## 9. OTP and password rules
 
 | Rule | Value |
@@ -191,6 +228,40 @@ When the last attempt is used, the status becomes `429` and `meta.attemptsRemain
 | Wrong code attempts | 5 per session; the 5th ends the session |
 | Password length | 8–72 characters |
 | Password complexity | At least one uppercase, one lowercase, one number and one special character |
+
+### OTP autofill
+
+Use this input for every code field. It gives a numeric keyboard and lets iOS and Android suggest the
+code:
+
+```html
+<input type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" />
+```
+
+A **texted** code can also fill itself in. The server adds a last line to the SMS when it is
+configured to:
+
+| Server setting | Enables | Last line of the SMS |
+|---|---|---|
+| neither | the keyboard suggestion only | none |
+| `SMS_ANDROID_APP_HASH` | Android SMS Retriever API | `FA+9qCX9VSu` |
+| `SMS_WEB_OTP_DOMAIN` | WebOTP (web), iOS domain-bound codes | `@app.example.com #123456` |
+| both | all of the above | `@app.example.com #123456 FA+9qCX9VSu` |
+
+```text
+Your Deligo verification code is: 123456. Valid for 5 minutes.
+
+@app.example.com #123456 FA+9qCX9VSu
+```
+
+- Tell the backend team your Android app's 11-character hash and your web app's host name. The hash
+  differs per app and signing key, and only **one** can be configured.
+- Android: start the SMS Retriever **before** requesting the code.
+- Web: WebOTP needs the page on the configured host over HTTPS:
+  `navigator.credentials.get({ otp: { transport: ['sms'] }, signal })`.
+- Read the code from the message by pattern, not by position: the sentence differs by flow and
+  language, and may be shortened to fit Android's 140-byte limit.
+- Email codes do not use this format.
 
 ## 10. Rate limits
 
@@ -293,3 +364,18 @@ Rules:
 
 With `NODE_ENV=development`, any `@deligo.test` email and any `+35191000000X` phone uses `123456`
 and sends no real message. Never run an internet-reachable server in development mode.
+
+## 13. Reference codes
+
+Customers, Drivers and TVDE Operators have a short code to read out to support. `id` values stay UUIDs: send those to
+the API, never a reference code.
+
+| Role | Format | Field |
+|---|---|---|
+| Customer | `C-3F8A1C0B` | `customerReference` |
+| Driver | `D-9B2E07AF` | `driverReference` |
+| TVDE Operator | `TO-6C1A9F3E` | `operatorReference` |
+
+The signed-in `user` object (sign-in and code verification responses) and `GET /profile/me` carry the
+account's own code as `referenceCode`. It is `null` for every other role. Admin user lists carry
+`referenceCode` too.

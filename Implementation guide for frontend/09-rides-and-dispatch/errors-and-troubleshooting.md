@@ -13,10 +13,10 @@
 | `400` | `RIDE_ARRIVAL_LOCATION_INVALID` | Arrival coordinates invalid | Fix the GPS payload |
 | `400` | `RIDE_DRIVER_NOT_AT_PICKUP` | Driver is outside the pickup radius | Move to pickup and retry |
 | `401` | `UNAUTHORIZED` | Token expired/revoked | Refresh/sign in |
-| `403` | `FORBIDDEN` | Role route | Hide action |
+| `403` | `RBAC_ROLE_FORBIDDEN` / `RBAC_PERMISSION_DENIED` | Role route, or a missing `admin:*` or Fleet Manager permission | Hide action |
 | `403` | `DRIVER_NOT_ELIGIBLE` | Eligibility/association/vehicle/licence refused | Show reasons from `errorSources` |
 | `403` | `RIDE_ACCESS_DENIED` / `RIDE_DRIVER_NOT_ASSIGNED` | Not the owner/assigned Driver/Operator | Hide action |
-| `403` | `RIDE_CANCELLATION_NOT_ALLOWED` | Stage/actor/exceptional rule | Hide cancel or explain |
+| `403` | `RIDE_CANCELLATION_NOT_ALLOWED` | Stage or actor does not allow it (for example an `IN_PROGRESS` or `EMERGENCY` ride) | Hide cancel or explain |
 | `404` | `RIDE_NOT_FOUND` | Ride missing/not visible | Reload |
 | `409` | `DUPLICATE_RIDE_REQUEST` | Active ride or idempotency key reuse | Show existing ride / new key |
 | `409` | `RIDE_ALREADY_STARTED` | Duplicate start | Show trip |
@@ -84,11 +84,16 @@ Direct arrival from `DRIVER_ASSIGNED` is accepted. Do not skip start.
 - Final distance/duration/tolls/waiting outlier: `400 RIDE_FINAL_TELEMETRY_INVALID`; the ride stays
   `IN_PROGRESS`.
 - Concurrent change: `409 RIDE_OPERATION_CONFLICT`; refetch.
+- Ride in `EMERGENCY`: arriving, arrived, start and complete answer `409 INVALID_RIDE_STATUS`. No
+  socket event announces the change, so refetch. See [emergency rides](shared-ride-lifecycle-and-fares.md#9-emergency-rides-sos).
 
 ## 5. Cancellation
 
 - Customer/Driver: `POST /rides/:id/cancel` or `POST /driver/rides/:rideId/cancel`, with a reason.
-- Admin: `POST /admin/rides/:rideId/cancel`; `IN_PROGRESS` needs `exceptional` + approval reference.
+- Admin: `POST /admin/rides/:rideId/cancel`, only before the ride is under way. An `IN_PROGRESS` ride
+  answers `403 RIDE_CANCELLATION_NOT_ALLOWED`; it ends only through
+  [`POST /admin/rides/:rideId/terminate`](admin-panel-ride-oversight.md#4a-terminate-a-ride-in-progress-two-administrators)
+  (`202`, then a second administrator approves).
 - Completed -> `409 RIDE_ALREADY_COMPLETED`; a bad stage -> `403 RIDE_CANCELLATION_NOT_ALLOWED`.
 - Duplicate cancellation returns the original cancelled ride; do not overwrite the shown reason.
 - Promo is released; the assignment is closed; outstanding offers are withdrawn; refund processing is separate.
@@ -107,8 +112,9 @@ Direct arrival from `DRIVER_ASSIGNED` is accepted. Do not skip start.
 
 ## 7. Socket issues
 
-- `join_ride` needs a ride id and participant/admin/Operator access.
-- Fleet Managers also need `DRIVER_VIEW`.
+- `join_ride` needs a ride id and access to that ride: its Customer, its assigned Driver, an Admin
+  with `admin:ride:view`, its approved Operator, or a Fleet Manager of that Operator with
+  `DRIVER_VIEW`.
 - `driver_location_update` is Driver-only.
 - `message` needs `join_ride` first.
 - `ride_status_updated` is server-emitted; clients do not emit it.
@@ -118,8 +124,9 @@ Direct arrival from `DRIVER_ASSIGNED` is accepted. Do not skip start.
 - Render the canonical status; map `ACCEPTED` to "Driver assigned".
 - Do not derive the final fare; use `fareBreakdown`.
 - Show the cancellation actor/reason and the payment state separately.
-- Show `EMERGENCY` distinctly.
+- Show `EMERGENCY` distinctly and hide cancel and trip actions while it lasts.
 - After completion, refresh eligibility before the online toggle.
-- An eligibility restriction never cancels an active ride; the Driver finishes it and then stays
+- Losing eligibility releases a ride that has not started (back to `SEARCHING`); only an
+  `IN_PROGRESS` ride is finished by the same Driver, who then stays
   offline. Restoration never auto-onlines.
 - Operator/Fleet responses are PII-masked; do not request hidden contact fields.

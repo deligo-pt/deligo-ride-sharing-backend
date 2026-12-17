@@ -17,23 +17,40 @@ const socket = io(serverUrl, {
 The server verifies the token and that the session is active. A missing/invalid token fails the
 connection.
 
-## 2. Rooms
+## 2. Rooms and permissions
 
-| Room | Joined when |
+The server decides who is in a room. Clients can only ask to join a ride room.
+
+| Room | Who is in it | How |
+|---|---|---|
+| `user_<userId>` | The user | On connection |
+| `session_<sessionId>` | That sign-in | On connection |
+| `driver_dispatch_<driverProfileId>` | The Driver | On connection; carries `driver_offer` |
+| `admin_security_desk` | Admins holding `admin:security-incident:view` (`SUPER_ADMIN` holds every permission) | On connection; reconnect after the permission is granted |
+| `ride_<rideId>` | See below | After `join_ride` |
+
+`join_ride` lets in:
+
+| Caller | Condition |
 |---|---|
-| `user_<userId>` | On connection |
-| `session_<sessionId>` | On connection |
-| `admin_security_desk` | On connection for `ADMIN`/`SUPER_ADMIN` |
-| `ride_<rideId>` | After `join_ride` and participant/Admin check |
+| Customer | It is their ride |
+| Driver | They are the assigned Driver |
+| Admin | Holds `admin:ride:view` |
+| TVDE Operator | The ride belongs to their Operator, which is `APPROVED` |
+| Fleet Manager | `ACTIVE` membership of that `APPROVED` Operator, with the `DRIVER_VIEW` permission |
+
+Anyone else gets `error` `{ "message": "Ride not found or you are not allowed to join it." }`. A
+Driver offered a ride but not yet assigned cannot join. A plain `ADMIN` role grants neither admin
+room.
 
 ## 3. Client-to-server events
 
 | Event | Payload | Notes |
 |---|---|---|
 | `notification_subscribe` | none | Joins the user room |
-| `join_ride` | `{ rideId }` | Participant/Admin only |
+| `join_ride` | `{ rideId }` | See [room permissions](#2-rooms-and-permissions) |
 | `driver_location_update` | `{ lat, lng, heading?, speed? }` | Driver only |
-| `message` | `{ message }` | Requires a ride room |
+| `message` | `{ message }` | Requires a ride room; anyone who joined the room can send, viewers included |
 
 ## 4. Server-to-client events
 
@@ -49,10 +66,15 @@ connection.
 
 ## 5. Rules
 
-- `join_ride` fails for a non-participant/non-Admin.
+- `join_ride` fails for anyone not listed in [section 2](#2-rooms-and-permissions).
+- Operator, Fleet Manager and Admin viewer screens should not offer a chat box unless that is intended:
+  the server would deliver their messages to the Customer and Driver.
 - `live_location.driverId` is the **DriverProfile id**, not the User id (ADR-002).
-- A ride in `EMERGENCY` returns to its previous status once no active SOS alert is left on it,
-  announced with `ride_status_updated`.
+- Entering `EMERGENCY` is **not** announced with `ride_status_updated`. Leaving it is: once no active
+  SOS alert is left, the ride returns to its previous status and the event is sent. See
+  [emergency rides](../09-rides-and-dispatch/shared-ride-lifecycle-and-fares.md#9-emergency-rides-sos).
+- `live_location` comes only from the Driver app's `driver_location_update` event.
+  `PATCH /rides/location` emits nothing.
 - `driver_location_update` is refused for non-Drivers.
 - Chat requires `join_ride`; otherwise `error`.
 - `sos_alert` is only delivered to the Admin security desk room.

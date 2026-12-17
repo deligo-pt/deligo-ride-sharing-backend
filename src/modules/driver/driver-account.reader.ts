@@ -17,6 +17,7 @@ import { driverAccountError } from './driver-account.errors';
  */
 export interface DriverAccountState {
   driverId: string;
+  driverReference: string;
   userId: string | null;
   accountStatus: DriverAccountStatus;
   registrationStatus: DriverRegistrationStatus | null;
@@ -95,6 +96,7 @@ export const isDriverOperationAllowed = (
 
 const select = {
   id: true,
+  driverReference: true,
   userId: true,
   accountStatus: true,
   statusSource: true,
@@ -112,6 +114,7 @@ const toState = (
   const userStatus = row.user?.status ?? null;
   return {
     driverId: row.id,
+    driverReference: row.driverReference,
     userId: row.userId,
     accountStatus: row.accountStatus,
     registrationStatus: row.registration?.status ?? null,

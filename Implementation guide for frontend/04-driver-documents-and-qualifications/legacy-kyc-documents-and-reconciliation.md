@@ -77,67 +77,22 @@ Driver only. Returns the legacy row directly, or `null`:
 }
 ```
 
-## 3. Old all-five-at-once submission
+## 3. Old all-five-at-once submission (retired)
 
-### `POST /api/v1/kyc/documents`
-
-Driver only. Do not use this for new screens.
-
-```json
-{
-  "documents": [
-    {
-      "documentType": "DRIVING_LICENSE",
-      "documentUrl": "https://files.example.com/kyc-documents/licence.jpg",
-      "expiryDate": "2031-12-31T00:00:00Z"
-    },
-    {
-      "documentType": "NATIONAL_ID",
-      "documentUrl": "https://files.example.com/kyc-documents/id.jpg"
-    },
-    {
-      "documentType": "DRIVER_SELFIE",
-      "documentUrl": "https://files.example.com/kyc-documents/selfie.jpg"
-    },
-    {
-      "documentType": "PROOF_OF_ADDRESS",
-      "documentUrl": "https://files.example.com/kyc-documents/address.pdf"
-    },
-    {
-      "documentType": "TAX_ID",
-      "documentUrl": "https://files.example.com/kyc-documents/tax.pdf"
-    }
-  ]
-}
-```
-
-Rules:
-
-- All five types are required, exactly once each.
-- `documentUrl` must be a URL from `POST /api/v1/upload` with `folder=kyc-documents`.
-- `expiryDate` is required for `DRIVING_LICENSE` and optional for the others.
-- Unknown types, duplicates, missing types and missing licence expiry are `422`.
-
-`201`:
+The old submit route (`/api/v1/kyc/documents`, method POST) is **retired**. It answers
+`410 ENDPOINT_RETIRED`:
 
 ```json
 {
-  "success": true,
-  "statusCode": 201,
-  "message": "KYC documents submitted successfully",
-  "data": {
-    "message": "All 7 KYC documents submitted successfully. Your application is now under review.",
-    "document": {
-      "id": "legacy-doc-1",
-      "drivingLicenseUrl": "https://files.example.com/kyc-documents/licence.jpg",
-      "verificationStatus": "PENDING"
-    }
-  }
+  "success": false,
+  "statusCode": 410,
+  "message": "This endpoint was retired. Upload with POST /driver-documents/uploads, then POST /driver-documents.",
+  "code": "ENDPOINT_RETIRED"
 }
 ```
 
-The success `message` in the source says "All 7 KYC documents"; the actual schema requires **five**
-document types. Treat the data, not that sentence, as authoritative.
+Submit documents through [`/driver-documents`](driver-app-upload-and-resubmission.md). Records
+submitted through the old route before it was retired can still be read and reviewed (below).
 
 ## 4. Old Admin queues
 

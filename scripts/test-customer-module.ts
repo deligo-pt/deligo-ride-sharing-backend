@@ -188,7 +188,7 @@ async function run(): Promise<void> {
     const row = await profileOf(driver.id);
     assert.equal(row.accountStatus, 'ACTIVE');
     assert.equal(row.firstName, 'Rui');
-    assert.match(row.customerReference, /^CUS-[0-9A-F]{12}$/);
+    assert.match(row.customerReference, /^C-[0-9A-F]{8}$/);
     const preference = await prisma.customerPreference.findUniqueOrThrow({
       where: { customerId: row.id },
     });

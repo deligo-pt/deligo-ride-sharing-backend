@@ -20,9 +20,10 @@ The server verifies the token and the session. A revoked/expired token fails the
 |---|---|
 | `user_<userId>` | Automatically on connection |
 | `session_<sessionId>` | Automatically on connection |
-| `admin_security_desk` | Admin/Super Admin only |
+| `admin_security_desk` | Admins holding `admin:security-incident:view`, on connection |
 
-`notification_subscribe` rejoins `user_<userId>` and emits `room_joined`.
+`notification_subscribe` rejoins `user_<userId>` and emits `room_joined`. Ride and dispatch rooms are
+described in [rooms and permissions](../11-safety-and-support/shared-realtime-events.md#2-rooms-and-permissions).
 
 ## 3. `notification` payload
 

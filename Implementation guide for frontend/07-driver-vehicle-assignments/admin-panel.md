@@ -6,6 +6,10 @@ For the Admin and Super Admin panel. All paths start with `/api/v1`. Shared rule
 Assignment management belongs to the Operator. Admins have **read-only** oversight: list, detail and
 history. There are no Admin create/change/suspend/reactivate/terminate routes.
 
+## Permissions
+
+All four routes below need `admin:driver:view` **or** `admin:vehicle:view`. The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets `403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes.
+
 ## 1. Global list
 
 ### `GET /api/v1/admin/assignments`
@@ -141,7 +145,7 @@ This is a snapshot; it does not modify the assignment. Use it for support triage
 | Create an assignment | No Admin route |
 | Change/reassign | No Admin route |
 | Suspend/reactivate/terminate | No Admin route |
-| Call an Operator assignment mutation with an Admin token | `403 FORBIDDEN` |
+| Call an Operator assignment mutation with an Admin token | `403 RBAC_ROLE_FORBIDDEN` |
 
 The Operator/Fleet Manager owns the pair. An Admin can inspect, and can suspend the Driver, Operator
 or Vehicle through their own compliance routes, which re-evaluates eligibility.
@@ -151,6 +155,7 @@ or Vehicle through their own compliance routes, which re-evaluates eligibility.
 | Status | `code` | Cause |
 |---|---|---|
 | `401` | `UNAUTHORIZED` | Missing/expired token |
-| `403` | `FORBIDDEN` | Non-Admin token on Admin route |
+| `403` | `RBAC_ROLE_FORBIDDEN` | Non-Admin token on Admin route |
+| `403` | `RBAC_PERMISSION_DENIED` | `ADMIN` without `admin:driver:view` or `admin:vehicle:view` |
 | `404` | `NOT_FOUND` | Assignment missing |
 | `422` | `VALIDATION_ERROR` | Bad query/id |

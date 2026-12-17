@@ -7,9 +7,14 @@ This portal serves two roles:
 
 - `TVDE_OPERATOR` — the licensed business owner. Signs up with email + password and completes
   onboarding.
-- `FLEET_MANAGER` — a person appointed by an Operator. There is no self-service sign-up and no API
-  that creates one. The account is created by the Operator's appointment process and can only sign
-  in while its Operator membership is `ACTIVE`.
+- `FLEET_MANAGER` — a person invited by an Operator. There is no self-service sign-up: the account
+  is created when the invitation is accepted (`POST /api/v1/fleet-manager-invitations/accept`) and can
+  only sign in while it has an `ACTIVE` membership. One person may be a Fleet Manager of several
+  Operators and then sends `X-Operator-Id` on Operator requests
+  ([Fleet Manager guide](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md)).
+  Right after sign-in, call
+  [`GET /api/v1/fleet-manager/memberships`](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#listing-your-operators)
+  to get the `operatorId` values.
 
 Both roles use the same refresh cookie, `rt_operator`, and the same portal value, `operator`.
 

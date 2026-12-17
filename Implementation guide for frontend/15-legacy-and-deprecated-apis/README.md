@@ -1,7 +1,7 @@
 # 15 — Legacy and Deprecated APIs
 
-These routes still work but are not the recommended path for new screens. They exist for older
-clients and migrations.
+These routes are not the recommended path for new screens. They exist for older clients and
+migrations. Most still work; the old KYC submission is retired.
 
 Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
@@ -33,13 +33,12 @@ names and old response shapes.
 
 ### Legacy KYC
 
-`POST /api/v1/kyc/documents` and the old `/kyc/documents/*` reads/review. Use `/driver-documents` for
-new screens.
+The old submission is retired (`410 ENDPOINT_RETIRED`). The old `/kyc/documents/*` reads and review
+still work for existing records. Use `/driver-documents` for new screens.
 
 ## 3. Warnings
 
 - Do not build new features on these routes.
 - Deprecated auth aliases may return `Deprecation: true` and `Link` headers.
 - The legacy fleet routes translate old field names; validation errors may name new fields.
-- The legacy KYC route uses **public** upload URLs (`kyc-documents`) and can take an approved Driver
-  back out of service until re-approval.
+- Old KYC rows may hold public upload URLs (`kyc-documents`).

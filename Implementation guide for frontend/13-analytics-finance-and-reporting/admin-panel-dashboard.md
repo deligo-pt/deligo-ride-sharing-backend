@@ -1,5 +1,8 @@
 # Admin Panel: Dashboard and Trends
 
+Permissions (`SUPER_ADMIN` passes; an `ADMIN` without the code gets `403 RBAC_PERMISSION_DENIED`):
+dashboard `admin:dashboard:view`, trends `admin:report:view`.
+
 ## 1. Dashboard
 
 ### `GET /api/v1/analytics/dashboard`

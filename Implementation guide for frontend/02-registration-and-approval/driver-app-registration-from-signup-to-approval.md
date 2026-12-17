@@ -6,6 +6,10 @@ in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 This is the complete self-registration journey: sign-up, personal details, Portuguese address, five
 private documents, submission, Admin review, rejection/resubmission and KYC approval.
 
+A Driver invited by an Operator first accepts on the
+[invitation accept page](../05-operator-fleet-and-associations/driver-invitations.md#2-accept-page), then
+signs in and continues from step 2 below.
+
 ## 1. The whole flow
 
 ```text
@@ -74,7 +78,10 @@ Requires a Driver Bearer token.
       "dateOfBirth": null,
       "nationality": null,
       "nif": null,
-      "imtDriverRegistrationNumber": null
+      "imtDriverRegistrationNumber": null,
+      "licenseNumber": null,
+      "licenseCategory": null,
+      "licenseIssueDate": null
     },
     "address": null,
     "checklist": {
@@ -139,6 +146,9 @@ Creates the draft or updates it. Every field is optional; omitted fields are unc
   "nationality": "PT",
   "nif": "123456789",
   "imtDriverRegistrationNumber": "IMT-12345",
+  "licenseNumber": "L-1234567",
+  "licenseCategory": "B",
+  "licenseIssueDate": "2015-03-04",
   "address": {
     "streetName": "Rua Augusta",
     "buildingNumber": "12A",
@@ -165,6 +175,9 @@ Creates the draft or updates it. Every field is optional; omitted fields are unc
 | `nationality` | Two-letter ISO country code | Yes |
 | `nif` | 9 digits, not starting with 0, valid check digit, unique | Yes |
 | `imtDriverRegistrationNumber` | 1–50 characters | Yes |
+| `licenseNumber` | 4–32 letters, digits, spaces, dots, slashes or hyphens (upper-cased); unique | Yes |
+| `licenseCategory` | `AM`, `A1`, `A2`, `A`, `B1`, `B`, `BE`, `C1`, `C1E`, `C`, `CE`, `D1`, `D1E`, `D` or `DE` | Yes |
+| `licenseIssueDate` | `YYYY-MM-DD`, not in the future | Yes |
 | `address.streetName` | 1–255 | Yes |
 | `address.buildingNumber` | 1–32 | Yes |
 | `address.addressLine2` | Up to 255, may be `null` | No |
@@ -173,7 +186,9 @@ Creates the draft or updates it. Every field is optional; omitted fields are unc
 | `address.municipality`, `address.district` | Up to 120, may be `null` | No |
 | `address.countryCode` | `PT` only | Yes |
 
-The NIF is unique. A duplicate is `409 NIF_ALREADY_IN_USE`; nothing is saved.
+The NIF and the licence number are unique. A duplicate is `409 NIF_ALREADY_IN_USE` or
+`409 LICENCE_NUMBER_ALREADY_IN_USE`; nothing is saved. The licence expiry date is not entered here: it
+comes from the `DRIVING_LICENCE` document.
 
 ## 7. Submit or cancel
 
@@ -390,19 +405,31 @@ There is no separate "reject registration" endpoint. A rejected document or KYC 
 `editable` true again. A rejected renewal of a document that is still validly approved reopens
 nothing.
 
-## 10. After KYC approval: identity lock
+## 10. Name lock and identity lock
+
+### Legal name: locked from submission
+
+Once the registration is submitted, `firstName` and `lastName` cannot be changed through
+`PATCH /profile/me`: a changed value is `409 DRIVER_PROFILE_FIELD_LOCKED`, with one `errorSources`
+entry per field (`path: "firstName"` or `"lastName"`) and nothing saved. Sending the stored value
+again is accepted. Make the name fields read-only in the profile screen from submission on, including
+after approval.
+
+The lock is lifted when the registration is cancelled, or goes back to `DRAFT` because an editable
+registration was saved again. A wrong name on an approved Driver is corrected by support.
+
+### After KYC approval: identity lock
 
 When `identityLocked` is `true`:
 
-- `firstName`, `lastName`, `profilePicture`, `dateOfBirth`, `nationality`, `nif` and
-  `imtDriverRegistrationNumber` that already have a value cannot be changed:
+- `firstName`, `lastName`, `profilePicture`, `dateOfBirth`, `nationality`, `nif`,
+  `imtDriverRegistrationNumber`, `licenseNumber`, `licenseCategory` and `licenseIssueDate` that already
+  have a value cannot be changed:
   `409 IDENTITY_LOCKED_AFTER_KYC_APPROVAL`, one `errorSources` entry per field, nothing saved.
 - An empty one can be filled in once. Sending the stored value again is accepted.
 - The address can still be changed while `DRAFT`, `CANCELLED` or `COMPLETED`, not while `SUBMITTED`.
 
 Ask the Driver to check these values before the first save. No endpoint corrects them after approval.
-`PATCH /profile/me` still accepts names for an approved Driver; do not offer name editing there when
-`identityLocked` is true.
 
 ## 11. Going online
 
@@ -435,7 +462,10 @@ newly registered Driver with no association stays at `OPERATOR_ASSOCIATION_MISSI
 | `404` | `REGISTRATION_NOT_FOUND` | submit, cancel | Save first with `PUT /me` |
 | `422` | `REGISTRATION_INCOMPLETE` | submit | See `errorSources`; map each path to a screen |
 | `409` | `NIF_ALREADY_IN_USE` | `PUT /me` | Nothing was saved; use the correct NIF |
+| `409` | `LICENCE_NUMBER_ALREADY_IN_USE` | `PUT /me` | Nothing was saved; check the licence number |
+| `410` | `ENDPOINT_RETIRED` | `POST /kyc/documents` | Remove the call; use `/driver-documents` |
 | `409` | `IDENTITY_LOCKED_AFTER_KYC_APPROVAL` | `PUT /me` | Nothing was saved; identity is locked |
+| `409` | `DRIVER_PROFILE_FIELD_LOCKED` | `PATCH /profile/me` | Legal name is locked; make it read-only |
 | `409` | `CONFLICT` | registration, documents | State does not allow it (submitted/completed/suspended/file already submitted) |
 | `400` | `NO_FILE`, `INVALID_FILE_TYPE`, `INVALID_FILE_CONTENT` | upload | Missing, disallowed or mislabelled file |
 | `400` | `UNKNOWN_FILE` | submit document | Not your upload for this type and side |
@@ -444,8 +474,9 @@ newly registered Driver with no association stays at `OPERATOR_ASSOCIATION_MISSI
 | `413` | `FILE_TOO_LARGE` | upload | Over 10 MB |
 | `503` | `PRIVATE_STORAGE_UNAVAILABLE` | documents | Try later |
 
-## 13. Legacy KYC submission
+## 13. Legacy KYC submission (retired)
 
-`POST /api/v1/kyc/documents` still exists. It takes all five documents at once as public
-`POST /upload` URLs. Do not build new screens on it. Calling it for an approved Driver can take the
-account back out of service until re-approval.
+The old all-at-once submission at `/api/v1/kyc/documents` is **retired**: it answers
+`410 ENDPOINT_RETIRED`. Upload each file with `POST /api/v1/driver-documents/uploads`, then submit the
+version with `POST /api/v1/driver-documents` (section 8). `GET /api/v1/kyc/documents/me` still reads old
+records.

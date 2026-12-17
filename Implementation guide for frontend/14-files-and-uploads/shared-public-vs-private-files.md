@@ -8,15 +8,22 @@ permanent and readable by anyone who has it.
 Use for:
 
 - avatars;
-- Operator/company documents;
-- Operator signature;
-- vehicle photos/documents;
+- the Operator photo;
+- vehicle photos;
 - association contracts;
 - support attachments.
 
-Do not put a Driver's identity document here.
+Do not put an identity, company or vehicle document here, or a signature.
 
-## 2. Private Driver documents
+## 2. Private documents
+
+Operator company documents and signatures use `POST /api/v1/operator/documents/uploads`; vehicle
+documents use `POST /api/v1/operator/vehicles/documents/uploads`. Both return a `storageKey` and no
+URL. Read them with their `.../download-url` routes ([which upload to use](driver-and-operator-documents.md)).
+Response fields that are still named `fileUrl`, `signatureUrl` or `...DocumentUrl` hold these keys.
+Rows saved before private storage hold a URL, and their download route answers `409 LEGACY_FILE`.
+
+### Driver documents
 
 `POST /api/v1/driver-documents/uploads` stores in private storage and returns only a `storageKey`.
 After `POST /api/v1/driver-documents`, preview with:
@@ -38,9 +45,10 @@ Rules:
 |---|---|
 | Customer `avatar` | `avatars` public URL |
 | Driver `profilePicture` | `avatars` public URL |
-| Operator `photoUrl`/company docs | `fleet-documents` public URL |
+| Operator `photoUrl` | `fleet-documents` public URL |
+| Operator company docs and signature | **private** `storageKey`, never a URL |
 | Vehicle photos | `vehicle-photos` public URL |
-| Vehicle documents | `vehicle-documents` public URL |
+| Vehicle documents | **private** `storageKey`, never a URL |
 | Association contract | `association-contracts` public URL |
 | Driver identity docs | **private** `storageKey`, never a URL |
 

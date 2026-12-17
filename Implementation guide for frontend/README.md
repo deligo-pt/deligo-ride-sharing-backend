@@ -27,9 +27,13 @@ refresh-cookie name.
 `SUPER_ADMIN` satisfies every `ADMIN` route. It is still a distinct role: only a `SUPER_ADMIN` can
 invite another `SUPER_ADMIN`, or change another administrator's account status.
 
-Fleet Managers do **not** have a self-service sign-up and there is no API that creates one. An
-existing Fleet Manager signs in with `POST /api/v1/auth/fleet-manager/login` and needs an `ACTIVE`
-membership under an Operator; otherwise sign-in is `403`.
+Fleet Managers have no self-service sign-up. The Operator owner invites one
+(`POST /api/v1/operator/members/invitations`) and the person accepts from the e-mail link
+(`POST /api/v1/fleet-manager-invitations/accept`). They then sign in with
+`POST /api/v1/auth/fleet-manager/login` and need an `ACTIVE` membership; otherwise sign-in is `403`.
+A Fleet Manager of several Operators sends `X-Operator-Id` on Operator requests and reads the ids from
+`GET /api/v1/fleet-manager/memberships`. See the
+[Fleet Manager guide](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md).
 
 ## 2. The API in one minute
 
@@ -117,6 +121,7 @@ sign in -> invite other administrators
 | Guide | Use |
 |---|---|
 | [Shared authentication and errors](shared-auth-and-errors.md) | Base URL, headers, portals, cookies, tokens, envelopes, pagination, errors, private downloads, local accounts |
+| [Admin panel: approvals, settings, permissions and customers](admin-panel-platform-apis.md) | Two-administrator approvals, platform settings, public config, Admin customer APIs |
 
 ### 01 — Authentication and sessions
 
@@ -149,6 +154,8 @@ sign in -> invite other administrators
 | [Customer app: profile and account](03-user-profile-and-account-management/customer-app-profile-and-account.md) | Customer profile, avatar, contact links |
 | [Driver app: profile and account](03-user-profile-and-account-management/driver-app-profile-and-account.md) | Driver profile, availability, dashboard |
 | [Operator panel: profile and account](03-user-profile-and-account-management/operator-panel-profile-and-account.md) | Company read model, locked profile, account status |
+| [Customer app: the `/customers/me` module](03-user-profile-and-account-management/customer-app-customer-module.md) | Addresses, preferences, readiness, deactivation |
+| [Driver account lifecycle](03-user-profile-and-account-management/driver-account-lifecycle.md) | Driver account statuses and who can change them |
 | [Admin panel: user management and account status](03-user-profile-and-account-management/admin-panel-user-management-and-account-status.md) | User directory, status changes, block/unblock |
 | [Shared account statuses and blocking](03-user-profile-and-account-management/shared-account-statuses-and-blocking.md) | The account lifecycle and session effects |
 | [Errors and validation](03-user-profile-and-account-management/errors-and-validation.md) | Profile/status errors and field mapping |
@@ -163,7 +170,7 @@ sign in -> invite other administrators
 | [Admin panel: verification and reconciliation](04-driver-documents-and-qualifications/admin-panel-verification-and-reconciliation.md) | Pending queue, review, reject, reconcile |
 | [Shared: document types, versions and expiry](04-driver-documents-and-qualifications/shared-document-types-versions-and-expiry.md) | Types, roles, statuses, expiry rules |
 | [Shared: private file downloads](04-driver-documents-and-qualifications/shared-private-file-downloads.md) | Signed URLs and legacy files |
-| [Legacy KYC documents and reconciliation](04-driver-documents-and-qualifications/legacy-kyc-documents-and-reconciliation.md) | Old URL-based KYC flow |
+| [Legacy KYC documents and reconciliation](04-driver-documents-and-qualifications/legacy-kyc-documents-and-reconciliation.md) | Old URL-based KYC records and review (upload retired) |
 | [Errors and edge cases](04-driver-documents-and-qualifications/errors-and-edge-cases.md) | Document error handling |
 
 ### 05 — Operator, fleet and associations
@@ -173,6 +180,7 @@ sign in -> invite other administrators
 | [Folder index](05-operator-fleet-and-associations/README.md) | Association endpoints and object |
 | [Operator panel: profile and company documents](05-operator-fleet-and-associations/tvde-operator-panel-profile-and-company-documents.md) | Company profile and documents |
 | [Operator panel: IMT licence and Fleet Managers](05-operator-fleet-and-associations/tvde-operator-panel-licence-and-fleet-managers.md) | Licence dates, members, RBAC |
+| [Driver invitations](05-operator-fleet-and-associations/driver-invitations.md) | Invite a Driver by email and the accept page |
 | [Operator panel: associations and contracts](05-operator-fleet-and-associations/tvde-operator-panel-associations-and-contracts.md) | Invite, confirm, contract, suspend, terminate |
 | [Fleet Manager panel: RBAC and associations](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md) | Permission-scoped panel |
 | [Driver app: associations and contracts](05-operator-fleet-and-associations/driver-app-associations-and-contracts.md) | Accept/reject, contract, termination |
@@ -280,7 +288,7 @@ sign in -> invite other administrators
 |---|---|
 | [Folder index](14-files-and-uploads/README.md) | Upload endpoints/folders |
 | [Customer app: avatars](14-files-and-uploads/customer-app-avatars.md) | Avatar flow |
-| [Driver and Operator documents](14-files-and-uploads/driver-and-operator-documents.md) | Public document uploads |
+| [Driver and Operator documents](14-files-and-uploads/driver-and-operator-documents.md) | Public and private uploads |
 | [Admin panel: uploads](14-files-and-uploads/admin-panel-uploads.md) | Support/review assets |
 | [Shared: upload API](14-files-and-uploads/shared-upload-api.md) | Fields and response |
 | [Shared: public vs private](14-files-and-uploads/shared-public-vs-private-files.md) | Which route to use |
@@ -341,7 +349,8 @@ vehicle status yourself.
 Eligibility is enforced on every dispatch path (Part 10): only `ELIGIBLE` Drivers can go online or
 receive requests, a refused go-online is `403 DRIVER_NOT_ELIGIBLE` with reasons in `errorSources`,
 `dispatchedDriverIds` only lists Drivers who passed the final check, restoration never auto-onlines,
-and an eligibility change never cancels an active ride. See
+and losing eligibility releases a ride that has not started back to `SEARCHING` (an `IN_PROGRESS` ride
+continues). See
 [08 — shared dispatch integration](08-driver-eligibility-management/shared-dispatch-integration.md).
 
 ## 6. Local development accounts
@@ -419,6 +428,7 @@ existing file/heading.
 Implementation guide for frontend/
 |-- README.md
 |-- shared-auth-and-errors.md
+|-- admin-panel-platform-apis.md
 |-- 01-authentication-and-sessions/
 |   |-- README.md
 |   |-- admin-authentication-and-invitations.md
@@ -437,7 +447,9 @@ Implementation guide for frontend/
 |-- 03-user-profile-and-account-management/
 |   |-- README.md
 |   |-- admin-panel-user-management-and-account-status.md
+|   |-- customer-app-customer-module.md
 |   |-- customer-app-profile-and-account.md
+|   |-- driver-account-lifecycle.md
 |   |-- driver-app-profile-and-account.md
 |   |-- errors-and-validation.md
 |   |-- operator-panel-profile-and-account.md
@@ -455,6 +467,7 @@ Implementation guide for frontend/
 |   |-- README.md
 |   |-- admin-panel-association-oversight.md
 |   |-- driver-app-associations-and-contracts.md
+|   |-- driver-invitations.md
 |   |-- errors-and-transitions.md
 |   |-- fleet-manager-panel-rbac-and-associations.md
 |   |-- shared-association-lifecycle-and-contracts.md

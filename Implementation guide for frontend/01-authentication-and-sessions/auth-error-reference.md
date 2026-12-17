@@ -123,12 +123,16 @@ A Customer, Admin or Fleet Manager in that state is not.
 
 | Status | `code` / message | Cause | Frontend action |
 |---|---|---|---|
-| `403` | `FORBIDDEN` `Only a SUPER_ADMIN can create another SUPER_ADMIN` | ADMIN tried to invite SUPER_ADMIN | Hide that option |
+| `403` | `RBAC_PERMISSION_DENIED` | An `ADMIN` tried to invite (only a `SUPER_ADMIN` may) | Hide the invite action |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Invite without a valid step-up token | Ask for a code, retry |
 | `409` | `CONFLICT` `A user with this email address already exists` | Email taken | Use another email |
 | `500` | `EMAIL_DELIVERY_FAILED` | Invite email failed | Retry later |
 | `400` | `Invalid or expired invitation link` | Set-password token bad/used/expired | Ask for a new invite |
 | `400` | `Admin user account not found or has been deleted` | Account deleted | Contact support |
 | `422` | `VALIDATION_ERROR` | Missing fields/weak password | Map fields |
+
+Admin two-step sign-in, MFA and step-up errors are listed in
+[Sign-in and MFA errors](admin-authentication-and-invitations.md#sign-in-and-mfa-errors).
 
 ## 9. Generic HTTP errors
 

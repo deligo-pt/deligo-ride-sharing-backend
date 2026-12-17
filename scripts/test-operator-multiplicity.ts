@@ -192,6 +192,45 @@ async function main(): Promise<void> {
     assert.ok(list.text.includes(vehicleA.id) && !list.text.includes(vehicleB.id));
   });
 
+  await test('a manager of two lists both Operators without naming one', async () => {
+    const res = await call('GET', '/fleet-manager/memberships', bothToken);
+    mustBe(res, 200);
+    const items = res.data as {
+      memberId: string;
+      operatorId: string;
+      status: string;
+      permissions: string[];
+      operator: { status: string };
+    }[];
+    assert.deepEqual(items.map((item) => item.operatorId).sort(), [a.id, b.id].sort());
+    for (const item of items) {
+      assert.equal(item.status, 'ACTIVE');
+      assert.equal(item.operator.status, 'APPROVED');
+      assert.deepEqual(item.permissions, everything);
+      // Each listed id is one the scoped routes accept.
+      mustBe(await call('GET', '/operator/vehicles', bothToken, item.operatorId), 200);
+    }
+    assert.equal(items.find((item) => item.operatorId === b.id)!.memberId, membershipB.id);
+    // It is not scoped: a header, even a stale one, changes nothing.
+    mustBe(await call('GET', '/fleet-manager/memberships', bothToken, stranger.id), 200);
+  });
+
+  await test('only a Fleet Manager reads the list, and only their own', async () => {
+    mustBe(
+      await call('GET', '/fleet-manager/memberships', await tokenFor(a.owner)),
+      403,
+      'RBAC_ROLE_FORBIDDEN',
+    );
+    mustBe(await call('GET', '/fleet-manager/memberships', 'not-a-token'), 401);
+    const none = await call(
+      'GET',
+      '/fleet-manager/memberships',
+      await tokenFor(await makeUser('FLEET_MANAGER')),
+    );
+    mustBe(none, 200);
+    assert.deepEqual(none.data, []);
+  });
+
   section('Explicit scope (Authentication spec 6.4)');
 
   const routers: Router[] = [
@@ -210,8 +249,9 @@ async function main(): Promise<void> {
         const route = layer.route as { path: string; methods: Record<string, boolean> } | undefined;
         if (!route) continue;
         for (const method of Object.keys(route.methods)) {
-          const path: string = `${mount.path}${route.path === '/' ? '' : route.path}`.replace(/:\w+/g, () =>
-            crypto.randomUUID(),
+          const path: string = `${mount.path}${route.path === '/' ? '' : route.path}`.replace(
+            /:\w+/g,
+            () => crypto.randomUUID(),
           );
           const limits = await redis.keys('rl:*');
           if (limits.length > 0) await redis.del(...limits);
@@ -292,6 +332,11 @@ async function main(): Promise<void> {
       data: { status: 'SUSPENDED' },
     });
     mustBe(await call('GET', '/operator/vehicles', bothToken), 200);
+    const listed = await call('GET', '/fleet-manager/memberships', bothToken);
+    assert.deepEqual(
+      (listed.data as { operatorId: string }[]).map((item) => item.operatorId),
+      [a.id],
+    );
     mustBe(
       await call('GET', '/operator/vehicles', bothToken, b.id),
       403,

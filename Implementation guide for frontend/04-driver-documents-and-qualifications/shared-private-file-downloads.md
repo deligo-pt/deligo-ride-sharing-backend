@@ -9,6 +9,12 @@ URL to a client. It returns a short-lived signed URL on demand.
 
 Roles: `DRIVER` (own files only) and `ADMIN`/`SUPER_ADMIN` (any file).
 
+An administrator also needs the permission `admin:driver-document:download` (else
+`403 RBAC_PERMISSION_DENIED`) and a step-up token with scope `SENSITIVE_DATA_ACCESS` in
+`X-Step-Up-Token` (else `403 AUTH_STEP_UP_REQUIRED`; see
+[step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)).
+One token covers every file for 5 minutes. Drivers need neither.
+
 `200`:
 
 ```json

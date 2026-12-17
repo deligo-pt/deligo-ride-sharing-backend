@@ -3,6 +3,17 @@
 For the Admin and Super Admin panel. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
+## Permissions
+
+The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes. None of these routes needs step-up.
+
+| Endpoint | Permission |
+|---|---|
+| `GET /admin/driver-eligibility`, `/:driverProfileId`, `/history`, `/audit`; `POST .../recheck` | `admin:driver-eligibility:view` |
+| `PATCH .../compliance` | `admin:driver-document:verify` |
+| `POST .../overrides`, `PATCH .../overrides/:overrideId/revoke` | `SUPER_ADMIN` only (no permission grants it to an `ADMIN`) |
+
 ## 1. Eligibility queue
 
 ### `GET /api/v1/admin/driver-eligibility`
@@ -274,6 +285,9 @@ with the values before and after.
 
 ### `POST /api/v1/admin/driver-eligibility/:driverProfileId/overrides`
 
+`SUPER_ADMIN` only; hide the override buttons for an `ADMIN` (`403 RBAC_ROLE_FORBIDDEN`). The same
+applies to exemptions and revoking.
+
 Create a `BLOCK`:
 
 ```json
@@ -386,7 +400,8 @@ canonical code with its scope, severity and user action.
 | Status | `code` | Cause |
 |---|---|---|
 | `401` | `UNAUTHORIZED` | Token expired/revoked |
-| `403` | `FORBIDDEN` | Non-Admin on Admin route |
+| `403` | `RBAC_ROLE_FORBIDDEN` | Non-Admin on Admin route, or an `ADMIN` on an override route |
+| `403` | `RBAC_PERMISSION_DENIED` | `ADMIN` without the permission |
 | `404` | `NOT_FOUND` | Driver/override missing |
 | `409` | `ELIGIBILITY_OVERRIDE_CONFLICT` | Active same-kind override or concurrent write |
 | `409` | `ELIGIBILITY_OVERRIDE_EXPIRED` | Revoking an expired override |

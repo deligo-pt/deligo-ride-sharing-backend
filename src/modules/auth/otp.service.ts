@@ -3,6 +3,7 @@ import { config } from '../../config';
 import { redis } from '../../utils/redis';
 import { sendEmail } from '../../utils/email.service';
 import { sendBulkGateSms } from '../../utils/bulkgate';
+import { formatOtpSms } from '../../utils/otpSms';
 import { isDevTestRecipient } from '../../utils/devTestRecipient';
 import { sha256Hex } from '../../utils/hash';
 import {
@@ -324,7 +325,8 @@ const dispatchOtp = async (
       throw new BadRequestError('Phone number is required to send OTP');
     }
 
-    await sendBulkGateSms(targetPhone, message.sms(otp, expiryMinutes));
+    const body = message.sms(otp, expiryMinutes);
+    await sendBulkGateSms(targetPhone, formatOtpSms(body, otp, config.smsAutofill));
   }
 };
 

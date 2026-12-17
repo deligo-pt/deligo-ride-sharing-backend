@@ -98,7 +98,8 @@ Response errors:
 | `401` | `Session revoked due to concurrent token reuse` | Two refreshes raced |
 | `401` | `This session was logged out. Please sign in again.` | Logged out |
 | `401` | `Session has been revoked. Please sign in again.` | Revoked by the server |
-| `403` | Account blocked message | Suspended/deactivated; sign out |
+| `401` | `Your session has expired. Please sign in again.` | Admin session past its limits (see below) |
+| `403` | Account blocked message (`FORBIDDEN`) | Suspended/deactivated; sign out |
 | `400` | `AMBIGUOUS_PORTAL` | Several cookies and no portal header |
 
 ### Single-flight refresh
@@ -139,6 +140,22 @@ sending the old token again triggers reuse protection.
 3. Otherwise run one refresh, then retry the original request **once**.
 4. If refresh returns `401` or `403`, delete local tokens and show sign-in.
 5. Do not refresh after a `401` from sign-in or from refresh itself.
+
+### Administrator sessions
+
+`ADMIN` and `SUPER_ADMIN` sessions have limits that other portals do not:
+
+| Limit | Rule |
+|---|---|
+| Second factor | The session must have passed MFA ([two-step sign-in](admin-authentication-and-invitations.md#1-sign-in)) |
+| Idle timeout | Ends after 15 minutes without an authenticated request |
+| Absolute lifetime | Ends 8 hours after sign-in. Refreshing does not extend it |
+| `rememberMe` | Ignored. The `rt_admin` cookie never lasts longer than the session |
+
+The two durations are server settings (`ADMIN_SESSION_IDLE_TIMEOUT_MINUTES`,
+`ADMIN_SESSION_ABSOLUTE_HOURS`); the values above are the defaults. When a limit is reached, the
+request **and** the refresh answer `401 UNAUTHORIZED`: delete the tokens and show sign-in. Refreshing
+a token is not activity, so a background refresh does not keep an idle session alive.
 
 ## 3. Logout
 
@@ -277,7 +294,9 @@ Requires a Bearer token. The session must belong to the caller.
 | Status | `code` | Cause |
 |---|---|---|
 | `401` | `UNAUTHORIZED` | Missing/invalid/expired access token or revoked session |
-| `403` | `FORBIDDEN` | Account suspended/deactivated |
+| `401` | `UNAUTHORIZED` | A suspended or deactivated account used its access token |
+| `403` | `FORBIDDEN` | Refresh or sign-in by a suspended or deactivated account |
+| `403` | See [403 codes](../shared-auth-and-errors.md#403-codes) | Signed in, but not allowed |
 | `404` | `NOT_FOUND` | Session id not owned by the caller or already gone |
 | `422` | `VALIDATION_ERROR` | `sessionId` is not a UUID |
 | `429` | `RATE_LIMIT_EXCEEDED` | Account security limiter |

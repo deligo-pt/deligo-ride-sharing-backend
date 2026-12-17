@@ -72,8 +72,12 @@ Shared header, cookie, envelope and error rules live in
 
 | Method | Path | Access |
 |---|---|---|
-| POST | `/api/v1/auth/admin/login` | Public |
-| POST | `/api/v1/auth/admin/create` | `ADMIN` or `SUPER_ADMIN` |
+| POST | `/api/v1/auth/admin/login` | Public. Returns an MFA step, not tokens |
+| POST | `/api/v1/auth/login/mfa` | Public, with the challenge token |
+| POST | `/api/v1/security/mfa/setup` | Enrolment token, or signed-in admin with step-up |
+| POST | `/api/v1/security/mfa/verify` | Enrolment token, or signed-in admin |
+| POST | `/api/v1/auth/step-up` | `ADMIN` or `SUPER_ADMIN` |
+| POST | `/api/v1/auth/admin/create` | `admin:user:create-admin` (`SUPER_ADMIN` only) + step-up |
 | POST | `/api/v1/auth/admin/set-password` | Public |
 | POST | `/api/v1/auth/admin/resend-invite` | Public |
 | POST | `/api/v1/auth/admin/forget-password` | Public |
@@ -93,7 +97,7 @@ Shared header, cookie, envelope and error rules live in
 ## 3. Session model
 
 ```text
-sign in / verify OTP
+sign in / verify OTP        (Admin: password -> MFA code -> tokens)
   -> accessToken + refreshToken
   -> browser gets rt_<portal> HttpOnly cookie; native also gets refreshToken in data.tokens
   -> access token expires after 15 minutes
@@ -113,7 +117,7 @@ session.
 | Driver | `/auth/driver/signup`, `/auth/driver/login`, or `/auth/login` with `X-Auth-Portal: driver` | `/auth/login` without the header is `400 AUTH_PORTAL_REQUIRED` |
 | Operator | `/auth/operator/signup`, `/auth/operator/login`, or `/auth/login` with `X-Auth-Portal: operator` | Driver login with an Operator account is `403` |
 | Fleet Manager | `/auth/fleet-manager/login` or `/auth/login` with `X-Auth-Portal: operator` | Needs an `ACTIVE` Operator membership, else `403` |
-| Admin | `/auth/admin/login` or `/auth/login` with `X-Auth-Portal: admin` | Driver/Operator login with an Admin account is `403` |
+| Admin | `/auth/admin/login` or `/auth/login` with `X-Auth-Portal: admin`, then `/auth/login/mfa` or enrolment | Driver/Operator login with an Admin account is `403` |
 
 ## 5. Common frontend rules
 
@@ -126,4 +130,6 @@ session.
 6. Always send the latest refresh token on logout.
 7. `401` from a protected call means refresh once, then retry once. `401` from sign-in or refresh
    means show the sign-in screen.
-8. `403` never means "refresh". It means the account, role, portal or membership is not allowed.
+8. `403` never means "refresh". It means the account, role, portal, permission or membership is not
+   allowed. The exception for admins: `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` are solved by
+   [step-up](admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up).

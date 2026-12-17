@@ -48,6 +48,19 @@ operatorMemberRouter.patch(
   OperatorMemberController.remove,
 );
 
+/**
+ * The Fleet Manager's own side, mounted at /fleet-manager/memberships. Deliberately without
+ * `requireOperatorScope`: this is how a manager of several Operators learns the ids to name.
+ */
+const fleetManagerMembershipRouter: Router = Router();
+
+fleetManagerMembershipRouter.get(
+  '/',
+  authenticate,
+  authorize('FLEET_MANAGER'),
+  OperatorMemberController.listOwnMemberships,
+);
+
 /** Public: the invitation token is the credential. Mounted at /fleet-manager-invitations. */
 const fleetManagerInvitationRouter: Router = Router();
 
@@ -88,4 +101,9 @@ adminFleetManagerRouter.patch(
   OperatorMemberController.adminReactivate,
 );
 
-export { operatorMemberRouter, fleetManagerInvitationRouter, adminFleetManagerRouter };
+export {
+  operatorMemberRouter,
+  fleetManagerMembershipRouter,
+  fleetManagerInvitationRouter,
+  adminFleetManagerRouter,
+};

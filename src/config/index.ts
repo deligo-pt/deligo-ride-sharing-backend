@@ -198,6 +198,11 @@ export const config = {
     applicationToken: env.BULKGATE_APPLICATION_TOKEN,
   },
 
+  smsAutofill: {
+    androidAppHash: env.SMS_ANDROID_APP_HASH,
+    webOtpDomain: env.SMS_WEB_OTP_DOMAIN,
+  },
+
   mapbox: {
     accessToken: env.MAPBOX_ACCESS_TOKEN,
   },

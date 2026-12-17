@@ -3,6 +3,19 @@
 For the Admin panel developer. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
+## Permissions
+
+| Endpoint | Permission |
+|---|---|
+| `GET /safety/sos/active` | `admin:security-incident:view` |
+| `PATCH /safety/sos/:id/resolve` | `admin:security-incident:manage` |
+| `GET /support/tickets` | `admin:support-ticket:view` |
+| `POST /support/tickets/:id/messages` | `admin:support-ticket:update` |
+| `PATCH /support/admin/tickets/:id` | `admin:support-ticket:update` |
+
+The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes.
+
 ## 1. Active SOS alerts
 
 ### `GET /api/v1/safety/sos/active`
@@ -173,6 +186,6 @@ Both optional, but at least one should be sent. `status`: `OPEN`, `IN_PROGRESS`,
 | Status | Cause |
 |---|---|
 | `400` | Already resolved/false alarm, bad status |
-| `403` | Non-Admin on admin route |
+| `403` | Non-Admin on admin route (`RBAC_ROLE_FORBIDDEN`) or `ADMIN` without the permission (`RBAC_PERMISSION_DENIED`) |
 | `404` | Ticket/alert missing |
 | `422` | Field validation |

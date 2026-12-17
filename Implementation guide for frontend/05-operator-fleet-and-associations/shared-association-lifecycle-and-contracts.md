@@ -185,4 +185,5 @@ reserves the Driver.
 3. Hide actions not allowed by the current status.
 4. After a contract change, the Driver must accept again.
 5. Do not show "Confirm" to the Driver; do not show "Accept" to the Operator.
-6. Do not create a Fleet Manager form: no API exists.
+6. Fleet Managers are added by invitation from the Operator owner
+   ([lifecycle](fleet-manager-panel-rbac-and-associations.md#8-fleet-manager-lifecycle)).

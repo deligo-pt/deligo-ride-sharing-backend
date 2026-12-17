@@ -3,8 +3,33 @@
 For the Admin panel developer. All paths start with `/api/v1`. Shared headers, cookies and errors are
 in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
-`ADMIN` and `SUPER_ADMIN` can call everything here. Only a `SUPER_ADMIN` can invite a Super Admin or
-change another administrator's status.
+The `ADMIN` role alone grants nothing: each endpoint needs an `admin:*` permission, and an `ADMIN`
+without it gets `403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes every permission check. Only a
+`SUPER_ADMIN` can invite administrators or change another administrator's status.
+
+## Permissions and step-up
+
+"Step-up" means the request also needs `X-Step-Up-Token` with that scope, for `SUPER_ADMIN` too. See
+[step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up).
+
+| Endpoint | Permission | Step-up |
+|---|---|---|
+| `GET /driver-registrations`, `GET /driver-registrations/:id` | `admin:driver:view` or `admin:driver:registration-review` | `SENSITIVE_PROFILE_UPDATE` only for an `ADMIN` who has `registration-review` but not `driver:view` |
+| `PATCH /driver-registrations/:id/complete` | `admin:driver:registration-review` | `SENSITIVE_PROFILE_UPDATE` |
+| `GET /driver-documents/drivers/:driverProfileId`, `GET /driver-documents/records/pending` | `admin:driver-document:view` | none |
+| `GET /driver-documents/files/:fileId/download-url` | `admin:driver-document:download` | `SENSITIVE_DATA_ACCESS` |
+| `PATCH /driver-documents/records/:recordId/review`, `.../reconcile` | `admin:driver-document:verify` | none |
+| `GET /kyc/pending`, `/kyc/profiles/pending`, `/kyc/documents/pending`, `/kyc/documents/all` | `admin:driver-document:view` (also for the Operator queue) | none |
+| `PATCH /kyc/profiles/:driverProfileId/review`, `/kyc/documents/:id/review` | `admin:driver-document:verify` | none |
+| `PATCH /kyc/:userId/accept-user` | Driver: `admin:driver-document:verify`; Operator: `admin:operator:approve` | Operator: `SENSITIVE_PROFILE_UPDATE` |
+| `PATCH /kyc/:userId/reject-user` | Driver: `admin:driver-document:verify`; Operator: `admin:operator:reject` | none |
+| `PATCH /kyc/:userId/block-user` | `admin:driver:suspend` or `admin:operator:suspend` | `ACCOUNT_SECURITY_CHANGE` |
+| `PATCH /kyc/:userId/unblock-user` | `admin:driver:reactivate` or `admin:operator:reactivate` | Operator: `ACCOUNT_SECURITY_CHANGE` |
+| `PATCH /kyc/operators/:userId/licence-expiry`, `PATCH /kyc/operators/licence-renewals/:requestId/review` | `admin:operator:approve` | `SENSITIVE_PROFILE_UPDATE` |
+| `GET /kyc/operators/licence-renewals` | `admin:operator:view` | none |
+| `GET /kyc/operators/.../download-url` (document, renewal, signature) | `admin:operator:review` | none |
+| `GET /users` | `admin:user:view` | none |
+| `PATCH /users/:userId/status` | Depends on the target's role and the new status, see section 8 | see section 8 |
 
 ## 1. Review order
 
@@ -26,13 +51,16 @@ The complete auth flow is in
 
 | Action | Method and path | Notes |
 |---|---|---|
-| Sign in | `POST /api/v1/auth/admin/login` | Or `/auth/login` + `X-Auth-Portal: admin` |
-| Invite | `POST /api/v1/auth/admin/create` | `{ firstName, lastName, email, role }`; role `ADMIN` or `SUPER_ADMIN` |
+| Sign in, step 1 | `POST /api/v1/auth/admin/login` | Or `/auth/login` + `X-Auth-Portal: admin`. Returns an MFA challenge or an enrolment requirement, **not tokens** |
+| Sign in, step 2 | `POST /api/v1/auth/login/mfa` | `{ mfaChallengeToken, code }` returns `user` and `tokens` |
+| First-time enrolment | `POST /api/v1/security/mfa/setup`, then `/verify` | Instead of step 2 when `enrollmentRequired` |
+| Step-up | `POST /api/v1/auth/step-up` | `{ scope, code }` returns `stepUpToken` for `X-Step-Up-Token` |
+| Invite | `POST /api/v1/auth/admin/create` | `SUPER_ADMIN` only, step-up `ADMIN_PERMISSION_CHANGE`; `{ firstName, lastName, email, role }`; role `ADMIN` or `SUPER_ADMIN` |
 | Set password | `POST /api/v1/auth/admin/set-password` | Public; `{ token, password }` |
 | Resend invite | `POST /api/v1/auth/admin/resend-invite` | Public; generic `200` |
 
-An `ADMIN` inviting `SUPER_ADMIN` is `403`. A duplicate email is `409`. A failed invitation email is
-`500 EMAIL_DELIVERY_FAILED`.
+An `ADMIN` calling invite is `403 RBAC_PERMISSION_DENIED`. A duplicate email is `409`. A failed
+invitation email is `500 EMAIL_DELIVERY_FAILED`.
 
 ## 3. Driver registration queue
 
@@ -664,8 +692,24 @@ Operators are reviewed as a whole, not document by document.
 
 `400` if the Operator has not submitted (`DRAFT`). `409` if the account is suspended or deactivated.
 
-The API gives the Admin no view of an Operator's address, bank details or signature, and no list of
-approved Operators. Keep the queue item while reviewing.
+`documents[].fileUrl` is a private storage key, not a link (`photoUrl` is still a public URL). Open a
+file with the routes below. The API gives the Admin no view of an Operator's address or bank details,
+and no list of approved Operators. Keep the queue item while reviewing.
+
+### Viewing Operator files
+
+Each returns `200` `Download link issued` with `data: { url, expiresAt }`. The link is short-lived, so
+request it when the user clicks, open it unchanged and do not store it. Every link is audited.
+Permission: `admin:operator:review`.
+
+| Method and path | File |
+|---|---|
+| `GET /api/v1/kyc/operators/documents/:documentId/download-url` | A document (`documents[].id`) |
+| `GET /api/v1/kyc/operators/licence-renewals/:requestId/download-url` | The evidence of a renewal request |
+| `GET /api/v1/kyc/operators/:userId/signature/download-url` | The submitted signature |
+
+`409 LEGACY_FILE` means an older row that holds a public URL: open that URL instead. `404` means no
+such file.
 
 ### IMT licence expiry (Admin only)
 
@@ -726,7 +770,7 @@ Query: `status?` (`PENDING` by default, `APPROVED`, `REJECTED`, `SUPERSEDED`), `
       "tvdeOperatorId": "o9b8...",
       "licenceIssuedAt": "2025-01-01T00:00:00.000Z",
       "licenceExpiresAt": "2031-12-31T00:00:00.000Z",
-      "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf",
+      "documentUrl": "operator-documents/o9b8.../IMT_LICENCE_CERTIFICATE/6f1c....pdf",
       "status": "PENDING",
       "submittedById": "u4...",
       "submittedAt": "2026-12-10T10:00:00.000Z",
@@ -747,7 +791,8 @@ Query: `status?` (`PENDING` by default, `APPROVED`, `REJECTED`, `SUPERSEDED`), `
 ```
 
 `licenceExpiresAt` on the request is the **requested** date; the one under `tvdeOperator` is the date
-in force. `documentUrl` can be `null`.
+in force. `documentUrl` can be `null`. It holds a private storage key: use the renewal download route
+above, never the value itself.
 
 `PATCH /api/v1/kyc/operators/licence-renewals/:requestId/review`
 
@@ -785,6 +830,20 @@ Each user includes `id`, `email`, `phone`, `firstName`, `lastName`, `role`, `sta
 with `role=DRIVER`, the user also has `driverProfile` with `licenseNumber`, `kycStatus`,
 `isAvailable`, `averageRating`, `totalRides` and `vehicle`.
 
+`PATCH /api/v1/users/:userId/status` permission, by target role (`suspend` / `reactivate` /
+`deactivate`):
+
+| Target | Permission |
+|---|---|
+| Customer | `admin:customer:suspend` / `reactivate` / `deactivate` |
+| Driver | `admin:driver:suspend` / `reactivate` / `deactivate` |
+| TVDE Operator | `admin:operator:suspend` / `reactivate` / `deactivate` |
+| Fleet Manager | `admin:fleet-manager:suspend` / `reactivate`, and `admin:user:deactivate` |
+| Admin, Super Admin | `admin:account:manage-status` (`SUPER_ADMIN` only) |
+
+Some of these also need step-up; handle `403 AUTH_STEP_UP_REQUIRED` with the scope for the action
+(see the step-up table in the admin auth guide).
+
 `PATCH /api/v1/users/:userId/status` rules:
 
 - `ACTIVE` only lifts a suspension or deactivation. It never approves a pending account (`400`).
@@ -798,6 +857,8 @@ with `role=DRIVER`, the user also has `driverProfile` with `licenseNumber`, `kyc
 
 | Status | `code` | What to do |
 |---|---|---|
+| `403` | `RBAC_PERMISSION_DENIED` | Missing `admin:*` permission. Hide or disable the action. |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Ask for the authenticator code, call `/auth/step-up`, retry once. |
 | `409` | `CONFLICT` | The state changed or does not allow it. Show `message` and reload. |
 | `422` | `REGISTRATION_INCOMPLETE` | List `errorSources`. |
 | `422` | `VALIDATION_ERROR` | Field errors, for example a short rejection reason. |

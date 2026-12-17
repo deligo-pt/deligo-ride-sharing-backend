@@ -7,18 +7,15 @@ enum UserRole {
   SUPER_ADMIN
 }
 
-/// Authentication spec §3.1 `UserAccountStatus`. The enum keeps its historical name `UserStatus` and
-/// the column keeps the name `status`; only the value set is aligned with the spec.
 enum UserStatus {
   ACTIVE
   SUSPENDED
   PENDING_VERIFICATION
   DEACTIVATED
-  /// Terminal. Personal data erased or anonymized. Nothing may move an account out of it.
+
   DELETED_ANONYMIZED
 }
 
-/// How a role came to be bound to a User (Authentication spec §7.1 `RoleGrantSource`).
 enum RoleGrantSource {
   SELF_SIGNUP
   INVITATION
@@ -44,14 +41,12 @@ enum SessionRevocationReason {
   REVOKED
 }
 
-/// Authentication spec §4.4. WEBAUTHN is reserved: only TOTP can be enrolled today.
 enum MfaMethod {
   TOTP
   WEBAUTHN
 }
 
 enum MfaCredentialStatus {
-  /// Enrolment started; no code has proven the authenticator yet.
   PENDING
   ACTIVE
   REVOKED
@@ -84,51 +79,41 @@ model Account {
 }
 
 model User {
-  id                    String             @id @default(uuid())
-  email                 String?            @unique
-  phone                 String?            @unique
-  firstName             String?
-  lastName              String?
-  /// Transitional primary/legacy role (M1). The authority for "which roles does this User hold" is
-  /// `roleBindings`. A trigger (`users_sync_primary_role_binding`) guarantees a live binding for this
-  /// role, so code that still reads `role` keeps working. Removed once every reader moved to bindings.
-  role                  UserRole           @default(CUSTOMER)
-  status                UserStatus         @default(ACTIVE)
-  previousStatus        UserStatus?
-  /// Why the account is in its current status. Required (by the service layer) on suspension and
-  /// deactivation.
-  statusReason          String?
-  statusChangedAt       DateTime           @default(now())
-  /// `User.id` of whoever changed the status. Null for system transitions.
-  statusChangedByUserId String?
-  statusChangedBy       User?              @relation("UserStatusChangedBy", fields: [statusChangedByUserId], references: [id], onDelete: SetNull)
-  statusChangedUsers    User[]             @relation("UserStatusChangedBy")
-  /// Set together with `DELETED_ANONYMIZED`.
-  anonymizedAt          DateTime?
-  /// Optimistic lock for status changes. Incremented by every status transition.
-  version               Int                @default(0)
-  profilePicture        String?
-  preferredLanguage     PreferredLanguage? @default(EN)
-  countryCode           String?            @db.VarChar(2)
+  id        String  @id @default(uuid())
+  email     String? @unique
+  phone     String? @unique
+  firstName String?
+  lastName  String?
 
-  referralCode       String  @unique
-  /// An optional vanity code an admin assigned (for partners and influencers). It works next to
-  /// `referralCode`, which keeps working, so links already shared are never broken. The two kinds
-  /// can never collide: the format rules (CHECK in the migration) keep a vanity code out of the
-  /// generated "DL..." space.
+  role           UserRole    @default(CUSTOMER)
+  status         UserStatus  @default(ACTIVE)
+  previousStatus UserStatus?
+
+  statusReason    String?
+  statusChangedAt DateTime @default(now())
+
+  statusChangedByUserId String?
+  statusChangedBy       User?   @relation("UserStatusChangedBy", fields: [statusChangedByUserId], references: [id], onDelete: SetNull)
+  statusChangedUsers    User[]  @relation("UserStatusChangedBy")
+
+  anonymizedAt DateTime?
+
+  version           Int                @default(0)
+  profilePicture    String?
+  preferredLanguage PreferredLanguage? @default(EN)
+  countryCode       String?            @db.VarChar(2)
+
+  referralCode String @unique
+
   customReferralCode String? @unique
   referrerId         String?
   referrer           User?   @relation("UserReferrals", fields: [referrerId], references: [id], onDelete: SetNull)
   referrals          User[]  @relation("UserReferrals")
 
-  // Who created (invited) this account. Only admin accounts have one. It is deliberately not
-  // `referrerId`: that column means "signed up with this person's referral code" and nothing else.
   createdById  String?
   createdBy    User?   @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdUsers User[]  @relation("UserCreatedBy")
 
-  // The Referral rows: the people this user referred, and (at most one) the row for how this user
-  // signed up. `referrerId` above stays as the quick pointer to the same fact.
   referralsMade       Referral[]           @relation("ReferralReferrer")
   referralReceived    Referral?            @relation("ReferralReferee")
   referralAdminEvents ReferralAdminEvent[] @relation("ReferralAdminActor")
@@ -215,27 +200,22 @@ model User {
   @@map("users")
 }
 
-/// The only record that says a User holds a role (Authentication spec §2.2, §7.1). A binding is
-/// necessary but never sufficient: ownership, membership and permission checks still apply.
 ///
-/// Database guarantees (raw SQL in the migration): ADMIN and SUPER_ADMIN are isolated from every
-/// other role and from each other (trigger `user_role_bindings_admin_isolation`); a revoked row
-/// carries both `revokedAt` and `revokedByUserId` consistently (CHECK).
+
 model UserRoleBinding {
   id     String   @id @default(uuid())
   userId String
   user   User     @relation("RoleBindingUser", fields: [userId], references: [id], onDelete: Cascade)
   role   UserRole
 
-  grantSource  RoleGrantSource
-  /// Reserved for `InvitationToken` (Authentication spec §7.1). No FK until that model exists.
+  grantSource RoleGrantSource
+
   invitationId String?
 
   grantedByUserId String?
   grantedBy       User?    @relation("RoleBindingGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
   grantedAt       DateTime @default(now())
 
-  /// Null means the binding is active. Re-granting a revoked role clears it on the same row.
   revokedAt       DateTime?
   revokedByUserId String?
   revokedBy       User?     @relation("RoleBindingRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
@@ -261,23 +241,20 @@ model Session {
   expiresAt     DateTime
   isRevoked     Boolean                  @default(false)
   revokedReason SessionRevocationReason?
-  /// When the holder last proved who they are with a password or provider. Carried over when the
-  /// refresh token rotates, so an Admin session has an absolute lifetime.
-  authenticatedAt DateTime               @default(now())
-  /// Set when a second factor was proven for this sign-in. Required for ADMIN and SUPER_ADMIN.
+
+  authenticatedAt DateTime @default(now())
+
   mfaVerifiedAt DateTime?
-  /// Drives the Admin idle timeout.
-  lastActiveAt  DateTime                 @default(now())
-  createdAt     DateTime                 @default(now())
-  updatedAt     DateTime                 @updatedAt
+
+  lastActiveAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   @@index([userId])
   @@index([expiresAt])
   @@map("sessions")
 }
 
-/// A second factor. At most one PENDING and one ACTIVE row per User (partial unique indexes in the
-/// migration). The TOTP secret is stored encrypted and is never returned after enrolment.
 model MfaCredential {
   id              String              @id @default(uuid())
   userId          String
@@ -287,17 +264,16 @@ model MfaCredential {
   secretEncrypted String
   verifiedAt      DateTime?
   lastUsedAt      DateTime?
-  /// The TOTP time step last accepted: a code is good for one use only.
-  lastUsedStep    Int?
-  revokedAt       DateTime?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+
+  lastUsedStep Int?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@index([userId, status])
   @@map("mfa_credentials")
 }
 
-/// Single-use codes for when the authenticator is lost. Only their hashes are stored.
 model MfaRecoveryCode {
   id        String    @id @default(uuid())
   userId    String
@@ -310,26 +286,23 @@ model MfaRecoveryCode {
   @@map("mfa_recovery_codes")
 }
 
-/// The Customer (Customer Management spec 8.1). `id` is `customerId` everywhere (ADR-001); the model
-/// and table keep their historical names.
 model CustomerProfile {
   id     String @id @default(uuid())
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  /// Safe to show to support staff. Immutable, non-sequential.
-  customerReference     String                @unique @default(dbgenerated("('CUS-'::text || upper(\"substring\"(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 12)))"))
-  accountStatus         CustomerAccountStatus @default(PENDING_VERIFICATION)
-  /// Why the status holds: decides who may reverse it.
-  statusSource          CustomerStatusSource  @default(SYSTEM)
+  customerReference String                @unique @default(dbgenerated("('C-'::text || upper(\"substring\"(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))"))
+  accountStatus     CustomerAccountStatus @default(PENDING_VERIFICATION)
+
+  statusSource          CustomerStatusSource @default(SYSTEM)
   statusReasonCode      String?
-  statusChangedAt       DateTime              @default(now())
+  statusChangedAt       DateTime             @default(now())
   statusChangedByUserId String?
   firstName             String?
   lastName              String?
   profileCompletedAt    DateTime?
   anonymizedAt          DateTime?
-  version               Int                   @default(0)
+  version               Int                  @default(0)
 
   addresses         CustomerAddress[]
   preference        CustomerPreference?
@@ -356,47 +329,33 @@ model CustomerProfile {
   @@map("customer_profiles")
 }
 
-/// The admin side of an administrator (Admin & Super Admin spec §2.1, §8.2). Contact data and the
-/// credential live on `User`; enforced permissions live in `UserPermission`; this row holds who the
-/// administrator is inside the back office. `id` is the reference other modules use for assignment
-/// (`assignedAdminId`); `userId` is used for actor attribution. The two are never interchanged.
-///
-/// There is no tier column: the tier is the `ADMIN` / `SUPER_ADMIN` role on the User, and a copy
-/// could only drift from it. A trigger (M2 migration) keeps `userId` pointing at an admin-role user
-/// and keeps it immutable.
-///
-/// `accessLabel` and `assignedRegion` predate the spec and are kept for existing readers.
 model AdminProfile {
   id             String       @id @default(uuid())
   userId         String       @unique
   accessLabel    AccessLabel? @default(SUPPORT)
   assignedRegion String?
 
-  /// Personal data. Nulled on anonymization.
   displayName String?
-  /// Organisational label only. No authorization decision reads it.
-  department  AdminDepartment
-  /// Personal data. Nulled on anonymization.
-  jobTitle    String?
 
-  /// A mirror of the User status and MFA enrolment, never the authority.
+  department AdminDepartment
+
+  jobTitle String?
+
   onboardingStatus          AdminOnboardingStatus @default(INVITED)
   onboardingStatusChangedAt DateTime              @default(now())
   activatedAt               DateTime?
 
-  /// Codes granted beyond role templates. Validated at write.
-  extraPermissionCodes     String[]  @default([])
-  /// SHA-256 of the last computed desired permission set, for drift detection.
+  extraPermissionCodes String[] @default([])
+
   desiredPermissionsDigest String?
   lastDriftCheckAt         DateTime?
 
-  /// Null for the bootstrap command.
   createdByUserId String?
   createdBy       User?   @relation("AdminProfileCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   anonymizedAt DateTime?
-  /// Optimistic lock for permission and profile edits.
-  version      Int       @default(0)
+
+  version Int @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -420,8 +379,6 @@ model Wallet {
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Never write this column directly: every change goes through WalletService.postEntry, which
-  // writes the ledger row in the same transaction. The database refuses a negative balance.
   balance  Decimal @default(0) @db.Decimal(12, 2)
   currency String  @default("EUR")
 
@@ -433,30 +390,23 @@ model Wallet {
   @@map("wallets")
 }
 
-/// An append-only ledger: rows are inserted and never updated or deleted. `wallets.balance` always
-/// equals the sum of a wallet's `amount` values. Restrict (not Cascade) so that deleting a wallet
-/// cannot silently drop its history.
 model WalletTransaction {
   id       String @id @default(uuid())
   walletId String
   wallet   Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
 
-  /// Signed: positive credits the wallet, negative debits it. Never zero (CHECK in the migration).
-  amount         Decimal               @db.Decimal(12, 2)
-  type           WalletTransactionType
-  currency       String                @default("EUR")
-  description    String?
-  reference      String?
-  /// The wallet's balance right after this entry. Null only on rows written before the ledger was
-  /// hardened.
-  balanceAfter   Decimal?              @db.Decimal(12, 2)
-  /// The referral this entry pays for. Required for REFERRAL_REWARD (CHECK in the migration), and
-  /// Restrict: a referral with ledger history cannot be deleted.
-  referralId     String?
-  referral       Referral?             @relation(fields: [referralId], references: [id], onDelete: Restrict)
-  /// Makes an entry safe to retry: a second insert with the same key is a no-op. Set by
-  /// WalletService for every row it writes (for example `referral:<id>:referrer`).
-  idempotencyKey String?               @unique
+  amount      Decimal               @db.Decimal(12, 2)
+  type        WalletTransactionType
+  currency    String                @default("EUR")
+  description String?
+  reference   String?
+
+  balanceAfter Decimal? @db.Decimal(12, 2)
+
+  referralId String?
+  referral   Referral? @relation(fields: [referralId], references: [id], onDelete: Restrict)
+
+  idempotencyKey String? @unique
 
   createdAt DateTime @default(now())
 

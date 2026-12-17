@@ -2,19 +2,53 @@
 
 For the Admin panel developer. All paths start with `/api/v1`. Headers, tokens, the response envelope and common errors are in [shared-auth-and-errors.md](shared-auth-and-errors.md).
 
-`ADMIN` and `SUPER_ADMIN` can call everything here. Only a `SUPER_ADMIN` can invite a Super Admin or change another administrator's status.
+The `ADMIN` role alone grants nothing: each endpoint needs an `admin:*` permission (table below), and an `ADMIN` without it gets `403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes every permission check. Only a `SUPER_ADMIN` can invite administrators or change another administrator's status.
+
+## Permissions and step-up
+
+"Step-up" means the request also needs the `X-Step-Up-Token` header with that scope, for `SUPER_ADMIN` too (section 1).
+
+| Endpoint | Permission | Step-up |
+|---|---|---|
+| `GET /driver-registrations`, `GET /driver-registrations/:id` | `admin:driver:view` or `admin:driver:registration-review` | `SENSITIVE_PROFILE_UPDATE` only for an `ADMIN` with `registration-review` but not `driver:view` |
+| `PATCH /driver-registrations/:id/complete` | `admin:driver:registration-review` | `SENSITIVE_PROFILE_UPDATE` |
+| `GET /driver-documents/drivers/:driverProfileId`, `/driver-documents/records/pending` | `admin:driver-document:view` | none |
+| `GET /driver-documents/files/:fileId/download-url` | `admin:driver-document:download` | `SENSITIVE_DATA_ACCESS` |
+| `PATCH /driver-documents/records/:recordId/review`, `.../reconcile` | `admin:driver-document:verify` | none |
+| `GET /kyc/pending`, `/kyc/profiles/pending`, `/kyc/documents/pending`, `/kyc/documents/all` | `admin:driver-document:view` (also for the Operator queue) | none |
+| `PATCH /kyc/profiles/:driverProfileId/review`, `/kyc/documents/:id/review` | `admin:driver-document:verify` | none |
+| `PATCH /kyc/:userId/accept-user` | Driver: `admin:driver-document:verify`; Operator: `admin:operator:approve` | Operator: `SENSITIVE_PROFILE_UPDATE` |
+| `PATCH /kyc/:userId/reject-user` | Driver: `admin:driver-document:verify`; Operator: `admin:operator:reject` | none |
+| `PATCH /kyc/:userId/block-user` | `admin:driver:suspend` or `admin:operator:suspend` | `ACCOUNT_SECURITY_CHANGE` |
+| `PATCH /kyc/:userId/unblock-user` | `admin:driver:reactivate` or `admin:operator:reactivate` | Operator: `ACCOUNT_SECURITY_CHANGE` |
+| `PATCH /kyc/operators/:userId/licence-expiry`, `/kyc/operators/licence-renewals/:requestId/review` | `admin:operator:approve` | `SENSITIVE_PROFILE_UPDATE` |
+| `GET /kyc/operators/licence-renewals` | `admin:operator:view` | none |
+| `GET /kyc/operators/.../download-url` | `admin:operator:review` | none |
+| `GET /users` | `admin:user:view` | none |
+| `PATCH /users/:userId/status` | By target role: `admin:<customer\|driver\|operator\|fleet-manager>:<suspend\|reactivate\|deactivate>`; deactivating a Fleet Manager is `admin:user:deactivate`; administrators are `admin:account:manage-status` | Depends on the action |
+| Vehicle, association and Fleet Manager actions | Section 3 | Vehicle document download: `SENSITIVE_DATA_ACCESS`; association suspend/terminate: `ACCOUNT_SECURITY_CHANGE` |
 
 ## 1. Administrator accounts
 
-### Sign in
+### Sign in (two steps)
 
-`POST /auth/login` with header `X-Auth-Portal: admin`
+1. `POST /auth/login` with header `X-Auth-Portal: admin` (or `POST /auth/admin/login`)
 
-```json
-{ "email": "superadmin@deligo.test", "password": "<password>", "rememberMe": false }
-```
+   ```json
+   { "email": "superadmin@deligo.test", "password": "<password>" }
+   ```
 
-`200`: `data.user` and `data.tokens`. The refresh cookie is `rt_admin`. `401` wrong credentials; `403` not an administrator or not active.
+   `200` returns **no tokens and sets no cookie**. `data` is either `{ "mfaRequired": true, "mfaChallengeToken", "methods": ["TOTP"] }` or, on first sign-in, `{ "mfaRequired": true, "mfaEnrollmentToken", "enrollmentRequired": true }`. `401` wrong credentials; `403` not an administrator or not active.
+
+2. Either:
+   - `POST /auth/login/mfa` with `{ "mfaChallengeToken", "code" }` (6 digits) or `{ "mfaChallengeToken", "recoveryCode" }`. `200`: `data.user` and `data.tokens`. The refresh cookie is `rt_admin`.
+   - First time: `POST /security/mfa/setup` `{ "mfaEnrollmentToken" }` returns `{ method, secret, otpauthUrl }` (show as QR code); then `POST /security/mfa/verify` `{ "mfaEnrollmentToken", "code" }` returns `recoveryCodes` (10, shown once), `user` and `tokens`.
+
+`401 AUTH_MFA_INVALID` wrong or used code; `429` after 5 attempts in 15 minutes; `401 UNAUTHORIZED` the challenge (5 minutes) or enrolment token (10 minutes) expired, so start again. An admin session ends after 15 minutes without a request or 8 hours after sign-in (server defaults).
+
+### Step-up
+
+`POST /auth/step-up` `{ "scope": "SENSITIVE_DATA_ACCESS", "code": "482913" }` returns `{ "stepUpToken", "expiresIn": 300 }`. Send it as `X-Step-Up-Token`. It works for one scope, in this session, for 5 minutes. A protected call without it is `403 AUTH_STEP_UP_REQUIRED`; with a wrong or expired one, `403 AUTH_STEP_UP_INVALID`. Ask for the code, get a token and retry once. More detail: [admin authentication guide](<../Implementation guide for frontend/01-authentication-and-sessions/admin-authentication-and-invitations.md>).
 
 Recovery: `POST /auth/forgot-password` `{ email }`, then `POST /auth/reset-password` `{ resetSessionId, otp, password }`, both with `X-Auth-Portal: admin`. `resetSessionId` is in `data.result`.
 
@@ -22,7 +56,7 @@ Recovery: `POST /auth/forgot-password` `{ email }`, then `POST /auth/reset-passw
 
 | Method and path | Body | Result |
 |---|---|---|
-| `POST /auth/admin/create` (signed in) | `{ firstName, lastName, email, role }`, `role` is `ADMIN` (default) or `SUPER_ADMIN` | `201` `data.user`. `403` Admin inviting a Super Admin, `409` e-mail taken, `500 EMAIL_DELIVERY_FAILED` |
+| `POST /auth/admin/create` (`SUPER_ADMIN` only, step-up `ADMIN_PERMISSION_CHANGE`) | `{ firstName, lastName, email, role }`, `role` is `ADMIN` (default) or `SUPER_ADMIN` | `201` `data.user`. `403` caller is an `ADMIN`, `409` e-mail taken, `500 EMAIL_DELIVERY_FAILED` |
 | `POST /auth/admin/set-password` (public) | `{ token, password }` | `200`, account `ACTIVE`. `400` invalid or expired link |
 | `POST /auth/admin/resend-invite` (public) | `{ email }` | Always the same `200`. 60-second cooldown |
 
@@ -211,6 +245,8 @@ On `PATCH /users/:userId/status`:
 
 | Status | `code` | What to do |
 |---|---|---|
+| 403 | `RBAC_PERMISSION_DENIED` | Missing `admin:*` permission: hide or disable the action |
+| 403 | `AUTH_STEP_UP_REQUIRED`, `AUTH_STEP_UP_INVALID` | Step up (section 1) and retry once |
 | 409 | `CONFLICT` | The state changed or does not allow it. Show `message` and reload |
 | 422 | `REGISTRATION_INCOMPLETE` | List `errorSources` |
 | 422 | `VALIDATION_ERROR` | Field errors, for example a short rejection reason |

@@ -19,10 +19,10 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
 | Method | Path | Access |
 |---|---|---|
-| POST | `/api/v1/promotions` | Admin |
-| GET | `/api/v1/promotions` | Admin |
+| POST | `/api/v1/promotions` | Admin with `admin:promotion:manage` |
+| GET | `/api/v1/promotions` | Admin with `admin:promotion:view` |
 | POST | `/api/v1/promotions/validate` | Customer |
-| PATCH | `/api/v1/promotions/:id` | Admin |
+| PATCH | `/api/v1/promotions/:id` | Admin with `admin:promotion:manage` |
 | POST | `/api/v1/reviews` | Any route-level; service allows Customer/Driver |
 | GET | `/api/v1/reviews/me` | Any |
 

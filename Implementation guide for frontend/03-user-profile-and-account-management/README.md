@@ -12,6 +12,8 @@ unblocking, and Admin user management. Shared headers, cookies and errors are in
 | [Driver app: profile and account](driver-app-profile-and-account.md) | Driver profile read/update, availability and location, dashboard |
 | [Operator panel: profile and account](operator-panel-profile-and-account.md) | Operator read model, locked onboarding profile, account status |
 | [Admin panel: user management and account status](admin-panel-user-management-and-account-status.md) | User directory, status changes, block/unblock, Super Admin rules |
+| [Customer app: the `/customers/me` module](customer-app-customer-module.md) | Saved addresses, preferences, booking readiness, deactivate/reactivate |
+| [Driver account lifecycle](driver-account-lifecycle.md) | Driver account statuses, self-deactivation, Admin suspend/reactivate/deactivate |
 | [Shared account statuses and blocking](shared-account-statuses-and-blocking.md) | The four account statuses, transition rules and session effects |
 | [Errors and validation](errors-and-validation.md) | Field rules and error handling for this folder |
 
@@ -31,6 +33,15 @@ unblocking, and Admin user management. Shared headers, cookies and errors are in
 | PATCH | `/api/v1/profile/me` | Customer |
 | POST | `/api/v1/profile/me/contact/request-otp` | Customer |
 | POST | `/api/v1/profile/me/contact/verify-otp` | Customer |
+| GET, PATCH | `/api/v1/customers/me` | Customer |
+| GET | `/api/v1/customers/me/readiness` | Customer |
+| GET, POST | `/api/v1/customers/me/addresses` | Customer |
+| GET, PATCH, DELETE | `/api/v1/customers/me/addresses/:addressId` | Customer |
+| POST | `/api/v1/customers/me/addresses/:addressId/default` | Customer |
+| GET, PATCH | `/api/v1/customers/me/preferences` | Customer |
+| GET | `/api/v1/customers/me/deactivation-check` | Customer |
+| POST | `/api/v1/customers/me/deactivate` | Customer |
+| POST | `/api/v1/customers/me/reactivate` | Customer |
 
 ### Driver
 
@@ -40,6 +51,10 @@ unblocking, and Admin user management. Shared headers, cookies and errors are in
 | GET | `/api/v1/drivers/me` | Driver |
 | GET | `/api/v1/drivers/me/history` | Driver |
 | GET | `/api/v1/drivers/me/eligibility` | Driver |
+| GET | `/api/v1/drivers/me/account` | Driver |
+| GET | `/api/v1/drivers/me/account/deactivation-preview` | Driver |
+| POST | `/api/v1/drivers/me/account/deactivate` | Driver |
+| POST | `/api/v1/drivers/me/account/reactivate` | Driver |
 
 ### Operator
 
@@ -55,6 +70,8 @@ unblocking, and Admin user management. Shared headers, cookies and errors are in
 |---|---|---|
 | GET | `/api/v1/users` | Admin |
 | PATCH | `/api/v1/users/:userId/status` | Admin |
+| GET | `/api/v1/admin/customers` and `/:customerId` | Admin ([guide](../admin-panel-platform-apis.md#4-customers)) |
+| GET, POST | `/api/v1/admin/drivers/:driverId/account*` | Admin ([guide](driver-account-lifecycle.md#4-admin-panel)) |
 | PATCH | `/api/v1/kyc/:userId/block-user` | Admin |
 | PATCH | `/api/v1/kyc/:userId/unblock-user` | Admin |
 

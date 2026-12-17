@@ -1,8 +1,16 @@
 # Admin Panel: Referral Program
 
 For the admin panel developer. All paths start with `/api/v1`. Every route needs a Bearer token for
-an `ADMIN` or `SUPER_ADMIN` (`SUPER_ADMIN` satisfies every `ADMIN` route). Concepts, statuses and
-errors are in the [folder index](README.md).
+an `ADMIN` with the permission below, or a `SUPER_ADMIN`. Concepts, statuses and errors are in the
+[folder index](README.md).
+
+| Endpoint | Permission |
+|---|---|
+| `GET /admin/referrals/config`, `GET /admin/referrals`, `GET /admin/referrals/:id` | `admin:promotion:view` |
+| `PATCH /admin/referrals/config`, `PATCH /admin/referrals/:id/void`, `PATCH /admin/users/:userId/referral-code` | `admin:promotion:manage` |
+
+The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes.
 
 Money is always a string with two decimals, in EUR. Dates are ISO 8601 UTC.
 

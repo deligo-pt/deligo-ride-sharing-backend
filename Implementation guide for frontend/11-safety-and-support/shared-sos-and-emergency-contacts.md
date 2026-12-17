@@ -4,12 +4,24 @@
 
 | Rule | Value |
 |---|---|
-| Maximum | 3 per user |
-| Fields | `name` 1–100, `phoneNumber` 7–20, `relation` 1–50 |
-| Delete endpoint | None |
-| Response | `data.contact` / `data.contacts` + `total` |
+| Maximum | Platform setting `customers.emergency_contact.max_count`, default 3 |
+| Customer routes | `/api/v1/customers/me/emergency-contacts`: list, add, edit, delete, set primary |
+| Other roles (and older Customer apps) | `/api/v1/support/emergency-contacts`: add and list only |
+| Phone number | Must be a valid number (Portugal is assumed without a `+` prefix); premium and shared-cost numbers are refused |
+| Cooldown between adds | `customers.emergency_contact.add_cooldown_seconds`, default 60 |
 
-A 4th contact is `400 BAD_REQUEST` with the maximum-3 message.
+Both route families store the same contacts and return the same errors:
+
+| Status | Code | Cause |
+|---|---|---|
+| `409` | `CUSTOMER_EMERGENCY_CONTACT_LIMIT_REACHED` | The maximum is already saved |
+| `409` | `CUSTOMER_EMERGENCY_CONTACT_DUPLICATE` | The number is already saved |
+| `422` | `CUSTOMER_EMERGENCY_CONTACT_INVALID_PHONE` | The number cannot be used |
+| `422` | `CUSTOMER_EMERGENCY_CONTACT_SELF_NUMBER` | It is the user's own verified number |
+| `429` | `CUSTOMER_EMERGENCY_CONTACT_RATE_LIMITED` | Added too soon after the previous one |
+
+The `CUSTOMER_` prefix is used for every role. Request and response shapes are in the
+[Customer guide](customer-app-safety-and-support.md#1-emergency-contacts).
 
 ## 2. SOS
 
@@ -34,7 +46,8 @@ A 4th contact is `400 BAD_REQUEST` with the maximum-3 message.
 1. Creates an `EmergencyAlert`.
 2. Emits `sos_alert` to Socket.IO room `admin_security_desk`.
 3. Sends an SMS to each saved emergency contact with a Google Maps link.
-4. If the ride can transition, changes it to `EMERGENCY`.
+4. If the ride is assigned or under way, changes it to `EMERGENCY` (no `ride_status_updated` is sent).
+   See [emergency rides](../09-rides-and-dispatch/shared-ride-lifecycle-and-fares.md#9-emergency-rides-sos).
 5. Returns `smsSentTo` and `rideStatusUpdated`.
 
 ## 4. `sos_alert` payload
@@ -67,8 +80,9 @@ Admin only:
 }
 ```
 
-`status`: `RESOLVED` or `FALSE_ALARM`. `notes` 3–500. Only `ACTIVE` can be resolved.
-`400` if already resolved; `404` if missing.
+Needs `admin:security-incident:manage`. `status`: `RESOLVED` or `FALSE_ALARM`. `notes` 3–500. Only
+`ACTIVE` can be resolved. `400` if already resolved; `404` if missing. Closing the last open alert on a
+ride returns it from `EMERGENCY` to its previous status.
 
 ## 6. UI rules
 

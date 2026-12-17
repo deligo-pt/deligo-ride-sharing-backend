@@ -41,7 +41,10 @@ There is no unauthenticated upload route in the mounted router, despite older do
 
 | Use | Route |
 |---|---|
-| Avatar, company document, vehicle photo/document, contract, support attachment | `POST /upload` |
+| Avatar, Operator photo, vehicle photo, contract, support attachment | `POST /upload` |
 | Driver identity documents | `POST /driver-documents/uploads` (private) |
+| Operator company documents and signature | `POST /operator/documents/uploads` (private) |
+| Vehicle documents | `POST /operator/vehicles/documents/uploads` (private) |
 
-Public uploads are readable by anyone with the URL. Never put a Driver identity document there.
+Public uploads are readable by anyone with the URL. Never put an identity, company or vehicle document
+there.

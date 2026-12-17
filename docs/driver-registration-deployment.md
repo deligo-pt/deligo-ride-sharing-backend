@@ -134,7 +134,7 @@ Not built here: invitation endpoints, the `OPERATOR_INVITED` flow and any associ
 **Decide on these**
 
 - `PATCH /profile/me` still changes an approved Driver's `firstName` and `lastName`. The identity lock covers `PUT /driver-registrations/me` only.
-- Locked identity values cannot be corrected through any API, and an approved Driver cannot be rejected. The practical way to reopen them is for the Driver to resubmit through the older `POST /kyc/documents`, which takes them out of service until re-approval.
+- Locked identity values cannot be corrected through any API, and an approved Driver cannot be rejected. The older `POST /kyc/documents` route that used to reopen them is retired (`410 ENDPOINT_RETIRED`).
 - An approved Driver can change address without a new proof of address, and nobody is notified.
 - KYC approval and dispatch do not require a completed registration.
 

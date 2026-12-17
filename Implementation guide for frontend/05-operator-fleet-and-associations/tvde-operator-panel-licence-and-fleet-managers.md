@@ -22,7 +22,7 @@ Requires a `TVDE_OPERATOR` token. The Operator must be `APPROVED`; any other sta
 {
   "licenceIssuedAt": "2025-01-01T00:00:00Z",
   "licenceExpiresAt": "2027-12-31T00:00:00Z",
-  "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf"
+  "documentKey": "operator-documents/<operatorId>/IMT_LICENCE_CERTIFICATE/<uuid>.pdf"
 }
 ```
 
@@ -30,7 +30,7 @@ Requires a `TVDE_OPERATOR` token. The Operator must be `APPROVED`; any other sta
 |---|---|
 | `licenceExpiresAt` | Required; future; after `licenceIssuedAt` |
 | `licenceIssuedAt` | Optional; omitted keeps the stored value; cannot be in the future |
-| `documentUrl` | Optional evidence for the Admin; a file URL returned by `POST /api/v1/upload` |
+| `documentKey` | Optional evidence for the Admin; `storageKey` from `POST /api/v1/operator/documents/uploads` with `documentType=IMT_LICENCE_CERTIFICATE` ([upload](tvde-operator-panel-profile-and-company-documents.md#5-company-documents)). `documentUrl` is `422` |
 
 Requires an existing `imtLicenceNumber`; otherwise `400 BAD_REQUEST`.
 
@@ -46,7 +46,7 @@ Requires an existing `imtLicenceNumber`; otherwise `400 BAD_REQUEST`.
     "tvdeOperatorId": "o9b8...",
     "licenceIssuedAt": "2025-01-01T00:00:00.000Z",
     "licenceExpiresAt": "2027-12-31T00:00:00.000Z",
-    "documentUrl": "https://files.example.com/fleet-documents/imt-renewal.pdf",
+    "documentUrl": "operator-documents/o9b8.../IMT_LICENCE_CERTIFICATE/6f1c....pdf",
     "status": "PENDING",
     "submittedById": "u4...",
     "submittedAt": "2026-12-10T10:00:00.000Z",
@@ -58,6 +58,8 @@ Requires an existing `imtLicenceNumber`; otherwise `400 BAD_REQUEST`.
   }
 }
 ```
+
+The response field `documentUrl` holds the private storage key, not a link.
 
 ### Following the request
 
@@ -89,23 +91,25 @@ An expired licence blocks dispatch for every Driver associated with the Operator
 association is `ACTIVE`. A missing expiry also blocks new association activation. A pending request
 does not lift either block, so ask Operators to renew well before the expiry date.
 
-## 2. Fleet Managers: creation is not an API
+## 2. Fleet Managers: invite and manage
 
-There is **no** endpoint that creates, invites, removes or suspends a Fleet Manager.
+Owner only. The Operator must be `APPROVED` to invite or reactivate.
 
 | Action | API |
 |---|---|
-| Create a Fleet Manager account | **Not available** |
-| Invite a Fleet Manager | **Not available** |
-| Remove a Fleet Manager | **Not available** |
+| Invite (the person creates their account from the e-mail link) | `POST /operator/members/invitations` `{ "email", "permissions": [] }` |
+| Send the invitation again | `POST /operator/members/:memberId/resend-invitation` |
+| Suspend | `PATCH /operator/members/:memberId/suspend` `{ "reason" }` |
+| Reactivate | `PATCH /operator/members/:memberId/reactivate` |
+| Deactivate / remove | `PATCH /operator/members/:memberId/deactivate` / `remove` `{ "reason"? }` |
 | List existing members | `GET /operator/members` |
 | Replace a member's permissions | `PATCH /operator/members/:memberId/permissions` |
 
-A Fleet Manager account must be provisioned outside this HTTP API, for example by an internal
-provisioning process or the development seed. The frontend must not show a "Create Fleet Manager"
-form. If the product needs one, it requires a new backend endpoint.
+An empty permission list is valid and means the member can do nothing yet. States, response bodies,
+errors and the accept page are in the
+[Fleet Manager guide](fleet-manager-panel-rbac-and-associations.md#8-fleet-manager-lifecycle).
 
-A provisioned Fleet Manager signs in with `POST /api/v1/auth/fleet-manager/login` (or the shared
+An accepted Fleet Manager signs in with `POST /api/v1/auth/fleet-manager/login` (or the shared
 `/auth/login` with `X-Auth-Portal: operator`) and must have an `ACTIVE` membership.
 
 ## 3. List members

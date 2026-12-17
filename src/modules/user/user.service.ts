@@ -15,6 +15,7 @@ import { USER_ACCOUNT_RESOURCE } from '../admin/admin-audit.projection';
 import { adminAuditContext, type AdminActionContext } from '../admin/admin-actor';
 import { UserStatusPermissions } from './user.permissions';
 import { EligibilityService } from '../driver/eligibility.service';
+import { ProfileReference } from '../profile/profile.reference';
 
 const saveFcmToken = async (userId: string, fcmToken: string): Promise<{ message: string }> => {
   await prisma.$transaction([
@@ -99,9 +100,12 @@ const listUsers = async (query: ListUsersQuery) => {
     prisma.user.count({ where }),
   ]);
 
+  const referenceCodes = await ProfileReference.findReferenceCodes(users);
+
   return {
     users: users.map(({ driverProfile, ...user }) => ({
       ...user,
+      referenceCode: referenceCodes.get(user.id) ?? null,
       driverProfile: driverProfile ? flattenCurrentVehicle(driverProfile) : driverProfile,
     })),
     meta: buildPaginationMeta(total, page, limit),

@@ -45,7 +45,7 @@ Shared headers, cookies and errors are in [shared-auth-and-errors.md](../shared-
 |---|---|---|
 | GET | `/api/v1/kyc/requirements` | Public labels/help text |
 | GET | `/api/v1/kyc/status` | Old Driver KYC status |
-| POST | `/api/v1/kyc/documents` | Old all-five-at-once submission |
+| POST | `/api/v1/kyc/documents` | **Retired**: `410 ENDPOINT_RETIRED` |
 | GET | `/api/v1/kyc/documents/me` | Old Driver document row |
 | GET | `/api/v1/kyc/documents/pending` | Old Admin pending list |
 | GET | `/api/v1/kyc/documents/all` | Old Admin all list |

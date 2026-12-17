@@ -3,8 +3,9 @@
 For the Admin and Super Admin panel developer. All paths start with `/api/v1`. Shared rules are in
 [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
-`ADMIN` and `SUPER_ADMIN` can call everything here, with the Super Admin restrictions described
-below.
+The `ADMIN` role alone grants nothing: each route below names an `admin:*` permission, and an `ADMIN`
+without it gets `403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes every permission check. Some
+actions also need a step-up token in `X-Step-Up-Token` ([step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)), for `SUPER_ADMIN` too.
 
 ## 1. Read your own admin profile
 
@@ -38,6 +39,8 @@ There is no Admin profile update route. `PATCH /profile/me` returns
 ## 2. List users
 
 ### `GET /api/v1/users`
+
+Permission: `admin:user:view`.
 
 Query:
 
@@ -106,6 +109,20 @@ and a flat `vehicle` (or `null`). `customerProfile` has `id`, `totalRides`, `ave
 
 ### `PATCH /api/v1/users/:userId/status`
 
+The permission depends on the **target's** role and the new status (`SUSPENDED` = suspend, `ACTIVE` =
+reactivate, `DEACTIVATED` = deactivate):
+
+| Target | Suspend | Reactivate | Deactivate |
+|---|---|---|---|
+| Customer | `admin:customer:suspend` (step-up) | `admin:customer:reactivate` | `admin:customer:deactivate` (step-up) |
+| Driver | `admin:driver:suspend` (step-up) | `admin:driver:reactivate` | `admin:driver:deactivate` (step-up) |
+| TVDE Operator | `admin:operator:suspend` (step-up) | `admin:operator:reactivate` (step-up) | `admin:operator:deactivate` (step-up) |
+| Fleet Manager | `admin:fleet-manager:suspend` | `admin:fleet-manager:reactivate` | `admin:user:deactivate` (step-up `PRIVILEGED_ACCOUNT_DEACTIVATION`) |
+| Admin, Super Admin | `admin:account:manage-status` (`SUPER_ADMIN` only, step-up) | same | same |
+
+Unless stated otherwise the step-up scope is `ACCOUNT_SECURITY_CHANGE`. For administrator targets use
+`ADMIN_PERMISSION_CHANGE` or `PRIVILEGED_ACCOUNT_DEACTIVATION`.
+
 ```json
 {
   "status": "SUSPENDED",
@@ -154,6 +171,9 @@ These routes are KYC-scoped and accept only `DRIVER` or `TVDE_OPERATOR` users.
 
 ### `PATCH /api/v1/kyc/:userId/block-user`
 
+Permission: `admin:driver:suspend` or `admin:operator:suspend` (by target), step-up
+`ACCOUNT_SECURITY_CHANGE`.
+
 No body.
 
 `200`:
@@ -183,6 +203,9 @@ No body.
 
 ### `PATCH /api/v1/kyc/:userId/unblock-user`
 
+Permission: `admin:driver:reactivate`, or `admin:operator:reactivate` with step-up
+`ACCOUNT_SECURITY_CHANGE`.
+
 No body. Restores the previous state.
 
 - Driver: restores KYC/document/account if the previous values are known; if not, returns the Driver
@@ -203,20 +226,21 @@ the returned `note`.
 | KYC block | `SECURITY` "Account Blocked" | Revoked |
 | KYC unblock | `SECURITY` "Account Unblocked" | New sign-in required |
 
-A ride already in progress is not cancelled by an account status change. The Driver finishes it, then
-stays offline.
+A ride that is already `IN_PROGRESS` is not cancelled by an account status change: the Driver finishes
+it, then stays offline. A ride assigned to that Driver but **not started** (`DRIVER_ASSIGNED`,
+`DRIVER_ARRIVING`, `DRIVER_ARRIVED`) is released back to `SEARCHING` for another Driver.
 
 ## 6. Admin and Super Admin differences
 
 | Action | ADMIN | SUPER_ADMIN |
 |---|---|---|
-| List users | Yes | Yes |
-| Change Customer/Driver/Operator status | Yes | Yes |
+| List users | With permission | Yes |
+| Change Customer/Driver/Operator status | With permission | Yes |
 | Change another Admin's status | No | Yes |
 | Change a Super Admin's status | No | Yes, unless last active Super Admin |
-| Invite `ADMIN` | Yes | Yes |
+| Invite `ADMIN` | No | Yes |
 | Invite `SUPER_ADMIN` | No | Yes |
-| Block/unblock Driver/Operator | Yes | Yes |
+| Block/unblock Driver/Operator | With permission | Yes |
 
 ## 7. Errors
 
@@ -225,7 +249,9 @@ stays offline.
 | `400` | `BAD_REQUEST` | Already in that status; pending account set to ACTIVE; invalid block/unblock | Show message |
 | `400` | `User is already blocked.` | Block again | Reload |
 | `400` | `User is not currently blocked.` | Unblock a non-blocked account | Reload |
-| `403` | `FORBIDDEN` | Self-change; Admin changing admin; last Super Admin | Show message |
+| `403` | `RBAC_PERMISSION_DENIED` | Missing `admin:*` permission (including an `ADMIN` changing an administrator) | Hide or disable the action |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Missing or wrong step-up token | Ask for the code, retry once |
+| `403` | `FORBIDDEN` | Self-change; last Super Admin | Show message |
 | `403` | `You cannot block your own account.` | Self-block | Hide action |
 | `404` | `NOT_FOUND` | User/session not found | Reload |
 | `422` | `VALIDATION_ERROR` | Bad status/reason/id | Map fields |

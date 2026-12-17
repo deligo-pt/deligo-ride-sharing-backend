@@ -6,6 +6,15 @@
 
 Admin only. `reportType` is required: `REVENUE`, `RIDES`, `DRIVERS`.
 
+Requires the permission `admin:report:export` **and** a step-up token with scope
+`SENSITIVE_DATA_ACCESS`
+([step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)):
+
+```http
+POST /api/v1/auth/step-up
+{ "scope": "SENSITIVE_DATA_ACCESS", "code": "482913" }
+```
+
 ## 2. Response
 
 This route does **not** return the JSON envelope.
@@ -45,7 +54,10 @@ All Driver profiles, newest first. Missing names become `Unknown`; missing email
 
 ```js
 const res = await fetch(`${API}/analytics/export?reportType=REVENUE`, {
-  headers: { Authorization: `Bearer ${accessToken}` },
+  headers: {
+    Authorization: `Bearer ${accessToken}`,
+    'X-Step-Up-Token': stepUpToken, // from POST /auth/step-up, valid 5 minutes
+  },
 });
 if (!res.ok) throw new Error('Export failed');
 const blob = await res.blob();
@@ -69,7 +81,9 @@ Do not call `res.json()`.
 
 ## 6. Errors
 
-| Status | Cause |
-|---|---|
-| `403` | Non-Admin |
-| `422` | Missing/bad `reportType` |
+| Status | `code` | Cause |
+|---|---|---|
+| `403` | `RBAC_ROLE_FORBIDDEN` | Not an administrator |
+| `403` | `RBAC_PERMISSION_DENIED` | `ADMIN` without `admin:report:export` |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Missing or wrong step-up token: ask for the code and retry once |
+| `422` | `VALIDATION_ERROR` | Missing/bad `reportType` |

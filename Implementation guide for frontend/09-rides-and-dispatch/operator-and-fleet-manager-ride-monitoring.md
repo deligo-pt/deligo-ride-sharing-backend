@@ -10,6 +10,9 @@ For the TVDE Operator and Fleet Manager panels. All paths start with `/api/v1`. 
 | `TVDE_OPERATOR` | An `APPROVED` Operator account. |
 | `FLEET_MANAGER` | An `ACTIVE` `OperatorMember` under an `APPROVED` Operator **and** the `DRIVER_VIEW` permission. |
 
+**Fleet Managers of several Operators** send `X-Operator-Id: <TvdeOperator id>` on every request
+in this guide, otherwise `400 RBAC_OPERATOR_SCOPE_REQUIRED` ([details](../05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).
+
 Both roles only see rides belonging to their own Operator. A ride from another Operator is
 `403 RIDE_ACCESS_DENIED` when it exists, and `404 RIDE_NOT_FOUND` when it does not.
 
@@ -86,7 +89,8 @@ Operator/Fleet responses set `piiMasked: true`:
 
 | Status | `code` | Cause |
 |---|---|---|
-| `403` | `FORBIDDEN` | Operator not approved, membership inactive, or missing `DRIVER_VIEW`. |
+| `400` | `RBAC_OPERATOR_SCOPE_REQUIRED`, `RBAC_OPERATOR_SCOPE_CONFLICT` | Several memberships and no Operator named, or two different ones. |
+| `403` | `FORBIDDEN`, `RBAC_MEMBERSHIP_INACTIVE`, `RBAC_OPERATOR_INACTIVE` | Operator not approved, membership inactive, or missing `DRIVER_VIEW`. |
 | `403` | `RIDE_ACCESS_DENIED` | Ride belongs to another Operator. |
 | `404` | `RIDE_NOT_FOUND` | Ride does not exist. |
 | `422` | `VALIDATION_ERROR` | Bad query (page/limit/date/uuid). |

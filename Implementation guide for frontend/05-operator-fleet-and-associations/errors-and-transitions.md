@@ -104,8 +104,10 @@
 | `TERMINATION_REQUESTED` | Confirm/decline only if Driver requested | Confirm/decline only if Operator requested |
 | `REJECTED` / `TERMINATED` | History only | History only |
 
-## 9. No Fleet Manager creation
+## 9. Fleet Manager lifecycle errors
 
-If a UI asks "Create Fleet Manager", there is no backend contract for it. Do not call a guessed route.
-Show a read-only member list and permission editor, or a "contact support/provisioning" message until
-a backend endpoint exists.
+Invite, accept and status-change errors (`INVITATION_*`, `MEMBER_*`, `OPERATOR_NOT_APPROVED`) are listed
+in the [Fleet Manager guide](fleet-manager-panel-rbac-and-associations.md#8-fleet-manager-lifecycle).
+A Fleet Manager of several Operators who sends no `X-Operator-Id` gets
+`400 RBAC_OPERATOR_SCOPE_REQUIRED`
+([section 4](fleet-manager-panel-rbac-and-associations.md#4-scoping-and-x-operator-id)).

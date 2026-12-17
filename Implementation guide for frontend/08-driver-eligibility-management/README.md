@@ -45,14 +45,14 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 
 | Method | Path | Access |
 |---|---|---|
-| GET | `/api/v1/admin/driver-eligibility` | Admin |
-| GET | `/api/v1/admin/driver-eligibility/:driverProfileId` | Admin |
-| GET | `/api/v1/admin/driver-eligibility/:driverProfileId/history` | Admin |
-| GET | `/api/v1/admin/driver-eligibility/:driverProfileId/audit` | Admin |
-| POST | `/api/v1/admin/driver-eligibility/:driverProfileId/recheck` | Admin |
-| PATCH | `/api/v1/admin/driver-eligibility/:driverProfileId/compliance` | Admin |
-| POST | `/api/v1/admin/driver-eligibility/:driverProfileId/overrides` | Admin |
-| PATCH | `/api/v1/admin/driver-eligibility/:driverProfileId/overrides/:overrideId/revoke` | Admin |
+| GET | `/api/v1/admin/driver-eligibility` | `admin:driver-eligibility:view` |
+| GET | `/api/v1/admin/driver-eligibility/:driverProfileId` | `admin:driver-eligibility:view` |
+| GET | `/api/v1/admin/driver-eligibility/:driverProfileId/history` | `admin:driver-eligibility:view` |
+| GET | `/api/v1/admin/driver-eligibility/:driverProfileId/audit` | `admin:driver-eligibility:view` |
+| POST | `/api/v1/admin/driver-eligibility/:driverProfileId/recheck` | `admin:driver-eligibility:view` |
+| PATCH | `/api/v1/admin/driver-eligibility/:driverProfileId/compliance` | `admin:driver-document:verify` |
+| POST | `/api/v1/admin/driver-eligibility/:driverProfileId/overrides` | `SUPER_ADMIN` only |
+| PATCH | `/api/v1/admin/driver-eligibility/:driverProfileId/overrides/:overrideId/revoke` | `SUPER_ADMIN` only |
 
 ## 3. Canonical statuses
 
@@ -140,7 +140,9 @@ The verdict is enforced on every dispatch path; no new endpoint was added. The k
 - A refused go-online is `403 DRIVER_NOT_ELIGIBLE` with blocking reasons in `errorSources`.
 - `dispatchedDriverIds` only lists Drivers who passed the final pre-dispatch check; it can be empty.
 - Restoration to `ELIGIBLE` never auto-onlines the Driver — they must go online again.
-- An eligibility change never cancels an active ride; the Driver finishes it, then stays offline.
+- Losing eligibility releases a ride that has not started (`DRIVER_ASSIGNED`, `DRIVER_ARRIVING`,
+  `DRIVER_ARRIVED`) back to `SEARCHING`. An `IN_PROGRESS` ride is finished by the Driver, who then
+  stays offline.
 - Admin/Operator can read `DISPATCH_RESTRICTED`, `REDIS_INVALIDATED`, `PRE_DISPATCH_REJECTED` and
   `ELIGIBILITY_RESTORED` in the audit.
 

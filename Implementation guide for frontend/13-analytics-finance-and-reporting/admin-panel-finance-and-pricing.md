@@ -7,6 +7,8 @@
 
 ### `GET /api/v1/finances/ledger`
 
+Permission: `admin:wallet-ledger:view`.
+
 Query: `startDate?`, `endDate?` (ISO datetime).
 
 `200`:
@@ -38,7 +40,7 @@ source.
 
 ### `GET /api/v1/pricing`
 
-Admin only.
+Admin only. Permission: `admin:pricing-config:view`.
 
 `200`:
 
@@ -65,6 +67,10 @@ Admin only.
 Sorted by `vehicleType` ascending.
 
 ### `PATCH /api/v1/pricing/:vehicleType`
+
+Permission `admin:pricing-config:manage`, and a step-up token with scope
+`GLOBAL_PRICING_CONFIG_CHANGE` in `X-Step-Up-Token`
+([step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)).
 
 `vehicleType` must be an exact enum value: `SUV`, `Sedan`, `Hatchback`, `Micro`, `Motorcycle`,
 `PickupTruck`.
@@ -98,8 +104,10 @@ All optional. `200` returns the updated rule. `404` if no rule for that vehicle 
 
 ## 4. Errors
 
-| Status | Cause |
-|---|---|
-| `403` | Non-Admin |
-| `404` | Pricing rule missing |
-| `422` | Bad vehicle type/value |
+| Status | `code` | Cause |
+|---|---|---|
+| `403` | `RBAC_ROLE_FORBIDDEN` | Not an administrator |
+| `403` | `RBAC_PERMISSION_DENIED` | `ADMIN` without the permission above |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | `PATCH` without a valid step-up token |
+| `404` | `NOT_FOUND` | Pricing rule missing |
+| `422` | `VALIDATION_ERROR` | Bad vehicle type/value |

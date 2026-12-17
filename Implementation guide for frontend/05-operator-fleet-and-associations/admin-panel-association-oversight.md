@@ -6,6 +6,23 @@ For the Admin and Super Admin panel developer. All paths start with `/api/v1`. S
 Admins can inspect every association, force-suspend an active one and force-terminate a live one.
 They **cannot** approve or confirm an association on the Operator's behalf.
 
+## Permissions
+
+The `ADMIN` role alone grants nothing; an `ADMIN` without the permission gets
+`403 RBAC_PERMISSION_DENIED`. `SUPER_ADMIN` passes.
+
+| Endpoint | Permission | Step-up |
+|---|---|---|
+| `GET /associations`, `GET /associations/:id` | `admin:driver:view` or `admin:operator:view` | none |
+| `PATCH /associations/:id/suspend` | `admin:association:suspend` | `ACCOUNT_SECURITY_CHANGE` |
+| `PATCH /associations/:id/terminate` | `admin:association:terminate` | `ACCOUNT_SECURITY_CHANGE` |
+| `GET /admin/fleet-managers` | `admin:fleet-manager:view` | none |
+| `PATCH /admin/fleet-managers/:memberId/suspend` / `reactivate` | `admin:fleet-manager:suspend` / `reactivate` | none |
+
+Step-up means the request also needs `X-Step-Up-Token` ([step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)), for `SUPER_ADMIN` too. The permissions
+for the Operator review routes in section 6 are listed in the
+[registration review guide](../02-registration-and-approval/admin-and-super-admin-reviewing-registrations.md#permissions-and-step-up).
+
 ## 1. Global list
 
 ### `GET /api/v1/associations`
@@ -148,4 +165,6 @@ See
 | `404` | `NOT_FOUND` | Association id unknown |
 | `409` | `ASSOCIATION_INVALID_STATE` | Force-suspend not from ACTIVE; terminate from a closed state |
 | `422` | `VALIDATION_ERROR` | Missing/short reason, bad query |
-| `403` | `FORBIDDEN` | Non-Admin token |
+| `403` | `RBAC_ROLE_FORBIDDEN` | Non-Admin token |
+| `403` | `RBAC_PERMISSION_DENIED` | `ADMIN` without the permission |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Suspend/terminate without a valid step-up token |
