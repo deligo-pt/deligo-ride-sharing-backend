@@ -13,7 +13,10 @@
 - `effectiveUntil` and additional-charge effective periods require end strictly after start.
 - `taxPolicy` optional/nullable: `{ mode: EXCLUSIVE|INCLUSIVE, rate: number|string 0..1,
   label?, taxableComponents?[] }`; no code default tax assumption.
+- Additional charge `calculationMethod` supports `FLAT`, `PER_STOP`, `PER_KM`, `PER_MINUTE` and
+  `PASS_THROUGH`; unsupported methods are rejected at validation.
 - Only `DRAFT` configs are editable; active/scheduled edits rejected 409.
+- Activation effective time must be after the effective time of the live configuration it replaces.
 
 ## Estimate / FareQuote
 
@@ -36,8 +39,10 @@ Driver-submitted `actualDistanceKm`/`finalDistanceKm`, `actualDurationMinutes`/`
 
 ## Final fare resolution
 
-- Duration: `startedAt` and `completedAt` must exist, completion not before start, duration `ceil`
-  minutes non-negative within max and estimate deviation.
+- Duration: `startedAt` and `completedAt` must exist, completion must be strictly after start,
+  duration `ceil` minutes non-negative within max and estimate deviation.
+- Distance/duration plausibility: for Rides of at least one minute, average implied speed cannot
+  exceed `pricing.distance.max_average_speed_kmh` (default 240 km/h).
 - Distance: Part 15 `LocationTripDataService` only:
   - validates point accuracy ≤ `location.trip_data.min_accuracy_meters`, timestamps inside
     Ride window, skips gaps > `max_gap_seconds`, rejects suspicious jumps (> `max_jump_meters`) and

@@ -23,6 +23,7 @@ Runtime rules are read through `loadPricingConfig()` (`src/modules/pricing/prici
 - `pricing.distance.max_deviation_factor` (default 3)
 - `pricing.distance.deviation_grace_km` (default 10)
 - `pricing.distance.fallback_strategy` (`ROUTING` default, or `MANUAL_REVIEW`)
+- `pricing.distance.max_average_speed_kmh` (default 240 km/h; final-distance/duration plausibility)
 - `pricing.duration.max_billable_minutes`
 - `pricing.duration.max_deviation_factor` (default 3)
 - `pricing.duration.deviation_grace_minutes` (default 30)

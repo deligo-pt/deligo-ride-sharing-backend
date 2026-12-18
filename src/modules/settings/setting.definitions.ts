@@ -405,6 +405,14 @@ export const SETTING_DEFINITIONS = {
     'ROUTING',
     { allowedValues: ['ROUTING', 'MANUAL_REVIEW'], ...dispatchTunable },
   ),
+  'pricing.distance.max_average_speed_kmh': int(
+    'pricing',
+    'Largest plausible average speed implied by final distance and Ride duration.',
+    240,
+    10,
+    1000,
+    dispatchTunable,
+  ),
   'pricing.duration.max_billable_minutes': int(
     'pricing',
     'Largest billable Ride duration in minutes.',

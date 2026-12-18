@@ -151,6 +151,8 @@ const buildQuoteForConfig = async (params: {
       serviceAreaId,
       zoneIds,
       stops: input.stops?.length ?? 0,
+      distanceKm,
+      durationMinutes,
     }),
   ];
 
@@ -397,9 +399,13 @@ const getQuoteForCustomer = async (userId: string, quoteId: string) => {
     throw PricingErrors.quoteNotFound();
   }
   let current = quote;
-  if (current.status === 'ACTIVE' && current.expiresAt.getTime() <= Date.now()) {
+  if (
+    !current.consumedAt &&
+    (current.status === 'ACTIVE' || current.status === 'ACCEPTED') &&
+    current.expiresAt.getTime() <= Date.now()
+  ) {
     await prisma.fareQuote.updateMany({
-      where: { id: current.id, status: 'ACTIVE' },
+      where: { id: current.id, consumedAt: null, status: { in: ['ACTIVE', 'ACCEPTED'] } },
       data: { status: 'EXPIRED' },
     });
     current = { ...current, status: 'EXPIRED' };
@@ -416,19 +422,17 @@ const acceptQuoteForCustomer = async (userId: string, quoteId: string) => {
       throw PricingErrors.quoteNotFound();
     }
     if (quote.status === 'CANCELLED') throw PricingErrors.quoteNotActive(quote.status);
-    if (quote.consumedAt || quote.status === 'ACCEPTED') {
-      if (quote.status === 'ACCEPTED' && !quote.consumedAt) return quote;
-      throw PricingErrors.quoteAlreadyConsumed();
-    }
+    if (quote.consumedAt) throw PricingErrors.quoteAlreadyConsumed();
     if (quote.status === 'EXPIRED' || quote.expiresAt.getTime() <= Date.now()) {
-      if (quote.status === 'ACTIVE') {
+      if (quote.status === 'ACTIVE' || quote.status === 'ACCEPTED') {
         await tx.fareQuote.updateMany({
-          where: { id: quote.id, status: 'ACTIVE' },
+          where: { id: quote.id, consumedAt: null, status: { in: ['ACTIVE', 'ACCEPTED'] } },
           data: { status: 'EXPIRED' },
         });
       }
       throw PricingErrors.quoteExpired();
     }
+    if (quote.status === 'ACCEPTED') return quote;
     if (quote.status !== 'ACTIVE') throw PricingErrors.quoteNotActive(quote.status);
     const accepted = await tx.fareQuote.updateMany({
       where: { id: quote.id, status: 'ACTIVE', consumedAt: null },
@@ -647,7 +651,11 @@ const consumeQuoteInTx = async (
 
 const expireActiveQuotes = async (now = new Date()): Promise<number> => {
   const result = await prisma.fareQuote.updateMany({
-    where: { status: 'ACTIVE', expiresAt: { lte: now } },
+    where: {
+      status: { in: ['ACTIVE', 'ACCEPTED'] },
+      consumedAt: null,
+      expiresAt: { lte: now },
+    },
     data: { status: 'EXPIRED' },
   });
   if (result.count > 0) {

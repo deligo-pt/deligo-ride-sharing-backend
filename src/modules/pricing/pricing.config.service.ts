@@ -12,6 +12,7 @@ import { MakerCheckerService } from '../approvals/maker-checker.service';
 import { loadPricingConfig } from './pricing.config';
 import { PricingErrors } from './pricing.errors';
 import { PRICING_AUDIT_EVENTS } from './pricing.constants';
+import { PricingMetrics } from './pricing.observability';
 import {
   CreatePricingConfigSchema,
   type CreatePricingConfigInput,
@@ -189,6 +190,7 @@ const writeHistory = async (
       reason: options.reason ?? null,
     },
   });
+  PricingMetrics.increment('pricingConfigChanges');
 };
 
 const writeAudit = async (
@@ -302,6 +304,14 @@ const activateInTx = async (
       },
       include: { additionalCharges: true },
     });
+    const conflicting = live.find(
+      (previous) => previous.effectiveFrom.getTime() >= config.effectiveFrom.getTime(),
+    );
+    if (conflicting) {
+      throw PricingErrors.configEffectiveDateInvalid(
+        'The activation effectiveFrom must be after the effectiveFrom of the configuration it supersedes.',
+      );
+    }
     for (const previous of live) {
       const newEnd =
         config.effectiveFrom > previous.effectiveFrom

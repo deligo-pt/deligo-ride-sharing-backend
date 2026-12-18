@@ -1,5 +1,11 @@
 import { Prisma } from '@prisma/client';
-import type { AdditionalChargeLine, ZoneSurcharge } from './pricing.interface';
+import { roundMoney, toDecimal } from '../../utils/money';
+import { PricingErrors } from './pricing.errors';
+import type {
+  AdditionalChargeLine,
+  FareCalculationMethod,
+  ZoneSurcharge,
+} from './pricing.interface';
 
 type CalculatorConfig = {
   id: string;
@@ -9,7 +15,7 @@ type CalculatorConfig = {
     chargeType: string;
     description: string;
     amount: Prisma.Decimal | number | string;
-    calculationMethod: string;
+    calculationMethod: FareCalculationMethod;
     applicability: unknown;
     currency: string;
     taxTreatment: string | null;
@@ -93,6 +99,8 @@ export const configAdditionalChargeLines = (
     serviceAreaId?: string | null;
     zoneIds: string[];
     stops?: number;
+    distanceKm?: number;
+    durationMinutes?: number;
   },
 ): AdditionalChargeLine[] => {
   const lines: AdditionalChargeLine[] = [];
@@ -107,18 +115,44 @@ export const configAdditionalChargeLines = (
       continue;
     }
     if (!applicabilityMatches(charge.applicability, context)) continue;
-    const amount = new Prisma.Decimal(charge.amount.toString()).toNumber();
+    const rate = toDecimal(charge.amount);
+    const method = charge.calculationMethod;
+    let inputQuantity = 1;
+    let amount = roundMoney(rate);
+
+    switch (method) {
+      case 'FLAT':
+      case 'PASS_THROUGH':
+        break;
+      case 'PER_STOP':
+        inputQuantity = Math.max(0, context.stops ?? 0);
+        amount = roundMoney(rate.times(inputQuantity));
+        break;
+      case 'PER_KM':
+        inputQuantity = Math.max(0, context.distanceKm ?? 0);
+        amount = roundMoney(rate.times(inputQuantity));
+        break;
+      case 'PER_MINUTE':
+        inputQuantity = Math.max(0, context.durationMinutes ?? 0);
+        amount = roundMoney(rate.times(inputQuantity));
+        break;
+      default:
+        throw PricingErrors.configInvalid(
+          `Additional charge "${charge.description}" uses unsupported calculation method ${method}.`,
+        );
+    }
+    if (amount.lte(0)) continue;
     lines.push({
       chargeType: charge.chargeType as AdditionalChargeLine['chargeType'],
       description: charge.description,
-      amount,
+      amount: amount.toNumber(),
       currency: charge.currency,
       source: `PRICING_CONFIG_ADDITIONAL_CHARGE:${charge.id}`,
       reference: charge.id,
       taxTreatment: charge.taxTreatment,
-      calculationMethod: charge.calculationMethod as AdditionalChargeLine['calculationMethod'],
-      inputQuantity: 1,
-      appliedRate: amount,
+      calculationMethod: method,
+      inputQuantity,
+      appliedRate: rate.toNumber(),
     });
   }
   return lines;

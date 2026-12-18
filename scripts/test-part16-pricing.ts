@@ -364,6 +364,46 @@ async function run(): Promise<void> {
 
   try {
     /* ------------------------------------------------------------- 16A foundation */
+    await test('16A additional charges honour their configured calculation method', async () => {
+      const { configAdditionalChargeLines } =
+        require('../src/modules/pricing/pricing.additional-charge.service') as typeof import('../src/modules/pricing/pricing.additional-charge.service');
+      const lines = configAdditionalChargeLines(
+        {
+          id: 'cfg-test',
+          currency: 'EUR',
+          additionalCharges: [
+            {
+              id: 'charge-stop',
+              chargeType: 'ADDITIONAL_STOP',
+              description: 'Stop fee',
+              amount: '2.50',
+              calculationMethod: 'PER_STOP',
+              applicability: null,
+              currency: 'EUR',
+              taxTreatment: null,
+            },
+            {
+              id: 'charge-km',
+              chargeType: 'AIRPORT_SURCHARGE',
+              description: 'Per-km charge',
+              amount: '0.10',
+              calculationMethod: 'PER_KM',
+              applicability: null,
+              currency: 'EUR',
+              taxTreatment: null,
+            },
+          ],
+        },
+        { vehicleType: 'Sedan', zoneIds: [], stops: 2, distanceKm: 10, durationMinutes: 20 },
+      );
+      assert.equal(lines.length, 2);
+      assert.equal(lines[0].amount, 5);
+      assert.equal(lines[0].inputQuantity, 2);
+      assert.equal(lines[0].appliedRate, 2.5);
+      assert.equal(lines[1].amount, 1);
+      assert.equal(lines[1].inputQuantity, 10);
+    });
+
     await test('16A/16G pure calculator is deterministic, applies minimum fare, waiting, discount and tax in order', async () => {
       const fakeConfig = {
         id: 'cfg-test',

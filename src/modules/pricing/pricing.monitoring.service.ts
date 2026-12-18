@@ -20,8 +20,10 @@ const getMonitoringSnapshot = async () => {
     quotesByStatus,
     adjustmentsAggregate,
     configByStatus,
+    pricingHistoryCount,
     calculationIssuesByStatus,
     reconciliationCount,
+    paymentDiscrepancyCount,
     recentIssues,
     outboxByStatus,
   ] = await Promise.all([
@@ -50,11 +52,15 @@ const getMonitoringSnapshot = async () => {
       by: ['status'],
       _count: { _all: true },
     }),
+    prisma.pricingHistory.count(),
     prisma.fareCalculationIssue.groupBy({
       by: ['status'],
       _count: { _all: true },
     }),
     prisma.fareReconciliationIssue.count({ where: { resolved: false } }),
+    prisma.fareReconciliationIssue.count({
+      where: { resolved: false, issueType: 'PAYMENT_AMOUNT_MISMATCH' },
+    }),
     prisma.fareCalculationIssue.findMany({
       orderBy: { updatedAt: 'desc' },
       take: 20,
@@ -98,20 +104,37 @@ const getMonitoringSnapshot = async () => {
     JOIN "fare_quotes" q ON q."id" = r."fareQuoteId"
     WHERE r."fareQuoteId" IS NOT NULL`;
 
+  const count = Math.max(1, totals.totalFareCalculations);
+  const average = (value: number | null | undefined): number =>
+    Math.round((Number(value ?? 0) / count) * 100) / 100;
+  const totalsNumber = {
+    totalBaseFare: Number(totals.totalBaseFare ?? 0),
+    totalDistanceFare: Number(totals.totalDistanceFare ?? 0),
+    totalTimeFare: Number(totals.totalTimeFare ?? 0),
+    totalWaitingCharge: Number(totals.totalWaitingCharge ?? 0),
+    totalSurgeAmount: Number(totals.totalSurgeAmount ?? 0),
+    totalAdditionalCharges: Number(totals.totalAdditionalCharges ?? 0),
+    totalDiscount: Number(totals.totalDiscount ?? 0),
+    totalTax: Number(totals.totalTax ?? 0),
+  };
+
   return {
     generatedAt: new Date().toISOString(),
     metrics: PricingMetrics.snapshot(),
     totals: {
       ...totals,
+      ...totalsNumber,
       averageRideFare: Number(totals.averageRideFare ?? 0),
-      totalBaseFare: Number(totals.totalBaseFare ?? 0),
-      totalDistanceFare: Number(totals.totalDistanceFare ?? 0),
-      totalTimeFare: Number(totals.totalTimeFare ?? 0),
-      totalWaitingCharge: Number(totals.totalWaitingCharge ?? 0),
-      totalSurgeAmount: Number(totals.totalSurgeAmount ?? 0),
-      totalAdditionalCharges: Number(totals.totalAdditionalCharges ?? 0),
-      totalDiscount: Number(totals.totalDiscount ?? 0),
-      totalTax: Number(totals.totalTax ?? 0),
+    },
+    averages: {
+      baseFare: average(totals.totalBaseFare),
+      distanceFare: average(totals.totalDistanceFare),
+      timeFare: average(totals.totalTimeFare),
+      waitingCharge: average(totals.totalWaitingCharge),
+      surgeAmount: average(totals.totalSurgeAmount),
+      additionalCharges: average(totals.totalAdditionalCharges),
+      discount: average(totals.totalDiscount),
+      tax: average(totals.totalTax),
     },
     estimatedVsFinal: {
       averageDifference: Number(estimatedVsFinal[0]?.averageDifference ?? 0),
@@ -119,6 +142,7 @@ const getMonitoringSnapshot = async () => {
     },
     quotes: Object.fromEntries(quotesByStatus.map((row) => [row.status, row._count._all])),
     pricingConfigs: Object.fromEntries(configByStatus.map((row) => [row.status, row._count._all])),
+    pricingConfigChanges: { totalHistoryEntries: pricingHistoryCount },
     adjustments: {
       count: adjustmentsAggregate._count._all,
       totalAdjustmentAmount: Number(adjustmentsAggregate._sum.adjustmentAmount ?? 0),
@@ -126,7 +150,10 @@ const getMonitoringSnapshot = async () => {
     fareCalculationIssues: Object.fromEntries(
       calculationIssuesByStatus.map((row) => [row.status, row._count._all]),
     ),
-    reconciliation: { unresolvedIssues: reconciliationCount },
+    reconciliation: {
+      unresolvedIssues: reconciliationCount,
+      paymentAmountDiscrepancies: paymentDiscrepancyCount,
+    },
     fareEvents: outboxByStatus.map((row) => ({
       eventName: row.eventName,
       status: row.status,

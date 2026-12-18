@@ -69,8 +69,9 @@ also consumed as an idempotent safety net from the platform `ride.completed` eve
    calculation version/time, breakdown), update Ride compatibility columns, enqueue
    `fare.final.calculated` outbox event with `paymentIdempotencyReference = fare.final:{rideId}` in
    the same transaction. No payment/wallet/earnings/settlement rows are created.
-8. Failure: transaction rolls back for retryable completion; recovery/event path records a
-   `FareCalculationIssue` (FAILED or NEEDS_REVIEW). Never silently produces an arbitrary fare.
+8. Failure: transaction rolls back for retryable completion; the completion path records a
+   `FareCalculationIssue` outside the rolled-back transaction (FAILED or NEEDS_REVIEW), and the
+   recovery/event path does the same. Never silently produces an arbitrary fare.
 
 ## 4. Fare adjustments
 

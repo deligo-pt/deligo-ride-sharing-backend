@@ -67,9 +67,11 @@ export const validateCompletionHints = async (
 
   if (submittedDistance !== undefined) {
     if (!Number.isFinite(submittedDistance) || submittedDistance <= 0) {
+      PricingMetrics.increment('invalidDistanceInputs');
       throw PricingErrors.distanceInvalid('The final distance must be a positive number.');
     }
     if (submittedDistance > runtime.maxBillableDistanceKm) {
+      PricingMetrics.increment('invalidDistanceInputs');
       throw PricingErrors.distanceExcessive(
         `The final distance cannot exceed ${runtime.maxBillableDistanceKm} km for a single ride.`,
         { distanceKm: submittedDistance, maxDistanceKm: runtime.maxBillableDistanceKm },
@@ -81,6 +83,7 @@ export const validateCompletionHints = async (
         ride.estimatedDistance + runtime.distanceDeviationGraceKm,
       );
       if (submittedDistance > maxDistance) {
+        PricingMetrics.increment('invalidDistanceInputs');
         throw PricingErrors.distanceDeviation(
           'The final distance deviates unreasonably from the estimated route and was rejected.',
           {
@@ -95,9 +98,11 @@ export const validateCompletionHints = async (
 
   if (submittedDuration !== undefined) {
     if (!Number.isFinite(submittedDuration) || submittedDuration <= 0) {
+      PricingMetrics.increment('invalidDurationInputs');
       throw PricingErrors.durationInvalid('The final duration must be a positive number.');
     }
     if (submittedDuration > runtime.maxBillableDurationMinutes) {
+      PricingMetrics.increment('invalidDurationInputs');
       throw PricingErrors.durationExcessive(
         `The final duration cannot exceed ${runtime.maxBillableDurationMinutes} minutes for a single ride.`,
         {
@@ -112,6 +117,7 @@ export const validateCompletionHints = async (
         ride.estimatedDuration + runtime.durationDeviationGraceMinutes,
       );
       if (submittedDuration > maxDuration) {
+        PricingMetrics.increment('invalidDurationInputs');
         throw PricingErrors.durationDeviation(
           'The final duration deviates unreasonably from the estimated route and was rejected.',
           {
@@ -126,6 +132,7 @@ export const validateCompletionHints = async (
 
   if (hints.tolls !== undefined) {
     if (!Number.isFinite(hints.tolls) || hints.tolls < 0 || hints.tolls > runtime.maxTolls) {
+      PricingMetrics.increment('invalidTollsInputs');
       throw PricingErrors.tollsInvalid(`Tolls must be between 0 and ${runtime.maxTolls}.`);
     }
   }
@@ -135,6 +142,7 @@ export const validateCompletionHints = async (
       hints.waitingTimeMinutes < 0 ||
       hints.waitingTimeMinutes > runtime.maxWaitingMinutes
     ) {
+      PricingMetrics.increment('invalidWaitingInputs');
       throw PricingErrors.waitingInvalid(
         `Waiting time must be between 0 and ${runtime.maxWaitingMinutes} minutes.`,
       );
@@ -239,19 +247,23 @@ const resolveDurationMinutes = (
   runtime: PricingRuntimeConfig,
 ): { durationMinutes: number; durationSource: string } => {
   if (!ride.startedAt || !ride.completedAt) {
+    PricingMetrics.increment('invalidDurationInputs');
     throw PricingErrors.durationInvalid('The Ride has no valid start and completion timestamps.');
   }
   const diffMs = ride.completedAt.getTime() - ride.startedAt.getTime();
-  if (diffMs < 0) {
+  if (diffMs <= 0) {
+    PricingMetrics.increment('invalidDurationInputs');
     throw PricingErrors.durationInvalid(
-      'The completion timestamp cannot precede the start timestamp.',
+      'The completion timestamp must be after the start timestamp.',
     );
   }
   const durationMinutes = Math.ceil(diffMs / 60_000);
   if (!Number.isFinite(durationMinutes) || durationMinutes < 0) {
+    PricingMetrics.increment('invalidDurationInputs');
     throw PricingErrors.durationInvalid('The final duration is invalid.');
   }
   if (durationMinutes > runtime.maxBillableDurationMinutes) {
+    PricingMetrics.increment('invalidDurationInputs');
     throw PricingErrors.durationExcessive(
       `The final duration exceeds ${runtime.maxBillableDurationMinutes} minutes and requires review.`,
       { durationMinutes, maxDurationMinutes: runtime.maxBillableDurationMinutes },
@@ -263,6 +275,7 @@ const resolveDurationMinutes = (
       ride.estimatedDuration + runtime.durationDeviationGraceMinutes,
     );
     if (durationMinutes > maxDuration) {
+      PricingMetrics.increment('invalidDurationInputs');
       throw PricingErrors.durationDeviation(
         'The final duration deviates unreasonably from the estimated route and was rejected.',
         {
@@ -280,7 +293,7 @@ const resolvePromoTerms = async (
   tx: TransactionClient,
   ride: Ride,
   quote: FareQuote | null,
-): Promise<PromoDiscountTerms | null> => {
+): Promise<{ terms: PromoDiscountTerms; promoCodeId: string } | null> => {
   const discountSnapshot = quote?.discountSnapshot;
   const snapshotLines = Array.isArray(discountSnapshot)
     ? (discountSnapshot as Array<Record<string, unknown>>)
@@ -292,11 +305,14 @@ const resolvePromoTerms = async (
   const promo = await tx.promoCode.findUnique({ where: { id: promoCodeId } });
   if (!promo) return null;
   return {
-    code: promo.code,
-    discountType: promo.discountType,
-    discountValue: promo.discountValue,
-    maxDiscountCap: promo.maxDiscountCap,
-    minRideValue: promo.minRideValue,
+    promoCodeId,
+    terms: {
+      code: promo.code,
+      discountType: promo.discountType,
+      discountValue: promo.discountValue,
+      maxDiscountCap: promo.maxDiscountCap,
+      minRideValue: promo.minRideValue,
+    },
   };
 };
 
@@ -383,6 +399,7 @@ export const calculateFinalFareInTx = async (
   });
   if (existing) {
     PricingMetrics.increment('finalFareReplays');
+    PricingMetrics.increment('duplicateCalculationRequests');
     return {
       rideFare: existing,
       breakdown: existing.fareBreakdown as unknown as FareBreakdown,
@@ -419,19 +436,42 @@ export const calculateFinalFareInTx = async (
 
   const resolvedDistance = await resolveAuthoritativeDistance(tx, ride, runtime);
   const { durationMinutes, durationSource } = resolveDurationMinutes(ride, runtime);
+  if (ride.startedAt && ride.completedAt) {
+    const elapsedMs = ride.completedAt.getTime() - ride.startedAt.getTime();
+    if (elapsedMs >= 60_000) {
+      const elapsedHours = elapsedMs / 3_600_000;
+      const averageSpeedKmh = resolvedDistance.distanceKm / elapsedHours;
+      if (averageSpeedKmh > runtime.maxAverageSpeedKmh) {
+        PricingMetrics.increment('invalidDistanceInputs');
+        throw PricingErrors.distanceDeviation(
+          'The final distance is implausible for the recorded Ride duration and was rejected.',
+          {
+            distanceKm: resolvedDistance.distanceKm,
+            durationMinutes,
+            averageSpeedKmh: Math.round(averageSpeedKmh * 100) / 100,
+            maxAverageSpeedKmh: runtime.maxAverageSpeedKmh,
+          },
+        );
+      }
+    }
+  }
   const { waitingMinutes, derived } = resolveWaitingMinutes(ride, hints, runtime);
   const tolls = hints.tolls ?? 0;
   const zoneSurcharges: ZoneSurcharge[] = parseZoneSurcharges(ride.zoneSurcharges);
   const zoneIds = zoneSurcharges.map((zone) => zone.zoneId);
+  const stopCount = await tx.rideStop.count({ where: { rideId: ride.id } });
   const additionalLines = [
     ...zoneChargeLines(zoneSurcharges, config.currency),
     ...tollChargeLine(tolls, config.currency),
     ...configAdditionalChargeLines(config, {
       vehicleType: category,
       zoneIds,
+      stops: stopCount,
+      distanceKm: resolvedDistance.distanceKm,
+      durationMinutes,
     }),
   ];
-  const promo = await resolvePromoTerms(tx, ride, quote);
+  const resolvedPromo = await resolvePromoTerms(tx, ride, quote);
   // An accepted quote's disclosed surge value is used; no undisclosed surge is applied later.
   const surgeMultiplier = quote ? Number(quote.surgeMultiplier) : 1;
 
@@ -444,9 +484,16 @@ export const calculateFinalFareInTx = async (
     waitingMinutes,
     additionalCharges: additionalLines,
     surgeMultiplier,
-    promo,
+    promo: resolvedPromo?.terms ?? null,
     now: ride.completedAt ?? new Date(),
   });
+  if (resolvedPromo) {
+    breakdown.discounts = (breakdown.discounts ?? []).map((line) => ({
+      ...line,
+      discountId: null,
+      promoCodeId: resolvedPromo.promoCodeId,
+    }));
+  }
   breakdown.zoneSurcharges = zoneSurcharges;
   breakdown.zoneSurchargeTotal = sumZoneSurcharges(zoneSurcharges);
   breakdown.distanceSource = resolvedDistance.distanceSource;
@@ -501,7 +548,9 @@ export const calculateFinalFareInTx = async (
       durationSource,
       fareBreakdown: jsonValue(breakdown),
       pricingSnapshot: jsonValue(pricingSnapshot),
-      subtotal: new Prisma.Decimal(breakdown.subtotal.toFixed(2)),
+      subtotal: new Prisma.Decimal(
+        (breakdown.preDiscountSubtotal ?? breakdown.subtotal).toFixed(2),
+      ),
       discountAmount: new Prisma.Decimal(breakdown.discountAmount.toFixed(2)),
       taxAmount: new Prisma.Decimal(breakdown.taxAmount.toFixed(2)),
       finalPayableAmount: new Prisma.Decimal(breakdown.grandTotal.toFixed(2)),
@@ -567,7 +616,7 @@ export const calculateFinalFareInTx = async (
       distanceKm: resolvedDistance.distanceKm,
       durationMinutes,
       waitingDurationMinutes: waitingMinutes,
-      subtotal: breakdown.subtotal,
+      subtotal: breakdown.preDiscountSubtotal ?? breakdown.subtotal,
       discountAmount: breakdown.discountAmount,
       taxAmount: breakdown.taxAmount,
       finalPayableAmount: breakdown.grandTotal,
@@ -620,15 +669,22 @@ const recordIssue = async (rideId: string, error: unknown): Promise<void> => {
       errorMessage: message.slice(0, 2000),
       attempts: { increment: 1 },
       lastAttemptAt: new Date(),
+      resolvedAt: null,
     },
   });
   PricingMetrics.increment('finalFareFailures');
+  if (needsReview) PricingMetrics.increment('unverifiedTrackingInputs');
   logPricing('error', {
     operation: 'final:calculate',
     rideId,
     code,
     metadata: { needsReview },
   });
+};
+
+/** Records a failed final-fare attempt outside a rolled-back completion transaction. */
+export const recordFinalFareFailure = async (rideId: string, error: unknown): Promise<void> => {
+  await recordIssue(rideId, error);
 };
 
 /**
@@ -647,6 +703,7 @@ export const recoverFinalFareForRide = async (
   });
   if (existing) {
     PricingMetrics.increment('finalFareReplays');
+    PricingMetrics.increment('duplicateCalculationRequests');
     return {
       rideFare: existing,
       breakdown: existing.fareBreakdown as unknown as FareBreakdown,
@@ -776,6 +833,7 @@ export const getRideFareForViewer = async (viewer: FareViewer, rideId: string) =
 
 export const PricingFinalFareService = {
   validateCompletionHints,
+  recordFinalFareFailure,
   calculateFinalFareInTx,
   recoverFinalFareForRide,
   handleRideCompletedEvent,

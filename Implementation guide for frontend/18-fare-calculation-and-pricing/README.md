@@ -348,6 +348,10 @@ auth/RBAC codes. Complete table with HTTP statuses:
 4. **Admin adjustment:** find completed Ride fare → submit adjustment with required reason/evidence
    and idempotency key → show separate adjustment row and updated adjusted payable; never replace
    original fare display.
-5. **Status/error handling:** treat 404 on quotes/fares as not-found/hidden, 409 as refresh-state
+5. **Fare disputes:** a Customer raises a fare-related dispute through the existing Support Ticket
+   flow (`POST /support/tickets` with the Ride ID and description/evidence). If support approves a
+   correction, an Admin records it as a fare adjustment; the Customer then sees the separate
+   adjustment and updated `adjustedPayableAmount` on `GET /rides/:rideId/fare`.
+6. **Status/error handling:** treat 404 on quotes/fares as not-found/hidden, 409 as refresh-state
    conflicts (expired/consumed/config not editable), 422 as field validation, 403 as role/resource
    permission.

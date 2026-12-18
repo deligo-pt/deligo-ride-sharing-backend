@@ -152,6 +152,8 @@ const calculateEstimate = async (
       vehicleType: category,
       zoneIds,
       stops: stops.length,
+      distanceKm,
+      durationMinutes: roundedDuration,
     });
     const breakdown = calculateFare({
       config,
@@ -212,7 +214,12 @@ const calculateFinalFare = async (
   const lines: AdditionalChargeLine[] = [
     ...zoneChargeLines(zoneSurcharges, config.currency),
     ...tollChargeLine(tolls, config.currency),
-    ...configAdditionalChargeLines(config, { vehicleType, zoneIds }),
+    ...configAdditionalChargeLines(config, {
+      vehicleType,
+      zoneIds,
+      distanceKm: actualDistanceKm,
+      durationMinutes: actualDurationMinutes,
+    }),
   ];
   const breakdown = calculateFare({
     config,

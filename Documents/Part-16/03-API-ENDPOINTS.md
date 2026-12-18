@@ -136,6 +136,9 @@ Returns `data.fare`: authoritative `RideFare` fields, `fareBreakdown`, `pricingS
 `finalPayableAmount`, `adjustedPayableAmount`, `adjustments` (non-admins see only APPROVED
 adjustments). Returns 404 `FARE_FINAL_NOT_FOUND` if the Ride has no final fare yet.
 
+Fare disputes raised by Customers use the existing Support Ticket API (`POST /support/tickets`
+with the `rideId`); authorized resolutions are recorded through the fare adjustment endpoints below.
+
 ## Admin fare adjustments (`/admin/rides`)
 
 | Method | Endpoint | Permission |

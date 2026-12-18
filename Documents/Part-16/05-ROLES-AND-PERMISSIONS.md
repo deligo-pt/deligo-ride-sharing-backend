@@ -23,6 +23,9 @@
 - `admin:fare-adjustment:create` (T2): step-up `FINANCIAL_ADJUSTMENT`, reason required, audited.
 - Resource ownership uses `CustomerProfile.id` (ADR-001) and `DriverProfile.id` (ADR-002); Operator
   and Fleet Manager scoping reuses `resolveRideOperator`/`assertOperatorCanViewRide`.
+- Customers raise fare-related disputes through the existing Support Ticket module
+  (`POST /support/tickets` with `rideId` and a complaint/general type); Part 16 does not create a
+  duplicate dispute system. Authorized resolution is recorded as a `FareAdjustment`.
 
 ## Audit logging
 

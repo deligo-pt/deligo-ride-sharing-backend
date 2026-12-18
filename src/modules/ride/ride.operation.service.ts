@@ -683,6 +683,7 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
     );
   } catch (err) {
     RideMetrics.increment('completionFailures');
+    await PricingFinalFareService.recordFinalFareFailure(ride.id, err).catch(() => undefined);
     throw err;
   }
 
