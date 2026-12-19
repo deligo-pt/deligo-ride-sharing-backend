@@ -1,0 +1,76 @@
+# Part 17 — Error Codes
+
+All errors use the existing response shape: `{ success: false, statusCode, message, code, errorSources }`.
+Branch on HTTP status + `code`.
+
+## Payment creation & lifecycle
+
+| Code | Status | Meaning |
+|---|---|---|
+| `PAYMENT_CUSTOMER_INVALID` | 403 | Authenticated account has no active Customer profile |
+| `PAYMENT_RIDE_NOT_FOUND` | 404 | Ride missing/deleted/not owned by Customer (hidden existence) |
+| `PAYMENT_AMOUNT_INVALID` | 400 | Amount is non-positive, malformed or over max |
+| `PAYMENT_AMOUNT_MISMATCH` | 400 | Supplied amount differs from authoritative Part 16 amount |
+| `PAYMENT_CURRENCY_MISMATCH` | 400 | Supplied currency differs from authoritative currency |
+| `PAYMENT_CURRENCY_UNSUPPORTED` | 400 | Currency not supported by payment configuration |
+| `PAYMENT_METHOD_UNSUPPORTED` | 422 | Payment method (e.g. cash/wallet flow) not enabled |
+| `PAYMENT_METHOD_INVALID` | 400 | Invalid provider reference/method details |
+| `PAYMENT_METHOD_NOT_FOUND` | 404 | Saved payment method missing or belongs to another Customer |
+| `PAYMENT_METHOD_INACTIVE` | 409 | Saved payment method is not active |
+| `PAYMENT_METHOD_ALREADY_REGISTERED` | 409 | Provider method already registered |
+| `PAYMENT_SENSITIVE_CARD_DATA_FORBIDDEN` | 400 | Request contains raw card fields (card number/CVV/etc.) |
+| `PAYMENT_NOT_FOUND` | 404 | Payment missing or hidden from the caller |
+| `PAYMENT_ACCESS_DENIED` | 403 | Caller role/ownership does not permit the operation |
+| `PAYMENT_IDEMPOTENCY_CONFLICT` | 409 | Idempotency key reused for a different payment request |
+| `PAYMENT_INVALID_TRANSITION` | 409 | Requested payment status transition is not allowed |
+| `PAYMENT_NOT_RETRYABLE` | 409 | Payment state/failure is not eligible for retry |
+| `PAYMENT_ALREADY_PAID` | 409 | Payment is already captured/succeeded |
+| `PAYMENT_AUTHORIZATION_REQUIRED` | 409 | Capture requested without a valid authorization |
+| `PAYMENT_AUTHORIZATION_EXPIRED` | 409 | Authorization expired; capture refused |
+| `PAYMENT_CAPTURE_EXCEEDS_AUTHORIZATION` | 409 | Final fare exceeds authorized amount; escalation required |
+| `PAYMENT_FARE_NOT_AVAILABLE` | 409 | Authoritative Part 16 fare/amount is missing |
+| `PAYMENT_SESSION_EXPIRED` | 409 | Payment session expired and cannot be resumed |
+| `PAYMENT_PROCESSING_UNCERTAIN` | 409 | Previous operation result is uncertain; reconcile before retry |
+
+## Gateway & capability
+
+| Code | Status | Meaning |
+|---|---|---|
+| `PAYMENT_CAPABILITY_UNSUPPORTED` | 422 | Selected gateway/provider does not support the operation |
+| `PAYMENT_GATEWAY_UNAVAILABLE` | 202/state | Gateway unavailable/temporary failure recorded on payment |
+| `PAYMENT_GATEWAY_INVALID_RESPONSE` | 502 | Provider returned malformed response |
+| `PAYMENT_PROVIDER_UNKNOWN` | 400 | Unknown provider key |
+
+Gateway failures during initiation are recorded on the payment (`FAILED` with failure code or
+`PROCESSING` for ambiguous timeout) and returned in the payment payload; configuration/capability
+errors throw the controlled codes above.
+
+## Refunds
+
+| Code | Status | Meaning |
+|---|---|---|
+| `PAYMENT_REFUND_NOT_FOUND` | 404 | Refund record not found |
+| `PAYMENT_REFUND_AMOUNT_INVALID` | 400 | Refund amount non-positive/malformed |
+| `PAYMENT_REFUND_EXCEEDS_REFUNDABLE` | 409 | Refund exceeds remaining refundable balance |
+| `PAYMENT_REFUND_NOT_ALLOWED` | 409 | Original payment not in a refundable state |
+| `PAYMENT_REFUND_IDEMPOTENCY_CONFLICT` | 409 | Idempotency key reused with different refund details |
+| `PAYMENT_REFUND_CAPABILITY_UNSUPPORTED` | 422 | Provider cannot refund or partial refunds |
+
+## Webhooks
+
+| Code | Status | Meaning |
+|---|---|---|
+| `PAYMENT_WEBHOOK_UNKNOWN_PROVIDER` | 404 | No gateway adapter for `:provider` |
+| `PAYMENT_WEBHOOK_INVALID_SIGNATURE` | 401 | Signature/authenticity verification failed |
+| `PAYMENT_WEBHOOK_INVALID_PAYLOAD` | 400 | Malformed/unsafe webhook payload |
+| `PAYMENT_WEBHOOK_UNSUPPORTED` | 422 | Provider does not support verified webhooks |
+
+Verified but unprocessable events (unknown payment, amount/currency mismatch, invalid transition)
+return `200` with `processingStatus: "FAILED"` and are stored/retried safely; no status is changed.
+
+## Admin/reconciliation
+
+| Code | Status | Meaning |
+|---|---|---|
+| `PAYMENT_RECONCILIATION_NOT_FOUND` | 404 | Reconciliation record not found |
+| `PAYMENT_RECONCILIATION_INVALID` | 400 | Invalid reconciliation request/filter |
