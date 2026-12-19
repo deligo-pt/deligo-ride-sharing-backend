@@ -1,0 +1,357 @@
+enum PaymentMethodKind {
+  CASH
+  CARD
+  WALLET
+
+  @@map("PaymentMethod")
+}
+
+enum PaymentStatus {
+  PENDING
+  INITIATED
+  REQUIRES_ACTION
+  AUTHORIZED
+  PROCESSING
+  CAPTURED
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  EXPIRED
+  REFUND_PENDING
+  PARTIALLY_REFUNDED
+  REFUNDED
+  DISPUTED
+}
+
+enum PaymentType {
+  IMMEDIATE
+  AUTHORIZATION
+  CAPTURE
+}
+
+enum PaymentOperationType {
+  CREATE
+  INITIATE
+  AUTHORIZE
+  CAPTURE
+  CANCEL
+  REFUND
+  RETRIEVE
+  RECONCILE
+  TOKENIZE
+  SESSION
+  VERIFY_WEBHOOK
+  RETRY
+}
+
+enum PaymentMethodType {
+  CREDIT_CARD
+  DEBIT_CARD
+  CARD
+  SAVED_CARD
+  DIGITAL_WALLET
+  OTHER
+}
+
+enum PaymentMethodStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+  REMOVED
+}
+
+enum PaymentRefundStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum PaymentWebhookStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+  SKIPPED
+}
+
+enum PaymentReconciliationStatus {
+  MATCHED
+  DISCREPANCY
+  RESOLVED
+  ESCALATED
+}
+
+model Payment {
+  id               String @id @default(uuid())
+  paymentReference String @unique
+
+  /// ADR-001: CustomerProfile.id, never User.id.
+  customerId      String
+  customerProfile CustomerProfile @relation("CustomerPayments", fields: [customerId], references: [id], onDelete: Restrict)
+
+  rideId String @unique
+  ride   Ride   @relation(fields: [rideId], references: [id], onDelete: Restrict)
+
+  /// Part 16 RideFare.id or FareQuote.id used as the authoritative amount reference.
+  fareReference String?
+
+  provider String @default("REDUNIQ")
+  amount   Decimal @db.Decimal(12, 2)
+  currency String  @default("EUR")
+
+  status      PaymentStatus @default(PENDING)
+  paymentType PaymentType   @default(IMMEDIATE)
+
+  /// Legacy Ride.paymentMethod-compatible field for the actual payment method.
+  method PaymentMethodKind @default(CARD)
+
+  paymentMethodId String?
+  paymentMethod   PaymentMethod? @relation("PaymentSavedMethod", fields: [paymentMethodId], references: [id], onDelete: SetNull)
+
+  transactionRef    String? @unique
+  providerIntentId  String?
+  providerSessionId String?
+
+  idempotencyKey String? @unique
+
+  authorizedAt            DateTime?
+  authorizationExpiresAt  DateTime?
+  capturedAt              DateTime?
+  paidAt                  DateTime?
+  failureCode             String?
+  failureMessage          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attempts              PaymentAttempt[]
+  transactions          PaymentTransaction[]
+  refunds               PaymentRefund[]
+  webhookEvents         PaymentWebhookEvent[]
+  statusHistory         PaymentStatusHistory[]
+  reconciliationRecords PaymentReconciliationRecord[]
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([provider, providerSessionId])
+  @@map("payments")
+}
+
+model PaymentMethod {
+  id String @id @default(uuid())
+
+  customerId      String
+  customerProfile CustomerProfile @relation("CustomerPaymentMethods", fields: [customerId], references: [id], onDelete: Restrict)
+
+  provider         String
+  providerMethodId String
+  type             PaymentMethodType   @default(CARD)
+  brand            String?
+  lastFourDigits   String?
+  expiryMonth      Int?
+  expiryYear       Int?
+  isDefault        Boolean              @default(false)
+  status           PaymentMethodStatus  @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payments Payment[]        @relation("PaymentSavedMethod")
+  attempts PaymentAttempt[]
+
+  @@unique([provider, providerMethodId])
+  @@index([customerId, status])
+  @@map("payment_methods")
+}
+
+model PaymentAttempt {
+  id String @id @default(uuid())
+
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  attemptNumber        Int
+  provider             String
+  providerTransactionId String?
+  providerSessionId     String?
+
+  paymentMethodId String?
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+
+  operationType PaymentOperationType
+  amount        Decimal             @db.Decimal(12, 2)
+  currency      String
+  status        PaymentStatus        @default(PENDING)
+
+  idempotencyKey   String  @unique
+  failureCode      String?
+  failureMessage   String?
+  failureRetryable Boolean?
+  retryCount       Int     @default(0)
+  nextRetryAt      DateTime?
+
+  hostedPaymentUrl String?   @db.Text
+  expiresAt        DateTime?
+  requiredAction   String?
+  metadata         Json?
+
+  initiatedAt DateTime  @default(now())
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  transactions   PaymentTransaction[]
+  statusHistory  PaymentStatusHistory[]
+
+  @@unique([paymentId, attemptNumber])
+  @@index([paymentId, createdAt])
+  @@index([status, nextRetryAt])
+  @@map("payment_attempts")
+}
+
+model PaymentTransaction {
+  id String @id @default(uuid())
+
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  paymentAttemptId String?
+  paymentAttempt   PaymentAttempt? @relation(fields: [paymentAttemptId], references: [id], onDelete: SetNull)
+
+  provider        String
+  operationType   PaymentOperationType
+  providerReference String?
+  amount          Decimal             @db.Decimal(12, 2)
+  currency        String
+  status          PaymentStatus        @default(PENDING)
+
+  requestReference  String?
+  responseReference String?
+  idempotencyKey    String? @unique
+  failureCode       String?
+  metadata          Json?
+
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  @@unique([provider, providerReference])
+  @@index([paymentId, createdAt])
+  @@map("payment_transactions")
+}
+
+model PaymentRefund {
+  id String @id @default(uuid())
+
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  provider         String
+  providerRefundId String?
+  /// Part 21 Refund.id when the instruction came from Cancellation & Refund Management (ADR-003).
+  refundId         String? @unique
+
+  amount   Decimal             @db.Decimal(12, 2)
+  currency String
+  status   PaymentRefundStatus @default(PENDING)
+
+  reasonCode     String?
+  initiatedBy    String?
+  idempotencyKey String? @unique
+  failureCode    String?
+  failureMessage String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  @@unique([provider, providerRefundId])
+  @@index([paymentId, status])
+  @@map("payment_refunds")
+}
+
+model PaymentWebhookEvent {
+  id String @id @default(uuid())
+
+  provider        String
+  providerEventId String
+
+  paymentId String?
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  eventType        String
+  sanitizedPayload Json
+
+  signatureVerified Boolean                @default(false)
+  processingStatus  PaymentWebhookStatus   @default(RECEIVED)
+
+  receivedAt   DateTime  @default(now())
+  processedAt  DateTime?
+  failureReason String?
+  attempts     Int       @default(0)
+  nextAttemptAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, providerEventId])
+  @@index([processingStatus, nextAttemptAt])
+  @@index([paymentId])
+  @@map("payment_webhook_events")
+}
+
+model PaymentStatusHistory {
+  id String @id @default(uuid())
+
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  paymentAttemptId String?
+  paymentAttempt   PaymentAttempt? @relation(fields: [paymentAttemptId], references: [id], onDelete: SetNull)
+
+  previousStatus PaymentStatus?
+  newStatus      PaymentStatus
+  operationType  PaymentOperationType
+
+  actorId           String?
+  providerReference String?
+  amount            Decimal? @db.Decimal(12, 2)
+  currency          String?
+  reasonCode        String?
+  metadata          Json?
+  correlationId     String?
+
+  createdAt DateTime @default(now())
+
+  @@index([paymentId, createdAt])
+  @@index([newStatus, createdAt])
+  @@map("payment_status_history")
+}
+
+model PaymentReconciliationRecord {
+  id String @id @default(uuid())
+
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  provider          String
+  providerReference String?
+
+  internalStatus PaymentStatus
+  providerStatus String?
+
+  internalAmount Decimal  @db.Decimal(12, 2)
+  providerAmount Decimal? @db.Decimal(12, 2)
+  currency       String
+
+  discrepancyType      String?
+  reconciliationStatus PaymentReconciliationStatus
+  resolutionNote       String?
+  resolvedBy           String?
+  createdAt            DateTime @default(now())
+  resolvedAt           DateTime?
+
+  @@index([reconciliationStatus, createdAt])
+  @@index([paymentId, createdAt])
+  @@map("payment_reconciliation_records")
+}

@@ -179,6 +179,32 @@ const envObject = z.object({
     .max(86_400_000)
     .default(1_800_000),
 
+  PAYMENT_DEFAULT_PROVIDER: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : undefined),
+    z.string().max(40).default('REDUNIQ'),
+  ),
+  PAYMENT_CURRENCY_SUPPORTED: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : undefined),
+    z.string().default('EUR'),
+  ),
+  PAYMENT_MAX_AMOUNT: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim() : undefined),
+    z
+      .string()
+      .regex(/^\d+(\.\d{1,2})?$/, 'PAYMENT_MAX_AMOUNT must be a positive amount with at most 2 decimals')
+      .default('9999999999.99'),
+  ),
+  PAYMENT_SESSION_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
+  PAYMENT_AUTHORIZATION_TTL_MINUTES: z.coerce.number().int().min(1).max(43_200).default(1440),
+  PAYMENT_MAX_RETRIES: z.coerce.number().int().min(0).max(20).default(3),
+  PAYMENT_RETRY_BASE_MS: z.coerce.number().int().min(100).max(86_400_000).default(60_000),
+  PAYMENT_RETRY_MAX_MS: z.coerce.number().int().min(100).max(86_400_000).default(3_600_000),
+  PAYMENT_STUCK_THRESHOLD_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  PAYMENT_REFUND_STUCK_THRESHOLD_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+  PAYMENT_RECONCILIATION_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
+  PAYMENT_MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
+  PAYMENT_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(1).max(3600).default(300),
+
   LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
   LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
   LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
