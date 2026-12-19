@@ -54,13 +54,13 @@ enum ComplianceCheckStatus {
 }
 
 model DriverProfile {
-  id     String @id @default(uuid())
+  id              String  @id @default(uuid())
   /// Human-readable, D-XXXXXXXX. Never a foreign key.
-  driverReference String @unique @default(dbgenerated("('D-'::text || upper(\"substring\"(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))"))
+  driverReference String  @unique @default(dbgenerated("('D-'::text || upper(\"substring\"(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))"))
   /// Null until an invited Driver has an account (ADR-002). Such a Driver has no login and is never
   /// eligible.
-  userId String? @unique
-  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String? @unique
+  user            User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   /// Administrative standing (Part 4 addendum §4A). Not eligibility, which Part 9 decides. Every
   /// change writes a history row and an outbox event by trigger.
@@ -84,13 +84,13 @@ model DriverProfile {
   licenseCategory       DrivingLicenceCategory?
   licenseIssueDate      DateTime?               @db.Date
   licenseExpiresAt      DateTime?
-  totalRides            Int        @default(0)
-  totalReviews          Int        @default(0)
-  averageRating         Float      @default(5.0)
-  kycStatus             KycStatus  @default(NOT_SUBMITTED)
+  totalRides            Int                     @default(0)
+  totalReviews          Int                     @default(0)
+  averageRating         Float                   @default(5.0)
+  kycStatus             KycStatus               @default(NOT_SUBMITTED)
   previousKycStatus     KycStatus?
-  isAvailable           Boolean    @default(false)
-  resumeOnlineAfterRide Boolean    @default(false)
+  isAvailable           Boolean                 @default(false)
+  resumeOnlineAfterRide Boolean                 @default(false)
   currentLatitude       Float?
   currentLongitude      Float?
 
@@ -112,27 +112,28 @@ model DriverProfile {
   isDeleted Boolean   @default(false)
   deletedAt DateTime?
 
-  document        DriverDocument?
-  documentRecords DriverDocumentRecord[]
-  address         DriverAddress?
-  registration    DriverRegistration?
-  rides                    Ride[]                 @relation("DriverRides")
+  document                 DriverDocument?
+  documentRecords          DriverDocumentRecord[]
+  address                  DriverAddress?
+  registration             DriverRegistration?
+  rides                    Ride[]                      @relation("DriverRides")
   rideOffers               RideOffer[]
-  rideAssignments          RideAssignment[]       @relation("DriverRideAssignments")
+  rideAssignments          RideAssignment[]            @relation("DriverRideAssignments")
   dispatchAttempts         DispatchAttempt[]
-  previousDispatchSessions DispatchSession[]      @relation("PreviousDispatchDriver")
-  eligibility          DriverEligibility?
-  eligibilityHistory   DriverEligibilityHistory[]
-  eligibilityOverrides DriverEligibilityOverride[]
-  eligibilityAudits    DriverEligibilityAudit[]
+  previousDispatchSessions DispatchSession[]           @relation("PreviousDispatchDriver")
+  eligibility              DriverEligibility?
+  eligibilityHistory       DriverEligibilityHistory[]
+  eligibilityOverrides     DriverEligibilityOverride[]
+  eligibilityAudits        DriverEligibilityAudit[]
 
   operatorAssociations DriverOperatorAssociation[]
   vehicleAssignments   DriverVehicleAssignment[]
-  locationState        DriverLocationState?             @relation("DriverLocationState")
-  locationHistory      DriverLocationHistory[]         @relation("DriverLocationHistory")
-  locationRiskSignals  LocationRiskSignal[]            @relation("DriverLocationRiskSignals")
-  trackingSessions     RideTrackingSession[]           @relation("DriverTrackingSessions")
-  locationPreference   DriverLocationPreference?       @relation("DriverLocationPreference")
+  locationState        DriverLocationState?        @relation("DriverLocationState")
+  locationHistory      DriverLocationHistory[]     @relation("DriverLocationHistory")
+  locationRiskSignals  LocationRiskSignal[]        @relation("DriverLocationRiskSignals")
+  trackingSessions     RideTrackingSession[]       @relation("DriverTrackingSessions")
+  locationPreference   DriverLocationPreference?   @relation("DriverLocationPreference")
+  rideFares            RideFare[]                  @relation("DriverRideFares")
 
   @@index([accountStatus])
   @@map("driver_profiles")

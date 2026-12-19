@@ -323,6 +323,8 @@ model CustomerProfile {
   trackingSessions       RideTrackingSession[]   @relation("CustomerTrackingSessions")
   rideIdempotencyRecords RideIdempotencyRecord[] @relation("CustomerRideIdempotency")
   recurringRideProfiles  RecurringRideProfile[]  @relation("CustomerRecurringProfiles")
+  fareQuotes             FareQuote[]             @relation("CustomerFareQuotes")
+  rideFares              RideFare[]              @relation("CustomerRideFares")
 
   @@index([accountStatus, createdAt])
   @@index([statusSource])

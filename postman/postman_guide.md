@@ -146,6 +146,9 @@ The collection has nine top-level folders:
 | `06 - Admin Panel` | 85 | Admin invitations, users, registration review, KYC/vehicle review, eligibility, referrals, dispatch |
 | `08 - Shared Resources` | 7 | Reference/documentation requests |
 | `13 - Part 13 Ride Management` | 46 | Ride lifecycle, takeover protection, outbox, fare/idempotency, cancellation privacy, arrival checks |
+| `14 - Part 14 Ride Matching & Dispatch` | - | Dispatch offers, acceptance, timeout and reassignment flows |
+| `15 - Part 15 Real-Time Location Tracking` | 19 | Driver GPS ingestion, live tracking, geofence and location monitoring |
+| `16 - Part 16 Fare Calculation & Pricing` | 20 | Pricing config drafts/activation approval, history, monitoring, estimate/FareQuote, Ride fare read and fare adjustments |
 
 Run the folders in this order:
 
@@ -159,7 +162,15 @@ Run the folders in this order:
 06 - Admin Panel
 08 - Shared Resources
 13 - Part 13 Ride Management
+14 - Part 14 Ride Matching & Dispatch
+15 - Part 15 Real-Time Location Tracking
+16 - Part 16 Fare Calculation & Pricing
 ```
+
+The Part 16 folder includes its own setup requests (Admin/Super Admin login and Customer OTP), so it
+can also be run on its own against a freshly seeded local throwaway database. Its fare read and
+adjustment requests use `part13RideId` when present, or `part16RideId` for a completed Ride
+populated by another flow.
 
 ### How to run a folder
 

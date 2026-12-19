@@ -4,6 +4,7 @@ import { RideValidation } from './ride.validation';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { authenticate, authorize } from '../../middlewares/auth';
 import { requireOperatorScope } from '../../middlewares/operatorScope';
+import { PricingFareController } from '../pricing/pricing.fare.controller';
 
 /**
  * Part 13 §13.3 — Fleet Manager ride monitoring.
@@ -17,6 +18,11 @@ const router: Router = Router();
 router.use(authenticate, authorize('FLEET_MANAGER'), requireOperatorScope());
 
 router.get('/', validateRequest(RideValidation.listRides), RideController.listRides);
+router.get(
+  '/:rideId/fare',
+  validateRequest(RideValidation.adminRide),
+  PricingFareController.getRideFare,
+);
 router.get('/:rideId', validateRequest(RideValidation.adminRide), RideController.getRideByRideId);
 
 export const fleetManagerRideRouter = router;

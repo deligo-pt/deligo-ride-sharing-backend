@@ -23,6 +23,7 @@ const CHECKER_CODES = [
   'admin:setting:approve',
   'admin:ride:terminate-approve',
   'admin:permission:manage',
+  'admin:pricing-config:approve',
 ];
 const checkerGuard = [
   authenticate,
@@ -117,6 +118,7 @@ router.post(
       'admin:setting:update-sensitive',
       'admin:ride:terminate',
       'admin:permission:manage',
+      'admin:pricing-config:approve',
     ],
     { mode: 'ANY' },
   ),

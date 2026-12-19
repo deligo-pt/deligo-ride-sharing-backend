@@ -47,7 +47,8 @@ import { safetyRouter } from '../modules/safety/safety.route';
 import { notificationRouter } from '../modules/notification/notification.route';
 import { analyticsRouter } from '../modules/analytics/analytics.route';
 import { financeRouter } from '../modules/finance/finance.route';
-import { pricingRouter } from '../modules/pricing/pricing.route';
+import { adminPricingRouter } from '../modules/pricing/admin-pricing.route';
+import { pricingCustomerRouter } from '../modules/pricing/pricing.customer.route';
 import { uploadRouter } from '../modules/upload/upload.route';
 import { driverDocumentRouter } from '../modules/driver-document/driver-document.route';
 import { driverRegistrationRouter } from '../modules/driver-registration/driver-registration.route';
@@ -116,6 +117,7 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/admin/rides', route: adminRideRouter },
   { path: '/admin/approvals', route: approvalRouter },
   { path: '/admin/settings', route: adminSettingRouter },
+  { path: '/admin/pricing', route: adminPricingRouter },
   { path: '/operator/rides', route: operatorRideRouter },
   { path: '/fleet-manager/memberships', route: fleetManagerMembershipRouter },
   { path: '/fleet-manager/rides', route: fleetManagerRideRouter },
@@ -127,7 +129,7 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/notifications', route: notificationRouter },
   { path: '/analytics', route: analyticsRouter },
   { path: '/finances', route: financeRouter },
-  { path: '/pricing', route: pricingRouter },
+  { path: '/pricing', route: pricingCustomerRouter },
   { path: '/upload', route: uploadRouter },
   { path: '/driver-documents', route: driverDocumentRouter },
   { path: '/driver-registrations', route: driverRegistrationRouter },

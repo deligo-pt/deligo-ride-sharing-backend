@@ -102,6 +102,7 @@ export interface CreateRideDto {
   paymentMethod?: PaymentMethod;
   paymentMethodReference?: string;
   estimatedFare?: number;
+  quoteId?: string;
   promoCode?: string;
   stops?: StopDto[];
   scheduledPickupAt?: Date;
@@ -150,6 +151,7 @@ const CreateRideSchema = z
       .number({ error: 'estimatedFare must be a number' })
       .nonnegative('estimatedFare cannot be negative')
       .optional(),
+    quoteId: z.string().uuid('quoteId must be a valid UUID').optional(),
     promoCode: z
       .string()
       .trim()
@@ -243,6 +245,7 @@ const CreateRideSchema = z
       paymentMethod: value.paymentMethod,
       paymentMethodReference: value.paymentMethodReference,
       estimatedFare: value.estimatedFare,
+      quoteId: value.quoteId,
       promoCode: value.promoCode,
       stops: value.stops,
       scheduledPickupAt: value.scheduledPickupAt ?? value.scheduledAt,

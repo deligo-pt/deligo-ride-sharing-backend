@@ -1,0 +1,384 @@
+/// Part 16 — Fare Calculation & Pricing System.
+///
+/// Every money value uses PostgreSQL numeric (Prisma Decimal) and the calculation path uses
+/// Prisma.Decimal only (no floating-point arithmetic). Historical quotes and final fares carry a
+/// full pricing snapshot; later configuration changes never rewrite them.
+
+enum PricingConfigStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+  SCHEDULED
+  ARCHIVED
+}
+
+enum FareQuoteStatus {
+  ACTIVE
+  EXPIRED
+  ACCEPTED
+  CANCELLED
+}
+
+enum FareAdjustmentType {
+  ADDITIONAL_CHARGE
+  DISCOUNT
+  REFUND_REQUESTED
+  MANUAL_CORRECTION
+  OTHER_APPROVED_ADJUSTMENT
+}
+
+enum FareAdjustmentApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PricingHistoryAction {
+  CREATED
+  UPDATED
+  ACTIVATED
+  DEACTIVATED
+  SCHEDULED
+  ARCHIVED
+}
+
+enum FareChargeType {
+  BOOKING_FEE
+  AIRPORT_SURCHARGE
+  SPECIAL_SERVICE_FEE
+  ADDITIONAL_STOP
+  TOLL
+  ZONE_SURCHARGE
+  OTHER
+}
+
+enum FareCalculationMethod {
+  FLAT
+  PER_KM
+  PER_MINUTE
+  PER_STOP
+  PERCENTAGE
+  PASS_THROUGH
+  MULTIPLIER
+}
+
+enum FareReviewStatus {
+  PENDING
+  FAILED
+  NEEDS_REVIEW
+  RESOLVED
+}
+
+/// Versioned pricing configuration (Part 16 §5, §18, §23.1). A DRAFT may be edited; once ACTIVE it
+/// is immutable and any material change requires a new version. `serviceType`, `vehicleCategory`
+/// and `serviceAreaId` are nullable wildcards; resolution uses the most specific applicable match.
+model PricingConfig {
+  id String @id @default(uuid())
+
+  name    String
+  version Int
+
+  serviceType     String?
+  vehicleCategory VehicleType?
+  serviceAreaId   String?
+  serviceArea     Zone?        @relation("PricingConfigServiceArea", fields: [serviceAreaId], references: [id], onDelete: SetNull)
+
+  baseFare               Decimal @db.Decimal(12, 2)
+  pricePerKm             Decimal @db.Decimal(12, 4)
+  pricePerMinute         Decimal @db.Decimal(12, 4)
+  minimumFare            Decimal @db.Decimal(12, 2)
+  waitingChargePerMinute Decimal @db.Decimal(12, 4)
+  freeWaitingMinutes     Int     @default(0)
+  bookingFee             Decimal @default(0) @db.Decimal(12, 2)
+
+  surgeMultiplier         Decimal  @default(1) @db.Decimal(6, 2)
+  surgeEnabled            Boolean  @default(false)
+  surgeEligibleComponents String[] @default([])
+
+  currency  String @default("EUR")
+  /// Null until an approved tax policy exists. Shape: { mode: EXCLUSIVE|INCLUSIVE, rate: string,
+  /// taxableComponents: string[], label?: string }. Never defaulted in code.
+  taxPolicy Json?
+
+  status         PricingConfigStatus @default(DRAFT)
+  effectiveFrom  DateTime
+  effectiveUntil DateTime?
+
+  supersedesConfigId String?
+
+  createdBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  additionalCharges PricingConfigAdditionalCharge[]
+  fareQuotes        FareQuote[]
+  rideFares         RideFare[]
+  history           PricingHistory[]
+
+  @@unique([name, version])
+  @@index([status, serviceType, vehicleCategory, effectiveFrom])
+  @@index([serviceAreaId])
+  @@map("pricing_configs")
+}
+
+/// Additional fare component configured for a PricingConfig (Part 16 §11.1).
+model PricingConfigAdditionalCharge {
+  id              String        @id @default(uuid())
+  pricingConfigId String
+  pricingConfig   PricingConfig @relation(fields: [pricingConfigId], references: [id], onDelete: Cascade)
+
+  chargeType        FareChargeType
+  description       String
+  amount            Decimal               @db.Decimal(12, 4)
+  calculationMethod FareCalculationMethod
+  /// Applicability conditions such as zoneId/zoneIds, serviceAreaId, vehicleCategories, minStops.
+  applicability     Json?
+  effectiveFrom     DateTime?
+  effectiveUntil    DateTime?
+  currency          String
+  taxTreatment      String?
+  evidenceRequired  Boolean               @default(false)
+  isActive          Boolean               @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pricingConfigId, isActive])
+  @@map("pricing_config_additional_charges")
+}
+
+/// Estimated fare stored before Ride confirmation (Part 16 §13.4, §23.2). `customerId` is
+/// CustomerProfile.id (ADR-001).
+model FareQuote {
+  id String @id @default(uuid())
+
+  customerId      String
+  customerProfile CustomerProfile @relation("CustomerFareQuotes", fields: [customerId], references: [id], onDelete: Cascade)
+
+  pricingConfigId      String
+  pricingConfig        PricingConfig @relation(fields: [pricingConfigId], references: [id], onDelete: Restrict)
+  pricingConfigVersion Int
+
+  serviceType   String?
+  vehicleType   VehicleType?
+  vehicleClass  VehicleClass?
+  pickup        Json
+  destination   Json
+  stopsSnapshot Json?
+
+  estimatedDistance Decimal @db.Decimal(10, 2)
+  estimatedDuration Int
+  distanceSource    String
+  durationSource    String
+
+  fareBreakdown   Json
+  /// Immutable snapshot of the pricing rules and inputs used for this quote (§13.3).
+  pricingSnapshot Json
+  estimatedFare   Decimal @db.Decimal(12, 2)
+  currency        String
+
+  surgeMultiplier  Decimal @default(1) @db.Decimal(6, 2)
+  discountSnapshot Json?
+  taxSnapshot      Json?
+
+  status      FareQuoteStatus @default(ACTIVE)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  cancelledAt DateTime?
+  consumedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ride      Ride?      @relation("RideFareQuote")
+  rideFares RideFare[] @relation("RideFareQuoteRef")
+
+  @@index([customerId, status])
+  @@index([status, expiresAt])
+  @@index([pricingConfigId])
+  @@map("fare_quotes")
+}
+
+/// Authoritative final fare for a completed Ride (Part 16 §14, §23.3). One row per Ride, enforced
+/// by the unique `rideId` and immutable via database triggers.
+model RideFare {
+  id String @id @default(uuid())
+
+  rideId String @unique
+  ride   Ride   @relation("RideFinalFare", fields: [rideId], references: [id], onDelete: Cascade)
+
+  quoteId String?
+  quote   FareQuote? @relation("RideFareQuoteRef", fields: [quoteId], references: [id], onDelete: SetNull)
+
+  customerId      String
+  customerProfile CustomerProfile @relation("CustomerRideFares", fields: [customerId], references: [id], onDelete: Restrict)
+
+  driverId      String?
+  driverProfile DriverProfile? @relation("DriverRideFares", fields: [driverId], references: [id], onDelete: SetNull)
+
+  operatorId String?
+
+  pricingConfigId      String
+  pricingConfig        PricingConfig @relation(fields: [pricingConfigId], references: [id], onDelete: Restrict)
+  pricingConfigVersion Int
+
+  distance        Decimal @db.Decimal(10, 2)
+  duration        Int
+  waitingDuration Int     @default(0)
+  distanceSource  String
+  durationSource  String
+
+  fareBreakdown   Json
+  /// Immutable calculation snapshot (§14.4): config values, rules, inputs, sources, timestamp.
+  pricingSnapshot Json
+
+  subtotal           Decimal @db.Decimal(12, 2)
+  discountAmount     Decimal @default(0) @db.Decimal(12, 2)
+  taxAmount          Decimal @default(0) @db.Decimal(12, 2)
+  finalPayableAmount Decimal @db.Decimal(12, 2)
+  currency           String
+
+  calculationVersion String
+  calculatedAt       DateTime
+  createdAt          DateTime @default(now())
+
+  adjustments    FareAdjustment[]
+  waitingCharges FareWaitingCharge[]
+
+  @@index([pricingConfigId])
+  @@index([customerId])
+  @@index([driverId])
+  @@index([operatorId])
+  @@index([calculatedAt])
+  @@map("ride_fares")
+}
+
+/// Authorized fare adjustment; never overwrites the original RideFare (Part 16 §19, §23.4).
+model FareAdjustment {
+  id String @id @default(uuid())
+
+  rideId String
+  ride   Ride   @relation("RideFareAdjustments", fields: [rideId], references: [id], onDelete: Cascade)
+
+  rideFareId String
+  rideFare   RideFare @relation(fields: [rideFareId], references: [id], onDelete: Restrict)
+
+  adjustmentType FareAdjustmentType
+
+  originalAmount   Decimal @db.Decimal(12, 2)
+  adjustmentAmount Decimal @db.Decimal(12, 2)
+  adjustedAmount   Decimal @db.Decimal(12, 2)
+  currency         String
+
+  reason String @db.Text
+
+  actorId        String
+  approvalStatus FareAdjustmentApprovalStatus @default(APPROVED)
+  approvedById   String?
+
+  evidenceReference String?
+  paymentReference  String?
+
+  idempotencyKey String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([rideId, createdAt])
+  @@index([rideFareId])
+  @@index([approvalStatus])
+  @@map("fare_adjustments")
+}
+
+/// Pricing configuration change/activation history (Part 16 §23.5).
+model PricingHistory {
+  id String @id @default(uuid())
+
+  pricingConfigId String
+  pricingConfig   PricingConfig @relation(fields: [pricingConfigId], references: [id], onDelete: Restrict)
+
+  version Int
+  action  PricingHistoryAction
+
+  beforeSnapshot Json?
+  afterSnapshot  Json?
+
+  changedByUserId String?
+  reason          String?
+
+  createdAt DateTime @default(now())
+
+  @@index([pricingConfigId, createdAt])
+  @@index([action, createdAt])
+  @@map("pricing_history")
+}
+
+/// Waiting charge record preserving the charged period (Part 16 §10.4).
+model FareWaitingCharge {
+  id String @id @default(uuid())
+
+  rideId String
+  ride   Ride   @relation("RideFareWaitingCharges", fields: [rideId], references: [id], onDelete: Cascade)
+
+  rideFareId String?
+  rideFare   RideFare? @relation(fields: [rideFareId], references: [id], onDelete: SetNull)
+
+  startTimestamp DateTime
+  endTimestamp   DateTime
+
+  billableDurationMinutes Int
+  freeWaitingMinutes      Int
+  appliedRate             Decimal @db.Decimal(12, 4)
+  calculatedAmount        Decimal @db.Decimal(12, 2)
+  currency                String
+
+  source   String
+  verified Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@unique([rideId, startTimestamp, endTimestamp, source])
+  @@index([rideId])
+  @@map("fare_waiting_charges")
+}
+
+/// Final fare calculation failure / manual review record (Part 16 §14.5, §24.3).
+model FareCalculationIssue {
+  id String @id @default(uuid())
+
+  rideId String @unique
+
+  status        FareReviewStatus @default(PENDING)
+  errorCode     String
+  errorMessage  String           @db.Text
+  attempts      Int              @default(0)
+  details       Json?
+  lastAttemptAt DateTime?
+  resolvedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, updatedAt])
+  @@map("fare_calculation_issues")
+}
+
+/// Pricing reconciliation finding (Part 16 §24.4, §25).
+model FareReconciliationIssue {
+  id String @id @default(uuid())
+
+  rideId     String
+  rideFareId String?
+
+  issueType String
+  details   Json?
+
+  resolved   Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([resolved, createdAt])
+  @@index([rideId])
+  @@map("fare_reconciliation_issues")
+}

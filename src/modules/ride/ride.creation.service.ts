@@ -5,11 +5,12 @@ import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
 import { redis } from '../../utils/redis';
 import { getMultiStopRouteData } from '../../utils/map.service';
 import { isPointInPolygon, parsePolygon } from '../../utils/geo.utils';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { addScheduledRideJob } from '../../queues/ride.queue';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { PromotionService } from '../promotion/promotion.service';
 import { PricingService } from './pricing.service';
+import { PricingQuoteService } from '../pricing/pricing.quote.service';
 import { startDispatchForRide } from '../dispatch/dispatch.orchestrator.service';
 import type { FareBreakdown } from './pricing.interface';
 import type { CreateRideDto } from './ride.validation';
@@ -231,25 +232,58 @@ const cachedEstimateFor = async (
   return matching;
 };
 
+const estimateInputFromDto = (dto: CreateRideDto) => ({
+  pickupLat: dto.pickupLat,
+  pickupLng: dto.pickupLng,
+  pickupAddress: dto.pickupAddress,
+  dropoffLat: dto.dropoffLat,
+  dropoffLng: dto.dropoffLng,
+  dropoffAddress: dto.dropoffAddress,
+  vehicleType: dto.vehicleType,
+  promoCode: dto.promoCode,
+  stops: (dto.stops ?? []).map((stop) => ({
+    address: stop.address,
+    lat: stop.lat,
+    lng: stop.lng,
+  })),
+});
+
+const normalizePromoCode = (code: string | undefined): string | null =>
+  code ? code.toUpperCase().trim() : null;
+
 const computeEstimate = async (
   customerUserId: string,
   dto: CreateRideDto,
-): Promise<FareBreakdown> => {
-  let estimates: FareBreakdown[];
+): Promise<{ estimate: FareBreakdown; quoteId: string }> => {
   try {
-    estimates = await PricingService.calculateEstimate(
-      dto.pickupLat,
-      dto.pickupLng,
-      dto.dropoffLat,
-      dto.dropoffLng,
-      dto.vehicleType,
-      dto.promoCode,
-      1.0,
-      dto.stops,
-      customerUserId,
-    );
+    const result = await PricingQuoteService.estimate(customerUserId, {
+      pickupLat: dto.pickupLat,
+      pickupLng: dto.pickupLng,
+      pickupAddress: dto.pickupAddress,
+      dropoffLat: dto.dropoffLat,
+      dropoffLng: dto.dropoffLng,
+      dropoffAddress: dto.dropoffAddress,
+      vehicleType: dto.vehicleType,
+      promoCode: dto.promoCode,
+      stops: dto.stops?.map((stop) => ({
+        address: stop.address,
+        lat: stop.lat,
+        lng: stop.lng,
+      })),
+    });
+    const index = result.quotes.findIndex((quote) => quote.vehicleType === dto.vehicleType);
+    if (index < 0) {
+      throw RideErrors.serviceUnavailable(
+        'No fare estimate is available for the requested vehicle type.',
+      );
+    }
+    const quote = result.quotes[index];
+    return {
+      estimate: { ...result.breakdowns[index], quoteId: quote.id },
+      quoteId: quote.id,
+    };
   } catch (err) {
-    if (err instanceof BadRequestError) throw err;
+    if (err instanceof AppError) throw err;
     logRide('error', {
       operation: 'estimate',
       actorId: customerUserId,
@@ -257,67 +291,117 @@ const computeEstimate = async (
     });
     throw RideErrors.serviceUnavailable('Fare estimation is temporarily unavailable.');
   }
-
-  const matching = estimates.find((estimate) => estimate.vehicleType === dto.vehicleType);
-  if (!matching) {
-    throw RideErrors.serviceUnavailable(
-      'No fare estimate is available for the requested vehicle type.',
-    );
-  }
-  return matching;
 };
 
 interface ResolvedQuote {
   estimate: FareBreakdown;
   promo: { promoCodeId: string; discountAmount: number; maxGlobalUses: number } | null;
+  quoteId: string;
 }
 
 /**
- * Resolves the quote the customer is accepting. When the client supplies `estimatedFare`, the
- * pre-Part-13 integrity rules are kept (it must match the cached estimate, its zone surcharges and
- * its promo). When it does not, the backend asks Part 16 for a fresh estimate.
+ * Resolves the quote the customer is accepting. Supports an explicit Part 16 `quoteId`, the legacy
+ * cached `estimatedFare` flow and server-side recomputation. Every resolved quote is a persisted
+ * FareQuote (ADR-010) and is consumed atomically in the Ride creation transaction.
  */
-const resolveQuote = async (customerUserId: string, dto: CreateRideDto): Promise<ResolvedQuote> => {
-  const estimate =
-    dto.estimatedFare !== undefined
-      ? await cachedEstimateFor(customerUserId, dto.vehicleType)
-      : await computeEstimate(customerUserId, dto);
+const resolveQuote = async (
+  customerUserId: string,
+  customerProfileId: string,
+  dto: CreateRideDto,
+): Promise<ResolvedQuote> => {
+  const routeInput = estimateInputFromDto(dto);
+  let estimate: FareBreakdown;
+  let quoteId: string;
 
-  if (
-    dto.estimatedFare !== undefined &&
-    Math.abs(dto.estimatedFare - estimate.grandTotal) >
+  if (dto.quoteId) {
+    const quote = await PricingQuoteService.getConsumableQuote(customerProfileId, {
+      quoteId: dto.quoteId,
+      vehicleType: dto.vehicleType,
+      route: routeInput,
+    });
+    estimate = quote.fareBreakdown as unknown as FareBreakdown;
+    quoteId = quote.id;
+    if (dto.estimatedFare !== undefined) {
+      if (
+        Math.abs(dto.estimatedFare - Number(quote.estimatedFare)) >
+        FARE_MATCH_TOLERANCE + FLOAT_COMPARISON_EPSILON
+      ) {
+        throw fareMismatch(
+          'Estimated fare does not match the latest estimate. Please request a new fare estimate.',
+        );
+      }
+    }
+    const requestedPromo = normalizePromoCode(dto.promoCode);
+    if (requestedPromo !== null && requestedPromo !== (estimate.promoCode ?? null)) {
+      throw fareMismatch(
+        'The promo code does not match the latest estimate. Send the same promoCode used for the estimate, or request a new estimate.',
+      );
+    }
+  } else if (dto.estimatedFare !== undefined) {
+    const cached = await cachedEstimateFor(customerUserId, dto.vehicleType);
+    estimate = cached;
+    if (
+      Math.abs(dto.estimatedFare - estimate.grandTotal) >
       FARE_MATCH_TOLERANCE + FLOAT_COMPARISON_EPSILON
-  ) {
-    throw fareMismatch(
-      'Estimated fare does not match the latest estimate. Please request a new fare estimate.',
-    );
+    ) {
+      throw fareMismatch(
+        'Estimated fare does not match the latest estimate. Please request a new fare estimate.',
+      );
+    }
+    if (cached.quoteId) {
+      const quote = await PricingQuoteService.getConsumableQuote(customerProfileId, {
+        quoteId: cached.quoteId,
+        vehicleType: dto.vehicleType,
+        route: routeInput,
+      });
+      quoteId = quote.id;
+    } else {
+      const quote = await PricingQuoteService.persistLegacyBreakdownQuote({
+        customerId: customerProfileId,
+        userId: customerUserId,
+        input: routeInput,
+        breakdown: estimate,
+      });
+      quoteId = quote.id;
+    }
+  } else {
+    const computed = await computeEstimate(customerUserId, dto);
+    estimate = computed.estimate;
+    quoteId = computed.quoteId;
   }
 
   const routeZoneSurcharges = await PricingService.findZoneSurcharges(
     { lat: dto.pickupLat, lng: dto.pickupLng },
     { lat: dto.dropoffLat, lng: dto.dropoffLng },
   );
-  if (PricingService.sumZoneSurcharges(routeZoneSurcharges) !== estimate.zoneSurchargeTotal) {
+  if (
+    PricingService.sumZoneSurcharges(routeZoneSurcharges) !== (estimate.zoneSurchargeTotal ?? 0)
+  ) {
     throw fareMismatch(
       'Zone surcharges for this route differ from the latest estimate. Please request a new fare estimate.',
     );
   }
 
-  const totalBeforeDiscount = round2(estimate.grandTotal + estimate.discountAmount);
-  const validated = dto.promoCode
+  const requestedPromo = normalizePromoCode(dto.promoCode);
+  const effectivePromo = dto.quoteId
+    ? (requestedPromo ?? estimate.promoCode ?? null)
+    : requestedPromo;
+  const preDiscountSubtotal =
+    estimate.preDiscountSubtotal ?? round2(estimate.grandTotal + estimate.discountAmount);
+  // Reuse the Coupon & Offer validation first so an ineligible/used code keeps its own error.
+  const validated = effectivePromo
     ? await PromotionService.validatePromoCode(customerUserId, {
-        code: dto.promoCode,
-        estimatedFare: totalBeforeDiscount,
+        code: effectivePromo,
+        estimatedFare: preDiscountSubtotal,
       })
     : null;
-
-  if ((dto.promoCode ?? null) !== estimate.promoCode) {
+  if (!dto.quoteId && requestedPromo !== (estimate.promoCode ?? null)) {
     throw fareMismatch(
       'The promo code does not match the latest estimate. Send the same promoCode used for the estimate, or request a new estimate.',
     );
   }
 
-  if (!validated) return { estimate, promo: null };
+  if (!validated) return { estimate, promo: null, quoteId };
 
   const { maxGlobalUses } = await prisma.promoCode.findUniqueOrThrow({
     where: { id: validated.promoCodeId },
@@ -326,9 +410,11 @@ const resolveQuote = async (customerUserId: string, dto: CreateRideDto): Promise
 
   return {
     estimate,
+    quoteId,
     promo: {
       promoCodeId: validated.promoCodeId,
-      discountAmount: validated.discountAmount,
+      discountAmount:
+        estimate.discountAmount > 0 ? estimate.discountAmount : validated.discountAmount,
       maxGlobalUses,
     },
   };
@@ -409,7 +495,7 @@ export const createRide = async (
   const rideConfig = await loadRideConfig();
   await assertServiceArea(dto, rideConfig);
 
-  const { estimate, promo } = await resolveQuote(customerUserId, dto);
+  const { estimate, promo, quoteId } = await resolveQuote(customerUserId, customerProfileId, dto);
   await assertPaymentReady(customerUserId, dto, estimate.grandTotal, rideConfig);
 
   const intermediateStops = dto.stops ?? [];
@@ -466,10 +552,18 @@ export const createRide = async (
 
       await CustomerValidationService.validateForBooking(tx, customerProfileId);
 
+      await PricingQuoteService.consumeQuoteInTx(tx, {
+        quoteId,
+        customerId: customerProfileId,
+        vehicleType: dto.vehicleType,
+        route: estimateInputFromDto(dto),
+      });
+
       const created = await tx.ride.create({
         data: {
           rideReference: generateRideReference(),
           customerId: customerProfileId,
+          fareQuoteId: quoteId,
           pickupAddress: dto.pickupAddress,
           pickupLatitude: dto.pickupLat,
           pickupLongitude: dto.pickupLng,
@@ -494,7 +588,7 @@ export const createRide = async (
           estimatedFare: estimate.grandTotal,
           estimatedDistance,
           estimatedDuration,
-          currency: 'EUR',
+          currency: estimate.currency ?? 'EUR',
           zoneSurcharges: estimate.zoneSurcharges.map(({ zoneId, zoneName, amount }) => ({
             zoneId,
             zoneName,
@@ -588,7 +682,9 @@ export const createRide = async (
               rideReference: created.rideReference,
               status: ride.status,
             },
-            expiresAt: new Date(Date.now() + rideConfig.idempotencyRetentionHours * 60 * 60 * 1_000),
+            expiresAt: new Date(
+              Date.now() + rideConfig.idempotencyRetentionHours * 60 * 60 * 1_000,
+            ),
           },
         });
       }
@@ -689,5 +785,3 @@ export const createRide = async (
 
   return { ride, dispatchedDriverIds, scheduled: false, replayed: false };
 };
-
-

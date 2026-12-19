@@ -529,7 +529,10 @@ async function main(): Promise<void> {
   await test('suspending the maker cancels what they asked for', async () => {
     const leaver = await mkAdminWith();
     const approvalId = await pendingSetting(leaver);
-    await UserService.updateUserStatus(asAdmin(root.id), leaver.id, { status: 'SUSPENDED', reason: 'Test status change' });
+    await UserService.updateUserStatus(asAdmin(root.id), leaver.id, {
+      status: 'SUSPENDED',
+      reason: 'Test status change',
+    });
     const closed = await readApproval(approvalId);
     assert.deepEqual([closed.status, closed.closeReason], ['CANCELLED', 'MAKER_DEACTIVATED']);
   });
@@ -555,7 +558,7 @@ async function main(): Promise<void> {
     const detail = await call('GET', `/admin/approvals/${approvalId}`, checker);
     assert.match(String(detail.data.payloadHash), /^[0-9a-f]{64}$/);
     const policies = await call('GET', '/admin/approvals/policies', checker);
-    assert.equal((policies.data as unknown as unknown[]).length, 3);
+    assert.equal((policies.data as unknown as unknown[]).length, 4);
     await withdraw(maker, approvalId);
   });
 
@@ -727,7 +730,10 @@ async function main(): Promise<void> {
 
   await test('suspending the Driver neither ends the ride nor asks for it', async () => {
     const ride = await mkRide('IN_PROGRESS');
-    await UserService.updateUserStatus(asAdmin(root.id), ride.driverUserId, { status: 'SUSPENDED', reason: 'Test status change' });
+    await UserService.updateUserStatus(asAdmin(root.id), ride.driverUserId, {
+      status: 'SUSPENDED',
+      reason: 'Test status change',
+    });
     const profile = await prisma.driverProfile.findUniqueOrThrow({
       where: { userId: ride.driverUserId },
     });

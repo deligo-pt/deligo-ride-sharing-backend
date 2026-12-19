@@ -251,10 +251,7 @@ const FLEET_MANAGER_LIMITED: SeedAccount = {
   isPhoneVerified: true,
 };
 
-const FLEET_MANAGER_LIMITED_PERMISSIONS: FleetManagerPermission[] = [
-  'DRIVER_VIEW',
-  'VEHICLE_VIEW',
-];
+const FLEET_MANAGER_LIMITED_PERMISSIONS: FleetManagerPermission[] = ['DRIVER_VIEW', 'VEHICLE_VIEW'];
 
 const READY_DRIVER: SeedAccount = {
   email: 'driver.ready@deligo.test',
@@ -403,6 +400,73 @@ const seedPricingRules = async (): Promise<void> => {
       },
     });
     report(vehicleType, !existing);
+  }
+};
+
+const LEGACY_TAX_POLICY = {
+  mode: 'EXCLUSIVE',
+  rate: '0.05',
+  label: 'LEGACY_BASELINE_PENDING_APPROVAL',
+  taxableComponents: [
+    'BASE_FARE',
+    'DISTANCE_FARE',
+    'TIME_FARE',
+    'WAITING_CHARGE',
+    'ADDITIONAL_CHARGE',
+    'SURGE_ADJUSTMENT',
+    'BOOKING_FEE',
+  ],
+};
+
+const seedPricingConfigs = async (): Promise<void> => {
+  console.log('🏷️  Pricing configs');
+  for (const [vehicleType] of PRICING_RULES) {
+    const rule = await prisma.pricingRule.findUnique({ where: { vehicleType } });
+    if (!rule) continue;
+    const name = `baseline-${vehicleType.toLowerCase()}`;
+    const existing = await prisma.pricingConfig.findUnique({
+      where: { name_version: { name, version: 1 } },
+    });
+    if (!existing) {
+      const config = await prisma.pricingConfig.create({
+        data: {
+          name,
+          version: 1,
+          vehicleCategory: vehicleType,
+          baseFare: rule.baseFare,
+          pricePerKm: rule.perKmRate,
+          pricePerMinute: rule.perMinRate,
+          minimumFare: 0,
+          waitingChargePerMinute: 0,
+          freeWaitingMinutes: 0,
+          bookingFee: 0.5,
+          surgeMultiplier: 1,
+          surgeEnabled: false,
+          surgeEligibleComponents: [],
+          currency: CURRENCY,
+          taxPolicy: LEGACY_TAX_POLICY,
+          status: 'ACTIVE',
+          effectiveFrom: new Date(),
+          createdBy: 'SYSTEM',
+        },
+      });
+      await prisma.pricingHistory.create({
+        data: {
+          pricingConfigId: config.id,
+          version: 1,
+          action: 'CREATED',
+          afterSnapshot: {
+            name: config.name,
+            version: config.version,
+            vehicleCategory: config.vehicleCategory,
+            status: config.status,
+            currency: config.currency,
+          },
+          reason: 'Development seed baseline configuration',
+        },
+      });
+    }
+    report(name, !existing);
   }
 };
 
@@ -763,11 +827,17 @@ const seedAccounts = async (): Promise<void> => {
 
     if (existing) {
       if (existing.tvdeOperatorId !== operator.id) {
-        throw new SeedConflict('the limited dev Fleet Manager already belongs to another Operator.');
+        throw new SeedConflict(
+          'the limited dev Fleet Manager already belongs to another Operator.',
+        );
       }
       await tx.operatorMember.update({
         where: { id: existing.id },
-        data: { status: 'ACTIVE', activatedAt: new Date(), permissions: FLEET_MANAGER_LIMITED_PERMISSIONS },
+        data: {
+          status: 'ACTIVE',
+          activatedAt: new Date(),
+          permissions: FLEET_MANAGER_LIMITED_PERMISSIONS,
+        },
       });
       return;
     }
@@ -1066,6 +1136,7 @@ async function main(): Promise<void> {
   console.log('🌱 Starting the non-destructive development seed...\n');
 
   await seedPricingRules();
+  await seedPricingConfigs();
   await seedZones();
   await seedPromoCode();
   await seedAccounts();

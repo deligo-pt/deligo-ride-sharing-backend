@@ -7,6 +7,7 @@ import { redis } from '../../utils/redis';
 import { LocationIngestionService } from '../location/location.ingestion.service';
 import { LocationTrackingService } from '../location/location.tracking.service';
 import { PricingService } from './pricing.service';
+import { PricingQuoteService } from '../pricing/pricing.quote.service';
 import type {
   UpdateLocationDto,
   SearchRideDto,
@@ -138,17 +139,20 @@ const findNearbyDrivers = async (dto: SearchRideDto) => {
 };
 
 const estimateFare = async (userId: string, dto: EstimateFareDto) => {
-  const estimates = await PricingService.calculateEstimate(
-    dto.pickupLat,
-    dto.pickupLng,
-    dto.dropoffLat,
-    dto.dropoffLng,
-    dto.vehicleType,
-    dto.promoCode,
-    1.0,
-    dto.stops,
-    userId,
-  );
+  const result = await PricingQuoteService.estimate(userId, {
+    pickupLat: dto.pickupLat,
+    pickupLng: dto.pickupLng,
+    dropoffLat: dto.dropoffLat,
+    dropoffLng: dto.dropoffLng,
+    vehicleType: dto.vehicleType,
+    promoCode: dto.promoCode,
+    stops: dto.stops,
+  });
+
+  const estimates = result.breakdowns.map((breakdown, index) => ({
+    ...breakdown,
+    quoteId: result.quotes[index]?.id,
+  }));
 
   await redis.set(`fare_estimate:${userId}`, JSON.stringify(estimates), 'EX', 300);
 

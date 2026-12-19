@@ -167,7 +167,12 @@ const envObject = z.object({
   DISPATCH_OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(100).default(3),
   DISPATCH_OUTBOX_RETRY_BASE_MS: z.coerce.number().int().min(100).max(86_400_000).default(30_000),
   DISPATCH_OUTBOX_RETRY_MAX_MS: z.coerce.number().int().min(100).max(86_400_000).default(900_000),
-  DISPATCH_OUTBOX_FAILED_REQUEUE_MS: z.coerce.number().int().min(100).max(86_400_000).default(1_800_000),
+  DISPATCH_OUTBOX_FAILED_REQUEUE_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(86_400_000)
+    .default(1_800_000),
   // Part 15 — Real-Time Location Tracking System. Runtime rules are stored in Global Settings
   // (`location.*`); these environment values are the seed defaults and maintenance infrastructure
   // values.
@@ -191,6 +196,17 @@ const envObject = z.object({
   LOCATION_HISTORY_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   LOCATION_MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
   LOCATION_HISTORY_CLEANUP_BATCH_SIZE: z.coerce.number().int().min(1).max(10_000).default(1000),
+  // Part 16 — Fare Calculation & Pricing. Runtime rules live in Global Settings (`pricing.*` and
+  // `location.trip_data.*`); these values are seed defaults and maintenance infrastructure values.
+  PRICING_QUOTE_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  PRICING_MAX_BILLABLE_DISTANCE_KM: z.coerce.number().int().min(1).max(100_000).default(1000),
+  PRICING_MAX_BILLABLE_DURATION_MINUTES: z.coerce.number().int().min(1).max(10_080).default(1440),
+  PRICING_SURGE_ENABLED: boolOptIn,
+  PRICING_SURGE_MAX_MULTIPLIER: z.coerce.number().min(1).max(10).default(3),
+  PRICING_MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
+  PRICING_TRIP_DATA_MIN_ACCURACY_METERS: z.coerce.number().int().min(1).max(5000).default(100),
+  PRICING_TRIP_DATA_MAX_GAP_SECONDS: z.coerce.number().int().min(5).max(3600).default(120),
+  PRICING_TRIP_DATA_MIN_COVERAGE_PERCENT: z.coerce.number().int().min(0).max(100).default(50),
   ENABLE_WORKER: z
     .preprocess((val) => String(val).toLowerCase() !== 'false', z.boolean())
     .default(true),

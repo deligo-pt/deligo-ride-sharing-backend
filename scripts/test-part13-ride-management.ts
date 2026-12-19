@@ -1211,7 +1211,9 @@ const main = async (): Promise<void> => {
           'the original assignment stays the only active one',
         );
         assert.equal(
-          await prisma.rideAssignment.count({ where: { rideId, driverProfileId: second.driverProfileId } }),
+          await prisma.rideAssignment.count({
+            where: { rideId, driverProfileId: second.driverProfileId },
+          }),
           0,
           'the rejected Driver gets no assignment row',
         );
@@ -1521,15 +1523,38 @@ const main = async (): Promise<void> => {
       expectStatus(negative, 422);
 
       const rejected = await prisma.ride.findUniqueOrThrow({ where: { id: rideId } });
-      assert.equal(rejected.status, 'IN_PROGRESS', 'a rejected telemetry payload must not close it');
+      assert.equal(
+        rejected.status,
+        'IN_PROGRESS',
+        'a rejected telemetry payload must not close it',
+      );
       assert.equal(rejected.finalFare, null);
 
-      const expected = await PricingService.calculateFinalFare(
-        rejected.vehicleType,
-        6,
-        14,
-        { zoneSurcharges: PricingService.parseZoneSurcharges(rejected.zoneSurcharges) },
-      );
+      const expected = await PricingService.calculateFinalFare(rejected.vehicleType, 6, 14, {
+        zoneSurcharges: PricingService.parseZoneSurcharges(rejected.zoneSurcharges),
+      });
+      // Part 16 uses verified Part 15 tracking for final distance and authoritative timestamps for
+      // duration. Seed a 6 km, ~14 minute GPS trail so the completion verifies deterministically.
+      const startedAt = new Date(Date.now() - (14 * 60_000 - 2_000));
+      await prisma.ride.update({ where: { id: rideId }, data: { startedAt } });
+      const deltaLat = 6 / 111.195;
+      for (let index = 0; index <= 14; index += 1) {
+        const recordedAt = new Date(startedAt.getTime() + index * 55_000);
+        await prisma.driverLocationHistory.create({
+          data: {
+            driverProfileId: rejected.driverProfileId!,
+            rideId,
+            latitude: AIRPORT.lat + (deltaLat * index) / 14,
+            longitude: AIRPORT.lng,
+            accuracy: 10,
+            recordedAt,
+            receivedAt: recordedAt,
+            sequence: index + 1,
+            source: 'GPS',
+            dedupeKey: `part13:verified:${rideId}:${index}`,
+          },
+        });
+      }
       const completed = await call('POST', `/driver/rides/${rideId}/complete`, driverToken, {
         actualDistanceKm: 6,
         actualDurationMinutes: 14,
@@ -1702,12 +1727,10 @@ const main = async (): Promise<void> => {
       const second = await makeAdminUser();
       ConfigProvider.setOverride('rides.in_progress_cancellation.enabled', true);
       try {
-        const requested = await call(
-          'POST',
-          `/admin/rides/${adminRideId}/terminate`,
-          admin.token,
-          { outcome: 'CANCELLED', reason: 'Safety incident reported' },
-        );
+        const requested = await call('POST', `/admin/rides/${adminRideId}/terminate`, admin.token, {
+          outcome: 'CANCELLED',
+          reason: 'Safety incident reported',
+        });
         expectStatus(requested, 202);
         const approved = await call(
           'POST',
@@ -1875,9 +1898,7 @@ const main = async (): Promise<void> => {
       });
       expectStatus(retry, 200);
       assert.equal(retry.body.data.ride.status, 'CANCELLED');
-      assert.ok(
-        await prisma.auditLog.findFirst({ where: { rideId, action: 'RIDE_CANCELLED' } }),
-      );
+      assert.ok(await prisma.auditLog.findFirst({ where: { rideId, action: 'RIDE_CANCELLED' } }));
 
       await cleanupRide(rideId);
       await cleanupDriverFixture(driver);
