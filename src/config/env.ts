@@ -276,7 +276,7 @@ const envSchema = envObject.superRefine((data, ctx) => {
     ctx.addIssue({ code: 'custom', path: [path], message });
   };
 
-  if (data.ADMIN_STEP_UP_ENFORCED === false) {
+  if (data.ADMIN_MFA_ENABLED && data.ADMIN_STEP_UP_ENFORCED === false) {
     fail('ADMIN_STEP_UP_ENFORCED', 'ADMIN_STEP_UP_ENFORCED cannot be disabled in production');
   }
 
@@ -359,7 +359,7 @@ if (process.env.RIDE_ALLOW_CUSTOMER_CANCEL_IN_PROGRESS !== undefined) {
       'Ride cannot be cancelled by the Customer or the Driver (ADR-015).',
   );
 }
-if (env.ADMIN_STEP_UP_ENFORCED === false) {
+if (env.ADMIN_MFA_ENABLED && env.ADMIN_STEP_UP_ENFORCED === false) {
   console.warn(
     '⚠️  ADMIN_STEP_UP_ENFORCED is off: sensitive Admin actions do not require a fresh identity ' +
       'verification.',
@@ -367,8 +367,8 @@ if (env.ADMIN_STEP_UP_ENFORCED === false) {
 }
 if (!env.ADMIN_MFA_ENABLED) {
   console.warn(
-    '⚠️  ADMIN_MFA_ENABLED is off: Admins and Super Admins sign in with a password only, with no ' +
-      'second factor.',
+    '⚠️  ADMIN_MFA_ENABLED is off: Admins and Super Admins sign in with a password only (no MFA), ' +
+      'and sensitive Admin actions do not require step-up verification.',
   );
 }
 if (env.LOCAL_TEST_BYPASS_OPERATOR_RULES) {
