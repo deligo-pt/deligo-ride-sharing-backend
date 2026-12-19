@@ -138,7 +138,7 @@ The collection has nine top-level folders:
 | Folder | Requests | Purpose |
 |---|---:|---|
 | `00 - Getting Started` | 2 | Health check and API root |
-| `01 - Shared Authentication` | 26 | Customer OTP sign-in, Driver/Operator sign-up, seeded password logins, refresh tokens |
+| `01 - Shared Authentication` | 31 | Customer OTP sign-in, Driver/Operator sign-up, seeded password logins, Admin sign-in (MFA), refresh tokens |
 | `02 - Customer Panel` | 9 | Customer profile, contacts, referrals, wallet |
 | `03 - Driver Panel` | 48 | Driver eligibility, documents, registration, association, history, wallet |
 | `04 - TVDE Operator Panel` | 105 | Onboarding, associations, vehicles, licence, Part 8 assignments, Part 9/10 views |
@@ -199,9 +199,19 @@ In Postman:
 
 - The collection has collection-level bearer auth using `{{accessToken}}`.
 - Many requests override this with a request-level bearer token such as `{{customerToken}}`, `{{driverToken}}`, `{{ownerToken}}`, `{{adminToken}}`, etc.
-- The login requests in **01 - Shared Authentication** set the role tokens automatically.
+- The login requests in **01 - Shared Authentication** set the role tokens automatically, except for Admin and Super Admin: see the next section.
 - The collection-level test script also updates `accessToken` whenever a response contains tokens. If you run a single request out of order, open its **Authorization** tab and confirm it uses the intended token variable, or run the relevant login request first.
 - Do not add a manual global `Authorization` header that conflicts with request-level bearer auth.
+
+### Admin and Super Admin sign-in (MFA)
+
+Administrators sign in in two steps, so a password alone returns **no tokens** and `adminToken` / `superAdminToken` stay empty until the second step.
+
+1. Run `Login - SUPER_ADMIN`, `Login - ADMIN` or `Login - Admin (SUPER_ADMIN)` (or `Step 1` in `01 - Shared Authentication → Admin sign-in (MFA)`). The test saves `mfaChallengeToken` (the Admin already has an authenticator) or `mfaEnrollmentToken` (first sign-in), plus `mfaAccount`.
+2. Already enrolled: run `Step 2 - Verify authenticator code`. First sign-in: run `Enrolment 1 - Start authenticator setup`, then `Enrolment 2 - Confirm authenticator`. Enrolment also returns 10 recovery codes **once** (saved as `mfaRecoveryCodes`).
+3. Step 2 and Enrolment 2 save `accessToken`, `refreshToken`, and `adminToken` / `superAdminToken`.
+
+The challenge token lasts 5 minutes and the enrolment token 10 minutes; both work once. Code attempts are limited to 5 per account per 15 minutes. Enrolment saves the secret as `mfaSecret_<email>`, and the code requests compute `mfaCode` from it, so no phone is needed. For an Admin enrolled elsewhere, type the code from the authenticator app into `mfaCode` before `Step 2`. Requests further down the collection that use `{{adminToken}}` or `{{superAdminToken}}` need this flow to have been completed first.
 
 ---
 
@@ -249,6 +259,7 @@ import prisma from '../src/config/db';
 import { createPart9Fixtures } from '../scripts/helpers/part9-fixtures';
 import { createPart10Fixtures } from '../scripts/helpers/part10-fixtures';
 import { createPart13Fixtures } from '../scripts/helpers/part13-fixtures';
+import { totpCode, totpStep } from '../src/utils/totp';
 
 const BASE = process.env.POSTMAN_BASE_URL ?? 'http://localhost:5000/api/v1';
 const OWNER_EMAIL = process.env.POSTMAN_OWNER_EMAIL ?? 'operator.approved@deligo.test';
@@ -267,6 +278,45 @@ async function login(route: string, email: string, password: string): Promise<st
   const token = json.data?.tokens?.accessToken;
   if (!response.ok || !token) {
     throw new Error(`Login failed (${route}): ${response.status} ${json.message ?? ''}`);
+  }
+  return token;
+}
+
+// An administrator's password login returns no tokens, only an MFA step. A fixture Admin has no
+// authenticator yet, so enrol one (setup, then verify with a code computed from the secret).
+async function adminLogin(email: string, password: string): Promise<string> {
+  type MfaJson = {
+    data?: { mfaEnrollmentToken?: string; secret?: string; tokens?: { accessToken?: string } };
+    message?: string;
+  };
+  const post = async (route: string, body: object): Promise<{ status: number; json: MfaJson }> => {
+    const response = await fetch(`${BASE}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, json: (await response.json()) as MfaJson };
+  };
+
+  const first = await post('/auth/admin/login', { email, password });
+  const mfaEnrollmentToken = first.json.data?.mfaEnrollmentToken;
+  if (!mfaEnrollmentToken) {
+    throw new Error(
+      `Admin login failed (${email}): ${first.status} ${first.json.message ?? ''}. ` +
+        'An Admin that already has an authenticator must sign in from Postman (Admin sign-in (MFA)).',
+    );
+  }
+  const secret = (await post('/security/mfa/setup', { mfaEnrollmentToken })).json.data?.secret;
+  if (!secret) throw new Error(`Authenticator setup failed (${email})`);
+  const verify = await post('/security/mfa/verify', {
+    mfaEnrollmentToken,
+    code: totpCode(secret, totpStep()),
+  });
+  const token = verify.json.data?.tokens?.accessToken;
+  if (!token) {
+    throw new Error(
+      `Authenticator verify failed (${email}): ${verify.status} ${verify.json.message ?? ''}`,
+    );
   }
   return token;
 }
@@ -346,7 +396,7 @@ async function main(): Promise<void> {
         part13.fleetEmail,
         part13.password,
       ),
-      part13AdminToken: await login('/auth/admin/login', part13.adminEmail, part13.password),
+      part13AdminToken: await adminLogin(part13.adminEmail, part13.password),
     };
     console.log(JSON.stringify(tokens, null, 2));
   } finally {

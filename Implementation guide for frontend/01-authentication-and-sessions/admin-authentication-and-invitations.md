@@ -64,7 +64,8 @@ First sign-in, no authenticator yet (`message`: `Set up an authenticator app to 
 ```
 
 Branch on `data.enrollmentRequired`. The challenge token lasts 5 minutes, the enrolment token 10
-minutes. Keep them in memory only.
+minutes. Each token works once. Keep them in memory only. The enrolment token is accepted only by
+`/security/mfa/setup` and `/security/mfa/verify`; sent as a Bearer token anywhere else it is rejected.
 
 ### Step 2a: `POST /api/v1/auth/login/mfa`
 
@@ -80,7 +81,8 @@ Public. Send the challenge token with either the 6-digit code **or** one recover
 
 `200` `Logged in successfully`: `data.user` and `data.tokens`, the same shape as every other portal's
 sign-in. Web clients get only the access token in JSON; the refresh token is the `rt_admin` cookie.
-Native clients send `X-Client-Platform: mobile`.
+Native clients send `X-Client-Platform: mobile`; only then does `data.tokens` include `refreshToken`
+(the example below shows the native response).
 
 ```json
 {
@@ -121,7 +123,9 @@ Native clients send `X-Client-Platform: mobile`.
    ```
 
    `200`: `data` is `{ "method": "TOTP", "secret": "...", "otpauthUrl": "otpauth://..." }`. Render
-   `otpauthUrl` as a QR code and show `secret` for manual entry. Do not store either.
+   `otpauthUrl` as a QR code and show `secret` for manual entry. Do not store either. Call `setup`
+   **once** per screen: every call replaces the pending secret, so a repeated call (a retry, or a
+   double render in development) makes the QR code the user already scanned stop working.
 
 2. `POST /api/v1/security/mfa/verify`
 
@@ -130,7 +134,9 @@ Native clients send `X-Client-Platform: mobile`.
    ```
 
    `200` `Authenticator set up. Store your recovery codes somewhere safe.`: `data` is
-   `{ "recoveryCodes": ["..."], "user": {...}, "tokens": {...} }`. The administrator is now signed in.
+   `{ "recoveryCodes": ["..."], "user": {...}, "tokens": {...} }`. The administrator is now signed in,
+with the same cookie and `refreshToken` rules as step 2a: the `rt_admin` cookie is set, and
+`tokens.refreshToken` is included only for native clients.
 
 The 10 recovery codes are shown **only this once**. Make the user save them before leaving the screen.
 Each works once.
@@ -148,11 +154,16 @@ and signs out every other session.
 | Status | `code` | Cause |
 |---|---|---|
 | `401` | `AUTH_MFA_INVALID` | Wrong code, or a code or recovery code that was already used |
-| `401` | `UNAUTHORIZED` | The challenge or enrolment token expired or was used: go back to step 1 |
+| `401` | `UNAUTHORIZED` | The challenge or enrolment token expired or was used, the password changed after step 1, or the account can no longer sign in: go back to step 1 |
 | `409` | `AUTH_MFA_SETUP_NOT_STARTED` | `verify` was called before `setup` |
+| `409` | `CONFLICT` | Two `setup` calls ran at once, or `verify` was sent for an enrolment that was already completed or restarted: call `setup` again and rescan |
 | `429` | `RATE_LIMIT_EXCEEDED` | Too many code attempts for this account (5 per 15 minutes), or the sign-in rate limit |
 | `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Replacing an authenticator without a valid step-up token |
 | `422` | `VALIDATION_ERROR` | Code is not 6 digits, or both `code` and `recoveryCode` were sent |
+
+The code-attempt limit is counted per account, not per token, and is shared by `/auth/login/mfa`,
+`/security/mfa/verify` and `/auth/step-up`. Starting a new sign-in does not reset it; a correct code
+does. While it is exceeded, show a "try again later" message instead of sending the user back to step 1.
 
 ### Admin session limits
 

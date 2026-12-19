@@ -791,71 +791,31 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "// Role login: Login - SUPER_ADMIN",
                       "let json = null;",
                       "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
                       "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
                       "pm.test(\"Status code is 200\", () => {",
                       "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
                       "});",
-                      "if (json && json.data && json.data.tokens) {",
-                      "  const token = json.data.tokens.accessToken;",
-                      "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
-                      "  pm.environment.set(\"accessToken\", token);",
-                      "  pm.environment.set(\"superAdminToken\", token);",
-                      "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
-                      "  pm.environment.set(\"portal\", \"admin\");",
-                      "  pm.test(\"signed in as the expected portal role\", () => {",
-                      "    const role = json.data.user.role;",
-                      "    pm.expect([\"ADMIN\",\"SUPER_ADMIN\"].includes(role), \"unexpected role \" + role).to.eql(true);",
-                      "  });",
-                      "}",
-                      "",
-                      "// Auto-token chaining: persist every token and id this response carries.",
-                      "const env = pm.environment;",
-                      "const setEnv = (key, value) => { if (value !== undefined && value !== null && value !== '') env.set(key, value); };",
-                      "try {",
-                      "  const payload = pm.response.json();",
-                      "  const data = payload && payload.data ? payload.data : null;",
-                      "  if (data) {",
-                      "    const tokens = data.tokens || {};",
-                      "    setEnv('accessToken', tokens.accessToken);",
-                      "    setEnv('refreshToken', tokens.refreshToken);",
-                      "    setEnv('tokenExpiresIn', tokens.expiresIn);",
-                      "    setEnv('authSessionId', data.authSessionId);",
-                      "    if (data.result) setEnv('resetSessionId', data.result.resetSessionId);",
-                      "    setEnv('resetSessionId', data.resetSessionId);",
-                      "    const user = data.user || null;",
-                      "    if (user) {",
-                      "      setEnv('userId', user.id);",
-                      "      const portalByRole = { CUSTOMER: 'customer', DRIVER: 'driver', TVDE_OPERATOR: 'operator', FLEET_MANAGER: 'operator', ADMIN: 'admin', SUPER_ADMIN: 'admin' };",
-                      "      const tokenByRole = { CUSTOMER: 'customerToken', DRIVER: 'driverToken', TVDE_OPERATOR: 'operatorToken', FLEET_MANAGER: 'fleetManagerToken', ADMIN: 'adminToken', SUPER_ADMIN: 'superAdminToken' };",
-                      "      if (portalByRole[user.role]) setEnv('portal', portalByRole[user.role]);",
-                      "      if (tokenByRole[user.role]) setEnv(tokenByRole[user.role], tokens.accessToken);",
-                      "      if (user.role === 'CUSTOMER') setEnv('customerId', user.id);",
-                      "      if (user.role === 'DRIVER') setEnv('driverId', user.id);",
-                      "      if (user.role === 'TVDE_OPERATOR') setEnv('operatorUserId', user.id);",
-                      "    }",
-                      "    if (data.registration && data.registration.id) {",
-                      "      setEnv('registrationId', data.registration.id);",
-                      "      setEnv('driverRegistrationId', data.registration.id);",
-                      "    }",
-                      "    setEnv('driverProfileId', data.driverProfileId);",
-                      "    setEnv('operatorId', data.operatorId || (data.operator && data.operator.id));",
-                      "    if (data.record) { setEnv('documentRecordId', data.record.id); const firstFile = (data.record.files || [])[0]; if (firstFile) setEnv('documentFileId', firstFile.id); }",
-                      "    if (data.operator && data.operator.id) setEnv('operatorId', data.operator.id);",
-                      "    const items = data.items || [];",
-                      "    if (items.length) {",
-                      "      const registration = items.find((entry) => entry && entry.id && entry.driver) || null;",
-                      "      if (registration) { setEnv('driverRegistrationId', registration.id); setEnv('driverProfileId', registration.driverProfileId); if (registration.driver) setEnv('driverId', registration.driver.userId); }",
-                      "      const record = items.find((entry) => entry && entry.status && entry.type) || null;",
-                      "      if (record) { setEnv('documentRecordId', record.id); const firstFile = (record.files || [])[0]; if (firstFile) setEnv('documentFileId', firstFile.id); }",
-                      "    }",
-                      "    const files = data.documents ? data.documents.flatMap((entry) => [entry.latestRecord, entry.currentRecord]).filter(Boolean).flatMap((record) => record.files || []) : [];",
-                      "    const firstFile = files.find((file) => file.storage === 'PRIVATE') || files[0];",
-                      "    if (firstFile) setEnv('documentFileId', firstFile.id);",
-                      "  }",
-                      "} catch (e) { /* not a JSON response: nothing to chain */ }"
+                      "try { pm.environment.set('mfaAccount', JSON.parse(pm.variables.replaceIn(pm.request.body.raw)).email); } catch (e) { /* keep the previous account */ }",
+                      "const data = (json && json.data) || {};",
+                      "pm.test(\"MFA step returned, no tokens\", () => {",
+                      "  pm.expect(data.mfaRequired).to.eql(true);",
+                      "  pm.expect(data.tokens).to.eql(undefined);",
+                      "});",
+                      "if (data.enrollmentRequired) {",
+                      "  // First sign-in: no authenticator yet. Valid for 10 minutes, single use.",
+                      "  pm.test(\"mfaEnrollmentToken returned\", () => pm.expect(data.mfaEnrollmentToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaEnrollmentToken\", data.mfaEnrollmentToken);",
+                      "  pm.environment.unset(\"mfaChallengeToken\");",
+                      "  console.log(\"Next: Enrolment 1 - Start authenticator setup\");",
+                      "} else {",
+                      "  // Authenticator already set up. Valid for 5 minutes, single use.",
+                      "  pm.test(\"mfaChallengeToken returned\", () => pm.expect(data.mfaChallengeToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaChallengeToken\", data.mfaChallengeToken);",
+                      "  pm.environment.unset(\"mfaEnrollmentToken\");",
+                      "  console.log(\"Next: Step 2 - Verify authenticator code\");",
+                      "}"
                     ]
                   }
                 }
@@ -898,7 +858,7 @@
                     "login"
                   ]
                 },
-                "description": "Signs in the local SUPER_ADMIN (`{{superAdminEmail}}`). Saves `superAdminToken` and `accessToken`.",
+                "description": "Signs in the local SUPER_ADMIN (`{{superAdminEmail}}`). Step 1 of 2: a correct password returns **no tokens**, only an MFA step. Continue in `Admin sign-in (MFA)`: `Step 2` if `mfaChallengeToken` was saved, or `Enrolment 1` and `Enrolment 2` if `mfaEnrollmentToken` was saved. Those requests save `accessToken` and `superAdminToken` / `adminToken`.",
                 "auth": {
                   "type": "noauth"
                 }
@@ -1592,15 +1552,28 @@
                     "exec": [
                       "let json = null;",
                       "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
-                      "const serverSaid = json && json.message ? \" Server said: \" + json.message : \"\";",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
                       "pm.test(\"Status code is 200\", () => {",
                       "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
                       "});",
-                      "if (json) {",
-                      "  pm.test('Admin token returned', () => {",
-                      "    pm.expect(json.data.tokens.accessToken).to.be.a('string').and.not.be.empty;",
-                      "  });",
-                      "  pm.environment.set('adminToken', json.data.tokens.accessToken);",
+                      "try { pm.environment.set('mfaAccount', JSON.parse(pm.variables.replaceIn(pm.request.body.raw)).email); } catch (e) { /* keep the previous account */ }",
+                      "const data = (json && json.data) || {};",
+                      "pm.test(\"MFA step returned, no tokens\", () => {",
+                      "  pm.expect(data.mfaRequired).to.eql(true);",
+                      "  pm.expect(data.tokens).to.eql(undefined);",
+                      "});",
+                      "if (data.enrollmentRequired) {",
+                      "  // First sign-in: no authenticator yet. Valid for 10 minutes, single use.",
+                      "  pm.test(\"mfaEnrollmentToken returned\", () => pm.expect(data.mfaEnrollmentToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaEnrollmentToken\", data.mfaEnrollmentToken);",
+                      "  pm.environment.unset(\"mfaChallengeToken\");",
+                      "  console.log(\"Next: Enrolment 1 - Start authenticator setup\");",
+                      "} else {",
+                      "  // Authenticator already set up. Valid for 5 minutes, single use.",
+                      "  pm.test(\"mfaChallengeToken returned\", () => pm.expect(data.mfaChallengeToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaChallengeToken\", data.mfaChallengeToken);",
+                      "  pm.environment.unset(\"mfaEnrollmentToken\");",
+                      "  console.log(\"Next: Step 2 - Verify authenticator code\");",
                       "}"
                     ]
                   }
@@ -1629,7 +1602,7 @@
                   "mode": "raw",
                   "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\"\n}"
                 },
-                "description": "Signs in the Super Admin. Saves `adminToken`.",
+                "description": "Signs in the Super Admin. Step 1 of 2: a correct password returns **no tokens**, only an MFA step. Continue in `Admin sign-in (MFA)`: `Step 2` if `mfaChallengeToken` was saved, or `Enrolment 1` and `Enrolment 2` if `mfaEnrollmentToken` was saved. Those requests save `accessToken` and `superAdminToken` / `adminToken`.",
                 "auth": {
                   "type": "noauth"
                 }
@@ -1644,71 +1617,31 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "// Role login: Login - ADMIN",
                       "let json = null;",
                       "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
                       "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
                       "pm.test(\"Status code is 200\", () => {",
                       "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
                       "});",
-                      "if (json && json.data && json.data.tokens) {",
-                      "  const token = json.data.tokens.accessToken;",
-                      "  pm.test(\"accessToken returned\", () => pm.expect(token).to.be.a(\"string\").and.not.be.empty);",
-                      "  pm.environment.set(\"accessToken\", token);",
-                      "  pm.environment.set(\"adminToken\", token);",
-                      "  if (json.data.user && json.data.user.id) pm.environment.set(\"userId\", json.data.user.id);",
-                      "  pm.environment.set(\"portal\", \"admin\");",
-                      "  pm.test(\"signed in as the expected portal role\", () => {",
-                      "    const role = json.data.user.role;",
-                      "    pm.expect([\"ADMIN\",\"SUPER_ADMIN\"].includes(role), \"unexpected role \" + role).to.eql(true);",
-                      "  });",
-                      "}",
-                      "",
-                      "// Auto-token chaining: persist every token and id this response carries.",
-                      "const env = pm.environment;",
-                      "const setEnv = (key, value) => { if (value !== undefined && value !== null && value !== '') env.set(key, value); };",
-                      "try {",
-                      "  const payload = pm.response.json();",
-                      "  const data = payload && payload.data ? payload.data : null;",
-                      "  if (data) {",
-                      "    const tokens = data.tokens || {};",
-                      "    setEnv('accessToken', tokens.accessToken);",
-                      "    setEnv('refreshToken', tokens.refreshToken);",
-                      "    setEnv('tokenExpiresIn', tokens.expiresIn);",
-                      "    setEnv('authSessionId', data.authSessionId);",
-                      "    if (data.result) setEnv('resetSessionId', data.result.resetSessionId);",
-                      "    setEnv('resetSessionId', data.resetSessionId);",
-                      "    const user = data.user || null;",
-                      "    if (user) {",
-                      "      setEnv('userId', user.id);",
-                      "      const portalByRole = { CUSTOMER: 'customer', DRIVER: 'driver', TVDE_OPERATOR: 'operator', FLEET_MANAGER: 'operator', ADMIN: 'admin', SUPER_ADMIN: 'admin' };",
-                      "      const tokenByRole = { CUSTOMER: 'customerToken', DRIVER: 'driverToken', TVDE_OPERATOR: 'operatorToken', FLEET_MANAGER: 'fleetManagerToken', ADMIN: 'adminToken', SUPER_ADMIN: 'superAdminToken' };",
-                      "      if (portalByRole[user.role]) setEnv('portal', portalByRole[user.role]);",
-                      "      if (tokenByRole[user.role]) setEnv(tokenByRole[user.role], tokens.accessToken);",
-                      "      if (user.role === 'CUSTOMER') setEnv('customerId', user.id);",
-                      "      if (user.role === 'DRIVER') setEnv('driverId', user.id);",
-                      "      if (user.role === 'TVDE_OPERATOR') setEnv('operatorUserId', user.id);",
-                      "    }",
-                      "    if (data.registration && data.registration.id) {",
-                      "      setEnv('registrationId', data.registration.id);",
-                      "      setEnv('driverRegistrationId', data.registration.id);",
-                      "    }",
-                      "    setEnv('driverProfileId', data.driverProfileId);",
-                      "    setEnv('operatorId', data.operatorId || (data.operator && data.operator.id));",
-                      "    if (data.record) { setEnv('documentRecordId', data.record.id); const firstFile = (data.record.files || [])[0]; if (firstFile) setEnv('documentFileId', firstFile.id); }",
-                      "    if (data.operator && data.operator.id) setEnv('operatorId', data.operator.id);",
-                      "    const items = data.items || [];",
-                      "    if (items.length) {",
-                      "      const registration = items.find((entry) => entry && entry.id && entry.driver) || null;",
-                      "      if (registration) { setEnv('driverRegistrationId', registration.id); setEnv('driverProfileId', registration.driverProfileId); if (registration.driver) setEnv('driverId', registration.driver.userId); }",
-                      "      const record = items.find((entry) => entry && entry.status && entry.type) || null;",
-                      "      if (record) { setEnv('documentRecordId', record.id); const firstFile = (record.files || [])[0]; if (firstFile) setEnv('documentFileId', firstFile.id); }",
-                      "    }",
-                      "    const files = data.documents ? data.documents.flatMap((entry) => [entry.latestRecord, entry.currentRecord]).filter(Boolean).flatMap((record) => record.files || []) : [];",
-                      "    const firstFile = files.find((file) => file.storage === 'PRIVATE') || files[0];",
-                      "    if (firstFile) setEnv('documentFileId', firstFile.id);",
-                      "  }",
-                      "} catch (e) { /* not a JSON response: nothing to chain */ }"
+                      "try { pm.environment.set('mfaAccount', JSON.parse(pm.variables.replaceIn(pm.request.body.raw)).email); } catch (e) { /* keep the previous account */ }",
+                      "const data = (json && json.data) || {};",
+                      "pm.test(\"MFA step returned, no tokens\", () => {",
+                      "  pm.expect(data.mfaRequired).to.eql(true);",
+                      "  pm.expect(data.tokens).to.eql(undefined);",
+                      "});",
+                      "if (data.enrollmentRequired) {",
+                      "  // First sign-in: no authenticator yet. Valid for 10 minutes, single use.",
+                      "  pm.test(\"mfaEnrollmentToken returned\", () => pm.expect(data.mfaEnrollmentToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaEnrollmentToken\", data.mfaEnrollmentToken);",
+                      "  pm.environment.unset(\"mfaChallengeToken\");",
+                      "  console.log(\"Next: Enrolment 1 - Start authenticator setup\");",
+                      "} else {",
+                      "  // Authenticator already set up. Valid for 5 minutes, single use.",
+                      "  pm.test(\"mfaChallengeToken returned\", () => pm.expect(data.mfaChallengeToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaChallengeToken\", data.mfaChallengeToken);",
+                      "  pm.environment.unset(\"mfaEnrollmentToken\");",
+                      "  console.log(\"Next: Step 2 - Verify authenticator code\");",
+                      "}"
                     ]
                   }
                 }
@@ -1751,10 +1684,463 @@
                     "login"
                   ]
                 },
-                "description": "Signs in the local ADMIN (`{{adminEmail}}`). Use this for ADMIN vs SUPER_ADMIN boundary checks. Saves `adminToken` and `accessToken`.",
+                "description": "Signs in the local ADMIN (`{{adminEmail}}`). Use this for ADMIN vs SUPER_ADMIN boundary checks. Step 1 of 2: a correct password returns **no tokens**, only an MFA step. Continue in `Admin sign-in (MFA)`: `Step 2` if `mfaChallengeToken` was saved, or `Enrolment 1` and `Enrolment 2` if `mfaEnrollmentToken` was saved. Those requests save `accessToken` and `superAdminToken` / `adminToken`.",
                 "auth": {
                   "type": "noauth"
                 }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Admin sign-in (MFA)",
+          "description": "Administrator sign-in takes two steps. Step 1 returns a challenge or an enrolment token, never tokens. Already enrolled: run `Step 1` then `Step 2`. First sign-in: run `Step 1`, `Enrolment 1`, `Enrolment 2`. Variables saved: `mfaChallengeToken`, `mfaEnrollmentToken`, `mfaSecret`, `mfaCode`, `mfaRecoveryCodes`, `accessToken`, `refreshToken`.",
+          "item": [
+            {
+              "name": "Step 1 - Admin login (SUPER_ADMIN)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "try { pm.environment.set('mfaAccount', JSON.parse(pm.variables.replaceIn(pm.request.body.raw)).email); } catch (e) { /* keep the previous account */ }",
+                      "const data = (json && json.data) || {};",
+                      "pm.test(\"MFA step returned, no tokens\", () => {",
+                      "  pm.expect(data.mfaRequired).to.eql(true);",
+                      "  pm.expect(data.tokens).to.eql(undefined);",
+                      "});",
+                      "if (data.enrollmentRequired) {",
+                      "  // First sign-in: no authenticator yet. Valid for 10 minutes, single use.",
+                      "  pm.test(\"mfaEnrollmentToken returned\", () => pm.expect(data.mfaEnrollmentToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaEnrollmentToken\", data.mfaEnrollmentToken);",
+                      "  pm.environment.unset(\"mfaChallengeToken\");",
+                      "  console.log(\"Next: Enrolment 1 - Start authenticator setup\");",
+                      "} else {",
+                      "  // Authenticator already set up. Valid for 5 minutes, single use.",
+                      "  pm.test(\"mfaChallengeToken returned\", () => pm.expect(data.mfaChallengeToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaChallengeToken\", data.mfaChallengeToken);",
+                      "  pm.environment.unset(\"mfaEnrollmentToken\");",
+                      "  console.log(\"Next: Step 2 - Verify authenticator code\");",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/auth/admin/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "admin",
+                    "login"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Password step for SUPER_ADMIN. Returns **no tokens**: either `mfaChallengeToken` (authenticator already set up, valid 5 minutes) or `mfaEnrollmentToken` + `enrollmentRequired: true` (first sign-in, valid 10 minutes). Both are single use. The test saves whichever one came back and clears the other. Then run `Step 2` or the `Enrolment` pair."
+              },
+              "response": []
+            },
+            {
+              "name": "Step 1 - Admin login (ADMIN)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "try { pm.environment.set('mfaAccount', JSON.parse(pm.variables.replaceIn(pm.request.body.raw)).email); } catch (e) { /* keep the previous account */ }",
+                      "const data = (json && json.data) || {};",
+                      "pm.test(\"MFA step returned, no tokens\", () => {",
+                      "  pm.expect(data.mfaRequired).to.eql(true);",
+                      "  pm.expect(data.tokens).to.eql(undefined);",
+                      "});",
+                      "if (data.enrollmentRequired) {",
+                      "  // First sign-in: no authenticator yet. Valid for 10 minutes, single use.",
+                      "  pm.test(\"mfaEnrollmentToken returned\", () => pm.expect(data.mfaEnrollmentToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaEnrollmentToken\", data.mfaEnrollmentToken);",
+                      "  pm.environment.unset(\"mfaChallengeToken\");",
+                      "  console.log(\"Next: Enrolment 1 - Start authenticator setup\");",
+                      "} else {",
+                      "  // Authenticator already set up. Valid for 5 minutes, single use.",
+                      "  pm.test(\"mfaChallengeToken returned\", () => pm.expect(data.mfaChallengeToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.environment.set(\"mfaChallengeToken\", data.mfaChallengeToken);",
+                      "  pm.environment.unset(\"mfaEnrollmentToken\");",
+                      "  console.log(\"Next: Step 2 - Verify authenticator code\");",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/auth/admin/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "admin",
+                    "login"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Password step for ADMIN. Returns **no tokens**: either `mfaChallengeToken` (authenticator already set up, valid 5 minutes) or `mfaEnrollmentToken` + `enrollmentRequired: true` (first sign-in, valid 10 minutes). Both are single use. The test saves whichever one came back and clears the other. Then run `Step 2` or the `Enrolment` pair."
+              },
+              "response": []
+            },
+            {
+              "name": "Step 2 - Verify authenticator code (login/mfa)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Builds {{mfaCode}} from the secret saved for {{mfaAccount}} by 'Enrolment 1 - Start authenticator setup'.",
+                      "// No saved secret: type the code from your authenticator app into {{mfaCode}} yourself.",
+                      "const account = pm.environment.get('mfaAccount') || '';",
+                      "const secret = pm.environment.get('mfaSecret_' + account);",
+                      "if (secret) {",
+                      "  const CryptoJS = require('crypto-js');",
+                      "  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';",
+                      "  let bits = 0, value = 0, hex = '';",
+                      "  for (const ch of secret.toUpperCase().replace(/=+$/, '')) {",
+                      "    value = ((value << 5) | ALPHABET.indexOf(ch)) & 0xffff; bits += 5;",
+                      "    if (bits >= 8) { hex += ((value >>> (bits - 8)) & 255).toString(16).padStart(2, '0'); bits -= 8; }",
+                      "  }",
+                      "  const now = Math.floor(Date.now() / 1000 / 30);",
+                      "  const last = Number(pm.environment.get('mfaLastStep_' + account) || 0);",
+                      "  const step = Math.max(now, last + 1);",
+                      "  if (step > now + 1) console.warn('Last code was used at the current step: wait up to 30 s and send again.');",
+                      "  const counter = step.toString(16).padStart(16, '0');",
+                      "  const mac = CryptoJS.HmacSHA1(CryptoJS.enc.Hex.parse(counter), CryptoJS.enc.Hex.parse(hex)).toString(CryptoJS.enc.Hex);",
+                      "  const offset = parseInt(mac.slice(-1), 16);",
+                      "  const binary = parseInt(mac.substr(offset * 2, 8), 16) & 0x7fffffff;",
+                      "  pm.environment.set('mfaCode', String(binary % 1000000).padStart(6, '0'));",
+                      "  pm.environment.set('mfaPendingStep', String(step));",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "if (pm.response.code === 200) {",
+                      "  const tokens = (json && json.data && json.data.tokens) || {};",
+                      "  const user = (json && json.data && json.data.user) || {};",
+                      "  pm.test(\"accessToken returned\", () => pm.expect(tokens.accessToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.test(\"signed in as ADMIN or SUPER_ADMIN\", () => pm.expect([\"ADMIN\", \"SUPER_ADMIN\"]).to.include(user.role));",
+                      "  pm.environment.set(\"accessToken\", tokens.accessToken);",
+                      "  if (tokens.refreshToken) pm.environment.set(\"refreshToken\", tokens.refreshToken);",
+                      "  if (tokens.expiresIn) pm.environment.set(\"tokenExpiresIn\", tokens.expiresIn);",
+                      "  if (user.id) pm.environment.set(\"userId\", user.id);",
+                      "  pm.environment.set(\"portal\", \"admin\");",
+                      "  const tokenByRole = { ADMIN: \"adminToken\", SUPER_ADMIN: \"superAdminToken\" };",
+                      "  const refreshByRole = { ADMIN: \"adminRefreshToken\", SUPER_ADMIN: \"superAdminRefreshToken\" };",
+                      "  if (tokenByRole[user.role]) pm.environment.set(tokenByRole[user.role], tokens.accessToken);",
+                      "  if (refreshByRole[user.role] && tokens.refreshToken) pm.environment.set(refreshByRole[user.role], tokens.refreshToken);",
+                      "  if (user.role === \"ADMIN\" || user.role === \"SUPER_ADMIN\") pm.environment.set(\"adminUserId\", user.id);",
+                      "  if (pm.environment.get('mfaPendingStep')) pm.environment.set('mfaLastStep_' + (pm.environment.get('mfaAccount') || ''), pm.environment.get('mfaPendingStep'));",
+                      "  pm.environment.unset(\"mfaChallengeToken\");",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Client-Platform",
+                    "value": "mobile",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login/mfa",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login",
+                    "mfa"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"mfaChallengeToken\": \"{{mfaChallengeToken}}\",\n  \"code\": \"{{mfaCode}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Second step when the admin already has an authenticator. Send the challenge token with the 6-digit `code` (or, instead of `code`, one `recoveryCode`; never both). `mfaCode` is computed from the secret saved for `mfaAccount` (after enrolment through this folder); otherwise type the code from your authenticator app into `mfaCode`. Each code works once per 30-second step: after enrolling, the script uses the next step. Saves `accessToken`, `refreshToken` (sent because of `X-Client-Platform: mobile`), and `adminToken` / `superAdminToken` by role. The server also sets the `rt_admin` cookie."
+              },
+              "response": []
+            },
+            {
+              "name": "Enrolment 1 - Start authenticator setup (security/mfa/setup)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "const data = (json && json.data) || {};",
+                      "pm.test(\"secret and otpauthUrl returned\", () => {",
+                      "  pm.expect(data.secret).to.be.a('string').and.not.be.empty;",
+                      "  pm.expect(data.otpauthUrl).to.match(/^otpauth:\\/\\/totp\\//);",
+                      "});",
+                      "if (data.secret) {",
+                      "  const account = pm.environment.get(\"mfaAccount\") || \"\";",
+                      "  pm.environment.set(\"mfaSecret_\" + account, data.secret);",
+                      "  pm.environment.set(\"mfaSecret\", data.secret);",
+                      "  pm.environment.set(\"mfaOtpauthUrl\", data.otpauthUrl);",
+                      "  pm.environment.unset(\"mfaLastStep_\" + account);",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/security/mfa/setup",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "security",
+                    "mfa",
+                    "setup"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"mfaEnrollmentToken\": \"{{mfaEnrollmentToken}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "First sign-in only. Send the `mfaEnrollmentToken` from step 1; no `Authorization` header is needed. Returns `secret` and `otpauthUrl` (scan as a QR code, or paste the secret into an authenticator app). The test saves the secret (as `mfaSecret`, and per admin as `mfaSecret_<email>`) so the next request can compute the code itself. Run this once: each call replaces the pending secret, so an earlier QR code stops working."
+              },
+              "response": []
+            },
+            {
+              "name": "Enrolment 2 - Confirm authenticator (security/mfa/verify)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Builds {{mfaCode}} from the secret saved for {{mfaAccount}} by 'Enrolment 1 - Start authenticator setup'.",
+                      "// No saved secret: type the code from your authenticator app into {{mfaCode}} yourself.",
+                      "const account = pm.environment.get('mfaAccount') || '';",
+                      "const secret = pm.environment.get('mfaSecret_' + account);",
+                      "if (secret) {",
+                      "  const CryptoJS = require('crypto-js');",
+                      "  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';",
+                      "  let bits = 0, value = 0, hex = '';",
+                      "  for (const ch of secret.toUpperCase().replace(/=+$/, '')) {",
+                      "    value = ((value << 5) | ALPHABET.indexOf(ch)) & 0xffff; bits += 5;",
+                      "    if (bits >= 8) { hex += ((value >>> (bits - 8)) & 255).toString(16).padStart(2, '0'); bits -= 8; }",
+                      "  }",
+                      "  const now = Math.floor(Date.now() / 1000 / 30);",
+                      "  const last = Number(pm.environment.get('mfaLastStep_' + account) || 0);",
+                      "  const step = Math.max(now, last + 1);",
+                      "  if (step > now + 1) console.warn('Last code was used at the current step: wait up to 30 s and send again.');",
+                      "  const counter = step.toString(16).padStart(16, '0');",
+                      "  const mac = CryptoJS.HmacSHA1(CryptoJS.enc.Hex.parse(counter), CryptoJS.enc.Hex.parse(hex)).toString(CryptoJS.enc.Hex);",
+                      "  const offset = parseInt(mac.slice(-1), 16);",
+                      "  const binary = parseInt(mac.substr(offset * 2, 8), 16) & 0x7fffffff;",
+                      "  pm.environment.set('mfaCode', String(binary % 1000000).padStart(6, '0'));",
+                      "  pm.environment.set('mfaPendingStep', String(step));",
+                      "}"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "let json = null;",
+                      "try { json = pm.response.json(); } catch (e) { /* not JSON */ }",
+                      "const serverSaid = json && json.message ? \" Server said: \" + json.message + (json.code ? \" [\" + json.code + \"]\" : \"\") : \"\";",
+                      "pm.test(\"Status code is 200\", () => {",
+                      "  pm.expect(pm.response.code, \"Unexpected status.\" + serverSaid).to.eql(200);",
+                      "});",
+                      "const data = (json && json.data) || {};",
+                      "pm.test(\"10 recovery codes returned\", () => pm.expect(data.recoveryCodes).to.be.an(\"array\").with.lengthOf(10));",
+                      "if (pm.response.code === 200) {",
+                      "  pm.environment.set(\"mfaRecoveryCodes\", JSON.stringify(data.recoveryCodes));",
+                      "  pm.environment.set(\"mfaRecoveryCode\", data.recoveryCodes[0]);",
+                      "  const tokens = (json && json.data && json.data.tokens) || {};",
+                      "  const user = (json && json.data && json.data.user) || {};",
+                      "  pm.test(\"accessToken returned\", () => pm.expect(tokens.accessToken).to.be.a(\"string\").and.not.be.empty);",
+                      "  pm.test(\"signed in as ADMIN or SUPER_ADMIN\", () => pm.expect([\"ADMIN\", \"SUPER_ADMIN\"]).to.include(user.role));",
+                      "  pm.environment.set(\"accessToken\", tokens.accessToken);",
+                      "  if (tokens.refreshToken) pm.environment.set(\"refreshToken\", tokens.refreshToken);",
+                      "  if (tokens.expiresIn) pm.environment.set(\"tokenExpiresIn\", tokens.expiresIn);",
+                      "  if (user.id) pm.environment.set(\"userId\", user.id);",
+                      "  pm.environment.set(\"portal\", \"admin\");",
+                      "  const tokenByRole = { ADMIN: \"adminToken\", SUPER_ADMIN: \"superAdminToken\" };",
+                      "  const refreshByRole = { ADMIN: \"adminRefreshToken\", SUPER_ADMIN: \"superAdminRefreshToken\" };",
+                      "  if (tokenByRole[user.role]) pm.environment.set(tokenByRole[user.role], tokens.accessToken);",
+                      "  if (refreshByRole[user.role] && tokens.refreshToken) pm.environment.set(refreshByRole[user.role], tokens.refreshToken);",
+                      "  if (user.role === \"ADMIN\" || user.role === \"SUPER_ADMIN\") pm.environment.set(\"adminUserId\", user.id);",
+                      "  if (pm.environment.get('mfaPendingStep')) pm.environment.set('mfaLastStep_' + (pm.environment.get('mfaAccount') || ''), pm.environment.get('mfaPendingStep'));",
+                      "  pm.environment.unset(\"mfaEnrollmentToken\");",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Auth-Portal",
+                    "value": "admin",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Client-Platform",
+                    "value": "mobile",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/security/mfa/verify",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "security",
+                    "mfa",
+                    "verify"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"mfaEnrollmentToken\": \"{{mfaEnrollmentToken}}\",\n  \"code\": \"{{mfaCode}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "description": "Finishes the first sign-in. `mfaCode` is computed from the `mfaSecret` saved by the setup request (or type the code from your authenticator app). Returns the 10 `recoveryCodes` **once**, plus `user` and `tokens`: the admin is signed in. Saves `accessToken`, `refreshToken` (native clients only), `adminToken` / `superAdminToken`, `mfaRecoveryCodes` (JSON array) and `mfaRecoveryCode` (the first one). The enrolment token is single use. The server also sets the `rt_admin` cookie. After this, run `Step 1` and `Step 2` for later sign-ins."
               },
               "response": []
             }

@@ -151,6 +151,7 @@ export const config = {
 
   security: {
     adminStepUpEnforced: env.ADMIN_STEP_UP_ENFORCED !== false,
+    adminMfaEnabled: env.ADMIN_MFA_ENABLED,
     adminSessionIdleTimeoutMs: env.ADMIN_SESSION_IDLE_TIMEOUT_MINUTES * 60_000,
     adminSessionAbsoluteMs: env.ADMIN_SESSION_ABSOLUTE_HOURS * 3_600_000,
     dataEncryptionKey: env.DATA_ENCRYPTION_KEY,

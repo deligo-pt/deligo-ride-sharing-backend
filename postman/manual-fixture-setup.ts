@@ -3,6 +3,7 @@ import prisma from '../src/config/db';
 import { createPart9Fixtures } from '../scripts/helpers/part9-fixtures';
 import { createPart10Fixtures } from '../scripts/helpers/part10-fixtures';
 import { createPart13Fixtures } from '../scripts/helpers/part13-fixtures';
+import { totpCode, totpStep } from '../src/utils/totp';
 
 const BASE = process.env.POSTMAN_BASE_URL ?? 'http://localhost:5000/api/v1';
 const OWNER_EMAIL = process.env.POSTMAN_OWNER_EMAIL ?? 'operator.approved@deligo.test';
@@ -21,6 +22,43 @@ async function login(route: string, email: string, password: string): Promise<st
   const token = json.data?.tokens?.accessToken;
   if (!response.ok || !token) {
     throw new Error(`Login failed (${route}): ${response.status} ${json.message ?? ''}`);
+  }
+  return token;
+}
+
+async function adminLogin(email: string, password: string): Promise<string> {
+  type MfaJson = {
+    data?: { mfaEnrollmentToken?: string; secret?: string; tokens?: { accessToken?: string } };
+    message?: string;
+  };
+  const post = async (route: string, body: object): Promise<{ status: number; json: MfaJson }> => {
+    const response = await fetch(`${BASE}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, json: (await response.json()) as MfaJson };
+  };
+
+  const first = await post('/auth/admin/login', { email, password });
+  const mfaEnrollmentToken = first.json.data?.mfaEnrollmentToken;
+  if (!mfaEnrollmentToken) {
+    throw new Error(
+      `Admin login failed (${email}): ${first.status} ${first.json.message ?? ''}. ` +
+        'An Admin that already has an authenticator must sign in from Postman (Admin sign-in (MFA)).',
+    );
+  }
+  const secret = (await post('/security/mfa/setup', { mfaEnrollmentToken })).json.data?.secret;
+  if (!secret) throw new Error(`Authenticator setup failed (${email})`);
+  const verify = await post('/security/mfa/verify', {
+    mfaEnrollmentToken,
+    code: totpCode(secret, totpStep()),
+  });
+  const token = verify.json.data?.tokens?.accessToken;
+  if (!token) {
+    throw new Error(
+      `Authenticator verify failed (${email}): ${verify.status} ${verify.json.message ?? ''}`,
+    );
   }
   return token;
 }
@@ -101,7 +139,7 @@ async function main(): Promise<void> {
         part13.fleetEmail,
         part13.password,
       ),
-      part13AdminToken: await login('/auth/admin/login', part13.adminEmail, part13.password),
+      part13AdminToken: await adminLogin(part13.adminEmail, part13.password),
       part14CustomerToken: await customerToken(`part14.customer.${stamp}@deligo.test`),
       part14DriverToken: await login('/auth/driver/login', part14.driverEmail, part14.password),
       part14SecondDriverToken: await login(
@@ -109,7 +147,7 @@ async function main(): Promise<void> {
         part14.secondDriverEmail,
         part14.password,
       ),
-      part14AdminToken: await login('/auth/admin/login', part14.adminEmail, part14.password),
+      part14AdminToken: await adminLogin(part14.adminEmail, part14.password),
       part14DriverProfileId: part14.driverProfileId,
       part14SecondDriverProfileId: part14.secondDriverProfileId,
       part14UnknownOfferId: '00000000-0000-4000-8000-000000000000',

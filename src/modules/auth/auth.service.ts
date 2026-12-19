@@ -369,10 +369,6 @@ export const createWithUniqueReferralCode = async <T>(
   throw new Error('Could not create a unique referral code.');
 };
 
-/**
- * The only place a session is created. An administrator gets one only with `mfaVerifiedAt`, so no
- * sign-in path can hand out an admin session on one factor.
- */
 export const issueSessionAndTokens = async (
   user: {
     id: string;
@@ -395,7 +391,7 @@ export const issueSessionAndTokens = async (
   mfaVerifiedAt?: Date,
 ): Promise<{ user: SanitizedUser; tokens: AuthTokens }> => {
   const isAdmin = isAdminRole(user.role);
-  if (isAdmin && !mfaVerifiedAt) {
+  if (isAdmin && !mfaVerifiedAt && config.security.adminMfaEnabled) {
     throw new ForbiddenError('This account is not authorized to sign in to this app.');
   }
 
@@ -1189,8 +1185,6 @@ const login = async (
 
   const credentialsAccount = user?.account.find((acc) => acc.provider === 'CREDENTIALS');
   const storedHash = credentialsAccount?.passwordHash;
-  // A password is checked whether or not the account exists, and every failure answers after the
-  // same minimum time.
   const passwordMatch = await verifyPassword(input.password, storedHash || DUMMY_HASH);
   if (!user || !credentialsAccount || !storedHash || !passwordMatch) {
     await padFailedCheck(startedAt);
@@ -1205,8 +1199,7 @@ const login = async (
 
   const verifiedHash = await upgradePasswordHash(credentialsAccount.id, input.password, storedHash);
 
-  // No session yet for an administrator: `POST /auth/login/mfa` (or enrolment) creates it.
-  if (isAdminRole(user.role)) {
+  if (isAdminRole(user.role) && config.security.adminMfaEnabled) {
     return {
       mfa: await MfaService.beginLogin({
         userId: user.id,

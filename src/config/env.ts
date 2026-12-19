@@ -106,6 +106,17 @@ const envObject = z.object({
 
   ADMIN_STEP_UP_ENFORCED: boolOptIn,
 
+  // On unless the value is the literal "false" (a typo keeps MFA on). Allowed in every environment.
+  ADMIN_MFA_ENABLED: z
+    .preprocess(
+      (val) =>
+        val === false || (typeof val === 'string' && val.trim().toLowerCase() === 'false')
+          ? false
+          : true,
+      z.boolean(),
+    )
+    .default(true),
+
   REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH: boolOptIn,
 
   REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH: boolOptIn,
@@ -352,6 +363,12 @@ if (env.ADMIN_STEP_UP_ENFORCED === false) {
   console.warn(
     '⚠️  ADMIN_STEP_UP_ENFORCED is off: sensitive Admin actions do not require a fresh identity ' +
       'verification.',
+  );
+}
+if (!env.ADMIN_MFA_ENABLED) {
+  console.warn(
+    '⚠️  ADMIN_MFA_ENABLED is off: Admins and Super Admins sign in with a password only, with no ' +
+      'second factor.',
   );
 }
 if (env.LOCAL_TEST_BYPASS_OPERATOR_RULES) {

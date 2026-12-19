@@ -74,8 +74,8 @@ Shared header, cookie, envelope and error rules live in
 |---|---|---|
 | POST | `/api/v1/auth/admin/login` | Public. Returns an MFA step, not tokens |
 | POST | `/api/v1/auth/login/mfa` | Public, with the challenge token |
-| POST | `/api/v1/security/mfa/setup` | Enrolment token, or signed-in admin with step-up |
-| POST | `/api/v1/security/mfa/verify` | Enrolment token, or signed-in admin |
+| POST | `/api/v1/security/mfa/setup` | Enrolment token (first sign-in), or signed-in admin with step-up (replacing an authenticator) |
+| POST | `/api/v1/security/mfa/verify` | Enrolment token, or signed-in admin (no step-up header) |
 | POST | `/api/v1/auth/step-up` | `ADMIN` or `SUPER_ADMIN` |
 | POST | `/api/v1/auth/admin/create` | `admin:user:create-admin` (`SUPER_ADMIN` only) + step-up |
 | POST | `/api/v1/auth/admin/set-password` | Public |
