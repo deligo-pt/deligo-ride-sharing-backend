@@ -205,6 +205,7 @@ A `403` never means "refresh the token". Branch on `code`:
 | `AUTH_ACCOUNT_PENDING_VERIFICATION` | A Driver or Operator still `PENDING_VERIFICATION` used a route outside verification | Return to the onboarding screens |
 | `AUTH_STEP_UP_REQUIRED` | Admin action needs step-up | Call `POST /auth/step-up`, retry once |
 | `AUTH_STEP_UP_INVALID` | The step-up token is expired, for another scope or another session | Get a new one, retry once |
+| `PAYMENT_ACCESS_DENIED` | A Driver, Operator or Fleet Manager requested a Payment outside their own Ride/Operator scope or without Fleet Manager permission | Hide/disable the payment summary; see [Payment Management](19-payment-management/README.md) |
 | `FORBIDDEN` | Sign-in or refresh by a suspended, deactivated or deleted account, and other business refusals | Show `message`. After a refused refresh, sign out |
 
 Modules also return their own `403` codes, such as `DRIVER_ACCOUNT_SUSPENDED`, `CUSTOMER_NOT_ACTIVE`

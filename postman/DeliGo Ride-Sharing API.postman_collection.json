@@ -27655,6 +27655,847 @@
           }
         }
       ]
+    },
+    {
+      "name": "17 - Part 17 Payment Management",
+      "description": "Part 17 Payment Management: Customer payment create/list/detail/status/confirm/retry, saved tokenized methods, signed mock webhook, Admin payment search/detail/history, authorized partial refund, reconciliation and discrepancies. Run on a local throwaway database with PAYMENT_DEFAULT_PROVIDER=MOCK; no real provider credentials are used.",
+      "item": [
+        {
+          "name": "00 - Customer creates payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part17-create-{{part17Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rideId\": \"{{part17RideId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer creates/initiates the single Payment for their Ride using the authoritative fare. Requires a local MOCK provider configuration."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "const p = json && json.data && json.data.payment;",
+                  "pm.test('Payment created/initiated', () => { pm.expect(p && p.id).to.be.a('string'); pm.expect(['SUCCEEDED','AUTHORIZED','REQUIRES_ACTION','PROCESSING','FAILED']).to.include(p.status); });",
+                  "if (p) { pm.environment.set('part17PaymentId', p.id); pm.environment.set('part17PaymentReference', p.paymentReference); pm.environment.set('part17PaymentAmount', Number(p.amount).toFixed(2)); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "01 - Customer lists payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payments?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments?limit=50"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer payment history scoped to the authenticated Customer profile."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "const ids = ((json && json.data && json.data.payments) || []).map((p) => p.id);",
+                  "pm.test('Created payment is listed', () => pm.expect(ids).to.include(pm.environment.get('part17PaymentId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Customer gets payment details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payments/{{part17PaymentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "{{part17PaymentId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer reads their own payment details, attempts, transactions and refunds (never saved tokens)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Own payment returned', () => { pm.expect(json.data.payment.id).to.eql(pm.environment.get('part17PaymentId')); });",
+                  "pm.test('Saved token never exposed', () => { pm.expect(pm.response.text()).to.not.include('tok-postman-'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Customer gets payment status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payments/{{part17PaymentId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "{{part17PaymentId}}",
+                "status"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer reads the current internal payment status."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Payment status present', () => { pm.expect(json.data.payment.status).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Customer confirms payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payments/{{part17PaymentId}}/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "{{part17PaymentId}}",
+                "confirm"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer confirms/resumes payment; backend verifies trusted gateway status, never a frontend success flag."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Payment returned', () => { pm.expect(json.data.payment.id).to.eql(pm.environment.get('part17PaymentId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - Customer retries payment (already paid)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payments/{{part17PaymentId}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "{{part17PaymentId}}",
+                "retry"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Retry is rejected once the payment is captured/succeeded; the request demonstrates safe retry eligibility enforcement."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 409', () => { pm.expect(pm.response.code).to.eql(409); });",
+                  "pm.test('Already paid or not retryable', () => { pm.expect(['PAYMENT_ALREADY_PAID','PAYMENT_NOT_RETRYABLE']).to.include(json.code); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - Customer lists saved payment methods",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payment-methods",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payment-methods"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Lists the Customer saved tokenized payment methods without exposing provider tokens."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Payment methods array', () => { pm.expect(json.data.paymentMethods).to.be.an('array'); });",
+                  "pm.test('Provider token not exposed', () => { pm.expect(pm.response.text()).to.not.include('tok-postman-'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 - Customer registers tokenized payment method",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"MOCK\",\n  \"providerMethodId\": \"tok-postman-{{part17Run}}\",\n  \"type\": \"CARD\",\n  \"brand\": \"VISA\",\n  \"lastFourDigits\": \"4242\",\n  \"expiryMonth\": 12,\n  \"expiryYear\": 2030,\n  \"isDefault\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payment-methods",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payment-methods"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Registers a provider-issued tokenized payment method reference; raw card data is never accepted."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201 or 200', () => { pm.expect([201,200]).to.include(pm.response.code); });",
+                  "const m = json && json.data && json.data.paymentMethod;",
+                  "pm.test('Saved method returned without provider token', () => { pm.expect(m && m.id).to.be.a('string'); pm.expect(pm.response.text()).to.not.include('tok-postman-'); });",
+                  "if (m) pm.environment.set('part17PaymentMethodId', m.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 - Customer removes saved payment method",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payment-methods/{{part17PaymentMethodId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payment-methods",
+                "{{part17PaymentMethodId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Removes a saved payment method, deactivates it and preserves historical payment records."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Method is REMOVED', () => { pm.expect(json.data.paymentMethod.status).to.eql('REMOVED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 - Mock gateway webhook payment succeeded",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-mock-signature",
+                "value": "{{part17WebhookSignature}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{part17WebhookBody}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/payments/mock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "payments",
+                "mock"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Signed mock gateway webhook; the backend verifies HMAC over the raw body, deduplicates by provider event id and applies safe transitions. Pre-request computes the signature."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const p17CryptoJs = require('crypto-js');",
+                  "const rawRun = pm.environment.get('part17Run') || String(Date.now());",
+                  "const eventId = 'evt-postman-' + rawRun;",
+                  "const payload = { providerEventId: eventId, eventType: 'payment.succeeded', paymentReference: pm.environment.get('part17PaymentReference'), amount: pm.environment.get('part17PaymentAmount') || '20.00', currency: 'EUR' };",
+                  "const raw = JSON.stringify(payload);",
+                  "const signature = p17CryptoJs.HmacSHA256(raw, 'deligo-local-mock-webhook-secret').toString(CryptoJS.enc.Hex);",
+                  "pm.environment.set('part17WebhookEventId', eventId);",
+                  "pm.environment.set('part17WebhookBody', raw);",
+                  "pm.environment.set('part17WebhookSignature', signature);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Webhook processed or duplicate', () => { pm.expect(json.data.received).to.eql(true); pm.expect(['PROCESSED','SKIPPED']).to.include(json.data.processingStatus); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 - Admin lists payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments?limit=50"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:payment:view`) searches platform payments."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "const ids = ((json && json.data && json.data.payments) || []).map((p) => p.id);",
+                  "pm.test('Payment is listed', () => pm.expect(ids).to.include(pm.environment.get('part17PaymentId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 - Admin views payment details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments/{{part17PaymentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments",
+                "{{part17PaymentId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:payment:view`) views full payment details including attempts, transactions and refunds."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Payment detail returned', () => { pm.expect(json.data.payment.id).to.eql(pm.environment.get('part17PaymentId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 - Admin views payment history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments/{{part17PaymentId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments",
+                "{{part17PaymentId}}",
+                "history"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:payment:view`) views the append-only payment status history."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('History is an array', () => { pm.expect(json.data.history).to.be.an('array'); pm.expect(json.data.history.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13 - Admin initiates refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{part17RefundIdempotencyKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"5.00\",\n  \"currency\": \"EUR\",\n  \"reasonCode\": \"POSTMAN_PARTIAL_REFUND\",\n  \"reason\": \"Postman Part 17 partial refund verification\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments/{{part17PaymentId}}/refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments",
+                "{{part17PaymentId}}",
+                "refund"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:refund:initiate` + step-up) initiates an authorized gateway refund. Part 17 executes the refund; eligibility/approval stays Part 21."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('part17RefundIdempotencyKey')) pm.environment.set('part17RefundIdempotencyKey', 'part17-refund-' + (pm.environment.get('part17Run') || Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201 or 200', () => { pm.expect([201,200]).to.include(pm.response.code); });",
+                  "const refund = json && json.data && json.data.refund;",
+                  "pm.test('Refund succeeded or processing', () => { pm.expect(refund && refund.id).to.be.a('string'); pm.expect(['SUCCEEDED','PROCESSING','PENDING']).to.include(refund.status); });",
+                  "if (refund) pm.environment.set('part17RefundId', refund.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14 - Admin views reconciliation results",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments/reconciliation?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments",
+                "reconciliation?limit=50"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:payment-reconciliation:view`) views reconciliation records generated by provider comparison."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Reconciliation records array', () => { pm.expect(json.data.records).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "15 - Admin views unresolved discrepancies",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments/discrepancies?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments",
+                "discrepancies?limit=50"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin (`admin:payment-reconciliation:view`) views unresolved payment discrepancies."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Discrepancies array', () => { pm.expect(json.data.discrepancies).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('part17AdminToken')) { const v = pm.environment.get('part16AdminToken') || pm.environment.get('part13AdminToken') || pm.environment.get('adminToken'); if (v) pm.environment.set('part17AdminToken', v); }",
+              "if (!pm.environment.get('part17CustomerToken')) { const v = pm.environment.get('part16CustomerToken') || pm.environment.get('part13CustomerToken') || pm.environment.get('customerToken'); if (v) pm.environment.set('part17CustomerToken', v); }",
+              "if (!pm.environment.get('part17RideId')) { const v = pm.environment.get('part16RideId') || pm.environment.get('part13RideId'); if (v) pm.environment.set('part17RideId', v); }",
+              "if (!pm.environment.get('part17Run')) pm.environment.set('part17Run', String(Date.now()));",
+              "if (!pm.environment.get('part17RefundIdempotencyKey')) pm.environment.set('part17RefundIdempotencyKey', 'part17-refund-' + pm.environment.get('part17Run'));"
+            ]
+          }
+        }
+      ]
     }
   ],
   "auth": {

@@ -149,6 +149,7 @@ The collection has nine top-level folders:
 | `14 - Part 14 Ride Matching & Dispatch` | - | Dispatch offers, acceptance, timeout and reassignment flows |
 | `15 - Part 15 Real-Time Location Tracking` | 19 | Driver GPS ingestion, live tracking, geofence and location monitoring |
 | `16 - Part 16 Fare Calculation & Pricing` | 20 | Pricing config drafts/activation approval, history, monitoring, estimate/FareQuote, Ride fare read and fare adjustments |
+| `17 - Part 17 Payment Management` | 16 | Customer payment create/list/detail/status/confirm/retry, saved tokenized methods, signed mock webhook, Admin payment search/detail/history, authorized refund, reconciliation/discrepancies |
 
 Run the folders in this order:
 
@@ -165,12 +166,20 @@ Run the folders in this order:
 14 - Part 14 Ride Matching & Dispatch
 15 - Part 15 Real-Time Location Tracking
 16 - Part 16 Fare Calculation & Pricing
+17 - Part 17 Payment Management
 ```
 
 The Part 16 folder includes its own setup requests (Admin/Super Admin login and Customer OTP), so it
 can also be run on its own against a freshly seeded local throwaway database. Its fare read and
 adjustment requests use `part13RideId` when present, or `part16RideId` for a completed Ride
 populated by another flow.
+
+The Part 17 folder runs against a local throwaway database with `PAYMENT_DEFAULT_PROVIDER=MOCK`
+(no real RedUniq credentials or real payment transactions). Set `part17CustomerToken`,
+`part17AdminToken` and `part17RideId` (or inherit `part16CustomerToken`/`part16AdminToken`/
+`part16RideId` from earlier folders). The signed mock webhook computes its HMAC signature in the
+request pre-script for the local mock secret. The automated runner (`npm run test:postman:part17`)
+creates its own isolated fixtures.
 
 ### How to run a folder
 
