@@ -683,6 +683,211 @@ async function run(): Promise<void> {
       expectCode(reuse, 'FARE_QUOTE_ALREADY_CONSUMED');
     });
 
+    /* ------------------------------------------------- audit fixes: pricing scope is server-side */
+    await test('16C service area comes from the pickup point; a client area or service type cannot dodge scoped pricing', async () => {
+      const ORIENTE_ROUTE = {
+        pickupLat: ORIENTE.lat,
+        pickupLng: ORIENTE.lng,
+        dropoffLat: AIRPORT.lat,
+        dropoffLng: AIRPORT.lng,
+      };
+      const zone = await prisma.zone.create({
+        data: {
+          name: `part16-${RUN}-area`,
+          type: 'RESTRICTED',
+          surchargeAmount: 0,
+          isActive: true,
+          // [lat, lng] vertices around the Airport pickup point only.
+          polygon: [
+            [38.78, -9.14],
+            [38.78, -9.13],
+            [38.77, -9.13],
+            [38.77, -9.14],
+          ],
+        },
+      });
+      let genericId = '';
+      let areaId = '';
+      try {
+        genericId = (
+          await createAndActivateConfig(makerToken, checkerToken, {
+            name: `${CONFIG_NAME}-suv-generic`,
+            vehicleCategory: 'SUV',
+            baseFare: 3,
+            additionalCharges: [],
+          })
+        ).configId;
+        areaId = (
+          await createAndActivateConfig(makerToken, checkerToken, {
+            name: `${CONFIG_NAME}-suv-area`,
+            vehicleCategory: 'SUV',
+            serviceAreaId: zone.id,
+            baseFare: 30,
+            additionalCharges: [],
+          })
+        ).configId;
+
+        // Pickup inside the area, no serviceAreaId sent: the area configuration still applies.
+        const inside = await call('POST', '/pricing/estimate', customerA.token, {
+          ...ROUTE,
+          vehicleType: 'SUV',
+        });
+        expectStatus(inside, 201);
+        quoteIds.push(inside.body.data.quotes[0].id);
+        assert.equal(inside.body.data.quotes[0].pricingConfigId, areaId);
+        assert.equal(inside.body.data.quotes[0].fareBreakdown.baseFare, 30);
+
+        // Pickup outside the area: the generic configuration applies.
+        const outside = await call('POST', '/pricing/estimate', customerA.token, {
+          ...ORIENTE_ROUTE,
+          vehicleType: 'SUV',
+        });
+        expectStatus(outside, 201);
+        quoteIds.push(outside.body.data.quotes[0].id);
+        assert.equal(outside.body.data.quotes[0].pricingConfigId, genericId);
+
+        // Claiming an area the pickup is not in is rejected, not honoured.
+        const wrongClaim = await call('POST', '/pricing/estimate', customerA.token, {
+          ...ORIENTE_ROUTE,
+          vehicleType: 'SUV',
+          serviceAreaId: zone.id,
+        });
+        expectStatus(wrongClaim, 400);
+        expectCode(wrongClaim, 'FARE_QUOTE_SERVICE_AREA_MISMATCH');
+        const unknownClaim = await call('POST', '/pricing/estimate', customerA.token, {
+          ...ROUTE,
+          vehicleType: 'SUV',
+          serviceAreaId: crypto.randomUUID(),
+        });
+        expectStatus(unknownClaim, 400);
+        expectCode(unknownClaim, 'FARE_QUOTE_SERVICE_AREA_MISMATCH');
+        // A correct claim is accepted but changes nothing.
+        const rightClaim = await call('POST', '/pricing/estimate', customerA.token, {
+          ...ROUTE,
+          vehicleType: 'SUV',
+          serviceAreaId: zone.id,
+        });
+        expectStatus(rightClaim, 201);
+        quoteIds.push(rightClaim.body.data.quotes[0].id);
+        assert.equal(rightClaim.body.data.quotes[0].pricingConfigId, areaId);
+
+        // Unknown service types are rejected instead of silently using the generic configuration.
+        const badType = await call('POST', '/pricing/estimate', customerA.token, {
+          ...ROUTE,
+          vehicleType: 'SUV',
+          serviceType: 'NO_SUCH_SERVICE',
+        });
+        expectStatus(badType, 400);
+        expectCode(badType, 'FARE_QUOTE_SERVICE_TYPE_INVALID');
+
+        // Without a vehicle type, every category is still priced with the area applied.
+        const all = await call('POST', '/pricing/estimate', customerA.token, { ...ROUTE });
+        expectStatus(all, 201);
+        for (const quoteRow of all.body.data.quotes) quoteIds.push(quoteRow.id);
+        const suvQuotes = all.body.data.quotes.filter((row: any) => row.vehicleType === 'SUV');
+        assert.ok(
+          suvQuotes.some((row: any) => row.pricingConfigId === areaId),
+          'SUV quote uses the area configuration',
+        );
+        assert.ok(
+          !suvQuotes.some((row: any) => row.pricingConfigId === genericId),
+          'SUV quote never uses the generic configuration inside the area',
+        );
+
+        // Empty-scope deactivation guard: the area config is covered by the generic one and may be
+        // retired; the generic one is then the last ACTIVE config for its scope and may not.
+        const retireArea = await call(
+          'POST',
+          `/admin/pricing/configs/${areaId}/deactivate`,
+          makerToken,
+          { reason: 'Retire area pricing' },
+        );
+        expectStatus(retireArea, 200);
+        const retireGeneric = await call(
+          'POST',
+          `/admin/pricing/configs/${genericId}/deactivate`,
+          makerToken,
+          { reason: 'Would leave SUV unpriced' },
+        );
+        expectStatus(retireGeneric, 409);
+        expectCode(retireGeneric, 'PRICING_CONFIG_LAST_ACTIVE');
+        assert.equal(
+          (await prisma.pricingConfig.findUniqueOrThrow({ where: { id: genericId } })).status,
+          'ACTIVE',
+        );
+      } finally {
+        await prisma.pricingConfig.updateMany({
+          where: { id: { in: [genericId, areaId].filter(Boolean) } },
+          data: { status: 'INACTIVE' },
+        });
+        await prisma.zone.delete({ where: { id: zone.id } }).catch(() => undefined);
+      }
+    });
+
+    await test('16C a quote is bound to its stops: a no-stop quote cannot be reused for a multi-stop Ride', async () => {
+      const { PricingQuoteService } =
+        require('../src/modules/pricing/pricing.quote.service') as typeof import('../src/modules/pricing/pricing.quote.service');
+      const stopA = { lat: 38.77, lng: -9.12 };
+      const stopB = { lat: 38.769, lng: -9.11 };
+      const noStops = await call('POST', '/pricing/estimate', customerA.token, {
+        ...ROUTE,
+        vehicleType: 'PickupTruck',
+      });
+      expectStatus(noStops, 201);
+      const noStopsQuote = noStops.body.data.quotes[0];
+      quoteIds.push(noStopsQuote.id);
+      const withStops = await call('POST', '/pricing/estimate', customerA.token, {
+        ...ROUTE,
+        vehicleType: 'PickupTruck',
+        stops: [stopA, stopB],
+      });
+      expectStatus(withStops, 201);
+      const withStopsQuote = withStops.body.data.quotes[0];
+      quoteIds.push(withStopsQuote.id);
+
+      const route = (stops?: Array<{ lat: number; lng: number }>) => ({
+        pickupLat: ROUTE.pickupLat,
+        pickupLng: ROUTE.pickupLng,
+        dropoffLat: ROUTE.dropoffLat,
+        dropoffLng: ROUTE.dropoffLng,
+        stops,
+      });
+      const consume = (quoteId: string, stops?: Array<{ lat: number; lng: number }>) =>
+        PricingQuoteService.getConsumableQuote(customerA.profile.id, {
+          quoteId,
+          vehicleType: 'PickupTruck',
+          route: route(stops),
+        });
+      const mismatch = (error: unknown) =>
+        (error as { code?: string }).code === 'FARE_QUOTE_ROUTE_MISMATCH';
+
+      assert.equal((await consume(noStopsQuote.id)).id, noStopsQuote.id);
+      assert.equal((await consume(noStopsQuote.id, [])).id, noStopsQuote.id);
+      await assert.rejects(consume(noStopsQuote.id, [stopA]), mismatch);
+      await assert.rejects(consume(noStopsQuote.id, [stopA, stopB]), mismatch);
+      assert.equal((await consume(withStopsQuote.id, [stopA, stopB])).id, withStopsQuote.id);
+      await assert.rejects(consume(withStopsQuote.id), mismatch);
+      await assert.rejects(consume(withStopsQuote.id, [stopA]), mismatch);
+      await assert.rejects(consume(withStopsQuote.id, [stopB, stopA]), mismatch);
+
+      // Over HTTP: booking with stops against the no-stop quote is refused and the quote survives.
+      const refused = await call('POST', '/rides', customerA.token, {
+        pickupAddress: 'Aeroporto de Lisboa',
+        ...ROUTE,
+        dropoffAddress: 'Gare do Oriente',
+        vehicleType: 'PickupTruck',
+        vehicleCategory: 'ECONOMY',
+        passengerCount: 1,
+        paymentMethod: 'CASH',
+        quoteId: noStopsQuote.id,
+        stops: [{ address: 'Stop A', ...stopA }],
+      });
+      expectStatus(refused, 400);
+      expectCode(refused, 'FARE_QUOTE_ROUTE_MISMATCH');
+      const stored = await prisma.fareQuote.findUniqueOrThrow({ where: { id: noStopsQuote.id } });
+      assert.equal(stored.consumedAt, null);
+    });
+
     /* ------------------------------------------------------------- 16D final fare */
     await test('16D completion hints are bounded; excessive/invalid driver telemetry is rejected', async () => {
       const baseRide = { estimatedDistance: 7, estimatedDuration: 20 };
@@ -860,6 +1065,36 @@ async function run(): Promise<void> {
       }
     });
 
+    await test('16D the routing fallback route is fetched before the transaction and only when needed', async () => {
+      const ride = await createCompletedRide({
+        customerProfileId: customerA.profile.id,
+        driverProfileId: driver.profile.id,
+        startedAt: new Date(Date.now() - 20 * 60_000),
+        completedAt: new Date(),
+      });
+      // No tracking history: the ROUTING strategy needs a route, fetched outside any transaction.
+      const route = await PricingFinalFareService.prefetchFallbackRoute(ride);
+      assert.ok(route && route.distanceMeters > 0);
+      // Without a prefetched route and without opting in, the transaction never calls the provider.
+      await assert.rejects(
+        prisma.$transaction((tx) => PricingFinalFareService.calculateFinalFareInTx(tx, ride, {})),
+        (error: unknown) => (error as { code?: string }).code === 'FARE_DISTANCE_UNVERIFIED',
+      );
+      assert.equal(await prisma.rideFare.count({ where: { rideId: ride.id } }), 0);
+      // With the prefetched route the fare is calculated from it.
+      const result = await prisma.$transaction((tx) =>
+        PricingFinalFareService.calculateFinalFareInTx(tx, ride, {}, { routing: { route } }),
+      );
+      assert.equal(result.rideFare.distanceSource, 'ROUTING_FALLBACK');
+      // MANUAL_REVIEW needs no route at all.
+      ConfigProvider.setOverride('pricing.distance.fallback_strategy', 'MANUAL_REVIEW');
+      try {
+        assert.equal(await PricingFinalFareService.prefetchFallbackRoute(ride), null);
+      } finally {
+        ConfigProvider.clearOverrides();
+      }
+    });
+
     await test('16D customers, assigned drivers, operators, fleet managers and admins can read authorized fare details', async () => {
       const ride = await prisma.ride.findUniqueOrThrow({ where: { id: verifiedRideId } });
       await prisma.ride.update({
@@ -869,12 +1104,25 @@ async function run(): Promise<void> {
       const customerView = await call('GET', `/rides/${verifiedRideId}/fare`, customerA.token);
       expectStatus(customerView, 200);
       assert.equal(customerView.body.data.fare.rideId, verifiedRideId);
-      assert.equal(customerView.body.data.fare.customerId, customerA.profile.id);
-      assert.ok(customerView.body.data.fare.pricingSnapshot);
+      assert.ok(customerView.body.data.fare.fareBreakdown);
+      assert.ok(customerView.body.data.fare.finalPayableAmount > 0);
+      for (const forbidden of [
+        'pricingSnapshot',
+        'pricingConfigId',
+        'customerId',
+        'driverId',
+        'operatorId',
+      ]) {
+        assert.ok(!(forbidden in customerView.body.data.fare), `customer view hides ${forbidden}`);
+      }
+      assert.ok(!('pricingSnapshot' in customerView.body.data.fare.fareBreakdown));
       const otherCustomer = await call('GET', `/rides/${verifiedRideId}/fare`, customerB.token);
       expectStatus(otherCustomer, 403);
       const driverView = await call('GET', `/rides/${verifiedRideId}/fare`, driver.token);
       expectStatus(driverView, 200);
+      for (const forbidden of ['pricingSnapshot', 'pricingConfigId', 'customerId', 'operatorId']) {
+        assert.ok(!(forbidden in driverView.body.data.fare), `driver view hides ${forbidden}`);
+      }
       const otherDriver = await call('GET', `/rides/${verifiedRideId}/fare`, driver2.token);
       expectStatus(otherDriver, 403);
       const operatorView = await call(
@@ -883,6 +1131,15 @@ async function run(): Promise<void> {
         operatorToken,
       );
       expectStatus(operatorView, 200);
+      const storedFare = await prisma.rideFare.findUniqueOrThrow({
+        where: { rideId: verifiedRideId },
+      });
+      // Operators see their own Driver and operator ids exactly as stored, never the Customer.
+      assert.equal(operatorView.body.data.fare.operatorId, storedFare.operatorId);
+      assert.equal(operatorView.body.data.fare.driverId, storedFare.driverId);
+      for (const forbidden of ['pricingSnapshot', 'pricingConfigId', 'customerId']) {
+        assert.ok(!(forbidden in operatorView.body.data.fare), `operator view hides ${forbidden}`);
+      }
       const fleetView = await call(
         'GET',
         `/fleet-manager/rides/${verifiedRideId}/fare`,
@@ -891,6 +1148,8 @@ async function run(): Promise<void> {
       expectStatus(fleetView, 200);
       const adminView = await call('GET', `/admin/rides/${verifiedRideId}/fare`, makerToken);
       expectStatus(adminView, 200);
+      assert.equal(adminView.body.data.fare.customerId, customerA.profile.id);
+      assert.ok(adminView.body.data.fare.pricingSnapshot);
       const unprivilegedAdmin = await makeUser('ADMIN', 'no-perm');
       const noPerm = await call(
         'GET',
@@ -1059,6 +1318,30 @@ async function run(): Promise<void> {
         Math.round((originalFare - 4) * 100) / 100,
       );
       assert.equal(customerView.body.data.fare.adjustments.length, 3);
+      const driverAdjustmentView = await call('GET', `/rides/${verifiedRideId}/fare`, driver.token);
+      expectStatus(driverAdjustmentView, 200);
+      for (const view of [customerView, driverAdjustmentView]) {
+        for (const adjustment of view.body.data.fare.adjustments) {
+          for (const forbidden of [
+            'actorId',
+            'approvedById',
+            'idempotencyKey',
+            'evidenceReference',
+            'paymentReference',
+            'reason',
+            'rideFareId',
+          ]) {
+            assert.ok(!(forbidden in adjustment), `adjustment hides ${forbidden}`);
+          }
+          assert.ok(adjustment.adjustedAmount >= 0);
+        }
+      }
+      const adminAdjustmentView = await call(
+        'GET',
+        `/admin/rides/${verifiedRideId}/fare`,
+        makerToken,
+      );
+      assert.ok(adminAdjustmentView.body.data.fare.adjustments[0].actorId);
     });
 
     /* ------------------------------------------------------------- 16G jobs/monitoring */
@@ -1209,6 +1492,12 @@ async function run(): Promise<void> {
     await prisma.pricingConfig
       .updateMany({
         where: { name: 'baseline-pickuptruck', version: 1 },
+        data: { status: 'ACTIVE', effectiveUntil: null },
+      })
+      .catch(() => undefined);
+    await prisma.pricingConfig
+      .updateMany({
+        where: { name: 'baseline-suv', version: 1 },
         data: { status: 'ACTIVE', effectiveUntil: null },
       })
       .catch(() => undefined);

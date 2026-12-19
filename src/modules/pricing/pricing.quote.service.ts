@@ -8,8 +8,10 @@ import { CustomerService } from '../customer/customer.validation-service';
 import { PromotionService } from '../promotion/promotion.service';
 import { calculateFare } from './pricing.calculator';
 import {
-  listActiveConfigs,
+  assertKnownServiceType,
+  findServiceAreaIdsForPoint,
   resolveApplicablePricingConfig,
+  resolveEstimateConfigs,
   toCalculatorConfig,
 } from './pricing.config.resolver';
 import { loadPricingConfig } from './pricing.config';
@@ -42,6 +44,10 @@ export interface EstimateInput {
   dropoffAddress?: string;
   vehicleType?: VehicleType;
   serviceType?: string | null;
+  /**
+   * Optional client claim. It never selects a configuration: the service area is derived from the
+   * pickup point, and a claim that the pickup is not inside is rejected.
+   */
   serviceAreaId?: string | null;
   promoCode?: string;
   stops?: EstimateStopInput[];
@@ -126,6 +132,8 @@ const buildQuoteForConfig = async (params: {
   distanceSource: string;
   durationSource: string;
   zoneSurcharges: ZoneSurcharge[];
+  serviceAreaIds: string[];
+  serviceType: string | null;
   config: Awaited<ReturnType<typeof toCalculatorConfig>>;
   runtime: Awaited<ReturnType<typeof loadPricingConfig>>;
 }): Promise<Prisma.FareQuoteUncheckedCreateInput> => {
@@ -136,19 +144,19 @@ const buildQuoteForConfig = async (params: {
     distanceKm,
     durationMinutes,
     zoneSurcharges,
+    serviceAreaIds,
+    serviceType,
     config,
     runtime,
   } = params;
   const category = config.vehicleCategory ?? input.vehicleType ?? 'Hatchback';
-  const serviceType = input.serviceType?.trim() || null;
-  const serviceAreaId = input.serviceAreaId?.trim() || null;
   const zoneIds = zoneSurcharges.map((zone) => zone.zoneId);
 
   const additionalLines: AdditionalChargeLine[] = [
     ...zoneChargeLines(zoneSurcharges, config.currency),
     ...configAdditionalChargeLines(config, {
       vehicleType: category,
-      serviceAreaId,
+      serviceAreaIds,
       zoneIds,
       stops: input.stops?.length ?? 0,
       distanceKm,
@@ -229,6 +237,8 @@ const buildQuoteForConfig = async (params: {
         distanceSource: params.distanceSource,
         durationSource: params.durationSource,
         stops: input.stops ?? [],
+        serviceType,
+        serviceAreaIds,
       },
       calculationVersion: CALCULATION_VERSION,
       capturedAt: now.toISOString(),
@@ -258,6 +268,18 @@ const estimate = async (userId: string, input: EstimateInput): Promise<EstimateR
   assertDistinctLocations(input);
   const customer = await resolveCustomerForPricing(userId);
   const runtime = await loadPricingConfig();
+  // Part 16 §5.3 — pricing scope is decided by the server: the service area comes from the pickup
+  // point and the service type must be a real one. Nothing the client sends can dodge a scoped
+  // configuration.
+  const serviceType = await assertKnownServiceType(input.serviceType);
+  const serviceAreaIds = await findServiceAreaIdsForPoint({
+    lat: input.pickupLat,
+    lng: input.pickupLng,
+  });
+  const claimedArea = input.serviceAreaId?.trim();
+  if (claimedArea && !serviceAreaIds.includes(claimedArea)) {
+    throw PricingErrors.serviceAreaMismatch(claimedArea);
+  }
   const stops = input.stops ?? [];
   const coordinates: Coordinate[] = [
     { lat: input.pickupLat, lng: input.pickupLng },
@@ -286,23 +308,14 @@ const estimate = async (userId: string, input: EstimateInput): Promise<EstimateR
     { lat: input.dropoffLat, lng: input.dropoffLng },
   );
 
-  let configs: Array<Awaited<ReturnType<typeof toCalculatorConfig>>>;
-  if (input.vehicleType) {
-    const resolved = await resolveApplicablePricingConfig({
+  const pickup = { lat: input.pickupLat, lng: input.pickupLng };
+  const configs = (
+    await resolveEstimateConfigs({
       vehicleType: input.vehicleType,
-      serviceType: input.serviceType ?? null,
-      serviceAreaId: input.serviceAreaId ?? null,
-    });
-    configs = [toCalculatorConfig(resolved)];
-  } else {
-    const active = await listActiveConfigs();
-    const byCategory = new Map<string, (typeof active)[number]>();
-    for (const config of active) {
-      const key = `${config.serviceType ?? '*'}:${config.vehicleCategory ?? '*'}:${config.serviceAreaId ?? '*'}`;
-      if (!byCategory.has(key)) byCategory.set(key, config);
-    }
-    configs = [...byCategory.values()].map(toCalculatorConfig);
-  }
+      serviceType,
+      pickup,
+    })
+  ).map(toCalculatorConfig);
   if (configs.length === 0) {
     throw PricingErrors.configNotApplicable({ vehicleType: input.vehicleType ?? null });
   }
@@ -318,6 +331,8 @@ const estimate = async (userId: string, input: EstimateInput): Promise<EstimateR
         distanceSource: routeData.source,
         durationSource: routeData.source,
         zoneSurcharges,
+        serviceAreaIds,
+        serviceType,
         config,
         runtime,
       }),
@@ -449,19 +464,39 @@ const acceptQuoteForCustomer = async (userId: string, quoteId: string) => {
   return presentQuote(updated);
 };
 
+const COORDINATE_TOLERANCE = 1e-4;
+
+const sameCoordinate = (
+  stored: { lat?: unknown; lng?: unknown } | null | undefined,
+  lat: number,
+  lng: number,
+): boolean =>
+  !!stored &&
+  typeof stored.lat === 'number' &&
+  typeof stored.lng === 'number' &&
+  Math.abs(stored.lat - lat) <= COORDINATE_TOLERANCE &&
+  Math.abs(stored.lng - lng) <= COORDINATE_TOLERANCE;
+
+/**
+ * A quote only prices the route it was made for: same pickup, destination AND the same ordered
+ * intermediate stops. A quote without stops can never be reused for a multi-stop Ride.
+ */
 const routeMatches = (quote: FareQuote, input: EstimateInput): boolean => {
   const pickup = quote.pickup as { lat?: number; lng?: number };
   const destination = quote.destination as { lat?: number; lng?: number };
-  const tolerance = 1e-4;
-  return (
-    typeof pickup.lat === 'number' &&
-    typeof pickup.lng === 'number' &&
-    typeof destination.lat === 'number' &&
-    typeof destination.lng === 'number' &&
-    Math.abs(pickup.lat - input.pickupLat) <= tolerance &&
-    Math.abs(pickup.lng - input.pickupLng) <= tolerance &&
-    Math.abs(destination.lat - input.dropoffLat) <= tolerance &&
-    Math.abs(destination.lng - input.dropoffLng) <= tolerance
+  if (
+    !sameCoordinate(pickup, input.pickupLat, input.pickupLng) ||
+    !sameCoordinate(destination, input.dropoffLat, input.dropoffLng)
+  ) {
+    return false;
+  }
+  const quotedStops = Array.isArray(quote.stopsSnapshot)
+    ? (quote.stopsSnapshot as Array<{ lat?: unknown; lng?: unknown }>)
+    : [];
+  const requestedStops = input.stops ?? [];
+  if (quotedStops.length !== requestedStops.length) return false;
+  return requestedStops.every((stop, index) =>
+    sameCoordinate(quotedStops[index], stop.lat, stop.lng),
   );
 };
 
@@ -508,8 +543,8 @@ const persistLegacyBreakdownQuote = async (params: {
 }): Promise<FareQuote> => {
   const configRecord = await resolveApplicablePricingConfig({
     vehicleType: params.input.vehicleType ?? params.breakdown.vehicleType,
-    serviceType: params.input.serviceType ?? null,
-    serviceAreaId: params.input.serviceAreaId ?? null,
+    serviceType: await assertKnownServiceType(params.input.serviceType),
+    pickup: { lat: params.input.pickupLat, lng: params.input.pickupLng },
   });
   const config = toCalculatorConfig(configRecord);
   const snapshot = params.breakdown.pricingSnapshot;

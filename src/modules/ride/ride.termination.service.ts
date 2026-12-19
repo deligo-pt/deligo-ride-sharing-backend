@@ -177,6 +177,8 @@ export const rideTerminationExecutor: ApprovalExecutor = {
         reason: approval.requestReason,
         correlationId: approval.correlationId,
         exceptional: metadata,
+        // The approval transaction is already open, so the route cannot be prefetched here.
+        routing: { allowInTransaction: true },
       },
     );
     return {

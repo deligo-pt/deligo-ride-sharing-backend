@@ -683,6 +683,30 @@ const deactivateConfig = async (actor: AdminActionContext, id: string, reason: s
       throw PricingErrors.configConflict();
     }
     await scopeLock(tx, scopeLockKey(existing));
+    if (existing.status === 'ACTIVE') {
+      // Never leave a scope unpriced: estimates and Ride creation fail closed without a config.
+      // Another ACTIVE config that is in effect and at least as general still covers the scope.
+      const now = new Date();
+      const covers = (
+        value: string | null,
+        field: 'serviceType' | 'vehicleCategory' | 'serviceAreaId',
+      ) => (value === null ? { [field]: null } : { OR: [{ [field]: null }, { [field]: value }] });
+      const replacement = await tx.pricingConfig.findFirst({
+        where: {
+          id: { not: existing.id },
+          status: 'ACTIVE',
+          effectiveFrom: { lte: now },
+          AND: [
+            { OR: [{ effectiveUntil: null }, { effectiveUntil: { gt: now } }] },
+            covers(existing.serviceType, 'serviceType'),
+            covers(existing.vehicleCategory, 'vehicleCategory'),
+            covers(existing.serviceAreaId, 'serviceAreaId'),
+          ],
+        },
+        select: { id: true },
+      });
+      if (!replacement) throw PricingErrors.configLastActive();
+    }
     const updated = await tx.pricingConfig.update({
       where: { id },
       data: { status: 'INACTIVE' },

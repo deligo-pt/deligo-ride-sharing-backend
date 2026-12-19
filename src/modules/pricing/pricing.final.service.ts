@@ -2,7 +2,7 @@ import { Prisma, type FareQuote, type Ride, type RideFare } from '@prisma/client
 import prisma, { type TransactionClient } from '../../config/db';
 import { AppError } from '../../utils/errors';
 import { enqueueOutboxEvent } from '../../utils/outbox';
-import { getMultiStopRouteData, type Coordinate } from '../../utils/map.service';
+import { getMultiStopRouteData, type Coordinate, type RouteData } from '../../utils/map.service';
 import { roundQuantity, toMoneyNumber } from '../../utils/money';
 import {
   LocationTripDataService,
@@ -13,6 +13,7 @@ import { assertOperatorCanViewRide, resolveRideOperator } from '../ride/ride.acc
 import { calculateFare } from './pricing.calculator';
 import { loadPricingConfig, type PricingRuntimeConfig } from './pricing.config';
 import {
+  findServiceAreaIdsForPoint,
   resolveApplicablePricingConfig,
   resolvePricingConfigById,
   toCalculatorConfig,
@@ -157,10 +158,67 @@ interface ResolvedDistance {
   tripData: VerifiedTripData;
 }
 
+/**
+ * How the explicitly approved routing fallback gets its route. The route is fetched BEFORE the
+ * database transaction opens (see `prefetchFallbackRoute`) so a slow routing provider can never
+ * hold row locks. Only callers that cannot prefetch (the approval executor) may opt in to calling
+ * the provider inside their transaction.
+ */
+export interface FinalFareRouting {
+  route?: RouteData | null;
+  allowInTransaction?: boolean;
+}
+
+/**
+ * Fetches the fallback route outside any transaction, and only when the fallback is going to be
+ * needed (ROUTING strategy and tracking that cannot be verified). Never throws: a missing route
+ * is reported when the fare is calculated.
+ */
+export const prefetchFallbackRoute = async (
+  ride: Pick<
+    Ride,
+    'id' | 'pickupLatitude' | 'pickupLongitude' | 'dropoffLatitude' | 'dropoffLongitude'
+  > & {
+    completedAt?: Date | null;
+  },
+): Promise<RouteData | null> => {
+  try {
+    const runtime = await loadPricingConfig();
+    if (runtime.distanceFallbackStrategy !== 'ROUTING') return null;
+    const tripData = await LocationTripDataService.getVerifiedTripData(ride.id, prisma, {
+      assumedCompletedAt: ride.completedAt ?? new Date(),
+    });
+    if (tripData.verified && tripData.distanceKm !== null && tripData.distanceKm > 0) return null;
+    return await getMultiStopRouteData(await fallbackCoordinates(prisma, ride));
+  } catch {
+    return null;
+  }
+};
+
+const fallbackCoordinates = async (
+  db: Pick<TransactionClient, 'rideStop'>,
+  ride: Pick<
+    Ride,
+    'id' | 'pickupLatitude' | 'pickupLongitude' | 'dropoffLatitude' | 'dropoffLongitude'
+  >,
+): Promise<Coordinate[]> => {
+  const stops = await db.rideStop.findMany({
+    where: { rideId: ride.id },
+    orderBy: { sequence: 'asc' },
+    select: { lat: true, lng: true },
+  });
+  return [
+    { lat: ride.pickupLatitude, lng: ride.pickupLongitude },
+    ...stops.map((stop) => ({ lat: stop.lat, lng: stop.lng })),
+    { lat: ride.dropoffLatitude, lng: ride.dropoffLongitude },
+  ];
+};
+
 const resolveAuthoritativeDistance = async (
   tx: TransactionClient,
   ride: Ride,
   runtime: PricingRuntimeConfig,
+  routing: FinalFareRouting,
 ): Promise<ResolvedDistance> => {
   const tripData = await LocationTripDataService.getVerifiedTripData(ride.id, tx);
 
@@ -193,22 +251,24 @@ const resolveAuthoritativeDistance = async (
 
   // Explicitly approved fallback: recompute the route distance on the backend. Driver-submitted
   // values are never used as the authoritative distance.
-  const stops = await tx.rideStop.findMany({
-    where: { rideId: ride.id },
-    orderBy: { sequence: 'asc' },
-    select: { lat: true, lng: true },
-  });
-  const coordinates: Coordinate[] = [
-    { lat: ride.pickupLatitude, lng: ride.pickupLongitude },
-    ...stops.map((stop) => ({ lat: stop.lat, lng: stop.lng })),
-    { lat: ride.dropoffLatitude, lng: ride.dropoffLongitude },
-  ];
-  let routeData: Awaited<ReturnType<typeof getMultiStopRouteData>>;
-  try {
-    routeData = await getMultiStopRouteData(coordinates);
-  } catch {
+  let routeData: RouteData;
+  if (routing.route) {
+    routeData = routing.route;
+  } else if (routing.allowInTransaction) {
+    try {
+      routeData = await getMultiStopRouteData(await fallbackCoordinates(tx, ride));
+    } catch {
+      throw PricingErrors.distanceUnverified(
+        'The final distance could not be verified and the routing fallback is unavailable.',
+        { tripData: summarizeTripData(tripData) },
+      );
+    }
+  } else {
+    // No route was prefetched and network calls are not allowed inside this transaction. This is
+    // only reachable when tracking data changed between the look-ahead and the calculation, so
+    // asking the caller to retry is safe.
     throw PricingErrors.distanceUnverified(
-      'The final distance could not be verified and the routing fallback is unavailable.',
+      'The final distance could not be verified yet. Please retry the completion.',
       { tripData: summarizeTripData(tripData) },
     );
   }
@@ -390,6 +450,7 @@ export const calculateFinalFareInTx = async (
     actorType?: string;
     actorId?: string | null;
     correlationId?: string | null;
+    routing?: FinalFareRouting;
   } = {},
 ): Promise<FinalFareCalculationResult> => {
   const startedAt = Date.now();
@@ -425,6 +486,7 @@ export const calculateFinalFareInTx = async (
     ? await resolvePricingConfigById(quote.pricingConfigId, tx)
     : await resolveApplicablePricingConfig({
         vehicleType: ride.vehicleType,
+        pickup: { lat: ride.pickupLatitude, lng: ride.pickupLongitude },
         now: ride.completedAt ?? new Date(),
         db: tx,
       });
@@ -434,7 +496,12 @@ export const calculateFinalFareInTx = async (
   const config = toCalculatorConfig(configRecord);
   const category = config.vehicleCategory ?? ride.vehicleType;
 
-  const resolvedDistance = await resolveAuthoritativeDistance(tx, ride, runtime);
+  const resolvedDistance = await resolveAuthoritativeDistance(
+    tx,
+    ride,
+    runtime,
+    options.routing ?? {},
+  );
   const { durationMinutes, durationSource } = resolveDurationMinutes(ride, runtime);
   if (ride.startedAt && ride.completedAt) {
     const elapsedMs = ride.completedAt.getTime() - ride.startedAt.getTime();
@@ -459,12 +526,17 @@ export const calculateFinalFareInTx = async (
   const tolls = hints.tolls ?? 0;
   const zoneSurcharges: ZoneSurcharge[] = parseZoneSurcharges(ride.zoneSurcharges);
   const zoneIds = zoneSurcharges.map((zone) => zone.zoneId);
+  const serviceAreaIds = await findServiceAreaIdsForPoint(
+    { lat: ride.pickupLatitude, lng: ride.pickupLongitude },
+    tx,
+  );
   const stopCount = await tx.rideStop.count({ where: { rideId: ride.id } });
   const additionalLines = [
     ...zoneChargeLines(zoneSurcharges, config.currency),
     ...tollChargeLine(tolls, config.currency),
     ...configAdditionalChargeLines(config, {
       vehicleType: category,
+      serviceAreaIds,
       zoneIds,
       stops: stopCount,
       distanceKm: resolvedDistance.distanceKm,
@@ -711,8 +783,9 @@ export const recoverFinalFareForRide = async (
     };
   }
   try {
+    const route = await prefetchFallbackRoute(ride);
     return await prisma.$transaction(
-      (tx) => calculateFinalFareInTx(tx, ride, {}, { actorType: 'SYSTEM' }),
+      (tx) => calculateFinalFareInTx(tx, ride, {}, { actorType: 'SYSTEM', routing: { route } }),
       { timeout: 20_000 },
     );
   } catch (error) {
@@ -809,6 +882,69 @@ const assertCanViewRideFare = async (viewer: FareViewer, rideId: string): Promis
   throw PricingErrors.quoteAccessDenied();
 };
 
+type PresentedRideFare = ReturnType<typeof presentRideFare>;
+
+/** Drops internal configuration references from a stored breakdown before a non-admin sees it. */
+const publicBreakdown = (breakdown: unknown): unknown => {
+  if (!breakdown || typeof breakdown !== 'object') return breakdown;
+  const { pricingSnapshot: _snapshot, ...rest } = breakdown as Record<string, unknown>;
+  void _snapshot;
+  const discounts = Array.isArray(rest.discounts)
+    ? (rest.discounts as Array<Record<string, unknown>>).map((line) => {
+        const { promoCodeId: _promo, discountId: _discount, ...visible } = line;
+        void _promo;
+        void _discount;
+        return visible;
+      })
+    : rest.discounts;
+  return { ...rest, discounts };
+};
+
+/**
+ * Role-scoped fare projection (Part 16 §21). Admins see the full record. Everyone else gets only
+ * what they need to understand the charge: no pricing snapshot or configuration ids, no admin
+ * actor / approval / idempotency / evidence / payment references, and no cross-party ids (a
+ * Customer never sees the Driver's id, a Driver never sees the Customer's id; operators see their
+ * own Driver but not the Customer).
+ */
+const projectFareForViewer = (fare: PresentedRideFare, role: string) => {
+  const adjustments = fare.adjustments
+    .filter((adjustment) => adjustment.approvalStatus === 'APPROVED')
+    .map((adjustment) => ({
+      id: adjustment.id,
+      adjustmentType: adjustment.adjustmentType,
+      adjustmentAmount: adjustment.adjustmentAmount,
+      adjustedAmount: adjustment.adjustedAmount,
+      currency: adjustment.currency,
+      createdAt: adjustment.createdAt,
+    }));
+  const common = {
+    id: fare.id,
+    rideId: fare.rideId,
+    quoteId: fare.quoteId,
+    distance: fare.distance,
+    duration: fare.duration,
+    waitingDuration: fare.waitingDuration,
+    distanceSource: fare.distanceSource,
+    durationSource: fare.durationSource,
+    fareBreakdown: publicBreakdown(fare.fareBreakdown),
+    subtotal: fare.subtotal,
+    discountAmount: fare.discountAmount,
+    taxAmount: fare.taxAmount,
+    finalPayableAmount: fare.finalPayableAmount,
+    adjustedPayableAmount: fare.adjustedPayableAmount,
+    currency: fare.currency,
+    calculationVersion: fare.calculationVersion,
+    calculatedAt: fare.calculatedAt,
+    createdAt: fare.createdAt,
+    adjustments,
+  };
+  if (role === 'CUSTOMER') return common;
+  if (role === 'DRIVER') return common;
+  // TVDE_OPERATOR and FLEET_MANAGER: scoped to their own Drivers.
+  return { ...common, driverId: fare.driverId, operatorId: fare.operatorId };
+};
+
 export const getRideFareForViewer = async (viewer: FareViewer, rideId: string) => {
   const ride = await prisma.ride.findFirst({
     where: { id: rideId, isDeleted: false },
@@ -823,16 +959,12 @@ export const getRideFareForViewer = async (viewer: FareViewer, rideId: string) =
   if (!rideFare) throw PricingErrors.finalNotFound();
   const presented = presentRideFare(rideFare);
   if (isAdminRole(viewer.role)) return presented;
-  return {
-    ...presented,
-    adjustments: presented.adjustments.filter(
-      (adjustment) => adjustment.approvalStatus === 'APPROVED',
-    ),
-  };
+  return projectFareForViewer(presented, viewer.role);
 };
 
 export const PricingFinalFareService = {
   validateCompletionHints,
+  prefetchFallbackRoute,
   recordFinalFareFailure,
   calculateFinalFareInTx,
   recoverFinalFareForRide,

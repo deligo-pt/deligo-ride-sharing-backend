@@ -151,7 +151,9 @@ const mkRide = async (status: RideStatus, driver?: Driver) => {
       vehicleId: driver?.vehicleId,
       operatorId: driver?.operatorId,
       status,
-      startedAt: status === 'IN_PROGRESS' ? new Date(Date.now() - 60_000) : null,
+      // Part 16: the final fare is priced from backend-verified distance (the PICKUP to DROPOFF route
+      // is ~10 km), so the ride must have lasted long enough for that distance to be plausible.
+      startedAt: status === 'IN_PROGRESS' ? new Date(Date.now() - 25 * 60_000) : null,
       vehicleType: 'Sedan',
       pickupAddress: 'Praça do Comércio',
       pickupLatitude: PICKUP.lat,
@@ -272,6 +274,10 @@ async function main(): Promise<void> {
         200,
       );
       assert.equal((await readRide(ride.id)).status, 'COMPLETED');
+      // Part 16 §7.6: the Driver's 4 km is only a hint. The fare uses the backend-derived distance.
+      const fare = await prisma.rideFare.findUniqueOrThrow({ where: { rideId: ride.id } });
+      assert.equal(fare.distanceSource, 'ROUTING_FALLBACK');
+      assert.notEqual(Number(fare.distance), 4);
     });
 
     await test('the ride stays in EMERGENCY while another alert is open', async () => {

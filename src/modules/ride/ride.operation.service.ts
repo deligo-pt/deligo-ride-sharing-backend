@@ -1,7 +1,7 @@
 import { Prisma, type Ride } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { AppError } from '../../utils/errors';
-import { PricingFinalFareService } from '../pricing/pricing.final.service';
+import { PricingFinalFareService, type FinalFareRouting } from '../pricing/pricing.final.service';
 import type { FareBreakdown } from './pricing.interface';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { EligibilityService } from '../driver/eligibility.service';
@@ -489,6 +489,11 @@ interface CompletedBy {
   endLocation?: Prisma.InputJsonValue;
   /** Present only when an approved exceptional termination completes the ride (ADR-015). */
   exceptional?: { approvalId: string; requestedByUserId: string | null };
+  /**
+   * Fallback route fetched before the transaction opened. When absent (the approval executor
+   * cannot prefetch), `allowInTransaction` lets the final fare call the routing provider itself.
+   */
+  routing?: FinalFareRouting;
 }
 
 /** The completion itself. Everything in it commits with the caller's transaction. */
@@ -526,6 +531,7 @@ export const completeRideInTx = async (
       actorType: by.source === 'ADMIN_API' ? 'ADMIN' : 'DRIVER',
       actorId: by.actor.id,
       correlationId: by.correlationId ?? null,
+      routing: by.routing,
     },
   );
   const fareBreakdown = finalFare.breakdown;
@@ -663,12 +669,15 @@ export const completeRide = async (input: CompleteRideInput): Promise<CompleteRi
   const actor: RideTransitionActor = { id: input.driverUserId, role: 'DRIVER' };
 
   let completed: Awaited<ReturnType<typeof completeRideInTx>>;
+  // Any routing-provider call happens here, before the transaction takes row locks.
+  const route = await PricingFinalFareService.prefetchFallbackRoute(ride);
   try {
     const own = { ...ride, driverProfile: { id: driverProfileId, userId: input.driverUserId } };
     completed = await prisma.$transaction((tx) =>
       completeRideInTx(tx, own, input, {
         actor,
         source: 'DRIVER_APP',
+        routing: { route },
         reason: 'Driver completed the ride at the destination',
         correlationId: input.correlationId,
         endLocation: input.endLocation

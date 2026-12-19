@@ -6,8 +6,9 @@ import { PromotionService } from '../promotion/promotion.service';
 import { getPromoUnavailableReason } from '../promotion/promotion.util';
 import { calculateFare } from './pricing.calculator';
 import {
-  listActiveConfigs,
+  findServiceAreaIdsForPoint,
   resolveApplicablePricingConfig,
+  resolveEstimateConfigs,
   toCalculatorConfig,
 } from './pricing.config.resolver';
 import {
@@ -129,20 +130,9 @@ const calculateEstimate = async (
   const promo = await resolveEstimatePromo(promoCode, customerUserId);
   const zoneIds = matchedZones.map((zone) => zone.zoneId);
 
-  let configs: Awaited<ReturnType<typeof toCalculatorConfig>>[];
-  if (vehicleType) {
-    const resolved = await resolveApplicablePricingConfig({ vehicleType });
-    configs = [toCalculatorConfig(resolved)];
-  } else {
-    const active = await listActiveConfigs();
-    const byCategory = new Map<string, (typeof active)[number]>();
-    for (const config of active) {
-      if (config.vehicleCategory && !byCategory.has(config.vehicleCategory)) {
-        byCategory.set(config.vehicleCategory, config);
-      }
-    }
-    configs = [...byCategory.values()].map(toCalculatorConfig);
-  }
+  const resolvedConfigs = await resolveEstimateConfigs({ vehicleType, pickup });
+  const configs = resolvedConfigs.map(toCalculatorConfig);
+  const serviceAreaIds = await findServiceAreaIdsForPoint(pickup);
 
   const roundedDuration = Math.ceil(durationMinutes);
   return configs.map((config) => {
@@ -150,6 +140,7 @@ const calculateEstimate = async (
     const zoneLines = zoneChargeLines(matchedZones, config.currency);
     const extraLines = configAdditionalChargeLines(config, {
       vehicleType: category,
+      serviceAreaIds,
       zoneIds,
       stops: stops.length,
       distanceKm,

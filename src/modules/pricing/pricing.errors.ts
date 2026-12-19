@@ -10,6 +10,7 @@ export const PricingErrorCodes = {
   PRICING_CONFIG_CONFLICT: 'PRICING_CONFIG_CONFLICT',
   PRICING_CONFIG_SCOPE_CONFLICT: 'PRICING_CONFIG_SCOPE_CONFLICT',
   PRICING_CONFIG_ALREADY_ACTIVE: 'PRICING_CONFIG_ALREADY_ACTIVE',
+  PRICING_CONFIG_LAST_ACTIVE: 'PRICING_CONFIG_LAST_ACTIVE',
   PRICING_CONFIG_EFFECTIVE_DATE_INVALID: 'PRICING_CONFIG_EFFECTIVE_DATE_INVALID',
   PRICING_CURRENCY_INVALID: 'PRICING_CURRENCY_INVALID',
 
@@ -24,6 +25,8 @@ export const PricingErrorCodes = {
   FARE_QUOTE_INVALID_LOCATION: 'FARE_QUOTE_INVALID_LOCATION',
   FARE_QUOTE_ROUTE_MISMATCH: 'FARE_QUOTE_ROUTE_MISMATCH',
   FARE_QUOTE_DISCOUNT_INVALID: 'FARE_QUOTE_DISCOUNT_INVALID',
+  FARE_QUOTE_SERVICE_TYPE_INVALID: 'FARE_QUOTE_SERVICE_TYPE_INVALID',
+  FARE_QUOTE_SERVICE_AREA_MISMATCH: 'FARE_QUOTE_SERVICE_AREA_MISMATCH',
 
   FARE_FINAL_NOT_FOUND: 'FARE_FINAL_NOT_FOUND',
   FARE_FINAL_ALREADY_EXISTS: 'FARE_FINAL_ALREADY_EXISTS',
@@ -102,6 +105,13 @@ export const PricingErrors = {
       409,
     ),
 
+  configLastActive: (): AppError =>
+    pricingError(
+      PricingErrorCodes.PRICING_CONFIG_LAST_ACTIVE,
+      'This is the only active pricing configuration for its scope. Activate a replacement first; deactivating it would leave the scope unpriced.',
+      409,
+    ),
+
   configEffectiveDateInvalid: (message: string): AppError =>
     pricingError(PricingErrorCodes.PRICING_CONFIG_EFFECTIVE_DATE_INVALID, message, 400),
 
@@ -152,6 +162,22 @@ export const PricingErrors = {
 
   quoteInvalidLocation: (message: string): AppError =>
     pricingError(PricingErrorCodes.FARE_QUOTE_INVALID_LOCATION, message, 400),
+
+  serviceTypeInvalid: (serviceType: string): AppError =>
+    pricingError(
+      PricingErrorCodes.FARE_QUOTE_SERVICE_TYPE_INVALID,
+      'The requested service type is not available.',
+      400,
+      { serviceType },
+    ),
+
+  serviceAreaMismatch: (serviceAreaId: string): AppError =>
+    pricingError(
+      PricingErrorCodes.FARE_QUOTE_SERVICE_AREA_MISMATCH,
+      'The pickup location is not inside the requested service area.',
+      400,
+      { serviceAreaId },
+    ),
 
   quoteRouteMismatch: (message: string): AppError =>
     pricingError(PricingErrorCodes.FARE_QUOTE_ROUTE_MISMATCH, message, 400),

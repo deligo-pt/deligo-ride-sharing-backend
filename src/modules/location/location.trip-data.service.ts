@@ -96,12 +96,21 @@ const emptyResult = (
   };
 };
 
-const getVerifiedTripData = async (rideId: string, db: Db = prisma): Promise<VerifiedTripData> => {
+/**
+ * `assumedCompletedAt` is only for a look-ahead made before the Ride is completed (it is ignored
+ * once the Ride has a `completedAt`).
+ */
+const getVerifiedTripData = async (
+  rideId: string,
+  db: Db = prisma,
+  options: { assumedCompletedAt?: Date } = {},
+): Promise<VerifiedTripData> => {
   const ride = await db.ride.findUnique({
     where: { id: rideId },
     select: { id: true, driverProfileId: true, startedAt: true, completedAt: true },
   });
   if (!ride) return emptyResult(rideId, null, null, null);
+  ride.completedAt = ride.completedAt ?? options.assumedCompletedAt ?? null;
 
   const durationMinutes =
     ride.startedAt && ride.completedAt && ride.completedAt >= ride.startedAt

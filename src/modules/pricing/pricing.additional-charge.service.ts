@@ -61,7 +61,8 @@ export const applicabilityMatches = (
   applicability: unknown,
   context: {
     vehicleType: string;
-    serviceAreaId?: string | null;
+    /** Service areas derived server-side from the pickup point. */
+    serviceAreaIds?: string[];
     zoneIds: string[];
     stops?: number;
   },
@@ -78,7 +79,7 @@ export const applicabilityMatches = (
   }
   if (
     typeof rules.serviceAreaId === 'string' &&
-    rules.serviceAreaId !== (context.serviceAreaId ?? null)
+    !(context.serviceAreaIds ?? []).includes(rules.serviceAreaId)
   ) {
     return false;
   }
@@ -96,7 +97,7 @@ export const configAdditionalChargeLines = (
   config: CalculatorConfig,
   context: {
     vehicleType: string;
-    serviceAreaId?: string | null;
+    serviceAreaIds?: string[];
     zoneIds: string[];
     stops?: number;
     distanceKm?: number;
