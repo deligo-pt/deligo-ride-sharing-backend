@@ -3,10 +3,6 @@ import { ReferralService } from '../modules/referral/referral.service';
 import { REFERRAL_SWEEP_QUEUE_NAME, scheduleReferralSweep } from './referral-sweep.queue';
 import { bullmqConnection } from './ride.queue';
 
-/**
- * Expires referrals past their window and pays the ones that qualified but were never paid. Safe to
- * run on several instances at once: the sweep only takes row locks and every payout is idempotent.
- */
 export const startReferralSweepWorker = async (): Promise<{ close: () => Promise<void> }> => {
   const worker = new Worker(
     REFERRAL_SWEEP_QUEUE_NAME,

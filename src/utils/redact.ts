@@ -59,7 +59,6 @@ const MAX_DEPTH = 8;
 
 const normalizeKey = (key: string): string => key.toLowerCase().replace(/[-_\s]/g, '');
 
-/** A query parameter of a signed storage link. */
 const isSignatureParam = (key: string): boolean => key.toLowerCase().startsWith('x-amz-');
 
 export function isSensitiveKey(key: string): boolean {
@@ -125,7 +124,6 @@ export function redactForLog(
   return out;
 }
 
-/** The whole query of a signed link goes; its path is left to the storage key rule. */
 const maskSignedUrls = (text: string): string =>
   text
     .replace(/https?:\/\/[^\s"'<>]+/gi, (url) =>
@@ -133,22 +131,14 @@ const maskSignedUrls = (text: string): string =>
         ? `${url.slice(0, url.indexOf('?'))}?${REDACTED}`
         : url,
     )
-    // A signature quoted without its URL.
     .replace(/(x-amz-(?:signature|credential|security-token)=)[^&\s"'<>[]+/gi, `$1${REDACTED}`);
 
-/** Private Driver Document keys. API paths under /driver-documents/ do not match. */
 const STORAGE_KEY =
   /driver-documents\/[^/\s"'<>?]+\/(?:DRIVING_LICENCE|IDENTITY_DOCUMENT|DRIVER_SELFIE|PROOF_OF_ADDRESS|TAX_ID)\/[^\s"'<>?]+/g;
 
-/** `documentNumber: "..."` and the like, as database and parser errors quote them. */
 const QUOTED_FIELD =
   /((?:storageKey|documentNumber|imtDriverRegistrationNumber)["']?\s*[:=]\s*)(["'])[^"']*\2/gi;
 
-/**
- * Masks what can be recognised in free text, such as a provider's error message: email addresses,
- * phone numbers, signed link queries, private storage keys and quoted document numbers. A document
- * number written bare in a sentence cannot be recognised.
- */
 export function redactContacts(text: string): string {
   return maskSignedUrls(text)
     .replace(STORAGE_KEY, REDACTED)

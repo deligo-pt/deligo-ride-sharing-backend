@@ -3,11 +3,6 @@ import { runRideMaintenance } from '../modules/ride/ride.maintenance.service';
 import { RIDE_MAINTENANCE_QUEUE_NAME, scheduleRideMaintenance } from './ride-maintenance.queue';
 import { bullmqConnection } from './ride.queue';
 
-/**
- * Starts the minute-level Part 13 maintenance worker and registers its repeatable schedule.
- * Safe on several instances: the sweep uses the centralized guarded transitions, so only one
- * worker can win a given ride/outbox row.
- */
 export const startRideMaintenanceWorker = async (): Promise<{ close: () => Promise<void> }> => {
   const worker = new Worker(
     RIDE_MAINTENANCE_QUEUE_NAME,

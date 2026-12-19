@@ -1,8 +1,6 @@
 import { ZodError } from 'zod';
 
-/** Extra facts a client may act on. Unlike `details`, these are always sent in the response. */
 export interface ErrorMeta {
-  /** How many more times a one-time code may be tried. */
   attemptsRemaining?: number;
 }
 
@@ -50,7 +48,6 @@ export class ForbiddenError extends AppError {
   }
 }
 
-/** A 403 from the authorization pipeline, carrying the spec's code (Authentication spec 11). */
 export class AccessDeniedError extends AppError {
   constructor(code: string, message = 'You do not have permission to perform this action') {
     super(message, 403, code);
@@ -81,7 +78,6 @@ export class RateLimitError extends AppError {
   }
 }
 
-/** A wrong one-time code, with tries still left. */
 export class InvalidOtpError extends BadRequestError {
   constructor(attemptsRemaining: number) {
     super('Invalid verification code');
@@ -89,7 +85,6 @@ export class InvalidOtpError extends BadRequestError {
   }
 }
 
-/** The last try was used up and the code's session has ended. */
 export class OtpAttemptsExhaustedError extends RateLimitError {
   constructor(message: string) {
     super(message);

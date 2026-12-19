@@ -85,7 +85,6 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/customers', route: customerRouter },
   { path: '/admin/customers', route: adminCustomerRouter },
   { path: '/admin/drivers', route: adminDriverAccountRouter },
-  // More specific mounts come before /drivers and /operator so they are matched first.
   { path: '/drivers/me', route: driverAssociationRouter },
   { path: '/drivers', route: driverRouter },
   { path: '/driver/location', route: driverLocationRouter },
@@ -107,7 +106,6 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/admin/fleet-managers', route: adminFleetManagerRouter },
   { path: '/fleet-manager-invitations', route: fleetManagerInvitationRouter },
   { path: '/driver-invitations', route: driverInvitationRouter },
-  // Deprecated alias of /operator (old name of the Operator onboarding routes).
   { path: '/fleet', route: legacyFleetRouter },
   { path: '/kyc', route: kycRouter },
   { path: '/vehicles', route: vehicleRouter },

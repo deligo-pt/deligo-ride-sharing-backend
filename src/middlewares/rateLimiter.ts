@@ -19,11 +19,9 @@ end
 return { count, ttl }
 `;
 
-/** A counter key, optionally with its own limit (otherwise `maxFor` / `max` apply). */
 export type RateLimitKey = string | { key: string; max: number };
 type RateLimitKeys = Array<RateLimitKey | undefined | null>;
 
-/** How long a Redis call may take before the limiter treats Redis as unavailable. */
 const REDIS_TIMEOUT_MS = 2_000;
 
 export interface RateLimitOptions {
@@ -34,11 +32,6 @@ export interface RateLimitOptions {
   maxFor?: (index: number) => number;
   skip?: (req: Request) => boolean;
   message?: string;
-  /**
-   * What to do when Redis cannot be reached. `closed` (the default) refuses the request, so an
-   * attacker cannot switch the protection off by degrading Redis. `open` lets traffic through and
-   * is only appropriate for limiters that protect capacity, not security.
-   */
   onRedisFailure?: 'closed' | 'open';
 }
 
@@ -57,11 +50,6 @@ const withTimeout = <T>(work: Promise<T>): Promise<T> =>
     );
   });
 
-/**
- * One canonical form of the request path for use in a limiter key. Express routes are
- * case-insensitive and ignore a trailing slash, so `/Login` and `/login/` reach the same handler;
- * if the key kept those differences, each spelling would get a fresh counter.
- */
 export const canonicalPath = (req: Request): string => {
   const path = `${req.baseUrl}${req.path}`.toLowerCase().replace(/\/{2,}/g, '/');
   return path.length > 1 ? path.replace(/\/+$/, '') : path;
@@ -170,30 +158,11 @@ const bodyString = (req: Request, field: string): string | undefined => {
   return value;
 };
 
-/**
- * Sign-in, signup, OTP and recovery routes. Three counters apply to every request:
- *
- *  1. the client IP on this route, or on every alias of it (a flood from one address);
- *  2. the client IP together with the account identifier on this route (guessing one account from
- *     one address). This is the tight limit, and it is per IP, so an attacker cannot use it to
- *     lock a victim out from somewhere else;
- *  3. the account identifier on this route from anywhere (a distributed guessing campaign). This
- *     one is deliberately loose, because anyone who knows an email address can spend it.
- *
- * Identifier counters are also per flow, so spending the login limit does not block sign-up or
- * password recovery for the same address.
- */
 const IDENTIFIER_FIELDS = ['email', 'contactNumber', 'authSessionId', 'token'] as const;
 const PER_IP_ROUTE_LIMIT = 20;
 const PER_IP_IDENTIFIER_LIMIT = 10;
 const GLOBAL_IDENTIFIER_LIMIT = 100;
 
-/**
- * The shared route and each per-role route run the same flow, so they spend ONE budget for each of
- * the three counters (per IP and route, per IP and account, per account): otherwise an account
- * could be guessed through /auth/login and again through every /auth/<role>/login, and one address
- * could try as many different accounts as there are aliases.
- */
 const SAME_FLOW_ROUTES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/api\/v1\/auth\/(?:driver|operator|fleet-manager|admin)\/login$/, '/api/v1/auth/login'],
   [
@@ -235,7 +204,6 @@ export const authRateLimiter: RequestHandler = createRateLimiter({
   message: 'Too many attempts. Please try again in a few minutes.',
 });
 
-/** Refreshing a session: generous (clients refresh in the background) but not unbounded. */
 export const refreshRateLimiter: RequestHandler = createRateLimiter({
   name: 'refresh',
   windowSeconds: 5 * 60,
@@ -244,7 +212,6 @@ export const refreshRateLimiter: RequestHandler = createRateLimiter({
   message: 'Too many refresh attempts. Please try again in a few minutes.',
 });
 
-/** Credential and session changes by a signed-in user (change password, log out everywhere). */
 export const accountSecurityRateLimiter: RequestHandler = createRateLimiter({
   name: 'account-security',
   windowSeconds: 15 * 60,
@@ -283,7 +250,6 @@ export const passwordResetVerifyRateLimiter: RequestHandler = createRateLimiter(
     return [
       { key: `ip:${ip}`, max: 20 },
       resetSessionId && { key: `session:${hashKey(resetSessionId)}`, max: 10 },
-      // Per IP, so one address cannot burn a victim's reset budget from the outside.
       contact && { key: `ip:${ip}:contact:${hashKey(contact)}`, max: 10 },
       contact && { key: `contact:${hashKey(contact)}`, max: GLOBAL_IDENTIFIER_LIMIT },
     ];
@@ -327,7 +293,6 @@ export const driverDocumentDownloadRateLimiter: RequestHandler = createRateLimit
   onRedisFailure: 'open',
 });
 
-/** Counted apart from `/upload`, so KYC uploads never use up the shared upload allowance. */
 export const driverDocumentUploadRateLimiter: RequestHandler = createRateLimiter({
   name: 'driver-document-upload',
   windowSeconds: 60,
@@ -337,7 +302,6 @@ export const driverDocumentUploadRateLimiter: RequestHandler = createRateLimiter
   onRedisFailure: 'open',
 });
 
-/** Part 15 location ingestion: high-frequency but still bounded and abuse-protected. */
 export const locationUpdateRateLimiter: RequestHandler = createRateLimiter({
   name: 'location-update',
   windowSeconds: 60,

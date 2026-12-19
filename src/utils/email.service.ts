@@ -60,7 +60,6 @@ class EmailService {
         if (!error) {
           console.info('✅ [EmailService] SMTP Transporter ready');
         } else if (config.isDevelopment) {
-          // One line: placeholder credentials are normal locally, and a failed send still logs.
           const code = (error as NodeJS.ErrnoException).code ?? 'unknown error';
           console.info(
             `ℹ️ [EmailService] SMTP check failed (${code}): emails will not send. Fix SMTP_*, or leave SMTP_USER and SMTP_PASS empty to print emails here.`,
@@ -119,8 +118,6 @@ class EmailService {
       const from = `"${fromName}" <${fromAddress}>`;
 
       if (!config.smtp.user || !config.smtp.pass) {
-        // Template data holds sign-in codes and invite links, so only an explicit development
-        // server may print it. Anywhere else, an unconfigured mailer is a delivery failure.
         if (!config.isExplicitDevelopment) {
           console.error(`[EmailService] ❌ SMTP is not configured [template=${options.template}]`);
           return { success: false, error: 'Email service is not configured' };

@@ -50,14 +50,12 @@ export const config = {
 
   dispatch: {
     requireApprovedOperator: env.LOCAL_TEST_BYPASS_OPERATOR_RULES !== true,
-    // Always on in production (env.ts refuses an explicit "false" there); opt-in elsewhere.
     requireVehicleDocuments:
       env.NODE_ENV === 'production' || env.REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH === true,
     requireVehicleDocumentExpiry:
       env.NODE_ENV === 'production' || env.REQUIRE_VEHICLE_DOCUMENT_EXPIRY_FOR_DISPATCH === true,
     requireOperatorLicenceExpiry:
       env.NODE_ENV === 'production' || env.REQUIRE_OPERATOR_LICENCE_EXPIRY_FOR_DISPATCH === true,
-    // Part 14 — Ride Matching & Dispatch System matching parameters.
     initialRadiusKm: env.DISPATCH_INITIAL_RADIUS_KM,
     radiusStepKm: env.DISPATCH_RADIUS_STEP_KM,
     maxRadiusKm: env.DISPATCH_MAX_RADIUS_KM,

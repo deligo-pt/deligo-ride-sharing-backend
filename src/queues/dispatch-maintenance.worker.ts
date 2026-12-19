@@ -7,12 +7,6 @@ import {
 } from './dispatch-maintenance.queue';
 import { bullmqConnection } from './ride.queue';
 
-/**
- * Part 14 §13 — idempotent dispatch maintenance worker: durable dispatch-start recovery, offer
- * expiration, stale presence cleanup, stuck-session recovery, eligibility reconciliation and
- * dispatch outbox retry. Safe on multiple worker instances because every transition is guarded in
- * PostgreSQL.
- */
 export const startDispatchMaintenanceWorker = async (): Promise<{ close: () => Promise<void> }> => {
   const worker = new Worker(
     DISPATCH_MAINTENANCE_QUEUE_NAME,

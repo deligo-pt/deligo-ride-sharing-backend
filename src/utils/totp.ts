@@ -1,10 +1,7 @@
 import crypto from 'node:crypto';
 
-/** Time-based one-time passwords (RFC 6238): HMAC-SHA1, 30 second steps, 6 digits. */
-
 const STEP_SECONDS = 30;
 const DIGITS = 6;
-/** Steps accepted on either side of the current one, for clock drift. */
 const WINDOW = 1;
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -41,7 +38,6 @@ export const base32Decode = (text: string): Buffer => {
   return Buffer.from(out);
 };
 
-/** 160 bits, the size RFC 4226 recommends. */
 export const generateTotpSecret = (): string => base32Encode(crypto.randomBytes(20));
 
 export const totpStep = (atMs: number = Date.now()): number =>
@@ -56,10 +52,6 @@ export const totpCode = (secret: string, step: number): string => {
   return String(binary % 10 ** DIGITS).padStart(DIGITS, '0');
 };
 
-/**
- * The time step `code` belongs to, or null. `afterStep` is the last step already used: a code is
- * accepted once, so one seen over someone's shoulder cannot be replayed.
- */
 export const matchTotp = (
   secret: string,
   code: string,

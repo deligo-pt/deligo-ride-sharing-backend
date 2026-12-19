@@ -15,7 +15,6 @@ export const dispatchMaintenanceQueue = new Queue(DISPATCH_MAINTENANCE_QUEUE_NAM
   },
 });
 
-/** Registered under a fixed scheduler id, so restarts keep exactly one schedule. */
 export async function scheduleDispatchMaintenance(): Promise<void> {
   const everyMs = Math.max(1, config.dispatch.maintenanceIntervalSeconds) * 1_000;
   await dispatchMaintenanceQueue.upsertJobScheduler(

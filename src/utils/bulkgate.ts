@@ -18,7 +18,6 @@ interface BulkGateResponse {
   data?: { status?: string; sms_id?: string };
 }
 
-/** Statuses meaning BulkGate took the message for delivery. */
 const ACCEPTED_STATUSES = new Set(['accepted', 'scheduled']);
 
 export class SmsDeliveryError extends AppError {
@@ -27,7 +26,6 @@ export class SmsDeliveryError extends AppError {
   }
 }
 
-/** Resolves only when BulkGate accepted the message; otherwise throws `SmsDeliveryError`. */
 export async function sendBulkGateSms(phone: string, message: string): Promise<void> {
   if (isDevTestRecipient(phone)) {
     console.info(`[SMS SKIPPED – dev test number] → ${phone}`);
@@ -37,7 +35,6 @@ export async function sendBulkGateSms(phone: string, message: string): Promise<v
   const { applicationId, applicationToken } = config.bulkgate;
 
   if (!applicationId || !applicationToken) {
-    // Message text can hold sign-in codes, so only an explicit development server may print it.
     if (config.isExplicitDevelopment) {
       console.info(`[SMS FALLBACK – development only] → ${phone} | ${message}`);
       return;
@@ -53,8 +50,6 @@ export async function sendBulkGateSms(phone: string, message: string): Promise<v
     text: message,
   };
 
-  // Provider response bodies and request errors are never logged: either can echo the message
-  // text or the application token.
   let body: BulkGateResponse | undefined;
   try {
     const response = await axios.post<BulkGateResponse>(BULKGATE_API_URL, payload, {
@@ -70,7 +65,6 @@ export async function sendBulkGateSms(phone: string, message: string): Promise<v
 
   const status = body?.data?.status;
   if (!status || !ACCEPTED_STATUSES.has(status)) {
-    // Only a status-like word is echoed, never free text from the provider.
     const reason = status && /^[a-z_]{1,40}$/.test(status) ? status : 'unrecognised response';
     console.error(`[SMS] ❌ BulkGate did not accept the message | ${reason}`);
     throw new SmsDeliveryError();

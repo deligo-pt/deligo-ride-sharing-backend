@@ -2,17 +2,6 @@ import { ConfigProvider } from '../modules/settings/config.provider';
 import redis from './redis-client';
 import type { DriverId, UserId } from '../types/identity';
 
-/**
- * Driver dispatch keys (ADR-002, M1).
- *
- * Every driver-keyed record below is identified by `DriverId` (`DriverProfile.id`). Before M1 the
- * presence keys were identified by the Driver's `User.id`. The "legacy" helpers further down read
- * and delete those old keys so a rolling deploy never strands a Driver; they are removed one TTL
- * after the last old instance has stopped.
- *
- * Part 14 additions (location record, active ride, offers, ride session, orchestration lock) are
- * keyed the same way: offers have always been keyed by `driverProfileId`.
- */
 const ACTIVE_DRIVERS_KEY = 'dispatch:drivers:geo';
 const DRIVER_AVAILABILITY_KEY_PREFIX = 'dispatch:driver:available';
 const DRIVER_HEARTBEAT_KEY_PREFIX = 'dispatch:driver:heartbeat';
@@ -23,13 +12,8 @@ const DISPATCH_OFFER_KEY_PREFIX = 'dispatch:offer';
 const DISPATCH_DRIVER_OFFER_KEY_PREFIX = 'dispatch:driver-offer';
 const DISPATCH_LOCK_KEY_PREFIX = 'dispatch:lock';
 
-/** The geo set Drivers are indexed in. Members are `DriverId`s. */
 export const ACTIVE_DRIVERS_GEO_KEY = ACTIVE_DRIVERS_KEY;
 
-/**
- * Part 14 logical key names mapped onto the Part 10 convention (geo set + `dispatch:driver:*` keys)
- * instead of creating a second presence scheme.
- */
 export const DispatchKeys = {
   geoSet: ACTIVE_DRIVERS_KEY,
   driverAvailability: (driverId: DriverId) => `${DRIVER_AVAILABILITY_KEY_PREFIX}:${driverId}`,
@@ -38,17 +22,14 @@ export const DispatchKeys = {
   driverActiveRide: (driverId: DriverId) => `${DRIVER_ACTIVE_RIDE_KEY_PREFIX}:${driverId}`,
   ride: (rideId: string) => `${DISPATCH_RIDE_KEY_PREFIX}:${rideId}`,
   offer: (offerId: string) => `${DISPATCH_OFFER_KEY_PREFIX}:${offerId}`,
-  /** Offers are keyed by `DriverProfile.id` (the value stored in `RideOffer.driverProfileId`). */
   driverOffer: (driverProfileId: string) =>
     `${DISPATCH_DRIVER_OFFER_KEY_PREFIX}:${driverProfileId}`,
   lock: (rideId: string) => `${DISPATCH_LOCK_KEY_PREFIX}:${rideId}`,
 } as const;
 
-/** Exists only while a Driver keeps reporting a location. A geo entry without it is dead. */
 export const driverHeartbeatKey = (driverId: DriverId): string =>
   DispatchKeys.driverHeartbeat(driverId);
 
-/** Explicit Redis availability record for a Driver (write-once-on-go-online, removed on offline). */
 export const driverAvailabilityKey = (driverId: DriverId): string =>
   DispatchKeys.driverAvailability(driverId);
 
@@ -68,11 +49,9 @@ export interface NearbyDriverResult {
   lat: number | null;
 }
 
-/** Also the lifetime of the availability record. */
 export const locationFreshnessSeconds = async (): Promise<number> =>
   Math.max(1, await ConfigProvider.getNumber('dispatch.driver.location_freshness_seconds'));
 
-/** Parses one `GEOSEARCH ... WITHDIST WITHCOORD` row; a bare member (older reply shape) is tolerated. */
 const parseGeoEntry = (
   entry: [string, string, [string, string]] | string,
 ): { member: string; distanceKm: number; lng: number | null; lat: number | null } => {
@@ -97,8 +76,7 @@ export const LocationService = {
   ): Promise<void> {
     const ttl = options.ttlSeconds ?? (await locationFreshnessSeconds());
     const now = new Date().toISOString();
-    // Heartbeat and timestamped location first: a search between the writes must not treat the
-    // Driver as stale.
+
     await redis.set(driverHeartbeatKey(driverId), now, 'EX', ttl);
     await redis.set(
       driverLocationKey(driverId),
@@ -135,8 +113,6 @@ export const LocationService = {
 
     if (parsed.length === 0) return [];
 
-    // The key TTL above covers the whole set, so a single crashed Driver would otherwise stay
-    // listed for as long as anyone else keeps reporting. Each Driver has to be alive on their own.
     const heartbeats = await redis.mget(parsed.map((entry) => driverHeartbeatKey(entry.driverId)));
     const locations = await redis.mget(parsed.map((entry) => driverLocationKey(entry.driverId)));
 
@@ -158,7 +134,6 @@ export const LocationService = {
     return nearby.map((entry) => entry.driverId);
   },
 
-  /** Returns the timestamped location only when its freshness record is still alive. */
   async getDriverLocation(driverId: DriverId): Promise<DriverLocationRecord | null> {
     const [heartbeat, raw] = await Promise.all([
       redis.get(driverHeartbeatKey(driverId)),
@@ -180,7 +155,6 @@ export const LocationService = {
     }
   },
 
-  /** Removes a Driver from the location/dispatch geo set. Idempotent: returns 0 if absent. */
   async removeDriver(driverId: DriverId): Promise<number> {
     await redis.del(
       driverHeartbeatKey(driverId),
@@ -195,7 +169,6 @@ export const LocationService = {
     return score !== null;
   },
 
-  /** Cleans GEO entries whose heartbeat/location TTL expired. Returns number of stale entries removed. */
   async cleanupStalePresence(): Promise<number> {
     const members = (await redis.zrange(ACTIVE_DRIVERS_KEY, 0, -1)) as DriverId[];
     if (members.length === 0) return 0;
@@ -256,7 +229,6 @@ export const LegacyDispatchKeys = {
   locationKey: (userId: UserId | string): string => `${DRIVER_LOCATION_KEY_PREFIX}:${userId}`,
   activeRideKey: (userId: UserId | string): string => `${DRIVER_ACTIVE_RIDE_KEY_PREFIX}:${userId}`,
 
-  /** Live legacy candidates: `User.id`s in the old geo set that still have a fresh heartbeat/location. */
   async findNearbyUsers(
     lng: number,
     lat: number,
@@ -299,7 +271,6 @@ export const LegacyDispatchKeys = {
     return fresh;
   },
 
-  /** Whether the old format holds a fresh heartbeat and location for the account. */
   async hasFreshLocation(userId: UserId | string): Promise<boolean> {
     const [heartbeat, location] = await Promise.all([
       redis.exists(LegacyDispatchKeys.heartbeatKey(userId)),
@@ -312,7 +283,6 @@ export const LegacyDispatchKeys = {
     return (await redis.exists(LegacyDispatchKeys.availabilityKey(userId))) === 1;
   },
 
-  /** Removes every legacy record of a Driver. Returns which kinds existed. */
   async clear(userId: UserId | string): Promise<{ location: boolean; availability: boolean }> {
     const [location, , , , availability] = await Promise.all([
       redis.zrem(LEGACY_ACTIVE_DRIVERS_KEY, userId),
@@ -425,7 +395,6 @@ export const DispatchRedis = {
     await Promise.all(tasks);
   },
 
-  /** Best-effort orchestration lock; assignment safety still lives in PostgreSQL constraints. */
   async acquireLock(rideId: string, token: string, ttlMs: number): Promise<boolean> {
     const result = await redis.set(
       DispatchKeys.lock(rideId),

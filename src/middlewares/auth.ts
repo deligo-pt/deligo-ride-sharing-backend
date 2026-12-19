@@ -14,17 +14,11 @@ import type { UserStatus } from '@prisma/client';
 
 export interface AccountSnapshot {
   status: UserStatus;
-  /** Roles with a non-revoked binding. */
   roles: UserRole[];
 }
 
-/**
- * The database is the authority on who the caller is, not the token: the account must still be
- * usable, still hold the role the token claims, and the token's session must still be live.
- */
 async function assertAccountUsable({ sub, sessionId, role }: JwtPayload): Promise<AccountSnapshot> {
   if (!sessionId) {
-    // Every token this server issues carries the session it belongs to.
     throw new UnauthorizedError('Invalid or expired token');
   }
 
@@ -52,7 +46,7 @@ async function assertAccountUsable({ sub, sessionId, role }: JwtPayload): Promis
   if (getAccountBlock(account)) {
     throw new UnauthorizedError('This account is not active. Please contact customer support.');
   }
-  // `account` is non-null here: getAccountBlock(null) is 'DELETED'.
+
   const user = account!;
 
   if (user.role !== role) {
@@ -63,14 +57,11 @@ async function assertAccountUsable({ sub, sessionId, role }: JwtPayload): Promis
   if (
     !session ||
     session.expiresAt.getTime() <= Date.now() ||
-    // A ROTATED session is replaced by its successor, but its access tokens stay valid until they
-    // expire so that two in-flight requests do not fail each other. Anything else is a revocation.
     (session.isRevoked && session.revokedReason !== 'ROTATED')
   ) {
     throw new UnauthorizedError('Session has been revoked. Please sign in again.');
   }
 
-  // Administrators: a second factor, an idle timeout and an absolute lifetime.
   if (isAdminRole(user.role)) {
     if (adminSessionProblem(session)) {
       throw new UnauthorizedError('Your session has expired. Please sign in again.');
@@ -92,7 +83,6 @@ async function inspectAccessToken(
   let payload: JwtPayload;
 
   try {
-    // One secret, one algorithm. There is no fallback to any older secret.
     payload = jwt.verify(token, config.jwt.accessSecret, { algorithms: ['HS256'] }) as JwtPayload;
   } catch {
     throw new UnauthorizedError('Invalid or expired token');
@@ -114,7 +104,6 @@ async function inspectAccessToken(
   return { payload, account };
 }
 
-/** Layer 1's `UserStatus === ACTIVE` gate. */
 function assertAccountActive(account: AccountSnapshot): void {
   if (account.status !== 'ACTIVE') {
     throw new AccessDeniedError(
@@ -124,7 +113,6 @@ function assertAccountActive(account: AccountSnapshot): void {
   }
 }
 
-/** A valid token for an ACTIVE account. Used by the socket handshake. */
 export async function verifyAccessToken(token: string): Promise<JwtPayload> {
   const { payload, account } = await inspectAccessToken(token);
   assertAccountActive(account);
@@ -152,7 +140,7 @@ function authenticateWith(options: { allowPendingVerification: boolean }) {
       }
 
       const { payload, account } = await inspectAccessToken(authHeader.slice(7));
-      // SUSPENDED, DEACTIVATED, deleted and pending non-onboarding accounts never get this far.
+
       if (!options.allowPendingVerification) assertAccountActive(account);
 
       req.user = {
@@ -180,17 +168,10 @@ function authenticateWith(options: { allowPendingVerification: boolean }) {
   };
 }
 
-/** Layer 1: a live session of an ACTIVE account. The default for every protected route. */
 export const authenticate = authenticateWith({ allowPendingVerification: false });
 
-/**
- * Layer 1 for the verification endpoints only (sign-in session management, own profile, KYC,
- * driver registration and documents, Operator onboarding): also accepts a DRIVER or TVDE_OPERATOR
- * account that is still PENDING_VERIFICATION. Never use it for anything that acts on the platform.
- */
 export const authenticateOnboarding = authenticateWith({ allowPendingVerification: true });
 
-/** A suspended Customer whose session was live when the account was suspended, or null. */
 async function suspendedCustomer(req: Request) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return null;
@@ -218,12 +199,6 @@ async function suspendedCustomer(req: Request) {
   return { payload, roles: account.roleBindings.map((binding) => binding.role) };
 }
 
-/**
- * For the ride cancel endpoint and nothing else. ADR-005 §4: a suspended Customer may still cancel
- * a ride that has not started. Suspension revokes every session, so the access token they already
- * hold is accepted here until it expires. Everyone else goes through `authenticate`; the ride's
- * own rules decide whether it can still be cancelled.
- */
 export async function authenticateRideCancel(
   req: Request,
   res: Response,
@@ -260,10 +235,6 @@ export async function authenticateRideCancel(
   }
 }
 
-/**
- * Layer 2, role part: the caller's role must be one of `allowedRoles` (SUPER_ADMIN satisfies ADMIN)
- * and still be bound to the account in `UserRoleBinding`.
- */
 export function authorize(...allowedRoles: UserRole[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user || !req.auth) {
@@ -281,7 +252,6 @@ export function authorize(...allowedRoles: UserRole[]) {
   };
 }
 
-/** Like `authorize`, for routes that name roles as plain strings (SUPER_ADMIN is a real role). */
 export function requireRole(...allowedRoles: UserRole[]): ReturnType<typeof authorize> {
   return authorize(...allowedRoles);
 }
@@ -292,8 +262,6 @@ export async function optionalAuthenticate(
   next: NextFunction,
 ): Promise<void> {
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-    // Only used by logout, which a pending account must be able to call. A token that does not
-    // verify is ignored: the request simply continues anonymously.
     return authenticateOnboarding(req, res, () => {
       next();
     });

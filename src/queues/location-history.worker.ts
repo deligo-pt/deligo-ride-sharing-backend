@@ -13,8 +13,6 @@ export const startLocationHistoryWorker = (): Promise<{ close: () => Promise<voi
     LOCATION_HISTORY_QUEUE_NAME,
     async (job) => {
       const data = job.data;
-      // The retry path re-uses the same dedupe key. If the row has since been written the
-      // createMany(skipDuplicates) is a no-op.
       try {
         await prisma.driverLocationHistory.createMany({
           data: [

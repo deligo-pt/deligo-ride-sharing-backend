@@ -1,7 +1,6 @@
 import Redis from 'ioredis';
 import { config } from '../config';
 
-/** The shared connection. It lives on its own so modules that `utils/redis` depends on can use it. */
 const redis = new Redis(config.redis.url, {
   lazyConnect: false,
   maxRetriesPerRequest: 3,

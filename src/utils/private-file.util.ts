@@ -1,9 +1,3 @@
-/**
- * Operator and Vehicle documents in the private bucket. A file is uploaded first, which returns a
- * storage key; the business request then names that key. Public URLs are refused. Keys are scoped to
- * the owning Operator (`<scope>/<operatorId>/...`), and no key outside that folder is ever accepted
- * or signed. Driver Documents have their own module. Never log a key or a signed URL.
- */
 import { createHash, randomUUID } from 'crypto';
 import { z } from 'zod';
 import { AppError, BadRequestError, NotFoundError } from './errors';
@@ -19,7 +13,6 @@ export type PrivateFileScope = 'operator-documents' | 'vehicle-documents';
 
 const KEY_NAME = /^(?:[A-Z_]+\/)?[0-9a-f-]{36}\.[a-z]+$/;
 
-/** The request field that names an uploaded private file. Ownership is checked by the service. */
 export const privateStorageKeySchema = (): z.ZodString =>
   z
     .string({ error: 'Must be a storageKey returned by the private upload endpoint' })
@@ -35,7 +28,7 @@ const isOwnedKey = (scope: PrivateFileScope, ownerId: string, key: string): bool
 export const storePrivateFile = async (input: {
   scope: PrivateFileScope;
   ownerId: string;
-  /** A sub-folder and part of the download file name. Upper snake case. */
+
   category?: string;
   userId: string;
   file: { buffer: Buffer; mimetype: string };
@@ -53,7 +46,6 @@ export const storePrivateFile = async (input: {
     );
   }
 
-  // Nothing from the client's file name goes into the key.
   const extension = FILE_EXTENSIONS[mimeType];
   const folder = category ? `${scope}/${ownerId}/${category}` : `${scope}/${ownerId}`;
   const storageKey = `${folder}/${randomUUID()}.${extension}`;
@@ -74,7 +66,6 @@ export const storePrivateFile = async (input: {
   return { storageKey, mimeType, sizeBytes: file.buffer.length };
 };
 
-/** Every supplied value must be a key in the owner's folder that holds a file. */
 export const assertPrivateFiles = async (
   scope: PrivateFileScope,
   ownerId: string,
@@ -99,7 +90,6 @@ export const assertPrivateFiles = async (
   }
 };
 
-/** A short-lived link to a stored value. Rows written before private storage hold a URL: no link. */
 export const signStoredFile = async (
   scope: PrivateFileScope,
   ownerId: string,

@@ -25,14 +25,10 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthenticatedUser;
-      /** Set by `authenticate`: the pipeline's view of the caller. */
       auth?: AuthContext;
-      /** Set by the request-context middleware for every request. */
       requestId?: string;
       correlationId?: string;
-      /** Set by layer 3 (operator scope): the Operator the signed-in caller acts for. */
       operatorId?: string;
-      /** Set by `requireCustomer`: the signed-in Customer. */
       customerId?: string;
     }
   }

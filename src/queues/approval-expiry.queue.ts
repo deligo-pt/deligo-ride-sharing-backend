@@ -16,7 +16,6 @@ export const approvalExpiryQueue = new Queue(APPROVAL_EXPIRY_QUEUE_NAME, {
   },
 });
 
-/** Registered under a fixed scheduler id, so restarts keep exactly one schedule. */
 export async function scheduleApprovalExpiry(): Promise<void> {
   await approvalExpiryQueue.upsertJobScheduler(
     APPROVAL_EXPIRY_SCHEDULER_ID,

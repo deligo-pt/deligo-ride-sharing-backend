@@ -3,13 +3,7 @@ import { AccessDeniedError, NotFoundError, UnauthorizedError } from '../utils/er
 import { isAdminRole } from '../utils/roles';
 import type { OwnershipResolver } from '../types/auth-context';
 
-/**
- * Layer 4 (Authentication spec 6.5). Every protected route declares either a resolver supplied by
- * the owning module or, after review, `'NONE'`. Administrators are decided by their permission.
- */
-
 export interface OwnershipOptions {
-  /** Answer 404 instead of 403, for resources whose existence must not leak. */
   hideExistence?: boolean;
 }
 

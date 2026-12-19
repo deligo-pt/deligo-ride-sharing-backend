@@ -13,10 +13,6 @@ const hasBytes = (buffer: Buffer, expected: Buffer, offset = 0): boolean =>
 const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/**
- * The type a file's leading bytes say it is, or null. This catches a wrong or spoofed MIME type;
- * it does not prove the rest of the file is well formed or harmless.
- */
 export const detectFileType = (buffer: Buffer): DetectedFileType | null => {
   if (hasBytes(buffer, JPEG)) return 'image/jpeg';
   if (hasBytes(buffer, PNG)) return 'image/png';

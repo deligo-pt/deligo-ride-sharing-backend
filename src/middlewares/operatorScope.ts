@@ -4,32 +4,18 @@ import prisma from '../config/db';
 import { AccessDeniedError, BadRequestError, UnauthorizedError } from '../utils/errors';
 import { isAdminRole } from '../utils/roles';
 
-/**
- * Layer 3 (Authentication spec 6.4): which Operator is the caller acting for, and may they?
- *
- * The target Operator may be named by a route parameter, by the owning resource, by the
- * `X-Operator-Id` header or by `operatorId` in the query or body. Naming it is only a request: the
- * membership is always re-read from the database. A Fleet Manager of several Operators (ADR-014)
- * must name one.
- */
-
 export const OPERATOR_HEADER = 'x-operator-id';
 
 export interface OperatorScopeOptions {
-  /** Route parameter carrying the Operator id. Default `operatorId`. */
   param?: string;
-  /** Looks up the Operator that owns the resource in the request. */
   resource?: (req: Request) => Promise<string | null>;
-  /** `ANY` lets an Operator that is not yet approved through (for example while drafting). */
   operatorStatus?: 'APPROVED' | 'ANY';
-  /** Fleet Manager permissions, all required. The Operator owner holds every one implicitly. */
   permission?: FleetManagerPermission | FleetManagerPermission[];
 }
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 
-/** The Operator the request names, or undefined. Two different names are refused. */
 async function requestedOperatorId(
   req: Request,
   options: OperatorScopeOptions,
@@ -63,7 +49,6 @@ export async function resolveOperatorContext(
   if (!req.user) throw new UnauthorizedError('Authentication required');
   const { id: userId, role } = req.user;
 
-  // Platform staff are not scoped to an Operator: layer 2 (permissions) decides for them.
   if (isAdminRole(role)) return;
 
   const approvedOnly = (options.operatorStatus ?? 'APPROVED') === 'APPROVED';
@@ -139,11 +124,6 @@ export function requireOperatorScope(options: OperatorScopeOptions = {}) {
   };
 }
 
-/**
- * For routes a TVDE Operator and its Fleet Managers share: a Fleet Manager's target Operator is
- * resolved and checked here, before the request is read. An Operator owner has only their own, and
- * the module keeps deciding what each Operator status and Fleet Manager permission allows.
- */
 export const scopeFleetManager = async (
   req: Request,
   _res: Response,

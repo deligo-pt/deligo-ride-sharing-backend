@@ -2,7 +2,6 @@ import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/db';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors';
 
-/** The signed-in TVDE_OPERATOR must own an APPROVED Operator. */
 export async function requireApprovedOperator(
   req: Request,
   _res: Response,

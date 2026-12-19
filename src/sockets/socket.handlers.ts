@@ -28,13 +28,10 @@ export function registerSocketHandlers(io: IoServer): void {
 
     void Promise.resolve(socket.join(sessionRoom(sessionId))).catch(() => undefined);
 
-    // Server-derived authenticated Driver dispatch room: a Driver can only ever join their own
-    // room because the room id comes from the verified session's DriverProfile, never the client.
     if (role === 'DRIVER' && driverProfileId) {
       void Promise.resolve(socket.join(driverDispatchRoom(driverProfileId))).catch(() => undefined);
     }
 
-    // The ADMIN role alone grants nothing: the SOS feed needs the same code as its HTTP route.
     if (isAdminRole(role)) {
       void holdsAdminPermission(userId, role, 'admin:security-incident:view')
         .then(async (held) => {
@@ -43,7 +40,6 @@ export function registerSocketHandlers(io: IoServer): void {
         .catch((err) => console.error('[SOCKET] Failed to check admin permission:', err));
     }
 
-    // Part 15: Driver/Customer tracking rooms, status and the authenticated location handlers.
     attachLocationSocketFeatures(io, socket);
 
     socket.on('notification_subscribe', async () => {

@@ -11,7 +11,6 @@ function initFirebase(): admin.app.App {
   const absolutePath = path.resolve(config.firebase.serviceAccountPath);
 
   if (!fs.existsSync(absolutePath)) {
-    // Local development usually runs without push notifications; anywhere else this is a fault.
     if (config.isDevelopment) {
       console.info(
         `ℹ️ [Firebase] FCM not configured: no service account file at ${config.firebase.serviceAccountPath}`,

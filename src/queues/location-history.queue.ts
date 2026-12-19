@@ -22,7 +22,6 @@ export const LOCATION_HISTORY_QUEUE_NAME = 'location-history';
 
 let locationHistoryQueue: Queue<LocationHistoryRetryJob> | null = null;
 
-/** Lazily created so importing the ingestion service does not open a Redis connection. */
 export function enqueueLocationHistoryRetry(job: LocationHistoryRetryJob): Promise<void> {
   if (!locationHistoryQueue) {
     locationHistoryQueue = new Queue<LocationHistoryRetryJob>(LOCATION_HISTORY_QUEUE_NAME, {

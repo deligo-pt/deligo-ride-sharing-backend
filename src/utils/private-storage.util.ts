@@ -1,10 +1,3 @@
-/**
- * Storage in the PRIVATE bucket (`RUSTFS_PRIVATE_BUCKET`), used only by Driver Documents. The one
- * URL it hands out is a short-lived signed download link; it sets no bucket policy or ACL. The only
- * delete is `deletePrivateObject`, for the orphaned upload cleanup. Everything else keeps using
- * `rustfs.util.ts` and the public bucket; never pass a private key to its functions. Never log a key
- * or a signed URL.
- */
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
@@ -37,7 +30,6 @@ export const putPrivateObject = async (object: {
   key: string;
   body: Buffer;
   contentType: string;
-  /** Stored on the object, so a download link does not have to carry it. */
   contentDisposition: string;
   metadata: Record<string, string>;
 }): Promise<void> => {
@@ -54,7 +46,6 @@ export const putPrivateObject = async (object: {
       }),
     );
   } catch (err) {
-    // The error name only: the message can carry the endpoint or the object key.
     console.error('❌ Private storage upload failed:', (err as Error).name);
     throw privateStorageUnavailable();
   }
@@ -67,7 +58,6 @@ export interface PrivateObjectInfo {
   metadata: Record<string, string>;
 }
 
-/** What is stored under a key, or null when nothing is. */
 export const headPrivateObject = async (key: string): Promise<PrivateObjectInfo | null> => {
   const bucket = requirePrivateBucket();
   try {
@@ -88,11 +78,10 @@ export const headPrivateObject = async (key: string): Promise<PrivateObjectInfo 
 
 export interface PrivateObjectPage {
   objects: { key: string; lastModified: Date | undefined }[];
-  /** Absent on the last page. */
+
   nextToken: string | undefined;
 }
 
-/** One page of what is stored under a prefix. */
 export const listPrivateObjects = async (
   prefix: string,
   token?: string,
@@ -132,7 +121,6 @@ export const deletePrivateObject = async (key: string): Promise<void> => {
 
 let signer: { endpoint: string; client: S3Client } | undefined;
 
-/** A client that only signs: the signature covers the host, so it uses the clients' address. */
 const signingClient = (endpoint: string): S3Client => {
   if (signer?.endpoint !== endpoint) {
     const { region, accessKey, secretKey } = config.rustfs;
@@ -143,8 +131,7 @@ const signingClient = (endpoint: string): S3Client => {
         region,
         credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
         forcePathStyle: true,
-        // Otherwise the link asks the storage server for checksums the caller will not verify, and
-        // carries the checksum of an empty request body.
+
         requestChecksumCalculation: 'WHEN_REQUIRED',
         responseChecksumValidation: 'WHEN_REQUIRED',
       }),
@@ -165,7 +152,6 @@ export const signPrivateDownloadUrl = async (
   const { signingEndpoint, signedUrlTtlSeconds } = config.rustfs;
   if (!signingEndpoint) throw privateStorageUnavailable();
 
-  // Signatures carry whole seconds, so the reported expiry does too.
   const signingDate = new Date(Math.floor(Date.now() / 1000) * 1000);
   try {
     const url = await getSignedUrl(
@@ -180,7 +166,6 @@ export const signPrivateDownloadUrl = async (
   }
 };
 
-/** Startup check. In production the bucket must be provisioned beforehand; it is not created here. */
 export const ensurePrivateBucketExists = async (): Promise<void> => {
   const bucket = config.rustfs.privateBucket;
   if (!bucket) {

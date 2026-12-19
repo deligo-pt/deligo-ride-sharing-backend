@@ -7,21 +7,14 @@ import { requireOwnership, type OwnershipOptions } from './ownership';
 import { requireStepUp } from './stepUp';
 import type { OwnershipResolver, StepUpScope } from '../types/auth-context';
 
-/**
- * The standard way to protect a route: the four layers, always in the order 1 → 2 → 3 → 4
- * (Authentication spec 6.8). A wrong declaration throws while the route file loads, so the
- * application does not start with it.
- */
 export interface ProtectSpec {
   roles: UserRole[];
-  /** Admin permission code(s). Applies to ADMIN / SUPER_ADMIN callers. */
   permission?: string | string[];
   permissionMode?: 'ALL' | 'ANY';
   operator?: OperatorScopeOptions;
   ownership: OwnershipResolver | 'NONE';
   ownershipOptions?: OwnershipOptions;
   stepUp?: StepUpScope;
-  /** Verification endpoints only: also let a PENDING_VERIFICATION Driver / Operator in. */
   allowPendingVerification?: boolean;
 }
 
@@ -33,7 +26,6 @@ export function protect(spec: ProtectSpec): RequestHandler[] {
     throw new Error("protect() needs an ownership declaration (a resolver or 'NONE')");
   }
   const adminRoles = spec.roles.filter((role) => ADMIN_ROLES.has(role));
-  // The ADMIN role alone grants nothing, so a route open to it must say which code it takes.
   if (spec.roles.includes('ADMIN') && !spec.permission) {
     throw new Error('protect() needs a permission code for a route open to ADMIN');
   }
@@ -59,7 +51,6 @@ export function protect(spec: ProtectSpec): RequestHandler[] {
   return chain;
 }
 
-/** An admin-only route guarded by `code`. */
 export const adminRoute = (
   code: string | string[],
   options: { mode?: 'ALL' | 'ANY' } = {},

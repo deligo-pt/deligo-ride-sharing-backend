@@ -1,12 +1,3 @@
-/**
- * Lets phones fill a texted code in by themselves. Both parts are optional:
- *
- * - Android SMS Retriever: the message carries the app's 11-character hash and is at most 140 bytes.
- * - WebOTP (and iOS domain-bound codes): the last line starts with `@<domain> #<code>`.
- *
- * With both set they share the last line, `@<domain> #<code> <hash>`: the hash stays at the end, and
- * the origin-bound code format ignores text after the code.
- */
 export interface OtpSmsAutofill {
   androidAppHash?: string;
   webOtpDomain?: string;
@@ -27,6 +18,5 @@ export const formatOtpSms = (
   const message = `${body}\n\n${lastLine}`;
   if (!androidAppHash || Buffer.byteLength(message) <= SMS_RETRIEVER_MAX_BYTES) return message;
 
-  // Too long for SMS Retriever: keep the code and the hash, drop the sentence around them.
   return `Deligo: ${code}\n\n${lastLine}`;
 };

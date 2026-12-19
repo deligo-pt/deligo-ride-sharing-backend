@@ -2,14 +2,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { StepUpScope } from '../types/auth-context';
 import redisClient from './redis-client';
 
-/**
- * Short-lived proof that the caller re-verified their identity for one kind of action
- * (Authentication spec 8, `X-Step-Up-Token`). Only the token's hash is stored, bound to the user and
- * the session that obtained it.
- *
- * Issued by `POST /auth/step-up` after a fresh second factor.
- */
-
 export const STEP_UP_HEADER = 'x-step-up-token';
 const DEFAULT_TTL_SECONDS = 5 * 60;
 
@@ -49,10 +41,6 @@ const issue = async (input: {
   return token;
 };
 
-/**
- * The proof behind `token`, if it belongs to this user and session and covers one of `scopes`.
- * A Redis failure propagates: the caller must deny (fail closed).
- */
 const verify = async (input: {
   token: string;
   userId: string;

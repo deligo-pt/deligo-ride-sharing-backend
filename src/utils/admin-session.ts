@@ -1,11 +1,5 @@
 import { config } from '../config';
 
-/**
- * The limits on an administrator's session (Admin spec 11.3): it needs a proven second factor, it
- * ends after a short time without use, and it ends for good a few hours after the sign-in however
- * often it is refreshed.
- */
-
 export interface AdminSessionFacts {
   mfaVerifiedAt: Date | null;
   authenticatedAt: Date;
@@ -29,6 +23,5 @@ export const adminSessionProblem = (
   return null;
 };
 
-/** How stale `lastActiveAt` may get before a request writes it again. */
 export const adminActivityWriteIntervalMs = (): number =>
   Math.min(60_000, config.security.adminSessionIdleTimeoutMs / 4);

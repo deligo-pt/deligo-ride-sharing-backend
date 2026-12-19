@@ -12,10 +12,8 @@ import { enqueueRideEvent } from '../modules/ride/ride.events';
 import { RideMetrics } from '../modules/ride/ride.observability';
 import { startDispatchForRide } from '../modules/dispatch/dispatch.orchestrator.service';
 
-/** What the processor needs from a BullMQ job (so it can be run without a queue). */
 export interface ScheduledRideJob {
   data: ScheduledRideJobData;
-  /** How many earlier attempts of THIS job failed. 0 on the first run. */
   attemptsMade: number;
 }
 
@@ -24,12 +22,8 @@ export type ScheduledRideOutcome =
   | 'REDISPATCHED'
   | 'SKIPPED_NOT_FOUND'
   | 'SKIPPED_NOT_SCHEDULED'
-  /** The customer has another open ride: dispatch was deferred to a later attempt. */
   | 'RETRY_SCHEDULED'
-  /** The pickup window passed or the retries ran out: the ride was cancelled, never dispatched. */
   | 'EXPIRED';
-
-/** Seams for tests; production uses the defaults. */
 export interface ScheduledRideDeps {
   now: () => Date;
   scheduleBusyRetry: (rideId: string, busyRetry: number, delayMs: number) => Promise<void>;
@@ -41,8 +35,7 @@ const defaultDeps: ScheduledRideDeps = {
 };
 
 export type ScheduledRideExpiryReason =
-  | 'DISPATCH_WINDOW_PASSED'
-  | 'CUSTOMER_BUSY_RETRIES_EXHAUSTED';
+  'DISPATCH_WINDOW_PASSED' | 'CUSTOMER_BUSY_RETRIES_EXHAUSTED';
 
 const EXPIRY_TEXT: Record<ScheduledRideExpiryReason, { reason: string; message: string }> = {
   DISPATCH_WINDOW_PASSED: {
@@ -58,10 +51,6 @@ const EXPIRY_TEXT: Record<ScheduledRideExpiryReason, { reason: string; message: 
   },
 };
 
-/**
- * Terminal handling: guarded `SCHEDULED -> CANCELLED` (only one run can win it), the promo code is
- * released, and the customer is told once, by the run that actually cancelled.
- */
 const expireScheduledRide = async (
   ride: { id: string; customerUserId: string },
   why: ScheduledRideExpiryReason,
@@ -90,7 +79,6 @@ const expireScheduledRide = async (
         },
       });
     } catch {
-      // A concurrent activation/cancel already moved the ride: this run loses cleanly.
       return false;
     }
 
@@ -133,11 +121,6 @@ const expireScheduledRide = async (
   return 'EXPIRED';
 };
 
-/**
- * Part 14 — the scheduled Ride was committed into SEARCHING (or an older REQUESTED row is being
- * retried). Start/resume the durable Part 14 dispatch session instead of running a local discovery
- * loop inside the processor.
- */
 const startScheduledDispatch = async (rideId: string): Promise<void> => {
   const result = await startDispatchForRide(rideId);
   console.info(
@@ -145,19 +128,6 @@ const startScheduledDispatch = async (rideId: string): Promise<void> => {
   );
 };
 
-/**
- * Dispatches a SCHEDULED ride. Safe to run twice (duplicate delivery, stalled-job recovery, manual
- * re-add): every state change is a guarded update on the status the run expects, so a ride that
- * has already moved on (REQUESTED, ACCEPTED, IN_PROGRESS, CANCELLED, ...) is never touched, and
- * drivers are only notified by the run that made the transition.
- *
- * Customer busy: the ride stays SCHEDULED and the next attempt is queued (bounded by the retry
- * limit and by the pickup window, the rides.scheduled.* settings). When the window has passed or the
- * retries are used up, the ride is cancelled and the customer told: it is never dispatched late.
- *
- * A retry after a FAILED attempt (attemptsMade > 0) may notify again for a ride that is still
- * REQUESTED without a driver, because the failure may have happened before anyone was notified.
- */
 export async function processScheduledRide(
   job: ScheduledRideJob,
   deps: ScheduledRideDeps = defaultDeps,
@@ -250,7 +220,6 @@ export async function processScheduledRide(
         });
         if (!activated.changed) return false;
 
-        // Part 14 §5: Part 13 commits the Ride in SEARCHING before handing off to dispatch.
         const searching = await transitionRide({
           tx,
           ride: activated.ride,
@@ -275,8 +244,6 @@ export async function processScheduledRide(
         });
         return searching.changed || activated.changed;
       } catch (err) {
-        // A concurrent duplicate job already moved the Ride out of SCHEDULED; this run loses
-        // cleanly instead of surfacing a conflict from the guarded transition.
         if (
           err &&
           typeof err === 'object' &&
@@ -291,7 +258,6 @@ export async function processScheduledRide(
       }
     });
   } catch (err) {
-    // rides_customerId_active_key: the customer already has a ride in progress or waiting.
     if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
 
     const nextRetry = (job.data.busyRetry ?? 0) + 1;
@@ -300,8 +266,6 @@ export async function processScheduledRide(
       return expireScheduledRide(expiring, 'CUSTOMER_BUSY_RETRIES_EXHAUSTED', now);
     }
 
-    // Idempotent: the job ID is fixed per (ride, retry number). If this throws, the queue's own
-    // attempts re-run this job and arrive here again; the ride is still SCHEDULED.
     await deps.scheduleBusyRetry(rideId, nextRetry, busyRetryDelayMs);
     console.info(
       `[RideWorker] Ride ${rideId}: customer has another open ride. Retry ${nextRetry}/${maxBusyRetries} queued.`,
@@ -319,6 +283,5 @@ export async function processScheduledRide(
     return 'DISPATCHED';
   }
 
-  // Lost the race: another run or a cancellation changed the ride between our read and our write.
   return 'SKIPPED_NOT_SCHEDULED';
 }

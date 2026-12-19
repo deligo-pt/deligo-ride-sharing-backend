@@ -31,10 +31,6 @@ export async function revokeSessionAccessTokens(sessionId: string): Promise<void
 
 const rideCancelKey = (userId: string): string => `suspension:ride-cancel:${userId}`;
 
-/**
- * ADR-005 §4. Replaces the list of sessions whose access tokens may still cancel a ride after the
- * account was suspended; an empty list withdraws it. It lives no longer than those tokens can.
- */
 export async function setSuspendedRideCancelSessions(
   userId: string,
   sessionIds: readonly string[],
@@ -65,7 +61,6 @@ export async function isAccessTokenRevoked(
   if (sessionRevokedAt) return true;
 
   if (userRevokedAt) {
-    // `iat` is in whole seconds, which would also reject a token issued just after the revocation.
     const issuedAtMs =
       payload.iatMs ?? (payload.iat === undefined ? undefined : payload.iat * 1000);
     if (issuedAtMs === undefined) return true;

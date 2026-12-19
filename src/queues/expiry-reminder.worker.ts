@@ -1,11 +1,3 @@
-/**
- * Part 11, Step 5.7: production wiring of the expiry reminder runtime to the app's database,
- * Firebase, Resend and Redis. Importing it connects nothing by itself;
- * `startExpiryReminderWorkers` does.
- *
- * Off unless `ENABLE_EXPIRY_REMINDERS=true` (checked here, so no caller can forget), and even then
- * it notifies only the `EXPIRY_REMINDER_RECIPIENTS` audience (nobody by default).
- */
 import { config } from '../config';
 import prisma from '../config/db';
 import {

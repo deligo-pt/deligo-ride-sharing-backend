@@ -2,25 +2,18 @@ import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } f
 import { config } from '../config';
 import { AppError } from './errors';
 
-/**
- * Application-level encryption of stored personal identifiers (AES-256-GCM) and the keyed hash used
- * to find duplicates. Both keys are derived from DATA_ENCRYPTION_KEY. Production has no fallback.
- */
-
 const VERSION = 'v1';
 
 const masterKey = (): Buffer => {
   const configured = config.security.dataEncryptionKey;
   if (configured) return Buffer.from(configured, 'base64');
   if (config.isProduction) {
-    // Production start-up refuses a missing key (see config/env.ts); this is the last line.
     throw new AppError(
       'This feature is temporarily unavailable.',
       503,
       'CUSTOMER_CONTACT_ENCRYPTION_UNAVAILABLE',
     );
   }
-  // Local development and tests only: a fixed key, so nobody has to configure one.
   return Buffer.alloc(32, 'deligo-local-development-only-key');
 };
 

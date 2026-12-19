@@ -54,22 +54,11 @@ export interface ClientToServerEvents {
 
   message: (payload: { message: string }) => void;
 
-  /** Part 15 GPS update (strict §5.1 payload). */
-  'driver:location:update': (
-    payload: unknown,
-    ack?: (response: unknown) => void,
-  ) => void;
+  'driver:location:update': (payload: unknown, ack?: (response: unknown) => void) => void;
 
-  /** Part 15 Customer live-tracking subscription. */
-  'ride:tracking:join': (
-    payload: unknown,
-    ack?: (response: unknown) => void,
-  ) => void;
+  'ride:tracking:join': (payload: unknown, ack?: (response: unknown) => void) => void;
 
-  'ride:tracking:leave': (
-    payload: unknown,
-    ack?: (response: unknown) => void,
-  ) => void;
+  'ride:tracking:leave': (payload: unknown, ack?: (response: unknown) => void) => void;
 }
 
 export interface DriverLocationUpdatedEventPayload {
@@ -172,14 +161,12 @@ export interface ServerToClientEvents {
 
   error: (payload: { message: string }) => void;
 
-  /** Part 15 Driver tracking events. */
   'driver:location:updated': (payload: DriverLocationUpdatedEventPayload) => void;
   'driver:location:error': (payload: DriverLocationErrorEventPayload) => void;
   'driver:location:status': (payload: DriverTrackingStatusPayload) => void;
   'driver:tracking:started': (payload: Record<string, unknown>) => void;
   'driver:tracking:stopped': (payload: Record<string, unknown>) => void;
 
-  /** Part 15 Customer live-tracking events. */
   'ride:tracking:location': (payload: RideTrackingLocationPayload) => void;
   'ride:tracking:status': (payload: RideTrackingStatusPayload) => void;
 }

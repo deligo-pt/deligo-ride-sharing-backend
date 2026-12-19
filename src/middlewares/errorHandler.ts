@@ -14,7 +14,6 @@ interface ResolvedError {
   code: string;
   errorSources?: ErrorSource[];
   meta?: ErrorMeta;
-  /** Never send the stack, even in development (it may quote the request body). */
   hideStack?: boolean;
 }
 
@@ -44,11 +43,6 @@ function toErrorSources(details: unknown): ErrorSource[] | undefined {
   return undefined;
 }
 
-/**
- * Errors thrown by the body parsers (express.json / express.urlencoded, via body-parser). They are
- * plain Errors carrying a `type`, so without this they fall through to the 500 branch. The messages
- * are fixed on purpose: the parser's own text can quote part of the request body.
- */
 function resolveBodyParserError(err: unknown): ResolvedError | undefined {
   if (!(err instanceof Error)) return undefined;
   const type = (err as { type?: unknown }).type;

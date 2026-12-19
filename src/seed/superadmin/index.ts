@@ -101,12 +101,9 @@ export const seedSuperAdmin = async (
         displayName: [firstName, lastName].filter(Boolean).join(' ') || null,
         createdByUserId: null,
         accessLabel: null,
-        // The seeded account is already ACTIVE and verified. MFA enrolment is not implemented yet,
-        // so it is not ACTIVATED (spec 3.1: that means a factor is enrolled).
         onboardingStatus: 'MFA_PENDING',
       });
 
-      // Spec 3.2: bootstrap writes an audit entry by the system, CRITICAL, with no personal data.
       await AdminAuditService.record(tx, {
         actor: { type: 'SYSTEM' },
         module: 'admin',

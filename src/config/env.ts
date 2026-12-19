@@ -42,11 +42,11 @@ const envObject = z.object({
   JWT_REFRESH_EXPIRES_IN_DEFAULT: z.string().default('1d'),
   JWT_REFRESH_EXPIRES_IN_REMEMBER: z.string().default('30d'),
   BCRYPT_SALT_ROUNDS: z.coerce.number().min(10).max(14).default(12),
-  // Argon2id password hashing. The defaults are the OWASP minimum.
+
   ARGON2_MEMORY_KIB: z.coerce.number().int().min(19_456).max(1_048_576).default(19_456),
   ARGON2_ITERATIONS: z.coerce.number().int().min(2).max(20).default(2),
   ARGON2_PARALLELISM: z.coerce.number().int().min(1).max(16).default(1),
-  // Administrator session limits (Admin spec 11.3).
+
   ADMIN_SESSION_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
   ADMIN_SESSION_ABSOLUTE_HOURS: z.coerce.number().int().min(1).max(12).default(8),
   CORS_ORIGIN: z.string().optional(),
@@ -95,9 +95,7 @@ const envObject = z.object({
   MAPBOX_ACCESS_TOKEN: z.string().optional(),
 
   LOCAL_TEST_BYPASS_OPERATOR_RULES: boolOptIn,
-  /** Print every SQL query Prisma runs. Off unless "true"; for debugging only. */
   PRISMA_LOG_QUERIES: boolOptIn,
-  /** 32 random bytes, base64. Encrypts stored emergency-contact numbers. */
   DATA_ENCRYPTION_KEY: z
     .string()
     .optional()
@@ -105,10 +103,7 @@ const envObject = z.object({
       (value) => !value || Buffer.from(value, 'base64').length === 32,
       'DATA_ENCRYPTION_KEY must be 32 bytes, base64 encoded',
     ),
-  /**
-   * Require a step-up proof for Tier 2 / Tier 3 admin actions. On unless explicitly "false", which
-   * is refused in production.
-   */
+
   ADMIN_STEP_UP_ENFORCED: boolOptIn,
 
   REQUIRE_VEHICLE_DOCUMENTS_FOR_DISPATCH: boolOptIn,
@@ -122,7 +117,7 @@ const envObject = z.object({
   ASSOCIATION_TERMINATION_REQUIRES_CONFIRMATION: boolOptIn,
 
   ASSOCIATION_REQUIRE_CONTRACT_ON_ACTIVATION: boolOptIn,
-  // Part 13 — Ride Management.
+
   RIDE_IDEMPOTENCY_RETENTION_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   RIDE_SERVICE_AREA_ENFORCED: boolOptIn,
   RIDE_SUPPORTED_SERVICE_AREAS: z.string().optional(),
@@ -141,8 +136,7 @@ const envObject = z.object({
   SCHEDULED_RIDE_DISPATCH_GRACE_MINUTES: z.coerce.number().int().min(0).max(120).default(10),
   SCHEDULED_RIDE_BUSY_RETRY_SECONDS: z.coerce.number().int().min(1).max(3600).default(120),
   SCHEDULED_RIDE_MAX_BUSY_RETRIES: z.coerce.number().int().min(0).max(100).default(30),
-  // Part 14 — Ride Matching & Dispatch System. Every business value is configurable; see
-  // docs/Part-14 and .env.example for the meaning of each key.
+
   DISPATCH_INITIAL_RADIUS_KM: z.coerce.number().min(0.1).max(100).default(5),
   DISPATCH_RADIUS_STEP_KM: z.coerce.number().min(0.1).max(100).default(5),
   DISPATCH_MAX_RADIUS_KM: z.coerce.number().min(0.1).max(200).default(15),
@@ -173,9 +167,7 @@ const envObject = z.object({
     .min(100)
     .max(86_400_000)
     .default(1_800_000),
-  // Part 15 — Real-Time Location Tracking System. Runtime rules are stored in Global Settings
-  // (`location.*`); these environment values are the seed defaults and maintenance infrastructure
-  // values.
+
   LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
   LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
   LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
@@ -196,8 +188,7 @@ const envObject = z.object({
   LOCATION_HISTORY_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   LOCATION_MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
   LOCATION_HISTORY_CLEANUP_BATCH_SIZE: z.coerce.number().int().min(1).max(10_000).default(1000),
-  // Part 16 — Fare Calculation & Pricing. Runtime rules live in Global Settings (`pricing.*` and
-  // `location.trip_data.*`); these values are seed defaults and maintenance infrastructure values.
+
   PRICING_QUOTE_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
   PRICING_MAX_BILLABLE_DISTANCE_KM: z.coerce.number().int().min(1).max(100_000).default(1000),
   PRICING_MAX_BILLABLE_DURATION_MINUTES: z.coerce.number().int().min(1).max(10_080).default(1440),
@@ -215,8 +206,7 @@ const envObject = z.object({
   EXPIRY_REMINDER_RECIPIENTS: z.string().optional(),
   BULKGATE_APPLICATION_ID: z.string().optional(),
   BULKGATE_APPLICATION_TOKEN: z.string().optional(),
-  // OTP autofill in texted codes. Unset leaves the message as it is; a malformed value stops startup,
-  // because it would otherwise break autofill silently.
+
   SMS_ANDROID_APP_HASH: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z
@@ -248,7 +238,6 @@ const envObject = z.object({
   APPLE_CLIENT_ID: z.string().optional().default(''),
   APPLE_BUNDLE_ID: z.string().optional().default(''),
   ADMIN_FRONTEND_URL: z.string().optional().default('http://localhost:3000/admin'),
-  /** Web base URL of the Driver and Fleet Manager invitation pages. */
   INVITATION_BASE_URL: z.string().optional().default('http://localhost:3000'),
 });
 
@@ -279,7 +268,7 @@ const envSchema = envObject.superRefine((data, ctx) => {
   if (data.ADMIN_STEP_UP_ENFORCED === false) {
     fail('ADMIN_STEP_UP_ENFORCED', 'ADMIN_STEP_UP_ENFORCED cannot be disabled in production');
   }
-  // Administrators must use MFA, and their TOTP secrets are stored encrypted with this key.
+
   if (!data.DATA_ENCRYPTION_KEY) {
     fail('DATA_ENCRYPTION_KEY', 'DATA_ENCRYPTION_KEY must be set in production');
   }

@@ -12,29 +12,10 @@ import { isAdminRole } from '../utils/roles';
 import { assertStepUp } from './stepUp';
 import type { StepUpScope } from '../types/auth-context';
 
-/**
- * Layer 2 for admin routes (Authentication spec 6.3, Admin spec 4.4):
- *  - SUPER_ADMIN passes for any code that is not unclassified. It is still bound by step-up and audit,
- *    which are separate layers.
- *  - ADMIN passes only with an active `UserPermission` for the code. The role alone grants nothing.
- *    A SUPER_ADMIN-only code is never satisfied by an ADMIN, whatever rows exist.
- *  - Any other role is refused.
- *  - A code the catalogue marks with a step-up scope also needs a step-up proof (see `stepUp.ts`).
- *
- * The code is checked against the catalogue when the guard is BUILT, which happens while the route
- * file loads, so an unregistered code stops the application from starting.
- *
- * Reads `UserPermission` on every request (no cache), so a revocation holds on the next request.
- * Denied Tier 2/3 attempts are recorded best effort and never delay the response.
- *
- * Use after `authenticate`. It does not replace the account-status layer.
- */
-
 export interface AdminPermissionOptions {
   mode?: 'ALL' | 'ANY';
 }
 
-/** The matched route pattern (never the concrete URL, which may carry ids). */
 const routePathOf = (req: Request): string => {
   const route = req.route as { path?: unknown } | undefined;
   return typeof route?.path === 'string' ? route.path : '';
@@ -43,7 +24,6 @@ const routePathOf = (req: Request): string => {
 const stepUpScopesOf = (code: string): readonly StepUpScope[] =>
   ADMIN_PERMISSION_CATALOGUE.find((entry) => entry.code === code)?.stepUp ?? [];
 
-/** Whether an administrator holds `code`. Also used outside HTTP routes (sockets). */
 export async function holdsAdminPermission(
   userId: string,
   role: string,
@@ -64,7 +44,6 @@ async function enforce(req: Request, list: readonly string[], mode: 'ALL' | 'ANY
   const allowed = mode === 'ANY' ? results.some(Boolean) : results.every(Boolean);
 
   if (!allowed) {
-    // Fire and forget: a denial must not slow down or fail the response.
     const denied = list.filter((_, index) => !results[index]);
     for (const code of denied) {
       if (role === 'ADMIN' || role === 'SUPER_ADMIN') {
@@ -90,7 +69,6 @@ async function enforce(req: Request, list: readonly string[], mode: 'ALL' | 'ANY
     for (const code of held) req.auth.adminPermissions.add(code);
   }
 
-  // With ANY, one held code is enough, so the least demanding of the held codes decides.
   if (mode === 'ANY') {
     if (held.every((code) => stepUpScopesOf(code).length > 0)) {
       await assertStepUp(req, held.flatMap(stepUpScopesOf));
@@ -118,18 +96,16 @@ const guardFor =
     }
   };
 
-/** Admin-only routes: refuses every other role. */
-export function requireAdminPermission(codes: string | string[], opts: AdminPermissionOptions = {}) {
+export function requireAdminPermission(
+  codes: string | string[],
+  opts: AdminPermissionOptions = {},
+) {
   const list = Array.isArray(codes) ? codes : [codes];
   declare(list, 'requireAdminPermission');
   const mode = opts.mode ?? 'ALL';
   return guardFor(() => Promise.resolve({ codes: list, mode }));
 }
 
-/**
- * Routes shared with non-admin roles: an ADMIN or SUPER_ADMIN must hold the code, everyone else
- * passes through. The route's `authorize(...)` must already have limited who those others are.
- */
 export function requirePermissionForAdmins(
   codes: string | string[],
   opts: AdminPermissionOptions = {},
@@ -142,11 +118,6 @@ export function requirePermissionForAdmins(
   );
 }
 
-/**
- * Admin-only routes whose code depends on the request (for example on the target's role).
- * `declared` lists every code `pick` can return. When `pick` cannot tell, it returns null and any
- * one declared code is required; the handler then rejects the request itself.
- */
 export function requireAdminPermissionBy(
   declared: string[],
   pick: (req: Request) => Promise<string | null>,

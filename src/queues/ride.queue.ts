@@ -8,7 +8,6 @@ const DISPATCH_LEAD_TIME_MS = 30 * 60 * 1000;
 
 export interface ScheduledRideJobData {
   rideId: string;
-  /** How many times dispatch was already deferred because the customer had another open ride. */
   busyRetry?: number;
 }
 
@@ -55,7 +54,6 @@ export async function addScheduledRideJob(rideId: string, scheduledAt: Date): Pr
     { rideId },
     {
       delay,
-      // BullMQ rejects ":" in custom job IDs.
       jobId: `scheduled-ride-${rideId}`,
     },
   );
@@ -67,11 +65,6 @@ export async function addScheduledRideJob(rideId: string, scheduledAt: Date): Pr
   );
 }
 
-/**
- * Schedules the next attempt for a ride whose customer still has another open ride. The job ID is
- * fixed per (ride, retry number), so scheduling the same retry twice (a re-run of the job that
- * scheduled it) adds nothing.
- */
 export async function addBusyRetryJob(
   rideId: string,
   busyRetry: number,

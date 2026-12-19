@@ -3,7 +3,6 @@ import { bullmqConnection } from './ride.queue';
 
 export const RIDE_MAINTENANCE_QUEUE_NAME = 'ride-maintenance';
 export const RIDE_MAINTENANCE_SCHEDULER_ID = 'ride-maintenance-schedule';
-/** Every minute: dispatch expiry is minute-granular and outbox retries should recover promptly. */
 export const RIDE_MAINTENANCE_CRON = '* * * * *';
 
 export const rideMaintenanceQueue = new Queue(RIDE_MAINTENANCE_QUEUE_NAME, {
@@ -16,7 +15,6 @@ export const rideMaintenanceQueue = new Queue(RIDE_MAINTENANCE_QUEUE_NAME, {
   },
 });
 
-/** Registered under a fixed scheduler id, so server and worker restarts keep exactly one schedule. */
 export async function scheduleRideMaintenance(): Promise<void> {
   await rideMaintenanceQueue.upsertJobScheduler(
     RIDE_MAINTENANCE_SCHEDULER_ID,

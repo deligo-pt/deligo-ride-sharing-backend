@@ -13,7 +13,6 @@ export const outboxRelayQueue = new Queue(OUTBOX_RELAY_QUEUE_NAME, {
   },
 });
 
-/** Registered under a fixed scheduler id, so restarts keep exactly one schedule. */
 export async function scheduleOutboxRelay(): Promise<void> {
   await outboxRelayQueue.upsertJobScheduler(
     OUTBOX_RELAY_SCHEDULER_ID,

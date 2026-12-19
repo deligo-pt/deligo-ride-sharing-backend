@@ -50,12 +50,10 @@ export function parsePolygon(raw: unknown): PolygonCoordinate[] {
   return result;
 }
 
-/** Great-circle distance in kilometres between two WGS84 coordinates. */
 export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   return haversineDistanceMeters(lat1, lng1, lat2, lng2) / 1_000;
 }
 
-/** Great-circle distance in meters between two WGS84 coordinates. */
 export function haversineDistanceMeters(
   lat1: number,
   lng1: number,

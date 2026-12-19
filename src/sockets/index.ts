@@ -85,7 +85,6 @@ export function initSocketServer(
     transports: ['polling', 'websocket'],
   });
 
-  // Shares rooms with other API instances and receives what the worker emits.
   attachRedisAdapter(io);
 
   io.use((socket: AuthenticatedSocket, next) => {

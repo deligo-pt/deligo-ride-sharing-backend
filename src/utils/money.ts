@@ -1,14 +1,5 @@
 import { Prisma } from '@prisma/client';
 
-/**
- * Part 16 §17 — safe monetary arithmetic.
- *
- * Every financial total is computed with `Prisma.Decimal` (decimal.js) and rounded half-up at the
- * defined currency precision. Ordinary JavaScript floating-point math is never used for money.
- * Component amounts are rounded individually to cents, and the final payable amount is the sum of
- * the displayed rounded components so the breakdown always matches the stored total.
- */
-
 export type MoneyInput = unknown;
 
 export const MONEY_SCALE = 2;
