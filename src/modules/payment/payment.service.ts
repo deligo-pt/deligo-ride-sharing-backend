@@ -51,6 +51,8 @@ import type {
   GatewayResult,
 } from './gateway/payment.gateway';
 import { gatewayErr } from './gateway/payment.gateway';
+import { PaymentRefundService } from './refund.service';
+import { PaymentWebhookService } from './webhook.service';
 import { PaymentMetrics, logPayment } from './payment.observability';
 import type {
   PaymentActor,
@@ -2193,6 +2195,9 @@ export const PaymentService = {
   cancelPayment,
   retryPayment,
   reconcilePayment,
+  refundPayment: PaymentRefundService.refundPayment,
+  verifyWebhook: PaymentWebhookService.verifyWebhook,
+  processWebhookEvent: PaymentWebhookService.processWebhookEvent,
   publishPaymentEvents,
   retryFailedAttempt,
   confirmPayment,

@@ -35,7 +35,7 @@ import {
 import { PaymentMetrics, logPayment } from './payment.observability';
 import type { PaymentWebhookAck } from './payment.interface';
 
-interface NormalizedWebhookEvent {
+export interface NormalizedWebhookEvent {
   providerEventId: string;
   eventType: string;
   paymentReference: string | null;
@@ -854,11 +854,11 @@ export const processWebhookEventById = async (eventId: string): Promise<PaymentW
   }
 };
 
-export const processWebhook = async (
+export const verifyWebhook = async (
   provider: string,
   rawBody: Buffer,
   headers: Record<string, string | string[] | undefined>,
-): Promise<PaymentWebhookAck> => {
+): Promise<NormalizedWebhookEvent> => {
   const gateway = getWebhookGateway(provider);
   if (!gateway.capabilities.webhookVerification) {
     throw PaymentErrors.webhookUnsupported();
@@ -882,6 +882,15 @@ export const processWebhook = async (
   if (!event.providerEventId || !event.eventType) {
     throw PaymentErrors.webhookInvalidPayload('Webhook event is missing required fields.');
   }
+  return event;
+};
+
+export const processWebhook = async (
+  provider: string,
+  rawBody: Buffer,
+  headers: Record<string, string | string[] | undefined>,
+): Promise<PaymentWebhookAck> => {
+  const event = await verifyWebhook(provider, rawBody, headers);
 
   const sanitizedPayload = jsonValue(
     sanitizePaymentPayload({
@@ -940,7 +949,11 @@ export const processWebhook = async (
   }
 };
 
+export const processWebhookEvent = processWebhookEventById;
+
 export const PaymentWebhookService = {
+  verifyWebhook,
   processWebhook,
+  processWebhookEvent,
   processWebhookEventById,
 };
