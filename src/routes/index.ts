@@ -68,6 +68,9 @@ import { adminCustomerRouter } from '../modules/customer/admin-customer.route';
 
 import { approvalRouter } from '../modules/approvals/approval.route';
 import { adminSettingRouter } from '../modules/settings/setting.admin.route';
+import { paymentMethodRouter, paymentRouter } from '../modules/payment/payment.route';
+import { paymentWebhookRouter } from '../modules/payment/webhook.route';
+import { adminPaymentRouter } from '../modules/payment/admin-payment.route';
 
 interface ModuleRoute {
   path: string;
@@ -116,6 +119,10 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/admin/approvals', route: approvalRouter },
   { path: '/admin/settings', route: adminSettingRouter },
   { path: '/admin/pricing', route: adminPricingRouter },
+  { path: '/admin/payments', route: adminPaymentRouter },
+  { path: '/payments', route: paymentRouter },
+  { path: '/payment-methods', route: paymentMethodRouter },
+  { path: '/webhooks/payments', route: paymentWebhookRouter },
   { path: '/operator/rides', route: operatorRideRouter },
   { path: '/fleet-manager/memberships', route: fleetManagerMembershipRouter },
   { path: '/fleet-manager/rides', route: fleetManagerRideRouter },

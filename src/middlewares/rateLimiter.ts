@@ -275,6 +275,15 @@ export const generalRateLimiter: RequestHandler = createRateLimiter({
   onRedisFailure: 'open',
 });
 
+export const paymentRateLimiter: RequestHandler = createRateLimiter({
+  name: 'payments',
+  windowSeconds: 60,
+  max: 60,
+  keys: (req) => [req.user ? `user:${req.user.id}` : `ip:${clientIp(req)}`],
+  message: 'Too many payment requests. Please slow down.',
+  onRedisFailure: 'open',
+});
+
 export const uploadRateLimiter: RequestHandler = createRateLimiter({
   name: 'upload',
   windowSeconds: 60,

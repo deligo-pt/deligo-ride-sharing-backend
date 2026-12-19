@@ -3,6 +3,7 @@ import { releaseRidesOfIneligibleDrivers } from '../ride/ride.suspension.service
 import { DispatchLocationIntegration } from '../dispatch/dispatch.location.integration';
 import { LocationTrackingService } from '../location/location.tracking.service';
 import { PricingFinalFareService } from '../pricing/pricing.final.service';
+import { PaymentService } from '../payment/payment.service';
 import { asDriverId } from '../../types/identity';
 import { subscribeDomainEvent, type DomainEventEnvelope } from './outbox.relay';
 
@@ -72,6 +73,18 @@ const onRideCompletedPricing = async (event: DomainEventEnvelope): Promise<void>
   await PricingFinalFareService.handleRideCompletedEvent(rideId);
 };
 
+/** Part 17 consumes `ride.completed` and `fare.final.calculated` for post-ride capture/collection. */
+const onRideCompletedPayment = async (event: DomainEventEnvelope): Promise<void> => {
+  const payload = payloadOf(event);
+  const rideId = typeof payload.rideId === 'string' ? payload.rideId : event.aggregateId;
+  if (!rideId) return;
+  await PaymentService.handleRideCompletedEvent(rideId);
+};
+
+const onFinalFareCalculatedPayment = async (event: DomainEventEnvelope): Promise<void> => {
+  await PaymentService.handleFinalFareEvent(payloadOf(event));
+};
+
 export const registerDomainEventSubscribers = (): void => {
   subscribeDomainEvent('driver.account.status.changed', onDriverAccountStatusChanged);
   subscribeDomainEvent('driver.eligibility.changed', onDriverEligibilityChanged);
@@ -89,4 +102,6 @@ export const registerDomainEventSubscribers = (): void => {
     subscribeDomainEvent(eventName, onRideTrackingEvent);
   }
   subscribeDomainEvent('ride.completed', onRideCompletedPricing);
+  subscribeDomainEvent('ride.completed', onRideCompletedPayment);
+  subscribeDomainEvent('fare.final.calculated', onFinalFareCalculatedPayment);
 };

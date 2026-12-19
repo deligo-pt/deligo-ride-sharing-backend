@@ -30,6 +30,7 @@ declare global {
       correlationId?: string;
       operatorId?: string;
       customerId?: string;
+      rawBody?: Buffer;
     }
   }
 }
