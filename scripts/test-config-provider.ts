@@ -307,5 +307,6 @@ main()
     await redis.flushdb();
     await prisma.$disconnect();
     redis.disconnect();
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
     process.exit(process.exitCode ?? 0);
   });

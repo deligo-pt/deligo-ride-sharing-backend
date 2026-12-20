@@ -260,6 +260,9 @@ The eligibility engine is the hub. Every relevant upstream mutation calls back i
 | [11 - Notifications & Expiry Monitoring](./11-part-11-notifications-and-expiry-monitoring-workflow.md) | Notifications + expiry reminders. |
 | [13 - Ride Management](./13-part-13-ride-management-workflow.md) | Creation, lifecycle, assignment, arrival/start, completion, cancellation, role APIs. |
 | [14 - Ride Matching & Dispatch](./14-part-14-ride-matching-dispatch-workflow.md) | GEO discovery, durable offers, reservations, atomic assignment, reassignment, cancellation sync, recovery. |
+| [15 - Real-Time Location Tracking](./15-part-15-real-time-location-tracking-workflow.md) | GPS ingestion, tracking sessions, geofence, monitoring. |
+| [16 - Fare Calculation & Pricing](./16-part-16-fare-calculation-pricing-workflow.md) | Quotes, final fare, adjustments, events, maintenance. |
+| [17 - Payment Management](./17-part-17-payment-management-workflow.md) | Payment lifecycle, Stripe provider adapter (PaymentIntents/Checkout/refunds/signed webhooks), auth/capture, webhooks, refunds, reconciliation, maintenance. |
 
 ---
 

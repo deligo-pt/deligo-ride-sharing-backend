@@ -82,6 +82,8 @@ If your backend uses a different port or host, update **both** `baseUrl` and `se
 
 The collection's pre-request and test scripts populate most tokens and IDs automatically. Do not hand-edit generated IDs unless a section below tells you to.
 
+The tracked environment file contains empty placeholders for provider secrets such as `stripeSecretKey` and `stripeWebhookSecret`. Paste local test values only in Postman's **Current Value** column (or import your own untracked local environment copy); never commit real/test secrets to `postman/DeliGo-TVDE-Local.postman_environment.json`.
+
 ### Environment variables for a full manual run
 
 Add these variables to the environment before running the entire collection:
@@ -133,7 +135,7 @@ The seed also creates pricing rules, Lisbon surcharge zones, the `WELCOME20` pro
 
 ## 4. Recommended manual run order
 
-The collection has nine top-level folders:
+The collection has thirteen top-level folders:
 
 | Folder | Requests | Purpose |
 |---|---:|---|
@@ -146,9 +148,10 @@ The collection has nine top-level folders:
 | `06 - Admin Panel` | 85 | Admin invitations, users, registration review, KYC/vehicle review, eligibility, referrals, dispatch |
 | `08 - Shared Resources` | 7 | Reference/documentation requests |
 | `13 - Part 13 Ride Management` | 46 | Ride lifecycle, takeover protection, outbox, fare/idempotency, cancellation privacy, arrival checks |
-| `14 - Part 14 Ride Matching & Dispatch` | - | Dispatch offers, acceptance, timeout and reassignment flows |
+| `14 - Part 14 Ride Matching & Dispatch` | 34 | Dispatch offers, acceptance, timeout and reassignment flows |
 | `15 - Part 15 Real-Time Location Tracking` | 19 | Driver GPS ingestion, live tracking, geofence and location monitoring |
 | `16 - Part 16 Fare Calculation & Pricing` | 20 | Pricing config drafts/activation approval, history, monitoring, estimate/FareQuote, Ride fare read and fare adjustments |
+| `17 - Part 17 Payment Management` | 16 | Single provider-aware flow (`part17Provider=STRIPE` or `MOCK`): saved method register, Stripe PaymentIntent/Checkout or mock payment create, list/detail/status/confirm/retry, provider-signed webhook, saved method removal, Admin search/detail/history, authorized refund, reconciliation/discrepancies |
 
 Run the folders in this order:
 
@@ -165,12 +168,46 @@ Run the folders in this order:
 14 - Part 14 Ride Matching & Dispatch
 15 - Part 15 Real-Time Location Tracking
 16 - Part 16 Fare Calculation & Pricing
+17 - Part 17 Payment Management
 ```
 
 The Part 16 folder includes its own setup requests (Admin/Super Admin login and Customer OTP), so it
 can also be run on its own against a freshly seeded local throwaway database. Its fare read and
 adjustment requests use `part13RideId` when present, or `part16RideId` for a completed Ride
 populated by another flow.
+
+There is one Part 17 folder, **`17 - Part 17 Payment Management`**, and it is provider-aware via
+the environment variable `part17Provider` (the folder pre-request defaults it to `STRIPE` when
+missing):
+
+- `part17Provider=STRIPE` (default manual mode) — requires backend `PAYMENT_DEFAULT_PROVIDER=STRIPE`,
+  test keys `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` in local `.env`, and Postman environment
+  Current Values `stripeSecretKey`/`stripeWebhookSecret` (test mode only; never commit). Request `01`
+  pre-request creates a Stripe test card PaymentMethod (`tok_visa`, `pm_...`) using
+  `stripeSecretKey`, then registers it with the backend; request `02` creates an immediate Stripe
+  payment (`SUCCEEDED`); request `09` sends a locally signed Stripe `payment_intent.succeeded`
+  event using `stripeWebhookSecret` to `/webhooks/payments/stripe`. For real local Stripe webhook
+  delivery run Stripe CLI authenticated to the same account, e.g.
+  `stripe listen --api-key <sk_test_...> --forward-to http://localhost:5000/api/v1/webhooks/payments/stripe`;
+  its signing secret must match backend `STRIPE_WEBHOOK_SECRET` and Postman `stripeWebhookSecret`.
+- `part17Provider=MOCK` — offline local regression mode; set backend
+  `PAYMENT_DEFAULT_PROVIDER=MOCK`. Request `01` uses a local mock token reference and request `09`
+  computes its mock HMAC signature in the pre-script for the local mock secret; no Stripe keys or
+  network calls are used. The automated runner (`npm run test:postman:part17`) sets
+  `part17Provider=MOCK`, creates its own isolated fixtures and starts an in-process API.
+
+Set `part17CustomerToken`, `part17AdminToken` and `part17RideId` for a fresh COMPLETED Ride owned by
+that Customer with no existing Payment (or inherit `part16CustomerToken`/`part16AdminToken`/
+`part16RideId` from earlier folders). Part 17 environment variables include `part17Provider`,
+`part17ProviderMethodId`, `part17PaymentIntentId`, `part17WebhookProvider`,
+`part17WebhookStripeSignature` and the existing payment/refund/webhook variables. Verify/run actions:
+
+```powershell
+npm run postman:verify:part17
+npm run test:postman:part17
+npm run test:stripe
+npm run test:part17
+```
 
 ### How to run a folder
 
@@ -548,6 +585,8 @@ Always use a locally seeded throwaway database; these flows mutate seeded state.
 | Part 13 requests fail with missing tokens or ride IDs | Populate the `part13*` environment variables using Section 5, then run the entire Part 13 folder from the top. |
 | Part 13 fails because there are no offers / wrong Driver | Run Part 13 on a freshly seeded database with isolated fixtures. The first request takes the Driver online and sets their location; keep the folder order unchanged. |
 | Part 14 fails with `OFFER_NOT_FOUND` / no offer on request 05 | Ensure `part14DriverToken`/`part14SecondDriverToken` belong to Part 14 isolated fixtures, the first Driver is eligible, and requests 00-02 (availability + fresh location) ran first. Use `npm run test:postman:part14` for a clean fixture run. |
+| Part 17 request 01 pre-request says `stripeSecretKey must be set in the Postman environment for Stripe mode` | Select the `DeliGo-TVDE-Local` environment and set `stripeSecretKey` (Current Value) to the test secret from local `.env`, or set `part17Provider=MOCK` for the offline mock flow. Ensure `DeliGo-TVDE-Local` is the active environment. |
+| Part 17 Stripe request 01/02/09 fails or webhook signature is rejected | Ensure backend `.env` and Postman use the same Stripe test account and the same `STRIPE_WEBHOOK_SECRET`/`stripeWebhookSecret`; use `stripe listen --api-key <sk_test_...>` (or the matching CLI profile) and check `stripe listen --print-secret --api-key <sk_test_...>` matches. Never use live keys in Postman. |
 | A test shows a red status code but passes | Some tests intentionally assert `401`, `403`, `404`, `409`, or `422`. Check the **Tests** tab rather than only the HTTP status color. |
 | Seed data looks mutated after a run | Expected. Tests create rides, associations, vehicles, sessions and audit rows. Drop/recreate the throwaway DB, migrate and run `npm run seed:dev` again. |
 | `P2002` / unique constraint in logs | Often an intentional test of database constraints. If it affects a request expected to succeed, reset the database/environment to remove leftover state. |
@@ -565,6 +604,7 @@ Always use a locally seeded throwaway database; these flows mutate seeded state.
 - [ ] `baseUrl` and `serverUrl` match the local server port.
 - [ ] `fullE2E=true`, `fullE2eIp` set, `fullE2eSeq=0` for a full run.
 - [ ] Part 9, Part 10, Part 13 and Part 14 fixture variables populated via Section 5.
+- [ ] For Part 17: `part17Provider` is `STRIPE` with test keys in Postman Current Values and local `.env` (or `MOCK` with backend `PAYMENT_DEFAULT_PROVIDER=MOCK`), and a fresh Ride/token pair is set.
 - [ ] Fresh environment/reset `runId` for a new full pass.
 - [ ] Run folders in the order in Section 4 (or run the full collection with **Run**).
 - [ ] Review the **Tests** tab / run summary for failures.

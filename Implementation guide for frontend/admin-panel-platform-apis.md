@@ -1,7 +1,10 @@
 # Admin Panel: Approvals, Settings, Permissions and Customers
 
 For the Admin panel developer (section 2 also matters to every app). All paths start with `/api/v1`.
-Shared rules are in [shared-auth-and-errors.md](shared-auth-and-errors.md).
+Shared rules are in [shared-auth-and-errors.md](shared-auth-and-errors.md). Payment investigation,
+authorized gateway refunds (`admin:payment:view`, `admin:refund:initiate`) and reconciliation views
+(`admin:payment-reconciliation:view`) are documented in
+[Payment Management](19-payment-management/README.md).
 
 Every Admin route needs the listed `admin:*` permission
 ([permissions](01-authentication-and-sessions/admin-authentication-and-invitations.md#2-permissions)).

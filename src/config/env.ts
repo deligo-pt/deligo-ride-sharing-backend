@@ -179,6 +179,70 @@ const envObject = z.object({
     .max(86_400_000)
     .default(1_800_000),
 
+  PAYMENT_DEFAULT_PROVIDER: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : undefined),
+    z.string().max(40).default('REDUNIQ'),
+  ),
+  PAYMENT_CURRENCY_SUPPORTED: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : undefined),
+    z.string().default('EUR'),
+  ),
+  PAYMENT_MAX_AMOUNT: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim() : undefined),
+    z
+      .string()
+      .regex(/^\d+(\.\d{1,2})?$/, 'PAYMENT_MAX_AMOUNT must be a positive amount with at most 2 decimals')
+      .default('9999999999.99'),
+  ),
+  PAYMENT_SESSION_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
+  PAYMENT_AUTHORIZATION_TTL_MINUTES: z.coerce.number().int().min(1).max(43_200).default(1440),
+  PAYMENT_MAX_RETRIES: z.coerce.number().int().min(0).max(20).default(3),
+  PAYMENT_RETRY_BASE_MS: z.coerce.number().int().min(100).max(86_400_000).default(60_000),
+  PAYMENT_RETRY_MAX_MS: z.coerce.number().int().min(100).max(86_400_000).default(3_600_000),
+  PAYMENT_STUCK_THRESHOLD_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  PAYMENT_REFUND_STUCK_THRESHOLD_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+  PAYMENT_RECONCILIATION_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
+  PAYMENT_MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
+  PAYMENT_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(1).max(3600).default(300),
+  PAYMENT_RETURN_URL: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .string()
+      .url('PAYMENT_RETURN_URL must be a valid URL')
+      .default('http://localhost:3000/payments/return'),
+  ),
+  PAYMENT_CANCEL_URL: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .string()
+      .url('PAYMENT_CANCEL_URL must be a valid URL')
+      .default('http://localhost:3000/payments/cancel'),
+  ),
+  STRIPE_SECRET_KEY: z.preprocess(
+    (val) =>
+      typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val,
+    z
+      .string()
+      .regex(/^(sk|rk)_(test|live)_/, 'STRIPE_SECRET_KEY must be a Stripe secret or restricted key')
+      .optional(),
+  ),
+  STRIPE_PUBLISHABLE_KEY: z.preprocess(
+    (val) =>
+      typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val,
+    z
+      .string()
+      .regex(/^pk_(test|live)_/, 'STRIPE_PUBLISHABLE_KEY must be a Stripe publishable key')
+      .optional(),
+  ),
+  STRIPE_WEBHOOK_SECRET: z.preprocess(
+    (val) =>
+      typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val,
+    z
+      .string()
+      .regex(/^whsec_/, 'STRIPE_WEBHOOK_SECRET must be a Stripe webhook signing secret')
+      .optional(),
+  ),
+
   LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
   LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
   LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
@@ -325,6 +389,32 @@ const envSchema = envObject.superRefine((data, ctx) => {
 
   if (data.JWT_ACCESS_SECRET && data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET) {
     fail('JWT_REFRESH_SECRET', 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET');
+  }
+
+  if (data.PAYMENT_DEFAULT_PROVIDER === 'STRIPE') {
+    if (!data.STRIPE_SECRET_KEY) {
+      fail('STRIPE_SECRET_KEY', 'STRIPE_SECRET_KEY must be set in production when Stripe is the default provider');
+    } else if (looksLikePlaceholder(data.STRIPE_SECRET_KEY)) {
+      fail('STRIPE_SECRET_KEY', 'STRIPE_SECRET_KEY looks like a placeholder value');
+    }
+    if (!data.STRIPE_WEBHOOK_SECRET) {
+      fail(
+        'STRIPE_WEBHOOK_SECRET',
+        'STRIPE_WEBHOOK_SECRET must be set in production when Stripe is the default provider',
+      );
+    } else if (looksLikePlaceholder(data.STRIPE_WEBHOOK_SECRET)) {
+      fail('STRIPE_WEBHOOK_SECRET', 'STRIPE_WEBHOOK_SECRET looks like a placeholder value');
+    }
+    for (const key of ['PAYMENT_RETURN_URL', 'PAYMENT_CANCEL_URL'] as const) {
+      try {
+        const { hostname } = new URL(data[key]);
+        if (LOCAL_HOSTNAMES.has(hostname.toLowerCase())) {
+          fail(key, `${key} must not point to localhost in production`);
+        }
+      } catch {
+        fail(key, `${key} must be a valid absolute URL`);
+      }
+    }
   }
 
   try {

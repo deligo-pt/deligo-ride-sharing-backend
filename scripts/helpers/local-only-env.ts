@@ -38,6 +38,10 @@ process.env.BULKGATE_APPLICATION_TOKEN = 'local-test-placeholder';
 process.env.SMTP_USER = '';
 process.env.SMTP_PASS = '';
 process.env.RESEND_API_KEY = '';
+process.env.PAYMENT_DEFAULT_PROVIDER = 'MOCK';
+process.env.STRIPE_SECRET_KEY = '';
+process.env.STRIPE_PUBLISHABLE_KEY = '';
+process.env.STRIPE_WEBHOOK_SECRET = '';
 
 // No real Firebase credentials: generate a throwaway service-account file so Admin SDK
 // initialisation succeeds, then block every push send below. The key never leaves this machine.

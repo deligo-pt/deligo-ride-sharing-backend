@@ -72,19 +72,6 @@ enum RideEventStatus {
   FAILED
 }
 
-enum PaymentMethod {
-  CASH
-  CARD
-  WALLET
-}
-
-enum PaymentStatus {
-  PENDING
-  COMPLETED
-  FAILED
-  REFUNDED
-}
-
 enum RideStopStatus {
   PENDING
   ARRIVED
@@ -138,7 +125,7 @@ model Ride {
   passengerCount       Int     @default(1)
   customerInstructions String? @db.Text
 
-  paymentMethod          PaymentMethod?
+  paymentMethod          PaymentMethodKind?
   paymentMethodReference String?
   currency               String         @default("EUR")
 
@@ -415,23 +402,6 @@ model RideOffer {
   @@index([status, expiresAt])
   @@index([dispatchSessionId])
   @@map("ride_offers")
-}
-
-model Payment {
-  id     String @id @default(uuid())
-  rideId String @unique
-  ride   Ride   @relation(fields: [rideId], references: [id])
-
-  amount         Float
-  method         PaymentMethod
-  status         PaymentStatus @default(PENDING)
-  transactionRef String?       @unique
-  paidAt         DateTime?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@map("payments")
 }
 
 model RideStop {

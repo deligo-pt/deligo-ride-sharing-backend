@@ -325,6 +325,8 @@ model CustomerProfile {
   recurringRideProfiles  RecurringRideProfile[]  @relation("CustomerRecurringProfiles")
   fareQuotes             FareQuote[]             @relation("CustomerFareQuotes")
   rideFares              RideFare[]              @relation("CustomerRideFares")
+  payments               Payment[]               @relation("CustomerPayments")
+  paymentMethods         PaymentMethod[]         @relation("CustomerPaymentMethods")
 
   @@index([accountStatus, createdAt])
   @@index([statusSource])

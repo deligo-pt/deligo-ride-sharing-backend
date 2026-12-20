@@ -112,6 +112,31 @@ export const config = {
     historyCleanupBatchSize: env.LOCATION_HISTORY_CLEANUP_BATCH_SIZE,
   },
 
+  payment: {
+    defaultProvider: env.PAYMENT_DEFAULT_PROVIDER,
+    supportedCurrencies: env.PAYMENT_CURRENCY_SUPPORTED.split(',')
+      .map((value) => value.trim().toUpperCase())
+      .filter(Boolean),
+    maxAmount: env.PAYMENT_MAX_AMOUNT,
+    sessionTtlMinutes: env.PAYMENT_SESSION_TTL_MINUTES,
+    authorizationTtlMinutes: env.PAYMENT_AUTHORIZATION_TTL_MINUTES,
+    maxRetries: env.PAYMENT_MAX_RETRIES,
+    retryBaseMs: env.PAYMENT_RETRY_BASE_MS,
+    retryMaxMs: env.PAYMENT_RETRY_MAX_MS,
+    stuckThresholdMinutes: env.PAYMENT_STUCK_THRESHOLD_MINUTES,
+    refundStuckThresholdMinutes: env.PAYMENT_REFUND_STUCK_THRESHOLD_MINUTES,
+    reconciliationBatchSize: env.PAYMENT_RECONCILIATION_BATCH_SIZE,
+    maintenanceIntervalSeconds: env.PAYMENT_MAINTENANCE_INTERVAL_SECONDS,
+    webhookToleranceSeconds: env.PAYMENT_WEBHOOK_TOLERANCE_SECONDS,
+    checkoutReturnUrl: env.PAYMENT_RETURN_URL,
+    checkoutCancelUrl: env.PAYMENT_CANCEL_URL,
+    stripe: {
+      secretKey: env.STRIPE_SECRET_KEY,
+      publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+      webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+    },
+  },
+
   pricing: {
     quoteExpiryMinutes: env.PRICING_QUOTE_EXPIRY_MINUTES,
     maxBillableDistanceKm: env.PRICING_MAX_BILLABLE_DISTANCE_KM,

@@ -1392,10 +1392,16 @@ async function run(): Promise<void> {
       assert.ok(recoveredFare, 'recovery must create the final fare');
 
       // Reconciliation detects payment amount mismatch and missing event.
+      const verifiedRideForPayment = await prisma.ride.findUniqueOrThrow({
+        where: { id: verifiedRideId },
+        select: { customerId: true },
+      });
       await prisma.payment.create({
         data: {
           rideId: verifiedRideId,
-          amount: originalFare + 100,
+          customerId: verifiedRideForPayment.customerId,
+          paymentReference: `PAY-P16-RECON-${RUN}`,
+          amount: (originalFare + 100).toFixed(2),
           method: 'CASH',
           status: 'PENDING',
         },

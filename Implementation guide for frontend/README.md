@@ -323,6 +323,12 @@ sign in -> invite other administrators
 |---|---|
 | [Fare Calculation & Pricing](18-fare-calculation-and-pricing/README.md) | Versioned pricing configs, Maker-Checker activation, estimate/FareQuote, quote consumption, final fare breakdown, adjustments, monitoring, error codes |
 
+### 19 - Payment Management (Part 17)
+
+| Guide | Contents |
+|---|---|
+| [Payment Management](19-payment-management/README.md) | Payment creation/initiation, Stripe saved PaymentMethod and hosted Checkout flows, publishable/test-key setup, hosted sessions and confirm/resume, retry eligibility, saved tokenized methods, Driver/Operator/Fleet scoped summaries, Admin search/detail/history, authorized gateway refunds, reconciliation/discrepancies, statuses and error codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
@@ -560,6 +566,10 @@ Implementation guide for frontend/
     |-- admin-panel-referral-program.md
     `-- user-apps-referrals-and-wallet.md
 `-- 17-real-time-location-tracking/
+    `-- README.md
+`-- 18-fare-calculation-and-pricing/
+    `-- README.md
+`-- 19-payment-management/
     `-- README.md
 ```
 

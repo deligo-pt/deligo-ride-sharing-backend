@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PaymentMethod, RideStatus, VehicleClass, VehicleType } from '@prisma/client';
+import { PaymentMethodKind, RideStatus, VehicleClass, VehicleType } from '@prisma/client';
 import { MAX_PASSENGERS, VEHICLE_PASSENGER_CAPACITY } from './ride.constant';
 
 const latField = (name: string) =>
@@ -99,7 +99,7 @@ export interface CreateRideDto {
   rideType?: string;
   passengerCount: number;
   customerInstructions?: string;
-  paymentMethod?: PaymentMethod;
+  paymentMethod?: PaymentMethodKind;
   paymentMethodReference?: string;
   estimatedFare?: number;
   quoteId?: string;
@@ -144,7 +144,7 @@ const CreateRideSchema = z
       .default(1),
     customerInstructions: z.string().max(1000).optional(),
 
-    paymentMethod: z.nativeEnum(PaymentMethod).optional(),
+    paymentMethod: z.nativeEnum(PaymentMethodKind).optional(),
     paymentMethodReference: z.string().trim().min(1).max(200).optional(),
     // Zero is valid: a flat promo can cover the whole fare.
     estimatedFare: z
