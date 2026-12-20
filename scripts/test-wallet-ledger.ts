@@ -8,6 +8,7 @@ import { redis } from '../src/utils/redis';
 import { WalletService } from '../src/modules/wallet/wallet.service';
 import { WALLET_CURRENCY } from '../src/modules/wallet/wallet.constant';
 import { AppError } from '../src/utils/errors';
+import { purgeWalletData } from './helpers/purge-wallet-ledger';
 
 const RUN = crypto.randomBytes(3).toString('hex').toUpperCase();
 const EMAIL_PREFIX = `wl.${RUN.toLowerCase()}.`;
@@ -220,10 +221,14 @@ async function postingTests(): Promise<void> {
     assert.equal((await walletOf(userId)).balance.toFixed(2), '0.00');
   });
 
-  await test('a wallet in another currency is refused', async () => {
+  await test('a wallet currency cannot be changed, so no wallet can hold another currency', async () => {
     const userId = await mkUser();
-    await prisma.wallet.update({ where: { userId }, data: { currency: 'USD' } });
-    await rejects(() => post(entry(userId, '1.00', 'usd')), /is in USD, not EUR/, 'usd wallet');
+    await rejects(
+      () => prisma.wallet.update({ where: { userId }, data: { currency: 'USD' } }),
+      /currency is immutable/i,
+      'usd wallet',
+    );
+    assert.equal((await walletOf(userId)).currency, WALLET_CURRENCY);
     assert.equal((await rowsOf(userId)).length, 0);
   });
 }
@@ -421,8 +426,8 @@ async function cleanup(): Promise<void> {
     select: { id: true },
   });
   const all = [...new Set([...users.map((u) => u.id), ...createdUserIds])];
-  // The ledger is restrict-on-delete: its rows go first.
-  await prisma.walletTransaction.deleteMany({ where: { wallet: { userId: { in: all } } } });
+  // The ledger is restrict-on-delete and append-only: the purge helper removes its rows first.
+  await purgeWalletData(prisma, all);
   await prisma.user.deleteMany({ where: { id: { in: all } } });
   const keys = await redis.keys('rl:*');
   if (keys.length > 0) await redis.del(...keys);

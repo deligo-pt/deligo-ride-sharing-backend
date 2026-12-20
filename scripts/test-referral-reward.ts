@@ -15,6 +15,7 @@ import { redis } from '../src/utils/redis';
 import { ReferralService } from '../src/modules/referral/referral.service';
 import { WalletService } from '../src/modules/wallet/wallet.service';
 import { RideService } from '../src/modules/ride/ride.service';
+import { purgeWalletData } from './helpers/purge-wallet-ledger';
 
 const RUN = crypto.randomBytes(3).toString('hex').toUpperCase();
 const EMAIL_PREFIX = `rw.${RUN.toLowerCase()}.`;
@@ -1319,7 +1320,7 @@ async function cleanup(): Promise<void> {
     select: { id: true },
   });
   const all = [...new Set([...users.map((u) => u.id), ...createdUserIds])];
-  await prisma.walletTransaction.deleteMany({ where: { wallet: { userId: { in: all } } } });
+  await purgeWalletData(prisma, all);
   await prisma.walletTransaction.deleteMany({
     where: { referral: { OR: [{ referrerId: { in: all } }, { refereeId: { in: all } }] } },
   });

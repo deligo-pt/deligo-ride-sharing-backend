@@ -25,6 +25,7 @@ import {
 } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { ConfigProvider } from '../src/modules/settings/config.provider';
+import { purgeWalletData } from './helpers/purge-wallet-ledger';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- the app must load after the test env */
 const { createApp } = require('../src/app') as typeof import('../src/app');
@@ -271,8 +272,8 @@ const cleanupCustomer = async (userId: string): Promise<void> => {
   }
   const wallet = await prisma.wallet.findUnique({ where: { userId }, select: { id: true } });
   if (wallet) {
-    await prisma.walletTransaction.deleteMany({ where: { walletId: wallet.id } });
-    await prisma.wallet.delete({ where: { id: wallet.id } });
+    await purgeWalletData(prisma, [userId]);
+    await prisma.wallet.deleteMany({ where: { id: wallet.id } });
   }
   await prisma.session.deleteMany({ where: { userId } });
   await prisma.user.deleteMany({ where: { id: userId } });

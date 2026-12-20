@@ -9,6 +9,7 @@ import { redis } from '../src/utils/redis';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { ReferralService } from '../src/modules/referral/referral.service';
 import { WalletService } from '../src/modules/wallet/wallet.service';
+import { purgeWalletData } from './helpers/purge-wallet-ledger';
 
 const RUN = crypto.randomBytes(3).toString('hex').toUpperCase();
 const EMAIL_PREFIX = `rr.${RUN.toLowerCase()}.`;
@@ -644,7 +645,7 @@ async function cleanup(): Promise<void> {
   });
   const all = [...new Set([...users.map((u) => u.id), ...createdUserIds])];
   // Ledger rows, then the referrals they point at, restrict deleting what they belong to.
-  await prisma.walletTransaction.deleteMany({ where: { wallet: { userId: { in: all } } } });
+  await purgeWalletData(prisma, all);
   await prisma.walletTransaction.deleteMany({
     where: { referral: { OR: [{ referrerId: { in: all } }, { refereeId: { in: all } }] } },
   });
