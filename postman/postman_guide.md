@@ -151,7 +151,7 @@ The collection has thirteen top-level folders:
 | `14 - Part 14 Ride Matching & Dispatch` | 34 | Dispatch offers, acceptance, timeout and reassignment flows |
 | `15 - Part 15 Real-Time Location Tracking` | 19 | Driver GPS ingestion, live tracking, geofence and location monitoring |
 | `16 - Part 16 Fare Calculation & Pricing` | 20 | Pricing config drafts/activation approval, history, monitoring, estimate/FareQuote, Ride fare read and fare adjustments |
-| `17 - Part 17 Payment Management` | 16 | Single provider-aware flow (`part17Provider=STRIPE` or `MOCK`): saved method register, Stripe PaymentIntent/Checkout or mock payment create, list/detail/status/confirm/retry, provider-signed webhook, saved method removal, Admin search/detail/history, authorized refund, reconciliation/discrepancies |
+| `17 - Part 17 Payment Management` | 18 | Single provider-aware flow (`part17Provider=STRIPE` or `MOCK`): saved method register, Stripe PaymentIntent/Checkout or mock payment create, list/detail/status/confirm/retry, provider-signed webhook, saved method removal, Admin search/detail/history, refund requested by one admin and approved by a second admin (maker-checker), reconciliation/discrepancies |
 
 Run the folders in this order:
 
@@ -192,15 +192,18 @@ missing):
   its signing secret must match backend `STRIPE_WEBHOOK_SECRET` and Postman `stripeWebhookSecret`.
 - `part17Provider=MOCK` — offline local regression mode; set backend
   `PAYMENT_DEFAULT_PROVIDER=MOCK`. Request `01` uses a local mock token reference and request `09`
-  computes its mock HMAC signature in the pre-script for the local mock secret; no Stripe keys or
+  computes its mock HMAC signature in the pre-script from the `mockWebhookSecret` environment variable (must equal backend `PAYMENT_MOCK_WEBHOOK_SECRET`; MOCK is never available when `NODE_ENV=production`); no Stripe keys or
   network calls are used. The automated runner (`npm run test:postman:part17`) sets
   `part17Provider=MOCK`, creates its own isolated fixtures and starts an in-process API.
 
-Set `part17CustomerToken`, `part17AdminToken` and `part17RideId` for a fresh COMPLETED Ride owned by
+Set `part17CustomerToken`, `part17AdminToken`, `part17CheckerToken` and `part17RideId` for a fresh COMPLETED Ride owned by
 that Customer with no existing Payment (or inherit `part16CustomerToken`/`part16AdminToken`/
 `part16RideId` from earlier folders). Part 17 environment variables include `part17Provider`,
 `part17ProviderMethodId`, `part17PaymentIntentId`, `part17WebhookProvider`,
-`part17WebhookStripeSignature` and the existing payment/refund/webhook variables. Verify/run actions:
+`part17WebhookStripeSignature` and the existing payment/refund/webhook variables. A refund is made in two steps
+by two different administrators (maker-checker): `part17AdminToken` (holds `admin:refund:initiate`) asks in request 13,
+and `part17CheckerToken` (a different admin holding `admin:refund:approve`) approves in request 13b; the folder stores
+`part17ApprovalId` and `part17ApprovalPayloadHash` between them. Verify/run actions:
 
 ```powershell
 npm run postman:verify:part17

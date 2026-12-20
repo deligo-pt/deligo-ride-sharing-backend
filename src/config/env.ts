@@ -191,8 +191,17 @@ const envObject = z.object({
     (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim() : undefined),
     z
       .string()
-      .regex(/^\d+(\.\d{1,2})?$/, 'PAYMENT_MAX_AMOUNT must be a positive amount with at most 2 decimals')
+      .regex(
+        /^\d+(\.\d{1,2})?$/,
+        'PAYMENT_MAX_AMOUNT must be a positive amount with at most 2 decimals',
+      )
       .default('9999999999.99'),
+  ),
+  // Signs/verifies the offline MOCK gateway's webhooks. Optional, and ignored in production,
+  // where the MOCK gateway is never registered. There is no built-in default on purpose.
+  PAYMENT_MOCK_WEBHOOK_SECRET: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim() : undefined),
+    z.string().min(16, 'PAYMENT_MOCK_WEBHOOK_SECRET must be at least 16 characters').optional(),
   ),
   PAYMENT_SESSION_TTL_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
   PAYMENT_AUTHORIZATION_TTL_MINUTES: z.coerce.number().int().min(1).max(43_200).default(1440),
@@ -219,24 +228,21 @@ const envObject = z.object({
       .default('http://localhost:3000/payments/cancel'),
   ),
   STRIPE_SECRET_KEY: z.preprocess(
-    (val) =>
-      typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val,
+    (val) => (typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val),
     z
       .string()
       .regex(/^(sk|rk)_(test|live)_/, 'STRIPE_SECRET_KEY must be a Stripe secret or restricted key')
       .optional(),
   ),
   STRIPE_PUBLISHABLE_KEY: z.preprocess(
-    (val) =>
-      typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val,
+    (val) => (typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val),
     z
       .string()
       .regex(/^pk_(test|live)_/, 'STRIPE_PUBLISHABLE_KEY must be a Stripe publishable key')
       .optional(),
   ),
   STRIPE_WEBHOOK_SECRET: z.preprocess(
-    (val) =>
-      typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val,
+    (val) => (typeof val === 'string' ? (val.trim() === '' ? undefined : val.trim()) : val),
     z
       .string()
       .regex(/^whsec_/, 'STRIPE_WEBHOOK_SECRET must be a Stripe webhook signing secret')
@@ -391,9 +397,24 @@ const envSchema = envObject.superRefine((data, ctx) => {
     fail('JWT_REFRESH_SECRET', 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET');
   }
 
+  if (!process.env.PAYMENT_DEFAULT_PROVIDER?.trim()) {
+    fail(
+      'PAYMENT_DEFAULT_PROVIDER',
+      'PAYMENT_DEFAULT_PROVIDER must be set explicitly in production (for example STRIPE)',
+    );
+  } else if (data.PAYMENT_DEFAULT_PROVIDER === 'MOCK') {
+    fail(
+      'PAYMENT_DEFAULT_PROVIDER',
+      'PAYMENT_DEFAULT_PROVIDER cannot be MOCK in production; the mock gateway is not available there',
+    );
+  }
+
   if (data.PAYMENT_DEFAULT_PROVIDER === 'STRIPE') {
     if (!data.STRIPE_SECRET_KEY) {
-      fail('STRIPE_SECRET_KEY', 'STRIPE_SECRET_KEY must be set in production when Stripe is the default provider');
+      fail(
+        'STRIPE_SECRET_KEY',
+        'STRIPE_SECRET_KEY must be set in production when Stripe is the default provider',
+      );
     } else if (looksLikePlaceholder(data.STRIPE_SECRET_KEY)) {
       fail('STRIPE_SECRET_KEY', 'STRIPE_SECRET_KEY looks like a placeholder value');
     }

@@ -558,7 +558,11 @@ async function main(): Promise<void> {
     const detail = await call('GET', `/admin/approvals/${approvalId}`, checker);
     assert.match(String(detail.data.payloadHash), /^[0-9a-f]{64}$/);
     const policies = await call('GET', '/admin/approvals/policies', checker);
-    assert.equal((policies.data as unknown as unknown[]).length, 4);
+    const actionTypes = (policies.data as unknown as { actionType: string }[]).map(
+      (policy) => policy.actionType,
+    );
+    assert.equal(actionTypes.length, 5);
+    assert.ok(actionTypes.includes('REFUND_APPROVAL'));
     await withdraw(maker, approvalId);
   });
 

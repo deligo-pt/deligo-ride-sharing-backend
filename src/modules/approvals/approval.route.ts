@@ -24,6 +24,7 @@ const CHECKER_CODES = [
   'admin:ride:terminate-approve',
   'admin:permission:manage',
   'admin:pricing-config:approve',
+  'admin:refund:approve',
 ];
 const checkerGuard = [
   authenticate,
@@ -119,6 +120,7 @@ router.post(
       'admin:ride:terminate',
       'admin:permission:manage',
       'admin:pricing-config:approve',
+      'admin:refund:initiate',
     ],
     { mode: 'ANY' },
   ),

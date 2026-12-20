@@ -46,12 +46,14 @@ and keeps `part17Run`. Request `01` and request `09` read `part17Provider`:
 | 10 | `GET {{baseUrl}}/admin/payments?limit=50` | Admin search payments |
 | 11 | `GET {{baseUrl}}/admin/payments/{{part17PaymentId}}` | Admin payment details |
 | 12 | `GET {{baseUrl}}/admin/payments/{{part17PaymentId}}/history` | Admin payment history |
-| 13 | `POST {{baseUrl}}/admin/payments/{{part17PaymentId}}/refund` | Admin authorized partial refund (mock or Stripe refund executed by provider) |
+| 13 | `POST {{baseUrl}}/admin/payments/{{part17PaymentId}}/refund` | Admin requests a partial refund; `202` with the approval (nothing sent yet) |
+| 13b | `POST {{baseUrl}}/admin/approvals/{{part17ApprovalId}}/approve` | A second admin (`part17CheckerToken`) approves; the refund is made (mock or Stripe) |
+| 13c | `GET {{baseUrl}}/admin/payments/{{part17PaymentId}}` | Admin sees the refund on the payment |
 | 14 | `GET {{baseUrl}}/admin/payments/reconciliation?limit=50` | Admin reconciliation results |
 | 15 | `GET {{baseUrl}}/admin/payments/discrepancies?limit=50` | Admin unresolved discrepancies |
 
 In `STRIPE` mode the direct `pm.sendRequest` PaymentMethod creation in request `01` is a
-pre-request call, so Newman reports one additional request beyond the 16 collection items.
+pre-request call, so Newman reports one additional request beyond the 18 collection items.
 
 ## Environment variables
 
@@ -59,7 +61,7 @@ Existing Part 17 variables:
 
 `part17Run`, `part17CustomerToken`, `part17AdminToken`, `part17RideId`, `part17PaymentId`,
 `part17PaymentReference`, `part17PaymentAmount`, `part17PaymentMethodId`,
-`part17RefundIdempotencyKey`, `part17RefundId`, `part17WebhookEventId`, `part17WebhookBody`,
+`part17RefundIdempotencyKey`, `part17RefundId`, `part17CheckerToken`, `part17ApprovalId`, `part17ApprovalPayloadHash`, `part17WebhookEventId`, `part17WebhookBody`,
 `part17WebhookSignature`.
 
 Unified provider variables added for the single folder:
@@ -80,7 +82,7 @@ The mock folder flow requires a local throwaway database/Redis and the API confi
 runner sets `part17Provider=MOCK` and starts an in-process API with `MockPaymentGateway`:
 
 ```powershell
-npm run postman:verify:part17   # read-only: one folder, 16 provider-aware requests, env keys, no duplicates
+npm run postman:verify:part17   # read-only: one folder, 18 provider-aware requests, env keys, no duplicates
 npm run test:postman:part17     # local throwaway DB + MOCK provider; runs the 16-request folder via Newman
 npm run test:stripe             # offline Stripe adapter/unit + signature verification suite
 npm run test:part17             # full Part 17 regression suite with MOCK provider
@@ -105,7 +107,8 @@ npm run test:part17             # full Part 17 regression suite with MOCK provid
 3. API running locally (for the running Stripe CLI forwarding target, use port `5000`). For local
    admin refund without MFA step-up, run with `ADMIN_STEP_UP_ENFORCED=false` or supply a valid
    step-up token as for the other admin folders; the admin token must have `admin:payment:view` and
-   `admin:refund:initiate`.
+   `admin:refund:initiate`, and `part17CheckerToken` must belong to a **different** admin holding
+   `admin:refund:approve` (maker-checker refuses self-approval).
 4. Customer token and a **fresh COMPLETED Ride owned by that Customer with no existing Payment**
    in `part17RideId` (for example from `postman/part16-fixture-setup.ts` copied into the `part17*`
    environment keys, or from your local flow). `part17AdminToken` must be an Admin with the payment

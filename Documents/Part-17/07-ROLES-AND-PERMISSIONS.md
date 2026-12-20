@@ -10,7 +10,8 @@
 | Saved payment methods (list/register/remove) | ✅ own | ❌ | ❌ | ❌ | ❌ | ❌ |
 | View saved card details/tokens | ❌ (token never returned) | ❌ | ❌ | ❌ | ❌ (summary only; token never returned) | ❌ |
 | Search payments / details / history | ❌ | ❌ | ❌ | ❌ | ✅ `admin:payment:view` | ✅ |
-| Initiate gateway refund | ❌ | ❌ | ❌ | ❌ | ✅ `admin:refund:initiate` + step-up + reason + audit | ✅ |
+| Request gateway refund | ❌ | ❌ | ❌ | ❌ | ✅ `admin:refund:initiate` + step-up + reason + audit; needs a second admin's approval | ✅ |
+| Approve gateway refund | ❌ | ❌ | ❌ | ❌ | ✅ `admin:refund:approve` + step-up, never the requester | ✅ |
 | View reconciliation/discrepancies | ❌ | ❌ | ❌ | ❌ | ✅ `admin:payment-reconciliation:view` | ✅ |
 
 Role names alone do not grant access; `ADMIN` requires explicit `UserPermission` grants and
@@ -34,9 +35,9 @@ Role names alone do not grant access; `ADMIN` requires explicit `UserPermission`
 
 - `admin:payment:view` (T1)
 - `admin:payment-reconciliation:view` (T1)
-- `admin:refund:initiate` (T3, step-up `HIGH_VALUE_REFUND_APPROVAL`, maker-checker metadata `REFUND_APPROVAL` owned by Part 21 workflow)
-- `admin:refund:approve`, `admin:refund:reject`, `admin:refund:view`, `admin:refund-dispute:resolve`
-  remain for Part 21 approval orchestration.
+- `admin:refund:initiate` (T3, step-up `HIGH_VALUE_REFUND_APPROVAL`): asks; enforced maker-checker `REFUND_APPROVAL`
+- `admin:refund:approve` (T3, step-up `HIGH_VALUE_REFUND_APPROVAL`): the checker of `REFUND_APPROVAL`, at `/admin/approvals/:id/approve`
+- `admin:refund:reject`, `admin:refund:view`, `admin:refund-dispute:resolve` remain for Part 21 orchestration.
 
 ## Sensitive data rules
 

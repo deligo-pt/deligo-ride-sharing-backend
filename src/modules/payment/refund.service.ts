@@ -30,10 +30,9 @@ import {
   recordPaymentHistory,
 } from './payment.state';
 import { getPaymentGateway } from './gateway/payment.gateway.registry';
-import type { GatewayRefundResult, GatewayResult } from './gateway/payment.gateway';
+import type { GatewayRefundResult, GatewayResult, PaymentGateway } from './gateway/payment.gateway';
 import { PaymentMetrics, logPayment } from './payment.observability';
 import type { PaymentActor, PaymentRefundView } from './payment.interface';
-import type { RefundDto } from './payment.validation';
 
 const toRefundView = (refund: PaymentRefund, replayed?: boolean): PaymentRefundView => ({
   id: refund.id,
@@ -66,7 +65,7 @@ export interface RefundInstruction {
   idempotencyKey?: string | null;
   initiatedBy?: string | null;
   actor?: PaymentActor;
-  adminAudit?: { reason: string } | null;
+  adminAudit?: { reason: string; makerCheckerRequestId?: string | null } | null;
   correlationId?: string | null;
 }
 
@@ -171,8 +170,24 @@ const deriveAfterRefund = async (
   }
 };
 
-export const refundPayment = async (instruction: RefundInstruction): Promise<RefundOutcome> => {
-  const payment = await prisma.payment.findUnique({
+export type PaymentForRefund = Prisma.PaymentGetPayload<{
+  include: { refunds: true; paymentMethod: true };
+}>;
+
+export interface PreparedRefund {
+  payment: PaymentForRefund;
+  gateway: PaymentGateway;
+  parsedAmount: Prisma.Decimal | null;
+  idempotencyKey: string | null;
+  refundId: string | null;
+}
+
+/** Everything that can be decided without writing: the payment, its gateway and the request keys. */
+export const prepareRefund = async (
+  instruction: RefundInstruction,
+  db: TransactionClient | typeof prisma = prisma,
+): Promise<PreparedRefund> => {
+  const payment = await db.payment.findUnique({
     where: { id: instruction.paymentId },
     include: { refunds: true, paymentMethod: true },
   });
@@ -200,14 +215,6 @@ export const refundPayment = async (instruction: RefundInstruction): Promise<Ref
   }
   const refundId = instruction.refundId ?? null;
 
-  const earlier = await findExistingRefund(payment.id, idempotencyKey, refundId);
-  if (earlier) {
-    if (earlier.paymentId === payment.id && sameRefundRequest(earlier, instruction, parsedAmount)) {
-      return { refund: toRefundView(earlier, true), replayed: true };
-    }
-    throw PaymentErrors.refundIdempotencyConflict();
-  }
-
   if (
     parsedAmount &&
     parsedAmount.lessThan(roundMoney(payment.amount)) &&
@@ -215,157 +222,178 @@ export const refundPayment = async (instruction: RefundInstruction): Promise<Ref
   ) {
     throw PaymentErrors.refundCapabilityUnsupported('partial refunds');
   }
+  return { payment, gateway, parsedAmount, idempotencyKey, refundId };
+};
 
-  const created = await prisma.$transaction(async (tx) => {
-    await lockPaymentRow(tx, payment.id);
-    const locked = await tx.payment.findUniqueOrThrow({
-      where: { id: payment.id },
-      include: { refunds: true },
-    });
-    const replay = await findExistingRefundAfterLock(tx, locked.id, idempotencyKey, refundId);
-    if (replay) {
-      if (locked.id === replay.paymentId && sameRefundRequest(replay, instruction, parsedAmount)) {
-        return { replay: true as const, refund: replay };
-      }
-      throw PaymentErrors.refundIdempotencyConflict();
+/** The amount a refund may take now, or the reason it may not. Run under the payment lock to decide. */
+export const resolveRefundAmount = (
+  locked: Payment & { refunds: PaymentRefund[] },
+  parsedAmount: Prisma.Decimal | null,
+  currency: string | undefined,
+  gateway: PaymentGateway,
+): Prisma.Decimal => {
+  if (!REFUNDABLE_PAYMENT_STATUSES.includes(locked.status)) {
+    if (locked.status === 'REFUNDED') {
+      throw PaymentErrors.refundNotAllowed('This payment has already been fully refunded.');
     }
-
-    if (!REFUNDABLE_PAYMENT_STATUSES.includes(locked.status)) {
-      if (locked.status === 'REFUNDED') {
-        throw PaymentErrors.refundNotAllowed('This payment has already been fully refunded.');
-      }
-      throw PaymentErrors.refundNotAllowed();
-    }
-    if (
-      instruction.currency &&
-      instruction.currency.toUpperCase() !== locked.currency.toUpperCase()
-    ) {
-      throw PaymentErrors.currencyMismatch();
-    }
-
-    const reserved = sumRefundAmounts(locked.refunds, refundStatusesReservingBalance);
-    const remaining = roundMoney(locked.amount).minus(reserved);
-    if (remaining.lessThanOrEqualTo(0)) throw PaymentErrors.refundExceedsRefundable();
-    const amount = parsedAmount ?? remaining;
-    if (amount.lessThanOrEqualTo(0)) throw PaymentErrors.refundAmountInvalid();
-    if (amount.greaterThan(remaining)) throw PaymentErrors.refundExceedsRefundable();
-    if (amount.greaterThan(new Prisma.Decimal(config.payment.maxAmount))) {
-      throw PaymentErrors.refundAmountInvalid();
-    }
-    if (amount.lessThan(roundMoney(locked.amount)) && !gateway.capabilities.partialRefund) {
-      throw PaymentErrors.refundCapabilityUnsupported('partial refunds');
-    }
-
-    const effectiveKey =
-      idempotencyKey ?? refundIdempotencyKey(locked.id, `auto:${crypto.randomUUID()}`);
-    const refund = await tx.paymentRefund.create({
-      data: {
-        paymentId: locked.id,
-        provider: locked.provider,
-        amount,
-        currency: locked.currency,
-        status: 'PENDING',
-        reasonCode: instruction.reasonCode ?? null,
-        initiatedBy: instruction.initiatedBy ?? instruction.actor?.userId ?? null,
-        refundId,
-        idempotencyKey: effectiveKey,
-      },
-    });
-
-    const derived = deriveRefundStatus(locked, [...locked.refunds, refund]);
-    const updatedPayment =
-      derived !== locked.status && canTransitionPayment(locked.status, derived)
-        ? await applyPaymentTransition(tx, locked, derived, {
-            operationType: 'REFUND',
-            actorId: instruction.actor?.userId ?? null,
-            actorType: instruction.actor?.role ?? null,
-            correlationId: instruction.correlationId ?? instruction.actor?.correlationId ?? null,
-            reasonCode: 'REFUND_REQUESTED',
-            metadata: {
-              refundId: refund.id,
-              part21RefundId: refund.refundId,
-              amount: amountToString(refund.amount),
-              providerRefundId: refund.providerRefundId,
-            },
-            publishEvent: false,
-          })
-        : null;
-
-    const paymentForEvent = updatedPayment ?? locked;
-    if (!updatedPayment) {
-      await recordPaymentHistory(tx, {
-        paymentId: locked.id,
-        previousStatus: locked.status,
-        newStatus: locked.status,
-        operationType: 'REFUND',
-        actorId: instruction.actor?.userId ?? null,
-        reasonCode: 'REFUND_REQUESTED',
-        amount: refund.amount,
-        currency: refund.currency,
-        metadata: { refundId: refund.id, part21RefundId: refund.refundId },
-        correlationId: instruction.correlationId ?? instruction.actor?.correlationId ?? null,
-      });
-    }
-    await publishRefundDomainEvent(
-      tx,
-      paymentForEvent,
-      refund,
-      PAYMENT_EVENT_NAMES.REFUND_REQUESTED,
-      {
-        actorId: instruction.actor?.userId ?? null,
-        actorType: instruction.actor?.role ?? null,
-        correlationId: instruction.correlationId ?? instruction.actor?.correlationId ?? null,
-        extra: { reasonCode: refund.reasonCode },
-      },
-    );
-
-    if (instruction.adminAudit && instruction.actor?.userId) {
-      const actor = instruction.actor;
-      await AdminAuditService.record(tx, {
-        actor: {
-          type: actor.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
-          userId: actor.userId ?? null,
-          sessionId: actor.sessionId ?? null,
-        },
-        module: 'payment',
-        eventType: PAYMENT_AUDIT_EVENTS.REFUND_INITIATED,
-        action: 'EXECUTE',
-        resourceType: 'PAYMENT_REFUND',
-        resourceId: refund.id,
-        permissionCode: 'admin:refund:initiate',
-        stepUp: actor.stepUp ?? null,
-        reason: instruction.adminAudit.reason,
-        changedFields: ['status', 'amount'],
-        before: {
-          paymentId: locked.id,
-          paymentReference: locked.paymentReference,
-          paymentStatus: locked.status,
-          amount: amountToString(locked.amount),
-        },
-        after: {
-          paymentId: locked.id,
-          paymentReference: locked.paymentReference,
-          refundId: refund.id,
-          part21RefundId: refund.refundId,
-          amount: amountToString(refund.amount),
-          currency: refund.currency,
-          status: refund.status,
-          reasonCode: refund.reasonCode,
-        },
-        requestId: actor.requestId ?? null,
-        correlationId: actor.correlationId ?? undefined,
-      });
-    }
-
-    return { replay: false as const, refund };
-  });
-
-  if (created.replay) {
-    return { refund: toRefundView(created.refund, true), replayed: true };
+    throw PaymentErrors.refundNotAllowed();
+  }
+  if (currency && currency.toUpperCase() !== locked.currency.toUpperCase()) {
+    throw PaymentErrors.currencyMismatch();
   }
 
-  const refund = created.refund;
-  PaymentMetrics.increment('refundsRequested');
+  const reserved = sumRefundAmounts(locked.refunds, refundStatusesReservingBalance);
+  const remaining = roundMoney(locked.amount).minus(reserved);
+  if (remaining.lessThanOrEqualTo(0)) throw PaymentErrors.refundExceedsRefundable();
+  const amount = parsedAmount ?? remaining;
+  if (amount.lessThanOrEqualTo(0)) throw PaymentErrors.refundAmountInvalid();
+  if (amount.greaterThan(remaining)) throw PaymentErrors.refundExceedsRefundable();
+  if (amount.greaterThan(new Prisma.Decimal(config.payment.maxAmount))) {
+    throw PaymentErrors.refundAmountInvalid();
+  }
+  if (amount.lessThan(roundMoney(locked.amount)) && !gateway.capabilities.partialRefund) {
+    throw PaymentErrors.refundCapabilityUnsupported('partial refunds');
+  }
+  return amount;
+};
+
+/**
+ * The database half of a refund: locks the payment and reserves the amount as a PENDING refund.
+ * It never calls the provider, so it can run inside another transaction (the approval one).
+ */
+export const reserveRefundInTx = async (
+  tx: TransactionClient,
+  prepared: PreparedRefund,
+  instruction: RefundInstruction,
+): Promise<{ replay: true; refund: PaymentRefund } | { replay: false; refund: PaymentRefund }> => {
+  const { payment, gateway, parsedAmount, idempotencyKey, refundId } = prepared;
+  await lockPaymentRow(tx, payment.id);
+  const locked = await tx.payment.findUniqueOrThrow({
+    where: { id: payment.id },
+    include: { refunds: true },
+  });
+  const replay = await findExistingRefundAfterLock(tx, locked.id, idempotencyKey, refundId);
+  if (replay) {
+    if (locked.id === replay.paymentId && sameRefundRequest(replay, instruction, parsedAmount)) {
+      return { replay: true as const, refund: replay };
+    }
+    throw PaymentErrors.refundIdempotencyConflict();
+  }
+
+  const amount = resolveRefundAmount(locked, parsedAmount, instruction.currency, gateway);
+
+  const effectiveKey =
+    idempotencyKey ?? refundIdempotencyKey(locked.id, `auto:${crypto.randomUUID()}`);
+  const refund = await tx.paymentRefund.create({
+    data: {
+      paymentId: locked.id,
+      provider: locked.provider,
+      amount,
+      currency: locked.currency,
+      status: 'PENDING',
+      reasonCode: instruction.reasonCode ?? null,
+      initiatedBy: instruction.initiatedBy ?? instruction.actor?.userId ?? null,
+      refundId,
+      idempotencyKey: effectiveKey,
+    },
+  });
+
+  const derived = deriveRefundStatus(locked, [...locked.refunds, refund]);
+  const updatedPayment =
+    derived !== locked.status && canTransitionPayment(locked.status, derived)
+      ? await applyPaymentTransition(tx, locked, derived, {
+          operationType: 'REFUND',
+          actorId: instruction.actor?.userId ?? null,
+          actorType: instruction.actor?.role ?? null,
+          correlationId: instruction.correlationId ?? instruction.actor?.correlationId ?? null,
+          reasonCode: 'REFUND_REQUESTED',
+          metadata: {
+            refundId: refund.id,
+            part21RefundId: refund.refundId,
+            amount: amountToString(refund.amount),
+            providerRefundId: refund.providerRefundId,
+          },
+          publishEvent: false,
+        })
+      : null;
+
+  const paymentForEvent = updatedPayment ?? locked;
+  if (!updatedPayment) {
+    await recordPaymentHistory(tx, {
+      paymentId: locked.id,
+      previousStatus: locked.status,
+      newStatus: locked.status,
+      operationType: 'REFUND',
+      actorId: instruction.actor?.userId ?? null,
+      reasonCode: 'REFUND_REQUESTED',
+      amount: refund.amount,
+      currency: refund.currency,
+      metadata: { refundId: refund.id, part21RefundId: refund.refundId },
+      correlationId: instruction.correlationId ?? instruction.actor?.correlationId ?? null,
+    });
+  }
+  await publishRefundDomainEvent(
+    tx,
+    paymentForEvent,
+    refund,
+    PAYMENT_EVENT_NAMES.REFUND_REQUESTED,
+    {
+      actorId: instruction.actor?.userId ?? null,
+      actorType: instruction.actor?.role ?? null,
+      correlationId: instruction.correlationId ?? instruction.actor?.correlationId ?? null,
+      extra: { reasonCode: refund.reasonCode },
+    },
+  );
+
+  if (instruction.adminAudit && instruction.actor?.userId) {
+    const actor = instruction.actor;
+    await AdminAuditService.record(tx, {
+      actor: {
+        type: actor.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN',
+        userId: actor.userId ?? null,
+        sessionId: actor.sessionId ?? null,
+      },
+      module: 'payment',
+      eventType: PAYMENT_AUDIT_EVENTS.REFUND_INITIATED,
+      action: 'EXECUTE',
+      resourceType: 'PAYMENT_REFUND',
+      resourceId: refund.id,
+      permissionCode: 'admin:refund:initiate',
+      stepUp: actor.stepUp ?? null,
+      reason: instruction.adminAudit.reason,
+      changedFields: ['status', 'amount'],
+      before: {
+        paymentId: locked.id,
+        paymentReference: locked.paymentReference,
+        paymentStatus: locked.status,
+        amount: amountToString(locked.amount),
+      },
+      after: {
+        paymentId: locked.id,
+        paymentReference: locked.paymentReference,
+        refundId: refund.id,
+        part21RefundId: refund.refundId,
+        amount: amountToString(refund.amount),
+        currency: refund.currency,
+        status: refund.status,
+        reasonCode: refund.reasonCode,
+      },
+      makerCheckerRequestId: instruction.adminAudit.makerCheckerRequestId ?? null,
+      requestId: actor.requestId ?? null,
+      correlationId: actor.correlationId ?? undefined,
+    });
+  }
+
+  return { replay: false as const, refund };
+};
+
+/** The provider half: sends a reserved PENDING refund and records what came back. */
+export const dispatchRefund = async (
+  payment: PaymentForRefund,
+  refund: PaymentRefund,
+  instruction: Pick<RefundInstruction, 'actor' | 'correlationId'>,
+): Promise<PaymentRefund> => {
+  const gateway = getPaymentGateway(payment.provider);
   const startedAt = Date.now();
   let gatewayResult: GatewayResult<GatewayRefundResult>;
   try {
@@ -594,6 +622,47 @@ export const refundPayment = async (instruction: RefundInstruction): Promise<Ref
     actorId: instruction.actor?.userId ?? null,
     metadata: { refundId: finalized.id, status: finalized.status },
   });
+
+  return finalized;
+};
+
+/**
+ * Sends a refund that was reserved but not yet sent. The provider call is idempotent on the stored
+ * key, so a repeat after a lost follow-up or a crash cannot refund twice.
+ */
+export const dispatchStoredRefund = async (
+  refundId: string,
+  instruction: Pick<RefundInstruction, 'actor' | 'correlationId'> = {},
+): Promise<PaymentRefund | null> => {
+  const refund = await prisma.paymentRefund.findUnique({
+    where: { id: refundId },
+    include: { payment: { include: { refunds: true, paymentMethod: true } } },
+  });
+  if (!refund || refund.status !== 'PENDING') return null;
+  const { payment, ...row } = refund;
+  return dispatchRefund(payment, row, instruction);
+};
+
+export const refundPayment = async (instruction: RefundInstruction): Promise<RefundOutcome> => {
+  const prepared = await prepareRefund(instruction);
+  const { payment, parsedAmount, idempotencyKey, refundId } = prepared;
+
+  const earlier = await findExistingRefund(payment.id, idempotencyKey, refundId);
+  if (earlier) {
+    if (earlier.paymentId === payment.id && sameRefundRequest(earlier, instruction, parsedAmount)) {
+      return { refund: toRefundView(earlier, true), replayed: true };
+    }
+    throw PaymentErrors.refundIdempotencyConflict();
+  }
+
+  const created = await prisma.$transaction((tx) => reserveRefundInTx(tx, prepared, instruction));
+
+  if (created.replay) {
+    return { refund: toRefundView(created.refund, true), replayed: true };
+  }
+
+  PaymentMetrics.increment('refundsRequested');
+  const finalized = await dispatchRefund(payment, created.refund, instruction);
   return { refund: toRefundView(finalized, false), replayed: false };
 };
 
@@ -613,43 +682,9 @@ const findExistingRefundAfterLock = async (
   });
 };
 
-export const initiateAdminRefund = async (
-  actor: {
-    userId: string;
-    role: string;
-    sessionId?: string | null;
-    requestId?: string | null;
-    correlationId?: string | null;
-    stepUp?: { scope: string; verifiedAt: Date } | null;
-  },
-  paymentId: string,
-  dto: RefundDto,
-  headerIdempotencyKey?: string,
-): Promise<RefundOutcome> => {
-  const idempotencyKey = dto.idempotencyKey ?? headerIdempotencyKey?.trim() ?? null;
-  return refundPayment({
-    paymentId,
-    amount: dto.amount,
-    currency: dto.currency,
-    reasonCode: dto.reasonCode ?? null,
-    refundId: dto.refundId ?? null,
-    idempotencyKey,
-    initiatedBy: actor.userId,
-    actor: {
-      userId: actor.userId,
-      role: actor.role,
-      sessionId: actor.sessionId ?? null,
-      requestId: actor.requestId ?? null,
-      correlationId: actor.correlationId ?? null,
-      stepUp: actor.stepUp ?? null,
-    },
-    adminAudit: { reason: dto.reason },
-  });
-};
-
 export const PaymentRefundService = {
   refundPayment,
-  initiateAdminRefund,
+  dispatchStoredRefund,
   presentRefund: (refund: PaymentRefund, replayed?: boolean): PaymentRefundView =>
     toRefundView(refund, replayed),
   refundableStatuses: REFUNDABLE_PAYMENT_STATUSES,

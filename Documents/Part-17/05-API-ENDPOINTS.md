@@ -14,7 +14,7 @@ Base path: `/api/v1`. Responses use the `ApiResponse` envelope (`success`, `stat
 | `POST` | `/payments/:paymentId/retry` | Retry an eligible failed payment | Optional `paymentMethodId`; creates a new attempt with a new idempotency key; rejects ambiguous/processing or non-retryable requests. |
 | `GET` | `/payments/:paymentId/status` | Get payment status | Read-only internal status. |
 | `GET` | `/payment-methods` | List saved payment methods | Active/non-removed methods for the customer; `providerMethodId` never returned. |
-| `POST` | `/payment-methods` | Register a tokenized payment method | Body: `provider?`, `providerMethodId`, `type`, `brand?`, `lastFourDigits?`, `expiryMonth?`, `expiryYear?`, `isDefault?`. Rejects raw card fields. For Stripe, `providerMethodId` is a `pm_...` created client-side with the publishable key; the backend validates it with Stripe `PaymentMethod.retrieve`. |
+| `POST` | `/payment-methods` | Register a tokenized payment method | Body: `providerMethodId`, `type`, `brand?`, `lastFourDigits?`, `expiryMonth?`, `expiryYear?`, `isDefault?`. Rejects raw card fields. For Stripe, `providerMethodId` is a `pm_...` created client-side with the publishable key; the backend validates it with Stripe `PaymentMethod.retrieve`. |
 | `DELETE` | `/payment-methods/:methodId` | Remove a saved payment method | Owner only; deactivates provider token if supported (Stripe detaches the `pm_...` from its Customer, treating already-detached as removed), marks local status `REMOVED`, preserves history, records audit log. |
 
 Rate limiting: payment operations use dedicated per-user limits (see `paymentRateLimiter`).
@@ -65,7 +65,7 @@ Rate limiting: payment operations use dedicated per-user limits (see `paymentRat
 | `GET` | `/admin/payments` | `admin:payment:view` | Search platform payments (`page`, `limit`, `status`, `rideId`, `customerId`, `paymentReference`, `provider`, `from`, `to`). |
 | `GET` | `/admin/payments/:paymentId` | `admin:payment:view` | View payment details incl. attempts/transactions/refunds. |
 | `GET` | `/admin/payments/:paymentId/history` | `admin:payment:view` | View status history. |
-| `POST` | `/admin/payments/:paymentId/refund` | `admin:refund:initiate` (+ step-up) | Initiate an authorized gateway refund. Body: `amount?`, `currency?`, `reasonCode?`, `reason` (audit reason), optional `refundId` (Part 21), `idempotencyKey` / `Idempotency-Key` header. |
+| `POST` | `/admin/payments/:paymentId/refund` | `admin:refund:initiate` (+ step-up) | **Request** an admin refund (maker-checker `REFUND_APPROVAL`). Answers `202` with `{approvalId, status, expiresAt, payloadHash}`; nothing is reserved or sent to the provider until a second administrator holding `admin:refund:approve` approves it at `POST /admin/approvals/:approvalId/approve` (step-up `HIGH_VALUE_REFUND_APPROVAL`, body `expectedPayloadHash`). Body: `amount?`, `currency?`, `reasonCode?`, `reason` (audit reason), optional `refundId` (Part 21). An `Idempotency-Key` header (or body `idempotencyKey`) is required; a repeat returns the same approval (`Idempotent-Replay: true`). |
 | `GET` | `/admin/payments/reconciliation` | `admin:payment-reconciliation:view` | View reconciliation records (`page`, `limit`, `paymentId`, `status`, `discrepancyType`). |
 | `GET` | `/admin/payments/discrepancies` | `admin:payment-reconciliation:view` | View unresolved discrepancies (`DISCREPANCY`/`ESCALATED`). |
 

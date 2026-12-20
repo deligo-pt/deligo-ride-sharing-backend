@@ -130,6 +130,18 @@ async function main(): Promise<void> {
       'admin:refund:view',
     ]);
 
+    // Maker-checker: the refund the first admin asks for is approved by a different administrator.
+    const checker = await prisma.user.create({
+      data: {
+        email: `part17.postman.${RUN}.checker@deligo.test`,
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        isEmailVerified: true,
+        referralCode: `P17K${crypto.randomBytes(4).toString('hex')}`.toUpperCase(),
+      },
+    });
+    await grantAdminPermissions(checker.id, ['admin:refund:approve', 'admin:approval:view']);
+
     const customer = await prisma.user.create({
       data: {
         email: `part17.postman.${RUN}.customer@deligo.test`,
@@ -166,8 +178,10 @@ async function main(): Promise<void> {
 
     setEnv('part17Run', RUN);
     setEnv('part17Provider', 'MOCK');
+    setEnv('mockWebhookSecret', process.env.PAYMENT_MOCK_WEBHOOK_SECRET ?? '');
     setEnv('part17CustomerToken', await tokenFor(customer as never));
     setEnv('part17AdminToken', await tokenFor(admin as never));
+    setEnv('part17CheckerToken', await tokenFor(checker as never));
     setEnv('part17RideId', ride.id);
     setEnv('part17RefundIdempotencyKey', `part17-refund-${RUN}`);
 

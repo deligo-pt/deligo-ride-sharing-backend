@@ -41,7 +41,7 @@ const folders = collection.item.filter((item) => item.name === FOLDER);
 assert.equal(folders.length, 1, `expected exactly one "${FOLDER}" folder, found ${folders.length}`);
 assert.ok(folders[0].description, 'Part 17 folder needs a description');
 const requests = (folders[0].item ?? []).filter((item) => item.request);
-assert.equal(requests.length, 16, `expected 16 Part 17 requests, found ${requests.length}`);
+assert.equal(requests.length, 18, `expected 18 Part 17 requests, found ${requests.length}`);
 
 const names = new Set<string>();
 for (const request of requests) {
@@ -80,6 +80,7 @@ for (const required of [
   'GET {{baseUrl}}/admin/payments/{{part17PaymentId}}',
   'GET {{baseUrl}}/admin/payments/{{part17PaymentId}}/history',
   'POST {{baseUrl}}/admin/payments/{{part17PaymentId}}/refund',
+  'POST {{baseUrl}}/admin/approvals/{{part17ApprovalId}}/approve',
   'GET {{baseUrl}}/admin/payments/reconciliation?limit=50',
   'GET {{baseUrl}}/admin/payments/discrepancies?limit=50',
 ]) {
@@ -97,6 +98,9 @@ for (const key of [
   'part17PaymentMethodId',
   'part17RefundIdempotencyKey',
   'part17RefundId',
+  'part17CheckerToken',
+  'part17ApprovalId',
+  'part17ApprovalPayloadHash',
   'part17WebhookProvider',
   'part17WebhookEventId',
   'part17WebhookBody',
@@ -104,6 +108,7 @@ for (const key of [
   'part17WebhookStripeSignature',
   'stripeSecretKey',
   'stripeWebhookSecret',
+  'mockWebhookSecret',
 ]) {
   assert.ok(envKeys.includes(key), `missing Part 17 environment key: ${key}`);
 }
@@ -119,5 +124,5 @@ assert.equal(
 );
 
 console.log(
-  'Part 17 Postman collection verified: one folder, 16 provider-aware requests, environment keys present, no duplicates',
+  'Part 17 Postman collection verified: one folder, 18 provider-aware requests, environment keys present, no duplicates',
 );

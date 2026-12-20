@@ -172,6 +172,13 @@ const REFUND_STATUS_RANK: Record<PaymentRefundStatus, number> = {
   CANCELLED: 2,
 };
 
+/**
+ * A webhook may only change a payment that belongs to the provider it was verified for. Without
+ * this, an event signed for one gateway could drive a payment settled through another.
+ */
+const providerMatches = (eventProvider: string, paymentProvider: string): boolean =>
+  eventProvider.trim().toUpperCase() === paymentProvider.trim().toUpperCase();
+
 const resolvePaymentForEvent = async (
   tx: TransactionClient,
   event: NormalizedWebhookEvent,
@@ -356,6 +363,16 @@ const processPaymentEvent = async (
         eventRow.attempts,
       );
     }
+    if (!providerMatches(eventRow.provider, payment.provider)) {
+      return markEventFailed(
+        tx,
+        eventRow.id,
+        payment.id,
+        'PROVIDER_MISMATCH',
+        false,
+        eventRow.attempts,
+      );
+    }
 
     let providerAmount: Prisma.Decimal | null = null;
     if (event.amount) {
@@ -469,6 +486,22 @@ const processPaymentEvent = async (
     }
 
     if (canTransitionPayment(payment.status, targetStatus)) {
+      // Money has only moved when the provider says how much, in which currency. Both were already
+      // compared to the payment above when present; a paid transition must not rely on them being
+      // absent.
+      if (
+        (targetStatus === 'CAPTURED' || targetStatus === 'SUCCEEDED') &&
+        !(providerAmount && event.currency)
+      ) {
+        return markEventFailed(
+          tx,
+          eventRow.id,
+          payment.id,
+          'AMOUNT_OR_CURRENCY_MISSING',
+          false,
+          eventRow.attempts,
+        );
+      }
       const update: Prisma.PaymentUncheckedUpdateInput = {};
       if (!payment.transactionRef && event.providerTransactionId) {
         update.transactionRef = event.providerTransactionId;
@@ -633,6 +666,16 @@ const processRefundEvent = async (
         eventRow.id,
         payment.id,
         'PAYMENT_REFERENCE_MISMATCH',
+        false,
+        eventRow.attempts,
+      );
+    }
+    if (!providerMatches(eventRow.provider, payment.provider)) {
+      return markEventFailed(
+        tx,
+        eventRow.id,
+        payment.id,
+        'PROVIDER_MISMATCH',
         false,
         eventRow.attempts,
       );

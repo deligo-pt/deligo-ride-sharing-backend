@@ -94,6 +94,12 @@ export const PaymentErrors = {
     ),
   refundNotAllowed: (message = 'This payment cannot be refunded.') =>
     error(409, 'PAYMENT_REFUND_NOT_ALLOWED', message),
+  refundIdempotencyKeyRequired: () =>
+    error(
+      400,
+      'PAYMENT_REFUND_IDEMPOTENCY_KEY_REQUIRED',
+      'An Idempotency-Key header (1-128 characters) is required to initiate a refund.',
+    ),
   refundIdempotencyConflict: () =>
     error(
       409,

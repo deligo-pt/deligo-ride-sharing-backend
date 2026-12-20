@@ -128,6 +128,7 @@ export const config = {
     reconciliationBatchSize: env.PAYMENT_RECONCILIATION_BATCH_SIZE,
     maintenanceIntervalSeconds: env.PAYMENT_MAINTENANCE_INTERVAL_SECONDS,
     webhookToleranceSeconds: env.PAYMENT_WEBHOOK_TOLERANCE_SECONDS,
+    mockWebhookSecret: env.NODE_ENV === 'production' ? undefined : env.PAYMENT_MOCK_WEBHOOK_SECRET,
     checkoutReturnUrl: env.PAYMENT_RETURN_URL,
     checkoutCancelUrl: env.PAYMENT_CANCEL_URL,
     stripe: {

@@ -203,6 +203,19 @@ events. Every change writes a `PaymentStatusHistory` row.
 
 ## 8. Refunds (`admin:refund:initiate` / internal)
 
+**Admin refunds are maker-checker (`REFUND_APPROVAL`).** `POST /admin/payments/:id/refund` only
+asks: it validates the payment, fixes the amount (an omitted amount becomes the remaining balance at
+that moment) and creates an approval request (`202`). A second administrator with
+`admin:refund:approve` (never the maker; step-up `HIGH_VALUE_REFUND_APPROVAL`) approves the exact
+`payloadHash`. Approval re-checks that the payment still allows the amount (otherwise the request
+is rejected as stale), then, in its own transaction, runs steps 1-4 below (the amount is reserved
+as a `PENDING` refund). Step 5, the provider call, runs right after that transaction commits,
+because an approval must not call an external service. If the process stops between the two, the
+payment maintenance job (`refund-dispatch`) sends any `PENDING` refund without a `providerRefundId`
+that is older than 5 minutes; the stored idempotency key makes the repeat safe. Part 21 and other
+internal callers use `refundPayment` directly (steps 1-5 in one call). One approval per payment may
+be open at a time.
+
 1. Validate original payment exists and is paid (`CAPTURED`/`SUCCEEDED`/`PARTIALLY_REFUNDED`/
    `REFUND_PENDING`), currency matches, amount > 0 and ≤ remaining refundable balance
    (`payment.amount − active/succeeded refunds`).

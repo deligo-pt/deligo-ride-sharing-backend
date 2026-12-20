@@ -4,6 +4,7 @@ import { PAYMENT_EVENT_NAMES } from './payment.constant';
 import { applyPaymentTransition, lockPaymentRow } from './payment.state';
 import { recordOpenDiscrepancy, reconcilePayment } from './reconciliation.service';
 import { processWebhookEventById } from './webhook.service';
+import { dispatchStoredRefund } from './refund.service';
 import { retryFailedAttempt } from './payment.service';
 import { getPaymentGateway } from './gateway/payment.gateway.registry';
 import { PaymentMetrics, logPayment } from './payment.observability';
@@ -14,6 +15,7 @@ export interface PaymentMaintenanceResult {
   paymentsRecovered: number;
   stuckDiscrepanciesCreated: number;
   retriesAttempted: number;
+  refundsDispatched: number;
   refundsChecked: number;
   refundsSynced: number;
   refundDiscrepanciesCreated: number;
@@ -32,6 +34,7 @@ const emptyResult = (): PaymentMaintenanceResult => ({
   paymentsRecovered: 0,
   stuckDiscrepanciesCreated: 0,
   retriesAttempted: 0,
+  refundsDispatched: 0,
   refundsChecked: 0,
   refundsSynced: 0,
   refundDiscrepanciesCreated: 0,
@@ -140,6 +143,31 @@ const retryEligibleAttempts = async (
   for (const attempt of attempts) {
     const retried = await retryFailedAttempt(attempt.id, systemActor(), { now });
     if (retried) result.retriesAttempted += 1;
+  }
+};
+
+/**
+ * A refund is reserved (PENDING) in one transaction and sent to the provider right after it. If the
+ * process stops in between, nothing else would ever send it. The stored idempotency key makes the
+ * repeat safe even if the first call did reach the provider.
+ */
+const REFUND_DISPATCH_GRACE_MINUTES = 5;
+
+const dispatchUnsentRefunds = async (
+  now: Date,
+  limit: number,
+  result: PaymentMaintenanceResult,
+): Promise<void> => {
+  const threshold = new Date(now.getTime() - REFUND_DISPATCH_GRACE_MINUTES * 60_000);
+  const unsent = await prisma.paymentRefund.findMany({
+    where: { status: 'PENDING', providerRefundId: null, updatedAt: { lte: threshold } },
+    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+    take: limit,
+    select: { id: true },
+  });
+  for (const refund of unsent) {
+    const sent = await dispatchStoredRefund(refund.id, { actor: systemActor() });
+    if (sent) result.refundsDispatched += 1;
   }
 };
 
@@ -349,6 +377,7 @@ export const runPaymentMaintenance = async (
   const steps: Array<{ name: string; run: () => Promise<void> }> = [
     { name: 'stuck-payments', run: () => recoverStuckPayments(now, limit, result) },
     { name: 'retry-attempts', run: () => retryEligibleAttempts(now, limit, result) },
+    { name: 'refund-dispatch', run: () => dispatchUnsentRefunds(now, limit, result) },
     { name: 'refund-recovery', run: () => recoverRefunds(now, limit, result) },
     { name: 'webhook-recovery', run: () => recoverFailedWebhooks(now, limit, result) },
     { name: 'reconciliation', run: () => reconcileEligiblePayments(now, limit, result) },

@@ -20,6 +20,8 @@ const { PaymentReconciliationService } =
   require('../src/modules/payment/reconciliation.service') as typeof import('../src/modules/payment/reconciliation.service');
 const { PaymentRefundService } =
   require('../src/modules/payment/refund.service') as typeof import('../src/modules/payment/refund.service');
+const { prepareRefund, reserveRefundInTx } =
+  require('../src/modules/payment/refund.service') as typeof import('../src/modules/payment/refund.service');
 const { PaymentMetrics } =
   require('../src/modules/payment/payment.observability') as typeof import('../src/modules/payment/payment.observability');
 const { runPaymentMaintenance } =
@@ -49,6 +51,7 @@ const paymentMethodIds: string[] = [];
 const adminUserIds: string[] = [];
 let pricingConfigId = '';
 let admin: { user: User; token: string };
+let checker: { user: User; token: string };
 let adminNoPerm: { user: User; token: string };
 let customerA: { user: User; profileId: string; token: string };
 let customerB: { user: User; profileId: string; token: string };
@@ -254,7 +257,6 @@ const registerMethod = async (
   overrides: Record<string, unknown> = {},
 ) => {
   const result = await call('POST', '/payment-methods', customer.token, {
-    provider: 'MOCK',
     providerMethodId: token,
     type: 'CARD',
     brand: 'VISA',
@@ -309,12 +311,64 @@ const outboxCount = async (paymentId: string, eventName: string): Promise<number
     where: { aggregateType: 'PAYMENT', aggregateId: paymentId, eventName },
   });
 
+/** The maker's half: asks for a refund. Nothing is reserved or sent until a second admin approves. */
+const adminRequestRefund = async (
+  paymentId: string,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+  token = admin.token,
+): Promise<ApiResult> => {
+  // Admin refunds require a caller-supplied idempotency key; tests that do not care get a fresh one.
+  const hasKey =
+    typeof body.idempotencyKey === 'string' ||
+    Object.keys(headers).some((name) => name.toLowerCase() === 'idempotency-key');
+  const effective = hasKey
+    ? headers
+    : { ...headers, 'Idempotency-Key': `auto-${crypto.randomUUID()}` };
+  return call('POST', `/admin/payments/${paymentId}/refund`, token, body, effective);
+};
+
+const approveRefund = (
+  approvalId: string,
+  payloadHash: string,
+  token = checker.token,
+): Promise<ApiResult> =>
+  call('POST', `/admin/approvals/${approvalId}/approve`, token, {
+    expectedPayloadHash: payloadHash,
+  });
+
+/**
+ * Asks, has the second admin approve, and answers in the shape the endpoint had before maker-checker
+ * (201 with the refund, 200 and `replayed` for a repeat), so tests of the refund itself read as before.
+ * A refusal at the request or approval step is returned as it is.
+ */
 const adminCreateRefund = async (
   paymentId: string,
   body: Record<string, unknown>,
   headers: Record<string, string> = {},
   token = admin.token,
-): Promise<ApiResult> => call('POST', `/admin/payments/${paymentId}/refund`, token, body, headers);
+): Promise<ApiResult> => {
+  const requested = await adminRequestRefund(paymentId, body, headers, token);
+  if (requested.status !== 202) return requested;
+  const { approvalId, status, payloadHash } = requested.body.data;
+  const replayed = requested.headers.get('idempotent-replay') === 'true';
+  if (status === 'PENDING') {
+    const approved = await approveRefund(approvalId, payloadHash);
+    if (approved.status !== 200) return approved;
+  }
+  const approval = await prisma.makerCheckerRequest.findUniqueOrThrow({
+    where: { id: approvalId },
+  });
+  const refund = await prisma.paymentRefund.findUniqueOrThrow({
+    where: { id: (approval.executionRef as { refundId: string }).refundId },
+  });
+  return {
+    status: replayed ? 200 : 201,
+    body: { data: { refund: PaymentRefundService.presentRefund(refund, replayed), replayed } },
+    text: '',
+    headers: requested.headers,
+  };
+};
 
 async function run(): Promise<void> {
   const server = http.createServer(createApp());
@@ -328,6 +382,11 @@ async function run(): Promise<void> {
       'admin:refund:initiate',
       'admin:refund:approve',
       'admin:refund:view',
+    ]);
+    // A second administrator: maker-checker refuses a request decided by the one who made it.
+    checker = await makeCustomerlessAdmin('checker', [
+      'admin:refund:approve',
+      'admin:approval:view',
     ]);
     adminNoPerm = await makeCustomerlessAdmin('admin-no-perm', []);
     customerA = await makeCustomer('customerA');
@@ -796,7 +855,6 @@ async function run(): Promise<void> {
       });
       assert.ok(audit);
       const rawCard = await call('POST', '/payment-methods', methodsCustomer.token, {
-        provider: 'MOCK',
         providerMethodId: `tok-${RUN}-raw`,
         cardNumber: '4111111111111111',
         cvv: '123',
@@ -1100,6 +1158,71 @@ async function run(): Promise<void> {
       const result = await signedWebhook('mock', { foo: 'bar' });
       expectStatus(result, 400);
       expectCode(result, 'PAYMENT_WEBHOOK_INVALID_PAYLOAD');
+    });
+
+    await test('webhook for a payment of another provider is rejected and changes nothing', async () => {
+      fresh();
+      const { payment } = await makeActionablePayment(customerA);
+      await prisma.payment.update({ where: { id: payment.id }, data: { provider: 'STRIPE' } });
+      const result = await signedWebhook('mock', {
+        providerEventId: `evt-${RUN}-provider-mismatch`,
+        eventType: 'payment.succeeded',
+        paymentReference: payment.paymentReference,
+        amount: '20.00',
+        currency: 'EUR',
+      });
+      expectStatus(result, 200);
+      assert.equal(result.body.data.processingStatus, 'FAILED');
+      assert.equal(result.body.data.failureReason, 'PROVIDER_MISMATCH');
+      const stored = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
+      assert.equal(stored.status, 'REQUIRES_ACTION');
+    });
+
+    await test('a paid transition without amount and currency is rejected', async () => {
+      fresh();
+      const { payment } = await makeActionablePayment(customerA);
+      for (const [suffix, extra] of [
+        ['no-amount', { currency: 'EUR' }],
+        ['no-currency', { amount: '20.00' }],
+        ['neither', {}],
+      ] as const) {
+        const result = await signedWebhook('mock', {
+          providerEventId: `evt-${RUN}-${suffix}`,
+          eventType: 'payment.succeeded',
+          paymentReference: payment.paymentReference,
+          ...extra,
+        });
+        expectStatus(result, 200);
+        assert.equal(result.body.data.processingStatus, 'FAILED');
+        assert.equal(result.body.data.failureReason, 'AMOUNT_OR_CURRENCY_MISSING');
+      }
+      const stored = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
+      assert.equal(stored.status, 'REQUIRES_ACTION');
+    });
+
+    await test('a client cannot choose the provider of a saved payment method', async () => {
+      fresh();
+      const result = await call('POST', '/payment-methods', customerA.token, {
+        provider: 'MOCK',
+        providerMethodId: `tok-${RUN}-provider-choice`,
+        type: 'CARD',
+      });
+      expectStatus(result, 422);
+      const stored = await prisma.paymentMethod.count({
+        where: { providerMethodId: `tok-${RUN}-provider-choice` },
+      });
+      assert.equal(stored, 0);
+    });
+
+    await test('an admin refund without an idempotency key is rejected before any refund exists', async () => {
+      fresh();
+      const { payment } = await makeActionablePayment(customerA);
+      const result = await call('POST', `/admin/payments/${payment.id}/refund`, admin.token, {
+        reason: 'missing idempotency key',
+      });
+      expectStatus(result, 400);
+      expectCode(result, 'PAYMENT_REFUND_IDEMPOTENCY_KEY_REQUIRED');
+      assert.equal(await prisma.paymentRefund.count({ where: { paymentId: payment.id } }), 0);
     });
 
     await test('duplicate webhook is idempotent and performs no second operation', async () => {
@@ -1445,33 +1568,230 @@ async function run(): Promise<void> {
       assert.equal(await outboxCount(payment.id, 'payment.refund.requested'), 1);
     });
 
-    await test('concurrent refund requests never exceed refundable balance', async () => {
+    await test('only one refund request per payment is open at a time and the balance holds', async () => {
       fresh();
       const ride = await makeRide(customerA.profileId, { estimatedFare: 20 });
       const created = await call('POST', '/payments', customerA.token, { rideId: ride.id });
       expectStatus(created, 201);
       const payment = created.body.data.payment;
       const results = await Promise.all([
-        adminCreateRefund(payment.id, {
+        adminRequestRefund(payment.id, {
           reason: 'Concurrent refund one',
           amount: '12.00',
           idempotencyKey: `conc-${RUN}-1`,
         }),
-        adminCreateRefund(payment.id, {
+        adminRequestRefund(payment.id, {
           reason: 'Concurrent refund two',
           amount: '12.00',
           idempotencyKey: `conc-${RUN}-2`,
         }),
       ]);
-      const statuses = results.map((result) => result.status).sort();
-      assert.deepEqual(statuses, [201, 409]);
+      assert.deepEqual(results.map((result) => result.status).sort(), [202, 409]);
       const rejected = results.find((result) => result.status === 409)!;
-      expectCode(rejected, 'PAYMENT_REFUND_EXCEEDS_REFUNDABLE');
+      expectCode(rejected, 'ADMIN_APPROVAL_ALREADY_PENDING');
+      const open = results.find((result) => result.status === 202)!;
+      expectStatus(await approveRefund(open.body.data.approvalId, open.body.data.payloadHash), 200);
+      // 12.00 of 20.00 is refunded; a second 12.00 can no longer be asked for.
+      const again = await adminRequestRefund(payment.id, {
+        reason: 'Concurrent refund three',
+        amount: '12.00',
+      });
+      expectStatus(again, 409);
+      expectCode(again, 'PAYMENT_REFUND_EXCEEDS_REFUNDABLE');
       const refunds = await prisma.paymentRefund.findMany({ where: { paymentId: payment.id } });
       assert.equal(refunds.length, 1);
       assert.equal(refunds[0].status, 'SUCCEEDED');
       const stored = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
       assert.equal(stored.status, 'PARTIALLY_REFUNDED');
+    });
+
+    await test('an admin refund request only asks: 202, nothing reserved or sent until approved', async () => {
+      fresh();
+      const ride = await makeRide(customerA.profileId, { estimatedFare: 20 });
+      const created = await call('POST', '/payments', customerA.token, { rideId: ride.id });
+      expectStatus(created, 201);
+      const payment = created.body.data.payment;
+      const requested = await adminRequestRefund(payment.id, {
+        reason: 'Waiting for a second administrator',
+        amount: '8.00',
+      });
+      expectStatus(requested, 202);
+      const data = requested.body.data;
+      assert.deepEqual(Object.keys(data).sort(), [
+        'approvalId',
+        'expiresAt',
+        'payloadHash',
+        'status',
+      ]);
+      assert.equal(data.status, 'PENDING');
+      assert.equal(await prisma.paymentRefund.count({ where: { paymentId: payment.id } }), 0);
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 0);
+      const row = await prisma.makerCheckerRequest.findUniqueOrThrow({
+        where: { id: data.approvalId },
+      });
+      assert.equal(row.actionType, 'REFUND_APPROVAL');
+      assert.equal(row.checkerRule, 'admin:refund:approve');
+      assert.equal(row.subjectId, payment.id);
+      assert.equal(row.requestedByUserId, admin.user.id);
+      const approved = await approveRefund(data.approvalId, data.payloadHash);
+      expectStatus(approved, 200);
+      assert.equal(approved.body.data.status, 'APPROVED');
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 1);
+      const refund = await prisma.paymentRefund.findFirstOrThrow({
+        where: { paymentId: payment.id },
+      });
+      assert.equal(refund.status, 'SUCCEEDED');
+      assert.equal(refund.initiatedBy, admin.user.id);
+      // The refund is audited under the maker and linked to the approval.
+      const audit = await prisma.adminAuditLog.findFirst({
+        where: { eventType: 'payment.refund.initiated', resourceId: refund.id },
+      });
+      assert.equal(audit?.makerCheckerRequestId, data.approvalId);
+    });
+
+    await test('the maker cannot approve their own refund; a wrong hash or an admin without the code fails', async () => {
+      fresh();
+      const ride = await makeRide(customerA.profileId, { estimatedFare: 20 });
+      const created = await call('POST', '/payments', customerA.token, { rideId: ride.id });
+      expectStatus(created, 201);
+      const payment = created.body.data.payment;
+      const requested = await adminRequestRefund(payment.id, {
+        reason: 'Self approval attempt',
+        amount: '5.00',
+      });
+      expectStatus(requested, 202);
+      const { approvalId, payloadHash } = requested.body.data;
+      const own = await approveRefund(approvalId, payloadHash, admin.token);
+      expectStatus(own, 403);
+      expectCode(own, 'ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN');
+      const noCode = await approveRefund(approvalId, payloadHash, adminNoPerm.token);
+      expectStatus(noCode, 403);
+      const wrongHash = await approveRefund(approvalId, '0'.repeat(64));
+      expectStatus(wrongHash, 409);
+      expectCode(wrongHash, 'ADMIN_APPROVAL_PAYLOAD_CHANGED');
+      const row = await prisma.makerCheckerRequest.findUniqueOrThrow({ where: { id: approvalId } });
+      assert.equal(row.status, 'PENDING');
+      assert.equal(await prisma.paymentRefund.count({ where: { paymentId: payment.id } }), 0);
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 0);
+      const rejected = await call('POST', `/admin/approvals/${approvalId}/reject`, checker.token, {
+        note: 'Not warranted',
+      });
+      expectStatus(rejected, 200);
+      const decided = await approveRefund(approvalId, payloadHash);
+      expectStatus(decided, 409);
+      expectCode(decided, 'ADMIN_APPROVAL_NOT_PENDING');
+      assert.equal(await prisma.paymentRefund.count({ where: { paymentId: payment.id } }), 0);
+    });
+
+    await test('a repeated refund request returns the same approval and never refunds twice', async () => {
+      fresh();
+      const ride = await makeRide(customerA.profileId, { estimatedFare: 20 });
+      const created = await call('POST', '/payments', customerA.token, { rideId: ride.id });
+      expectStatus(created, 201);
+      const payment = created.body.data.payment;
+      const body = {
+        reason: 'Replayed refund request',
+        amount: '5.00',
+        idempotencyKey: `refund-${RUN}-replay`,
+      };
+      const first = await adminRequestRefund(payment.id, body);
+      expectStatus(first, 202);
+      assert.equal(first.headers.get('idempotent-replay'), null);
+      const second = await adminRequestRefund(payment.id, body);
+      expectStatus(second, 202);
+      assert.equal(second.headers.get('idempotent-replay'), 'true');
+      assert.equal(second.body.data.approvalId, first.body.data.approvalId);
+      assert.equal(await prisma.makerCheckerRequest.count({ where: { subjectId: payment.id } }), 1);
+      expectStatus(
+        await approveRefund(first.body.data.approvalId, first.body.data.payloadHash),
+        200,
+      );
+      const afterApproval = await adminRequestRefund(payment.id, body);
+      expectStatus(afterApproval, 202);
+      assert.equal(afterApproval.body.data.approvalId, first.body.data.approvalId);
+      assert.equal(afterApproval.body.data.status, 'APPROVED');
+      assert.equal(await prisma.paymentRefund.count({ where: { paymentId: payment.id } }), 1);
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 1);
+      const conflict = await adminRequestRefund(payment.id, { ...body, amount: '6.00' });
+      expectStatus(conflict, 409);
+      expectCode(conflict, 'PAYMENT_REFUND_IDEMPOTENCY_CONFLICT');
+    });
+
+    await test('an approval is stale, not executed, when the payment no longer allows the refund', async () => {
+      fresh();
+      const ride = await makeRide(customerA.profileId, { estimatedFare: 20 });
+      const created = await call('POST', '/payments', customerA.token, { rideId: ride.id });
+      expectStatus(created, 201);
+      const payment = created.body.data.payment;
+      const requested = await adminRequestRefund(payment.id, {
+        reason: 'Stale approval test',
+        amount: '20.00',
+      });
+      expectStatus(requested, 202);
+      // Part 21 refunds 5.00 first, so 20.00 is no longer left.
+      await PaymentRefundService.refundPayment({
+        paymentId: payment.id,
+        amount: '5.00',
+        reasonCode: 'PART21_TEST',
+        refundId: `part21-stale-${RUN}`,
+      });
+      const approved = await approveRefund(
+        requested.body.data.approvalId,
+        requested.body.data.payloadHash,
+      );
+      expectStatus(approved, 409);
+      expectCode(approved, 'ADMIN_APPROVAL_STALE');
+      const row = await prisma.makerCheckerRequest.findUniqueOrThrow({
+        where: { id: requested.body.data.approvalId },
+      });
+      assert.equal(row.status, 'REJECTED');
+      assert.equal(row.closeReason, 'EXECUTION_STALE');
+      assert.equal(await prisma.paymentRefund.count({ where: { paymentId: payment.id } }), 1);
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 1);
+    });
+
+    await test('a reserved refund that was never sent is sent by maintenance, once', async () => {
+      fresh();
+      const ride = await makeRide(customerA.profileId, { estimatedFare: 20 });
+      const created = await call('POST', '/payments', customerA.token, { rideId: ride.id });
+      expectStatus(created, 201);
+      const payment = created.body.data.payment;
+      // What an approval leaves behind if the process stops after it commits and before the send.
+      const instruction = {
+        paymentId: payment.id,
+        amount: '7.00',
+        idempotencyKey: `unsent-${RUN}`,
+        initiatedBy: admin.user.id,
+      };
+      const prepared = await prepareRefund(instruction);
+      const reserved = await prisma.$transaction((tx) =>
+        reserveRefundInTx(tx, prepared, instruction),
+      );
+      assert.equal(reserved.replay, false);
+      assert.equal(reserved.refund.status, 'PENDING');
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 0);
+
+      // Just reserved: still inside the grace period, so the approval's own send may be in flight.
+      const early = await runPaymentMaintenance({ now: new Date() });
+      assert.equal(early.refundsDispatched, 0);
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 0);
+
+      const later = new Date(Date.now() + 10 * 60_000);
+      const swept = await runPaymentMaintenance({ now: later });
+      assert.equal(swept.refundsDispatched, 1);
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 1);
+      const refund = await prisma.paymentRefund.findUniqueOrThrow({
+        where: { id: reserved.refund.id },
+      });
+      assert.equal(refund.status, 'SUCCEEDED');
+      assert.ok(refund.providerRefundId);
+      // The same maintenance run also reconciles, and the mock provider keeps no refund record, so
+      // the payment status is not asserted here; the refund's own success event is.
+      assert.equal(await outboxCount(payment.id, 'payment.refund.succeeded'), 1);
+
+      const again = await runPaymentMaintenance({ now: new Date(later.getTime() + 600_000) });
+      assert.equal(again.refundsDispatched, 0);
+      assert.equal(mockPaymentGateway.getCalls('refundPayment').length, 1);
     });
 
     await test('failed refund is recorded and later refund succeeds', async () => {

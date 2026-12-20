@@ -238,6 +238,5 @@ export const PAYMENT_DEFAULT_OPERATION_BY_TYPE: Record<PaymentType, PaymentOpera
 
 export const PAYMENT_MOCK_WEBHOOK_HEADER = 'x-mock-signature';
 export const PAYMENT_MOCK_WEBHOOK_TIMESTAMP_HEADER = 'x-mock-timestamp';
-export const PAYMENT_MOCK_WEBHOOK_SECRET = 'deligo-local-mock-webhook-secret';
 
 export const PAYMENT_MAX_MESSAGE_LENGTH = 500;

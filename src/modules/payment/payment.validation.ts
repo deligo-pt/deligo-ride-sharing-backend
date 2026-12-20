@@ -68,14 +68,10 @@ export const retryPaymentSchema = z
   })
   .strict();
 
+// The provider is never client-chosen: a saved method always belongs to the server's configured
+// default provider. The schema is strict, so a `provider` field is rejected rather than ignored.
 export const createPaymentMethodSchema = z
   .object({
-    provider: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z0-9_-]{1,40}$/)
-      .optional(),
     providerMethodId: z.string().trim().min(1, 'providerMethodId is required.').max(255),
     type: z.nativeEnum(PaymentMethodType).default('CARD'),
     brand: z.string().trim().min(1).max(60).optional(),

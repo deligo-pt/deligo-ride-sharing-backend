@@ -20,7 +20,7 @@ as positive decimals with at most 2 decimal places; currency is a 3-letter upper
 
 | Field | Rules |
 |---|---|
-| `provider` | Optional provider key (default active provider; `STRIPE` uses Stripe validation) |
+| `provider` | Not accepted: the server always uses the configured default provider; sending it is rejected with 422 `VALIDATION_ERROR` (strict body) |
 | `providerMethodId` | Required string 1–255 (provider token reference; never returned). For Stripe must be a card PaymentMethod `pm_...` and is validated with Stripe `PaymentMethod.retrieve`; only card methods are accepted |
 | `type` | `CREDIT_CARD`/`DEBIT_CARD`/`CARD`/`SAVED_CARD`/`DIGITAL_WALLET`/`OTHER` |
 | `brand` | Optional string ≤ 60 |
@@ -45,6 +45,8 @@ success callbacks cannot influence state).
 Optional `paymentMethodId`, optional `idempotencyKey`/`Idempotency-Key`.
 
 ## `POST /admin/payments/:paymentId/refund`
+
+Requests a refund (maker-checker); answers `202`. The approver sends `{ expectedPayloadHash, note? }` to `POST /admin/approvals/:approvalId/approve`.
 
 | Field | Rules |
 |---|---|

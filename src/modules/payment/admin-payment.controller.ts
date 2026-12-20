@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 import { PaymentService } from './payment.service';
-import { PaymentRefundService } from './refund.service';
+import { PaymentRefundApprovalService } from './refund.approval';
 import type {
   AdminListPaymentsQueryDto,
   ReconciliationListQueryDto,
@@ -50,15 +50,15 @@ const getPaymentHistory = catchAsync(async (req, res) => {
   });
 });
 
+/** Only asks. A second administrator approves at /admin/approvals; the refund is made then. */
 const initiateRefund = catchAsync(async (req, res) => {
-  const result = await PaymentRefundService.initiateAdminRefund(
+  const auth = req.auth!;
+  const result = await PaymentRefundApprovalService.request(
     {
       userId: req.user!.id,
-      role: req.user!.role,
-      sessionId: req.auth?.sessionId ?? req.user!.sessionId ?? null,
-      requestId: req.requestId ?? req.auth?.requestId ?? null,
-      correlationId: req.correlationId ?? req.auth?.correlationId ?? null,
-      stepUp: req.auth?.stepUp ?? null,
+      sessionId: auth.sessionId ?? req.user!.sessionId ?? null,
+      requestId: req.requestId ?? auth.requestId ?? null,
+      stepUp: auth.stepUp ? { scope: auth.stepUp.scope, verifiedAt: auth.stepUp.verifiedAt } : null,
     },
     String(req.params.paymentId),
     req.body as RefundDto,
@@ -66,10 +66,15 @@ const initiateRefund = catchAsync(async (req, res) => {
   );
   if (result.replayed) res.setHeader('Idempotent-Replay', 'true');
   sendResponse(res, {
-    statusCode: result.replayed ? 200 : 201,
+    statusCode: 202,
     success: true,
-    message: result.replayed ? 'Refund already processed' : 'Refund initiated',
-    data: { refund: result.refund, replayed: result.replayed },
+    message: 'The refund is awaiting a second approval',
+    data: {
+      approvalId: result.approvalId,
+      status: result.status,
+      expiresAt: result.expiresAt,
+      payloadHash: result.payloadHash,
+    },
   });
 });
 

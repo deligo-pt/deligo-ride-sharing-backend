@@ -135,6 +135,7 @@ model Payment {
   @@index([customerId, createdAt])
   @@index([status, createdAt])
   @@index([provider, providerSessionId])
+  @@index([providerIntentId])
   @@map("payments")
 }
 
@@ -207,6 +208,8 @@ model PaymentAttempt {
   @@unique([paymentId, attemptNumber])
   @@index([paymentId, createdAt])
   @@index([status, nextRetryAt])
+  @@index([providerTransactionId])
+  @@index([providerSessionId])
   @@map("payment_attempts")
 }
 
@@ -237,6 +240,7 @@ model PaymentTransaction {
 
   @@unique([provider, providerReference])
   @@index([paymentId, createdAt])
+  @@index([providerReference])
   @@map("payment_transactions")
 }
 
@@ -267,6 +271,7 @@ model PaymentRefund {
 
   @@unique([provider, providerRefundId])
   @@index([paymentId, status])
+  @@index([providerRefundId])
   @@map("payment_refunds")
 }
 

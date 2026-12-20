@@ -3,7 +3,6 @@ import type { PaymentStatus } from '@prisma/client';
 import { config } from '../../../config';
 import {
   PAYMENT_MOCK_WEBHOOK_HEADER,
-  PAYMENT_MOCK_WEBHOOK_SECRET,
   PAYMENT_MOCK_WEBHOOK_TIMESTAMP_HEADER,
 } from '../payment.constant';
 import { mockWebhookPayloadSchema } from '../payment.validation';
@@ -170,9 +169,13 @@ export class MockPaymentGateway implements PaymentGateway {
   }
 
   signWebhook(rawBody: Buffer | string, timestamp?: string | number): string {
+    const secret = config.payment.mockWebhookSecret;
+    if (!secret) {
+      throw new Error('PAYMENT_MOCK_WEBHOOK_SECRET is not set; the mock webhook cannot be signed.');
+    }
     const body = typeof rawBody === 'string' ? rawBody : rawBody.toString('utf8');
     const payload = timestamp !== undefined ? `${timestamp}.${body}` : body;
-    return crypto.createHmac('sha256', PAYMENT_MOCK_WEBHOOK_SECRET).update(payload).digest('hex');
+    return crypto.createHmac('sha256', secret).update(payload).digest('hex');
   }
 
   buildWebhookEventPayload(fields: {
@@ -287,8 +290,7 @@ export class MockPaymentGateway implements PaymentGateway {
     if (earlier) return Promise.resolve(copyResult(earlier as GatewayResult<GatewayPaymentResult>));
 
     const queued = this.popQueued<GatewayPaymentResult>(operation) as
-      | GatewayResult<GatewayPaymentResult>
-      | undefined;
+      GatewayResult<GatewayPaymentResult> | undefined;
     const result = queued ?? buildDefault();
     if (result.ok) {
       this.markStateFromResult(input.paymentReference, input, result.data);
@@ -394,8 +396,7 @@ export class MockPaymentGateway implements PaymentGateway {
     if (earlier) return Promise.resolve(copyResult(earlier as GatewayResult<GatewayRefundResult>));
 
     const queued = this.popQueued<GatewayRefundResult>('refundPayment') as
-      | GatewayResult<GatewayRefundResult>
-      | undefined;
+      GatewayResult<GatewayRefundResult> | undefined;
     let result: GatewayResult<GatewayRefundResult>;
     if (queued) {
       result = queued;
@@ -460,8 +461,7 @@ export class MockPaymentGateway implements PaymentGateway {
   retrievePayment(input: GatewayRetrieveRequest): Promise<GatewayResult<GatewayPaymentSnapshot>> {
     this.recordCall('retrievePayment', input);
     const queued = this.popQueued<GatewayPaymentSnapshot>('retrievePayment') as
-      | GatewayResult<GatewayPaymentSnapshot>
-      | undefined;
+      GatewayResult<GatewayPaymentSnapshot> | undefined;
     if (queued) return Promise.resolve(copyResult(queued));
     return Promise.resolve(this.snapshotFor(input));
   }
@@ -469,8 +469,7 @@ export class MockPaymentGateway implements PaymentGateway {
   reconcilePayment(input: GatewayRetrieveRequest): Promise<GatewayResult<GatewayPaymentSnapshot>> {
     this.recordCall('reconcilePayment', input);
     const queued = this.popQueued<GatewayPaymentSnapshot>('reconcilePayment') as
-      | GatewayResult<GatewayPaymentSnapshot>
-      | undefined;
+      GatewayResult<GatewayPaymentSnapshot> | undefined;
     if (queued) return Promise.resolve(copyResult(queued));
     return Promise.resolve(this.snapshotFor(input));
   }
@@ -479,10 +478,20 @@ export class MockPaymentGateway implements PaymentGateway {
     await Promise.resolve();
     this.recordCall('verifyWebhook', { headers: input.headers, bytes: input.rawBody.length });
     const queued = this.popQueued<GatewayWebhookEvent>('verifyWebhook') as
-      | GatewayWebhookVerification
-      | undefined;
+      GatewayWebhookVerification | undefined;
     if (queued) return queued;
 
+    // Fail closed: with no secret configured (or in production) nothing can be verified.
+    if (config.isProduction || !config.payment.mockWebhookSecret) {
+      return {
+        ok: false,
+        error: {
+          code: 'CAPABILITY_UNSUPPORTED',
+          message: 'Mock webhook verification is not configured.',
+          retryable: false,
+        },
+      };
+    }
     const headerValue = input.headers[PAYMENT_MOCK_WEBHOOK_HEADER];
     const signature = Array.isArray(headerValue) ? headerValue[0] : headerValue;
     if (!signature) {
@@ -585,8 +594,7 @@ export class MockPaymentGateway implements PaymentGateway {
   ): Promise<GatewayResult<GatewayPaymentMethodResult>> {
     this.recordCall('tokenizePaymentMethod', input);
     const queued = this.popQueued<GatewayPaymentMethodResult>('tokenizePaymentMethod') as
-      | GatewayResult<GatewayPaymentMethodResult>
-      | undefined;
+      GatewayResult<GatewayPaymentMethodResult> | undefined;
     if (queued) return Promise.resolve(copyResult(queued));
     globalMethodSequence += 1;
     return Promise.resolve(
@@ -607,8 +615,7 @@ export class MockPaymentGateway implements PaymentGateway {
   }): Promise<GatewayResult<GatewayPaymentMethodResult>> {
     this.recordCall('retrievePaymentMethod', input);
     const queued = this.popQueued<GatewayPaymentMethodResult>('retrievePaymentMethod') as
-      | GatewayResult<GatewayPaymentMethodResult>
-      | undefined;
+      GatewayResult<GatewayPaymentMethodResult> | undefined;
     if (queued) return Promise.resolve(copyResult(queued));
     if (!input.providerMethodId.trim()) {
       return Promise.resolve(
@@ -635,8 +642,7 @@ export class MockPaymentGateway implements PaymentGateway {
   ): Promise<GatewayResult<GatewayDeactivateMethodResult>> {
     this.recordCall('deactivatePaymentMethod', input);
     const queued = this.popQueued<GatewayDeactivateMethodResult>('deactivatePaymentMethod') as
-      | GatewayResult<GatewayDeactivateMethodResult>
-      | undefined;
+      GatewayResult<GatewayDeactivateMethodResult> | undefined;
     if (queued) return Promise.resolve(copyResult(queued));
     return Promise.resolve(
       gatewayOk({ deactivated: true, providerMethodId: input.providerMethodId }),

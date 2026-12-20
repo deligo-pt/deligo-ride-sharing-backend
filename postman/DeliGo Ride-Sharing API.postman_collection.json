@@ -27658,7 +27658,7 @@
     },
     {
       "name": "17 - Part 17 Payment Management",
-      "description": "Part 17 Payment Management end-to-end flow: Customer saved payment method, payment create/list/detail/status/confirm/retry, provider-signed webhook, Admin payment search/detail/history, partial refund, reconciliation and discrepancies. Set part17Provider=MOCK for the offline mock provider or part17Provider=STRIPE with Stripe test keys (stripeSecretKey, stripeWebhookSecret) for Stripe test mode. The mock runner sets part17Provider=MOCK automatically; never commit real provider secrets in the environment file.",
+      "description": "Part 17 Payment Management end-to-end flow: Customer saved payment method, payment create/list/detail/status/confirm/retry, provider-signed webhook, Admin payment search/detail/history, partial refund (requested by one admin, approved by a second admin with part17CheckerToken), reconciliation and discrepancies. Set part17Provider=MOCK for the offline mock provider or part17Provider=STRIPE with Stripe test keys (stripeSecretKey, stripeWebhookSecret) for Stripe test mode. The mock runner sets part17Provider=MOCK automatically; never commit real provider secrets in the environment file.",
       "event": [
         {
           "listen": "prerequest",
@@ -27728,7 +27728,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"provider\": \"{{part17Provider}}\",\n  \"providerMethodId\": \"{{part17ProviderMethodId}}\",\n  \"type\": \"CARD\",\n  \"isDefault\": true\n}",
+              "raw": "{\n  \"providerMethodId\": \"{{part17ProviderMethodId}}\",\n  \"type\": \"CARD\",\n  \"isDefault\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -28224,7 +28224,9 @@
                   "} else {",
                   "  const payload = { providerEventId: eventId, eventType: 'payment.succeeded', paymentReference: paymentReference, amount: amount, currency: 'EUR' };",
                   "  const raw = JSON.stringify(payload);",
-                  "  mockSignature = p17CryptoJs.HmacSHA256(raw, 'deligo-local-mock-webhook-secret').toString(CryptoJS.enc.Hex);",
+                  "  const mockSecret = pm.environment.get('mockWebhookSecret') || '';",
+                  "  if (!mockSecret) throw new Error('mockWebhookSecret must be set in the Postman environment for MOCK mode (it must equal backend PAYMENT_MOCK_WEBHOOK_SECRET)');",
+                  "  mockSignature = p17CryptoJs.HmacSHA256(raw, mockSecret).toString(CryptoJS.enc.Hex);",
                   "  pm.environment.set('part17WebhookBody', raw);",
                   "}",
                   "pm.environment.set('part17WebhookProvider', webhookProvider);",
@@ -28378,7 +28380,7 @@
           ]
         },
         {
-          "name": "13 - Admin initiates partial refund",
+          "name": "13 - Admin requests partial refund (awaiting second approval)",
           "request": {
             "method": "POST",
             "header": [
@@ -28424,7 +28426,7 @@
                 }
               ]
             },
-            "description": "Admin initiates an authorized partial refund with a stable idempotency key. Returns a provider refund reference and status for both MOCK and STRIPE modes."
+            "description": "Maker step. The admin (admin:refund:initiate) asks for a partial refund with a stable Idempotency-Key. Nothing is reserved or sent to the provider: the endpoint answers 202 with the approval (approvalId, status, expiresAt, payloadHash). A second administrator holding admin:refund:approve must approve it in the next request. A repeat with the same key returns the same approval."
           },
           "response": [],
           "event": [
@@ -28443,11 +28445,117 @@
                 "type": "text/javascript",
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 201 or 200', () => { pm.expect([201,200]).to.include(pm.response.code); });",
-                  "const refund = json && json.data && json.data.refund;",
-                  "pm.test('Refund succeeded or processing', () => { pm.expect(refund && refund.id).to.be.a('string'); pm.expect(refund.provider).to.eql(pm.environment.get('part17Provider')); pm.expect(['SUCCEEDED','PROCESSING','PENDING']).to.include(refund.status); });",
-                  "if (String(pm.environment.get('part17Provider')) === 'STRIPE') pm.test('Stripe refund reference present', () => { pm.expect(String((refund && refund.providerRefundId) || '')).to.match(/^re_/); });",
-                  "if (refund) pm.environment.set('part17RefundId', refund.id);"
+                  "pm.test('Status code is 202 (awaiting approval)', () => { pm.expect(pm.response.code).to.eql(202); });",
+                  "const out = json && json.data;",
+                  "pm.test('Approval returned, nothing refunded yet', () => { pm.expect(out.approvalId).to.be.a('string'); pm.expect(out.payloadHash).to.match(/^[0-9a-f]{64}$/); pm.expect(out.status).to.eql('PENDING'); pm.expect(out.expiresAt).to.be.a('string'); pm.expect(out.refund).to.be.undefined; });",
+                  "if (out) { pm.environment.set('part17ApprovalId', out.approvalId); pm.environment.set('part17ApprovalPayloadHash', out.payloadHash); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13b - Second admin approves the refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedPayloadHash\": \"{{part17ApprovalPayloadHash}}\",\n  \"note\": \"Postman Part 17 refund approved\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/approvals/{{part17ApprovalId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "approvals",
+                "{{part17ApprovalId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CheckerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Checker step. A different administrator (admin:refund:approve, never the maker) approves exactly what was requested by sending the payloadHash from the previous step. The refund is reserved and then sent to the provider (MOCK or STRIPE). Self-approval is refused with ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "const out = json && json.data;",
+                  "pm.test('Approved and a refund was created', () => { pm.expect(out.status).to.eql('APPROVED'); pm.expect(out.executionRef && out.executionRef.refundId).to.be.a('string'); });",
+                  "if (out && out.executionRef) pm.environment.set('part17RefundId', out.executionRef.refundId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13c - Admin views the refund on the payment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments/{{part17PaymentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments",
+                "{{part17PaymentId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Admin reads the payment after approval: the refund carries the provider and, for STRIPE, a re_ provider refund id."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "const refunds = (json && json.data && json.data.payment && json.data.payment.refunds) || [];",
+                  "const refund = refunds.find((row) => row.id === pm.environment.get('part17RefundId'));",
+                  "pm.test('Refund succeeded or processing', () => { pm.expect(refund, 'refund on payment').to.be.an('object'); pm.expect(refund.provider).to.eql(pm.environment.get('part17Provider')); pm.expect(['SUCCEEDED','PROCESSING','PENDING']).to.include(refund.status); });",
+                  "if (String(pm.environment.get('part17Provider')) === 'STRIPE') pm.test('Stripe refund reference present', () => { pm.expect(String((refund && refund.providerRefundId) || '')).to.match(/^re_/); });"
                 ]
               }
             }

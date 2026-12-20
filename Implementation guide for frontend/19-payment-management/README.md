@@ -28,7 +28,8 @@ the Stripe SDK. Never send raw card number/CVV/PAN fields to these APIs.
 | Admin panel | `GET /admin/payments` | Search platform payments (`admin:payment:view`) |
 | Admin panel | `GET /admin/payments/:paymentId` | Payment details (`admin:payment:view`) |
 | Admin panel | `GET /admin/payments/:paymentId/history` | Append-only payment status history (`admin:payment:view`) |
-| Admin panel | `POST /admin/payments/:paymentId/refund` | Authorized gateway refund (`admin:refund:initiate` + step-up) |
+| Admin panel | `POST /admin/payments/:paymentId/refund` | Request a refund (`admin:refund:initiate` + step-up); a second admin approves it |
+| Admin panel | `POST /admin/approvals/:approvalId/approve` | Second admin approves the refund request (`admin:refund:approve` + step-up) |
 | Admin panel | `GET /admin/payments/reconciliation` | Reconciliation records (`admin:payment-reconciliation:view`) |
 | Admin panel | `GET /admin/payments/discrepancies` | Unresolved discrepancies (`admin:payment-reconciliation:view`) |
 | Driver app / Operator / Fleet Manager | `GET /payments/:paymentId` or `/status` | Scoped read-only payment summary for their own Ride/Operator |
@@ -52,7 +53,6 @@ and must never be placed in frontend code, mobile bundles or committed files.
    Content-Type: application/json
 
    {
-     "provider": "STRIPE",
      "providerMethodId": "pm_...",
      "type": "CARD",
      "brand": "VISA",
@@ -301,7 +301,6 @@ provider reference. For Stripe, create a PaymentMethod (`pm_...`) with the publi
 
 ```json
 {
-  "provider": "STRIPE",
   "providerMethodId": "pm_...",
   "type": "CARD",
   "brand": "VISA",
@@ -312,7 +311,8 @@ provider reference. For Stripe, create a PaymentMethod (`pm_...`) with the publi
 }
 ```
 
-For the local mock provider use `"provider": "MOCK"` and any mock token reference instead
+Do not send `provider`: the server always uses its configured default provider and rejects the
+field (`422 VALIDATION_ERROR`). In local mock mode (never available in production) any mock token reference works
 (`17 - Part 17 Payment Management` Postman folder). `type`: `CREDIT_CARD`, `DEBIT_CARD`, `CARD`,
 `SAVED_CARD`, `DIGITAL_WALLET`, `OTHER`. Raw card fields are forbidden
 (`400 PAYMENT_SENSITIVE_CARD_DATA_FORBIDDEN`). The provider reference is stored server-side only
@@ -379,10 +379,27 @@ Returns `data.history` (append-only status history with `previousStatus`, `newSt
 `operationType`, `actorId`, `providerReference`, `amount`, `currency`, `reasonCode`, `createdAt`).
 Permission `admin:payment:view`.
 
-### Refund `POST /api/v1/admin/payments/:paymentId/refund` (201 new, 200 replay)
+### Refund `POST /api/v1/admin/payments/:paymentId/refund` (202: request only)
 
-Permission `admin:refund:initiate` (+ step-up when enforced). Header `Idempotency-Key` or body
-`idempotencyKey` strongly recommended. Body:
+**Breaking change:** this call no longer makes the refund. It asks, and a **second administrator** must
+approve it. Answer `202`:
+
+```json
+{ "approvalId": "uuid", "status": "PENDING", "expiresAt": "...", "payloadHash": "64-hex" }
+```
+
+Show "awaiting second approval". The approver (a different admin with `admin:refund:approve`, step-up
+`HIGH_VALUE_REFUND_APPROVAL`) calls `POST /api/v1/admin/approvals/:approvalId/approve` with
+`{ "expectedPayloadHash": "<payloadHash>", "note": "optional" }`; the `200` carries
+`executionRef.refundId`. Read the refund afterwards from `GET /admin/payments/:paymentId` (`refunds`).
+Errors: `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN` (403), `ADMIN_APPROVAL_ALREADY_PENDING` (409, one open
+request per payment), `ADMIN_APPROVAL_STALE` (409, the payment changed; ask again),
+`ADMIN_APPROVAL_PAYLOAD_CHANGED` (409), `ADMIN_APPROVER_UNAVAILABLE` (409). A repeat with the same
+`Idempotency-Key` returns the same `approvalId` (header `Idempotent-Replay: true`).
+
+Permission `admin:refund:initiate` (+ step-up when enforced). Header `Idempotency-Key` (or the
+equivalent body `idempotencyKey`) is **required**; without it the call fails with
+`400 PAYMENT_REFUND_IDEMPOTENCY_KEY_REQUIRED`. Retry a timed-out request with the same key. Body:
 
 ```json
 {
@@ -400,7 +417,7 @@ Permission `admin:refund:initiate` (+ step-up when enforced). Header `Idempotenc
 - `reason` required (3-500 chars; no email/phone/IBAN).
 - `refundId` is the Part 21 `Refund.id` when the instruction comes from Cancellation & Refund
   Management (ADR-003); idempotency also applies to `refundId`.
-- Response `data.refund` (with `replayed`):
+- The refund itself (read after approval from the payment's `refunds`, or `GET` detail), with `replayed`:
 
 ```json
 {
@@ -478,6 +495,7 @@ Returns `data.discrepancies` + `meta`: unresolved (`DISCREPANCY`/`ESCALATED`) re
   `PAYMENT_GATEWAY_ERROR` (502).
 - Refunds: `PAYMENT_REFUND_AMOUNT_INVALID` (400), `PAYMENT_REFUND_EXCEEDS_REFUNDABLE` (409),
   `PAYMENT_REFUND_NOT_ALLOWED` (409), `PAYMENT_REFUND_IDEMPOTENCY_CONFLICT` (409),
+  `PAYMENT_REFUND_IDEMPOTENCY_KEY_REQUIRED` (400),
   `PAYMENT_REFUND_CAPABILITY_UNSUPPORTED` (422), `PAYMENT_REFUND_NOT_FOUND` (404).
 - Webhooks (server only): `PAYMENT_WEBHOOK_INVALID_SIGNATURE` (401),
   `PAYMENT_WEBHOOK_INVALID_PAYLOAD` (400), `PAYMENT_WEBHOOK_UNKNOWN_PROVIDER` (404),
@@ -507,8 +525,8 @@ Complete tables: [Documents/Part-17/08-ERRORS.md](../../Documents/Part-17/08-ERR
    out-of-scope.
 5. **Admin investigation:** search with `GET /admin/payments`, open details/history, inspect
    `refunds`, then reconciliation results/discrepancies. Refund initiation needs
-   `admin:refund:initiate` + step-up and a valid `reason`; show idempotent replay (`200
-   replayed:true`) as success, not a duplicate refund.
+   `admin:refund:initiate` + step-up and a valid `reason`, then a second admin's approval; show an
+   idempotent replay (same `approvalId`, `Idempotent-Replay: true`) as success, not a duplicate request.
 6. **Error handling:** `401` refresh token once then sign out; `403` show permission/role message
    (never refresh); `404` treat payment/method as hidden/missing; `409` refresh payment state and
    show conflict/eligibility message; `422` field validation; `429` back off using rate-limit headers.

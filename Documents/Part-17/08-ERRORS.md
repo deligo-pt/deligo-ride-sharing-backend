@@ -77,6 +77,12 @@ payment paid (authorization arrives through `payment_intent.amount_capturable_up
 | `PAYMENT_REFUND_EXCEEDS_REFUNDABLE` | 409 | Refund exceeds remaining refundable balance |
 | `PAYMENT_REFUND_NOT_ALLOWED` | 409 | Original payment not in a refundable state |
 | `PAYMENT_REFUND_IDEMPOTENCY_CONFLICT` | 409 | Idempotency key reused with different refund details |
+| `PAYMENT_REFUND_IDEMPOTENCY_KEY_REQUIRED` | 400 | Admin refund sent without an `Idempotency-Key` |
+| `ADMIN_APPROVAL_ALREADY_PENDING` | 409 | A refund request for this payment is already awaiting approval |
+| `ADMIN_APPROVAL_SELF_APPROVAL_FORBIDDEN` | 403 | The requester tried to approve their own refund |
+| `ADMIN_APPROVAL_PAYLOAD_CHANGED` | 409 | `expectedPayloadHash` is not the one requested |
+| `ADMIN_APPROVAL_STALE` | 409 | At approval the payment no longer allows the amount; ask again |
+| `ADMIN_APPROVER_UNAVAILABLE` | 409 | No other administrator holds `admin:refund:approve` |
 | `PAYMENT_REFUND_CAPABILITY_UNSUPPORTED` | 422 | Provider cannot refund or partial refunds |
 
 ## Webhooks

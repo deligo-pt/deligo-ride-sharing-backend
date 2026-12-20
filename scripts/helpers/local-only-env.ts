@@ -39,13 +39,18 @@ process.env.SMTP_USER = '';
 process.env.SMTP_PASS = '';
 process.env.RESEND_API_KEY = '';
 process.env.PAYMENT_DEFAULT_PROVIDER = 'MOCK';
+// Throwaway signing key for the offline mock gateway; it exists only in these local test processes.
+process.env.PAYMENT_MOCK_WEBHOOK_SECRET = 'local-test-mock-webhook-secret';
 process.env.STRIPE_SECRET_KEY = '';
 process.env.STRIPE_PUBLISHABLE_KEY = '';
 process.env.STRIPE_WEBHOOK_SECRET = '';
 
 // No real Firebase credentials: generate a throwaway service-account file so Admin SDK
 // initialisation succeeds, then block every push send below. The key never leaves this machine.
-const firebaseFixturePath = path.join(os.tmpdir(), 'deligo-local-only-firebase-service-account.json');
+const firebaseFixturePath = path.join(
+  os.tmpdir(),
+  'deligo-local-only-firebase-service-account.json',
+);
 const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 fs.writeFileSync(
   firebaseFixturePath,

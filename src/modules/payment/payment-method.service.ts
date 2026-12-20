@@ -43,7 +43,7 @@ const registerPaymentMethod = async (
   _actor?: PaymentActor,
 ): Promise<{ method: PaymentSavedMethodView; replayed: boolean }> => {
   const customerId = await resolveCustomerId(userId);
-  const provider = (dto.provider ?? config.payment.defaultProvider).trim().toUpperCase();
+  const provider = config.payment.defaultProvider.trim().toUpperCase();
   const gateway = getPaymentGateway(provider);
   if (!gateway.capabilities.retrievePaymentMethod) {
     throw PaymentErrors.capabilityUnsupported('saved payment methods');
