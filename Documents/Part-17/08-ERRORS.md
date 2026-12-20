@@ -45,6 +45,29 @@ Gateway failures during initiation are recorded on the payment (`FAILED` with fa
 `PROCESSING` for ambiguous timeout) and returned in the payment payload; configuration/capability
 errors throw the controlled codes above.
 
+### Stripe gateway error mapping
+
+Stripe SDK errors are converted to controlled gateway errors before they reach the payment state
+machine; raw provider secrets/headers never enter a response or log.
+
+| Stripe condition | Gateway error code | Retryable | Payment result |
+|---|---|---|---|
+| Card error (`card_declined`, `incorrect_cvc`, `expired_card`, etc.) | Uppercase Stripe code (for example `CARD_DECLINED`) with `providerCode`; `decline_code` retained | `true` only for `processing_error` / `try_again_later` | `FAILED` with sanitized `failureCode`/`failureMessage` (unless the method supports retry with a new method) |
+| Connection/timeout error | `TIMEOUT` | `false` (ambiguous) | `PROCESSING`; reconciled before any retry |
+| Stripe API 5xx | `PROCESSING_UNCERTAIN` | `false` (ambiguous) | `PROCESSING`; reconciled before any retry |
+| Rate limit | `PROVIDER_RATE_LIMITED` | `true` | Attempt `FAILED` with automatic retry eligibility and backoff |
+| Authentication/permission error or missing key | `PROVIDER_UNAVAILABLE` (generic message) | `false` | Controlled failure; missing configuration is not exposed |
+| Invalid request / bad amount or missing reference | `INVALID_REQUEST` | `false` | Controlled failure recorded on attempt |
+| Idempotency conflict | `IDEMPOTENCY_ERROR` | `false` | Controlled failure recorded on attempt |
+
+Stripe webhook verification uses `STRIPE_WEBHOOK_SECRET`; missing signature/wrong signature returns
+`401 PAYMENT_WEBHOOK_INVALID_SIGNATURE`, malformed JSON returns `400 PAYMENT_WEBHOOK_INVALID_PAYLOAD`.
+If webhook verification is not configured, `422 PAYMENT_WEBHOOK_UNSUPPORTED` is returned. Unsupported
+Stripe event types that pass signature verification are stored and marked `FAILED` with
+`UNSUPPORTED_EVENT_TYPE` (HTTP `200`), never changing a payment state. Checkout Session
+`payment_status=paid` completion maps to success; unpaid/manual-capture completion does not mark a
+payment paid (authorization arrives through `payment_intent.amount_capturable_updated`).
+
 ## Refunds
 
 | Code | Status | Meaning |

@@ -1,3 +1,4 @@
+import './helpers/part17-test-env';
 import './helpers/isolated-redis-db';
 import './helpers/without-step-up';
 import './helpers/local-only-env';
@@ -8,10 +9,6 @@ import jwt from 'jsonwebtoken';
 import type { AddressInfo } from 'node:net';
 import { Prisma, type User, type UserRole, type Ride } from '@prisma/client';
 import { grantAdminPermissions } from './helpers/admin-permissions';
-
-process.env.PAYMENT_DEFAULT_PROVIDER = 'MOCK';
-process.env.PAYMENT_RETRY_BASE_MS = '60000';
-process.env.PAYMENT_MAX_RETRIES = '3';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- the app must load after the test env */
 const { createApp } = require('../src/app') as typeof import('../src/app');

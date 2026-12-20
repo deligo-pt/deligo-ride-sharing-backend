@@ -1,9 +1,10 @@
 # Part 17 — Payment Management System
 
 Backend documentation for Part 17: provider-independent payment lifecycle, payment intents and
-attempts, gateway adapter layer (mocked RedUniq / capability-gated RedUniq adapter), hosted payment
-sessions, authorization and capture, webhook verification and deduplication, saved payment methods,
-gateway refunds, idempotency, status history, reconciliation, maintenance jobs, monitoring and tests.
+attempts, gateway adapter layer (`StripeAdapter` for Stripe test/live, `MockPaymentGateway` for
+tests, capability-gated RedUniq adapter), hosted payment sessions, authorization and capture,
+webhook verification and deduplication, saved payment methods, gateway refunds, idempotency,
+status history, reconciliation, maintenance jobs, monitoring and tests.
 
 Part 17 coordinates payments only. Part 13 owns Ride lifecycle/completion, Part 16 is the only fare
 authority, Part 18 owns wallet balances/ledger, Part 21 owns refund eligibility/approval, and Driver
@@ -21,9 +22,9 @@ Events use ADR-004 `lowercase.dotted` names through `outbox_events`.
 | [06 - Workflows](./06-WORKFLOWS.md) | Payment lifecycle, authorization/capture, webhooks, refunds, retries, reconciliation |
 | [07 - Roles & Permissions](./07-ROLES-AND-PERMISSIONS.md) | Role matrix, ownership, admin permission codes, step-up and audit |
 | [08 - Errors](./08-ERRORS.md) | Part 17 error codes and HTTP statuses |
-| [09 - Testing](./09-TESTING.md) | `test:part17`, local isolated infrastructure, mocked gateway rules |
+| [09 - Testing](./09-TESTING.md) | `test:part17`, `test:stripe`, local isolated infrastructure, mocked gateway rules |
 | [10 - Validation](./10-VALIDATION.md) | Request validation rules |
-| [11 - Postman](./11-POSTMAN.md) | Folder, environment variables and requests |
+| [11 - Postman](./11-POSTMAN.md) | Mock and Stripe test-mode folders, environment variables and requests |
 | [12 - What I Did](./12-WHAT-I-DID.md) | Delivered scope, decisions and boundaries |
 
 ## Quick summary
@@ -32,8 +33,13 @@ Events use ADR-004 `lowercase.dotted` names through `outbox_events`.
   `Decimal(12,2)` amount, `customerId` = `CustomerProfile.id`, and part 16 `fareReference`.
 - **Attempts & transactions:** `PaymentAttempt` per logical attempt and `PaymentTransaction` per
   gateway operation, with scoped idempotency keys and sanitized metadata only.
-- **Gateway adapter:** `PaymentGateway` contract, `MockPaymentGateway` for tests, capability-gated
-  `RedUniqAdapter` returning `CAPABILITY_UNSUPPORTED` until official provider capabilities exist.
+- **Gateway adapters:** `PaymentGateway` contract, `StripeAdapter` (PaymentIntents, Checkout
+  Sessions, saved PaymentMethods, refunds, signed webhooks, reconciliation, test/live keys),
+  `MockPaymentGateway` for deterministic tests, and capability-gated `RedUniqAdapter` returning
+  `CAPABILITY_UNSUPPORTED` until official provider capabilities exist.
+- **Stripe:** configured through `PAYMENT_DEFAULT_PROVIDER=STRIPE`, `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, `STRIPE_PUBLISHABLE_KEY` (client-side config), `PAYMENT_RETURN_URL` and
+  `PAYMENT_CANCEL_URL`; webhook endpoint `POST /api/v1/webhooks/payments/stripe`.
 - **Security:** provider references only for saved methods, tokens never returned/logged, raw-body
   webhook signature verification, ownership/RBAC/operator-scope checks, admin audit trail.
 - **Reliability:** row-locked transitions, transactional outbox events, ambiguous timeouts kept

@@ -30,7 +30,7 @@ enums). Part 17 has no `REQUIRES_REVIEW` refund status (ADR-003).
 | `customerId` | `String` | → `CustomerProfile.id` (ADR-001, onDelete Restrict) |
 | `rideId` | `String @unique` | → `Ride.id` (onDelete Restrict) |
 | `fareReference` | `String?` | Part 16 `RideFare.id` / `FareQuote.id` |
-| `provider` | `String @default("REDUNIQ")` | Gateway provider key |
+| `provider` | `String @default("REDUNIQ")` | Gateway provider key (`STRIPE`, `MOCK`, `REDUNIQ`); Stripe uses existing string columns without a schema migration |
 | `amount` | `Decimal @db.Decimal(12, 2)` | Evolved from `Float`; Part 16 compatible |
 | `currency` | `String @default("EUR")` | |
 | `status` | `PaymentStatus @default(PENDING)` | Validated transitions only |
@@ -71,7 +71,13 @@ Constraints: `@@unique([paymentId, attemptNumber])`, `@@index([paymentId, create
 `type PaymentMethodType`, `brand?`, `lastFourDigits?`, `expiryMonth?`, `expiryYear?`,
 `isDefault Boolean @default(false)`, `status PaymentMethodStatus @default(ACTIVE)`, timestamps.
 Constraints: `@@unique([provider, providerMethodId])`, `@@index([customerId, status])`.
-`providerMethodId` is never returned by any API response or log.
+`providerMethodId` is never returned by any API response or log. For Stripe it stores the
+`pm_...` PaymentMethod reference; the gateway attaches that PaymentMethod to a Stripe Customer on
+first use and retrieves the Customer reference from Stripe rather than storing extra card data.
+Stripe provider sessions (`cs_...`), PaymentIntent references (`pi_...`), charge/refund references
+and webhook event IDs (`evt_...`) use the existing `providerSessionId`, `providerIntentId`,
+`transactionRef`, `providerRefundId` and `providerEventId` columns. No Stripe schema migration is
+required; `Payment.provider` remains a string and existing rows default to `REDUNIQ`.
 
 ### PaymentRefund
 

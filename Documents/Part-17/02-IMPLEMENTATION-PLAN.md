@@ -6,7 +6,7 @@ Finalized plan mapped to the Part 17 specification (§1–§32) and the recorded
 
 | # | Decision | Choice |
 |---|---|---|
-| D1 | Gateway / RedUniq | Provider-independent `PaymentGateway` interface + `MockPaymentGateway` for tests + capability-gated `RedUniqAdapter` returning `CAPABILITY_UNSUPPORTED` for unverified auth/capture/refund/saved-card operations until official docs/credentials exist. |
+| D1 | Gateway / providers | Provider-independent `PaymentGateway` interface + `MockPaymentGateway` for tests + `StripeAdapter` implementation (PaymentIntents, Checkout Sessions, refunds, signed webhooks, reconciliation) + capability-gated `RedUniqAdapter` returning `CAPABILITY_UNSUPPORTED` for unverified auth/capture/refund/saved-card operations until official docs/credentials exist. Stripe is selectable as `PAYMENT_DEFAULT_PROVIDER=STRIPE` and uses test-mode or live keys from environment variables only. |
 | D2 | Data model | Evolve existing `Payment` (`Float` → `Decimal`, extend statuses) as the coordination aggregate; add 7 new models in `prisma/schema/payment.prisma`. |
 | D3 | Refund boundary | Part 17 executes gateway refunds (`PaymentRefund` + admin `admin:refund:initiate` endpoint); refund eligibility/approval stays a Part 21 contract (`refundId` + idempotency key, ADR-003). |
 | D4 | Deliverables | Write the Phase 0 audit report and this plan plus Part 17 docs/workflow, Postman collection folder, frontend guide and tests. |
@@ -26,7 +26,7 @@ Finalized plan mapped to the Part 17 specification (§1–§32) and the recorded
 | §9 Capture | `capturePayment`, idempotent, final fare from Part 16, exceeds-auth escalation without over-capture. |
 | §10 Authentication & actions | Hosted URL + `REQUIRES_ACTION`, confirm/resume endpoint, no trust in frontend callback. |
 | §11 Saved methods | `payment-method.service.ts` register/list/remove with ownership + capability checks. |
-| §12 Gateway | `PaymentGateway` contract, `MockPaymentGateway`, capability-gated `RedUniqAdapter`, env-based non-secret configuration. |
+| §12 Gateway | `PaymentGateway` contract, `StripeAdapter`, `MockPaymentGateway`, capability-gated `RedUniqAdapter`, env-based non-secret configuration. |
 | §13 Webhooks | Raw-body preservation, signature verification, `(provider, providerEventId)` dedupe, out-of-order safety, persistence, recovery. |
 | §14 Refunds | `refund.service.ts`, `PaymentRefund` statuses, ADR-003 mapping, partial refunds within refundable balance, no `REQUIRES_REVIEW`. |
 | §15 Retries | Error classification, bounded retries/backoff, stable idempotency keys, ambiguous results reconciled before retry. |
@@ -39,7 +39,7 @@ Finalized plan mapped to the Part 17 specification (§1–§32) and the recorded
 | §22 Reliability | Stable idempotency scopes, row-locked atomic transitions, outbox reuse, timeout → uncertain then reconcile. |
 | §23 Background jobs | `payment.maintenance.service.ts` + `payment-maintenance` queue/worker (recovery, retry, refund, webhook, reconciliation, session expiry). |
 | §24 Monitoring | `payment.observability.ts` metrics + admin reconciliation/discrepancy views. |
-| §25 Testing | `scripts/test-part17-payments.ts`, Postman folder, verify/run scripts; local throwaway DB/Redis, mocked gateway only. |
+| §25 Testing | `scripts/test-part17-payments.ts`, `scripts/test-stripe.ts`, Postman mock and Stripe test-mode folders, verify/run scripts; local throwaway DB/Redis, mocked gateway for deterministic suite and injected fake Stripe client for adapter tests. |
 | §26 Audit | Phase 0 report (`01-CODEBASE-AUDIT.md`). |
 | §27 Decisions | Captured above and in `01-CODEBASE-AUDIT.md` §3. |
 | §28 Phases | Execution order in §2 below. |
@@ -49,7 +49,7 @@ Finalized plan mapped to the Part 17 specification (§1–§32) and the recorded
 
 1. **Phase 0 — Audit (read-only):** complete (`01-CODEBASE-AUDIT.md`).
 2. **Phase 1 — Foundation:** schema + migration, payment constants/interfaces/validation/errors/events, env config, status transitions, idempotency helpers.
-3. **Phase 2 — Gateway:** interface, mock, capability-gated RedUniq adapter, registry.
+3. **Phase 2 — Gateway:** interface, mock, Stripe adapter, capability-gated RedUniq adapter, registry.
 4. **Phase 3 — Webhooks & lifecycle:** raw body, verification, dedupe, safe transitions, history, events, recovery.
 5. **Phase 4 — Auth/capture:** create/initiate/authorize/capture/confirm/retry/cancel, final fare integration, expiry, exceeds-auth handling.
 6. **Phase 5 — Refunds:** PaymentRefund execution, partial refunds, idempotency, ADR-003 mapping, admin initiate endpoint.

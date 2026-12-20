@@ -6,8 +6,10 @@ Admin routes require the Admin portal (`ADMIN` / `SUPER_ADMIN`) with the display
 
 Payment lifecycle is separate from Ride lifecycle: a Ride can be `COMPLETED` while payment is
 `PENDING`, `PROCESSING` or `FAILED`. The payment amount comes only from Part 16 (estimated fare or
-authoritative final fare); the frontend never calculates or modifies it. For local manual testing
-with the simulated provider, set `PAYMENT_DEFAULT_PROVIDER=MOCK` in your local environment.
+authoritative final fare); the frontend never calculates or modifies it. The backend supports
+`STRIPE` (test/live keys configured server-side) and `MOCK` for offline local simulation
+(`PAYMENT_DEFAULT_PROVIDER=MOCK`); the frontend only ever uses the Stripe **publishable** key with
+the Stripe SDK. Never send raw card number/CVV/PAN fields to these APIs.
 
 ## 1. What each portal calls
 
@@ -30,6 +32,109 @@ with the simulated provider, set `PAYMENT_DEFAULT_PROVIDER=MOCK` in your local e
 | Admin panel | `GET /admin/payments/reconciliation` | Reconciliation records (`admin:payment-reconciliation:view`) |
 | Admin panel | `GET /admin/payments/discrepancies` | Unresolved discrepancies (`admin:payment-reconciliation:view`) |
 | Driver app / Operator / Fleet Manager | `GET /payments/:paymentId` or `/status` | Scoped read-only payment summary for their own Ride/Operator |
+
+## 1a. Stripe integration (provider setup and client flows)
+
+The backend uses Stripe PaymentIntents, Checkout Sessions, saved PaymentMethods, Refunds and
+signed webhooks. Frontend apps only need the Stripe **publishable key** (for example
+`pk_test_...` while testing, `pk_live_...` in production) in their own environment/config. The
+backend secret key (`sk_...`/`rk_...`) and webhook signing secret (`whsec_...`) stay on the server
+and must never be placed in frontend code, mobile bundles or committed files.
+
+### Recommended flow A — saved PaymentMethod (immediate or authorization)
+
+1. Collect card details with the Stripe SDK (Stripe.js Elements or mobile SDK) using the publishable
+   key and create a PaymentMethod (`pm_...`). Do not send card details to this backend.
+2. Register the provider reference with the backend:
+   ```http
+   POST /api/v1/payment-methods
+   Authorization: Bearer <customerToken>
+   Content-Type: application/json
+
+   {
+     "provider": "STRIPE",
+     "providerMethodId": "pm_...",
+     "type": "CARD",
+     "brand": "VISA",
+     "lastFourDigits": "4242",
+     "expiryMonth": 12,
+     "expiryYear": 2030,
+     "isDefault": true
+   }
+   ```
+   The backend validates the `pm_...` with Stripe and returns the local saved method `id` (never
+   `providerMethodId`). Store only that local `id` in the app.
+3. Create the payment using the saved local method:
+   ```http
+   POST /api/v1/payments
+   Authorization: Bearer <customerToken>
+   Idempotency-Key: <stable-key>
+   Content-Type: application/json
+
+   {
+     "rideId": "ride-id",
+     "paymentMethodId": "local-saved-method-id",
+     "paymentType": "IMMEDIATE"
+   }
+   ```
+   - `IMMEDIATE`: backend confirms a Stripe PaymentIntent with automatic capture. Test card
+     `4242 4242 4242 4242` returns `payment.status = "SUCCEEDED"`.
+   - `AUTHORIZATION`: backend confirms with manual capture and returns `AUTHORIZED`; capture happens
+     automatically after the Ride completes using the authoritative Part 16 final fare.
+   - A card requiring 3-D Secure or redirect can return `REQUIRES_ACTION` with
+     `payment.session.hostedPaymentUrl` and `requiredAction`; redirect/open that URL, then call
+     `POST /api/v1/payments/:paymentId/confirm` after returning and poll `/status` until
+     `SUCCEEDED`/`AUTHORIZED`/`FAILED`.
+   - A declined card is recorded on the returned payment (`201`) with `payment.status = "FAILED"`,
+     sanitized `failureCode` (for example `CARD_DECLINED`) and `failureMessage`. Use
+     `POST /api/v1/payments/:paymentId/retry` with a new `paymentMethodId` (or another saved method).
+   - The backend attaches the Stripe PaymentMethod to a Stripe Customer on first payment use so the
+     same saved method can be reused for later payments/authorization; no extra client step is
+     needed. Removing a saved method via `DELETE /payment-methods/:methodId` detaches it at Stripe
+     and marks the local record `REMOVED`.
+
+### Flow B — hosted Stripe Checkout (no saved method)
+
+1. Call `POST /api/v1/payments` with only the Ride (and optional currency/amount matching the Part 16
+   authoritative values):
+   ```json
+   { "rideId": "ride-id" }
+   ```
+   With provider Stripe and no saved method, the response is `201` with
+   `payment.status = "REQUIRES_ACTION"`, `payment.session.hostedPaymentUrl` (Stripe Checkout URL),
+   `payment.session.providerSessionId` (`cs_...`), `payment.session.expiresAt` and
+   `requiredAction = "REDIRECT"`.
+2. Open `hostedPaymentUrl` in a browser/webview. After paying, Stripe redirects to the backend's
+   `PAYMENT_RETURN_URL` (or `PAYMENT_CANCEL_URL`) with `paymentReference` appended as a query
+   parameter. The app must NOT treat returning to a success URL as payment success.
+3. Call `POST /api/v1/payments/:paymentId/confirm` (body `{}`) and/or poll
+   `GET /api/v1/payments/:paymentId/status` until `SUCCEEDED`, `AUTHORIZED`, `PROCESSING`,
+   `FAILED` or `EXPIRED`. Signed Stripe webhooks update the backend authoritatively; if the hosted
+   session expires, the payment becomes `EXPIRED` and the customer can retry with a new method.
+4. For `AUTHORIZATION`, the hosted Checkout authorization is reflected as `AUTHORIZED` via Stripe
+   `payment_intent.amount_capturable_updated`; capture is backend-driven after Ride completion.
+
+### Test-mode checklist
+
+- Backend `.env`: `PAYMENT_DEFAULT_PROVIDER=STRIPE`, test `STRIPE_SECRET_KEY=sk_test_...`, test
+  `STRIPE_WEBHOOK_SECRET=whsec_...`, `PAYMENT_RETURN_URL` and `PAYMENT_CANCEL_URL` pointing at your
+  local frontend payment return/cancel pages. Frontend env: test publishable key `pk_test_...`.
+- Stripe Dashboard → Developers → API keys: copy test publishable/secret keys.
+- Stripe Dashboard → Developers → Webhooks: endpoint URL must be
+  `https://<this-backend>/api/v1/webhooks/payments/stripe` with events including
+  `payment_intent.succeeded`, `payment_intent.amount_capturable_updated`,
+  `payment_intent.payment_failed`, `payment_intent.canceled`, `payment_intent.processing`,
+  `payment_intent.requires_action`, `charge.refunded`, `refund.created`, `refund.updated`,
+  `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`. Copy its test signing secret
+  into backend `STRIPE_WEBHOOK_SECRET`. For local delivery use Stripe CLI:
+  `stripe listen --forward-to http://localhost:<PORT>/api/v1/webhooks/payments/stripe`.
+- Test cards (test mode only; any future expiry, any CVC, any postal code):
+  - Success: `4242 4242 4242 4242`
+  - 3-D Secure/authentication: `4000 0025 0000 3155`
+  - Generic decline: `4000 0000 0000 0002`
+  - Insufficient funds decline: `4000 0000 0000 9995`
+- Postman folder `17B - Part 17 Stripe Test Mode` demonstrates the saved-method, manually signed
+  webhook, admin refund and method-removal flow with test keys.
 
 ## 2. Customer payment creation
 
@@ -75,7 +180,7 @@ Headers: `Authorization: Bearer <customerToken>`, optional `Idempotency-Key: <ke
       "customerId": "customer-profile-id",
       "rideId": "ride-id",
       "fareReference": "ride-fare-or-quote-id",
-      "provider": "MOCK",
+      "provider": "STRIPE",
       "amount": 20,
       "amountFormatted": "20.00",
       "currency": "EUR",
@@ -103,25 +208,28 @@ Possible statuses after creation/initiation:
 |---|---|
 | `SUCCEEDED` | Immediate payment completed |
 | `AUTHORIZED` | Pre-authorized; capture happens after Ride completion |
-| `REQUIRES_ACTION` | Customer must complete hosted authentication; use `payment.session` |
+| `REQUIRES_ACTION` | Customer must complete hosted authentication or Stripe Checkout; use `payment.session` |
 | `PROCESSING` | Gateway result uncertain/processing; poll/confirm, do **not** retry |
-| `FAILED` | Payment failed; show `failureCode`; retry only when eligible |
+| `FAILED` | Payment failed; show sanitized `failureCode`/`failureMessage` (for example `CARD_DECLINED`); retry only when eligible |
 
 `REQUIRES_ACTION` returns `payment.session`:
 
 ```json
 {
-  "hostedPaymentUrl": "https://provider.example/hosted/session",
+  "hostedPaymentUrl": "https://checkout.stripe.com/c/pay/cs_test_...",
   "expiresAt": "2026-12-19T10:45:00.000Z",
-  "requiredAction": "AUTHENTICATE",
-  "providerSessionId": "provider-session-id",
+  "requiredAction": "REDIRECT",
+  "providerSessionId": "cs_test_...",
   "canResume": true
 }
 ```
 
-Redirect/open `hostedPaymentUrl` while `canResume` is true. Never treat returning to a success page
-as payment success; call `POST /payments/:paymentId/confirm` (and/or poll `/status`) to read the
-verified state.
+Redirect/open `hostedPaymentUrl` while `canResume` is true. Stripe Checkout sessions use
+`requiredAction: "REDIRECT"`; 3-D Secure PaymentIntents can return a redirect action/URL as well.
+Never treat returning to a success page as payment success; call `POST /payments/:paymentId/confirm`
+(and/or poll `/status`) to read the verified state. For hosted Checkout, the return/cancel URLs are
+configured on the backend (`PAYMENT_RETURN_URL`/`PAYMENT_CANCEL_URL`) and include the
+`paymentReference` query parameter.
 
 ## 3. Customer payment reads, confirm and retry
 
@@ -169,7 +277,7 @@ header also accepted. Creates a new attempt with a new idempotency key.
     "paymentMethods": [
       {
         "id": "method-id",
-        "provider": "MOCK",
+        "provider": "STRIPE",
         "type": "CARD",
         "brand": "VISA",
         "lastFourDigits": "4242",
@@ -188,12 +296,12 @@ header also accepted. Creates a new attempt with a new idempotency key.
 ### Register `POST /api/v1/payment-methods` (201 new, 200 replay)
 
 The frontend must tokenize card data with the provider SDK; the backend receives only the
-provider reference:
+provider reference. For Stripe, create a PaymentMethod (`pm_...`) with the publishable key:
 
 ```json
 {
-  "provider": "MOCK",
-  "providerMethodId": "provider-token-reference",
+  "provider": "STRIPE",
+  "providerMethodId": "pm_...",
   "type": "CARD",
   "brand": "VISA",
   "lastFourDigits": "4242",
@@ -203,11 +311,16 @@ provider reference:
 }
 ```
 
-`type`: `CREDIT_CARD`, `DEBIT_CARD`, `CARD`, `SAVED_CARD`, `DIGITAL_WALLET`, `OTHER`. Raw card
-fields are forbidden (`400 PAYMENT_SENSITIVE_CARD_DATA_FORBIDDEN`). The provider reference is
-stored server-side only and never appears in any response or log. First active method becomes
-default automatically; setting `isDefault: true` unsets other defaults. Capability errors:
-`422 PAYMENT_CAPABILITY_UNSUPPORTED` when the provider does not support saved methods.
+For the local mock provider use `"provider": "MOCK"` and any mock token reference instead
+(`17 - Part 17 Payment Management` Postman folder). `type`: `CREDIT_CARD`, `DEBIT_CARD`, `CARD`,
+`SAVED_CARD`, `DIGITAL_WALLET`, `OTHER`. Raw card fields are forbidden
+(`400 PAYMENT_SENSITIVE_CARD_DATA_FORBIDDEN`). The provider reference is stored server-side only
+and never appears in any response or log. For Stripe the backend validates the card PaymentMethod
+with Stripe (`retrievePaymentMethod`) and attaches it to a Stripe Customer on first payment use so it
+can be reused. First active method becomes default automatically; setting `isDefault: true` unsets
+other defaults. Capability errors: `422 PAYMENT_CAPABILITY_UNSUPPORTED` when the provider does not
+support saved methods. Removing a Stripe method detaches the PaymentMethod at Stripe and marks it
+local `REMOVED`; history is preserved.
 
 ### Remove `DELETE /api/v1/payment-methods/:methodId` (200)
 
@@ -292,8 +405,8 @@ Permission `admin:refund:initiate` (+ step-up when enforced). Header `Idempotenc
 {
   "id": "payment-refund-id",
   "paymentId": "payment-id",
-  "provider": "MOCK",
-  "providerRefundId": "provider-refund-id",
+  "provider": "STRIPE",
+  "providerRefundId": "re_...",
   "refundId": null,
   "amount": 5,
   "currency": "EUR",
@@ -401,10 +514,21 @@ Complete tables: [Documents/Part-17/08-ERRORS.md](../../Documents/Part-17/08-ERR
 
 ## 10. Local testing notes
 
-- `PAYMENT_DEFAULT_PROVIDER=MOCK` simulates the gateway locally; no real RedUniq credentials or real
-  payment transactions are used. The signed mock webhook header is `x-mock-signature`
-  (HMAC-SHA256 hex over the raw body using the local mock secret); the Postman collection
-  (`17 - Part 17 Payment Management`) demonstrates the flow end-to-end.
+- **Stripe test mode:** set `PAYMENT_DEFAULT_PROVIDER=STRIPE`, a test `STRIPE_SECRET_KEY` (`sk_test_...`),
+  a test `STRIPE_WEBHOOK_SECRET` (`whsec_...`), and local `PAYMENT_RETURN_URL`/`PAYMENT_CANCEL_URL`
+  in the backend `.env`; put the publishable key (`pk_test_...`) in the frontend environment. Use
+  Stripe test cards from section 1a and the Postman folder `17B - Part 17 Stripe Test Mode`. For real
+  webhook delivery locally use `stripe listen --forward-to
+  http://localhost:<PORT>/api/v1/webhooks/payments/stripe` (or use the folder's locally signed S05
+  request). Live keys belong only in deployment secret storage; Stripe live mode also requires
+  account/business activation and a live webhook endpoint pointing to
+  `/api/v1/webhooks/payments/stripe`.
+- **Offline simulation (`MOCK`):** set `PAYMENT_DEFAULT_PROVIDER=MOCK` to simulate the gateway
+  locally without any real provider credentials or transactions. The signed mock webhook header is
+  `x-mock-signature` (HMAC-SHA256 hex over the raw body using the local mock secret); the Postman
+  folder `17 - Part 17 Payment Management` demonstrates the flow end-to-end. Automated tests
+  `npm run test:part17` / `npm run test:postman:part17` use this provider.
 - Admin local testing with MFA disabled can use `ADMIN_MFA_ENABLED=false` in local `.env`; admin
   permission codes are still enforced (`admin:payment:view`, `admin:payment-reconciliation:view`,
-  `admin:refund:initiate`).
+  `admin:refund:initiate`). Local admin refunds without step-up also use
+  `ADMIN_STEP_UP_ENFORCED=false` or a valid step-up token.

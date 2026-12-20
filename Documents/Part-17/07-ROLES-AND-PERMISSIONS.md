@@ -41,6 +41,14 @@ Role names alone do not grant access; `ADMIN` requires explicit `UserPermission`
 ## Sensitive data rules
 
 - Never store or return full card numbers, CVV/CVC, raw tokens, gateway secrets or webhook secrets.
-- Payment method responses omit `providerMethodId`.
-- Logs/metadata pass through `redact.ts`; webhook payloads are sanitized before storage.
-- Error messages returned to Customers are sanitized and never include provider secrets.
+  Stripe secret/restricted keys and webhook signing secrets live only in server environment
+  variables; the publishable key is safe for client SDK initialization.
+- Payment method responses omit `providerMethodId` and any Stripe Customer reference; Stripe
+  PaymentIntent (`pi_...`), Checkout Session (`cs_...`) and refund (`re_...`) references are
+  returned only through the existing scoped payment/attempt/transaction/refund projections.
+- Logs/metadata pass through `redact.ts`; webhook payloads are sanitized before storage; Stripe
+  webhook verification uses the raw request body and `stripe-signature` header, never an
+  unauthenticated provider flag.
+- Error messages returned to Customers are sanitized and never include provider secrets; Stripe
+  card error messages are passed through `safeMessage` and known failure codes are recorded on the
+  payment.

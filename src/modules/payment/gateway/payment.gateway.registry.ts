@@ -1,12 +1,14 @@
 import { config } from '../../../config';
 import { mockPaymentGateway } from './mock-payment.gateway';
 import { reduniqAdapter } from './reduniq/reduniq.adapter';
+import { stripeAdapter } from './stripe/stripe.adapter';
 import type { PaymentGateway } from './payment.gateway';
 import { PaymentErrors } from '../payment.errors';
 
 const gateways = new Map<string, PaymentGateway>([
   ['REDUNIQ', reduniqAdapter],
   ['MOCK', mockPaymentGateway],
+  ['STRIPE', stripeAdapter],
 ]);
 
 let overrideGateway: PaymentGateway | null = null;

@@ -4,6 +4,7 @@
  *
  * Run: `npm run test:postman:part17`
  */
+import './helpers/part17-test-env';
 import './helpers/isolated-redis-db';
 import './helpers/local-only-env';
 import './helpers/without-step-up';
@@ -15,8 +16,6 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import jwt from 'jsonwebtoken';
-
-process.env.PAYMENT_DEFAULT_PROVIDER = 'MOCK';
 
 /* eslint-disable @typescript-eslint/no-require-imports -- modules load after the env guard */
 const prisma = (require('../src/config/db') as typeof import('../src/config/db')).default;

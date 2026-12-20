@@ -98,6 +98,72 @@ for (const key of [
   assert.ok(envKeys.includes(key), `missing Part 17 environment key: ${key}`);
 }
 
+const stripeFolderName = '17B - Part 17 Stripe Test Mode';
+const stripeFolders = collection.item.filter((item) => item.name === stripeFolderName);
+assert.equal(
+  stripeFolders.length,
+  1,
+  `expected exactly one "${stripeFolderName}" folder, found ${stripeFolders.length}`,
+);
+const stripeRequests = (stripeFolders[0].item ?? []).filter((item) => item.request);
+assert.equal(
+  stripeRequests.length,
+  11,
+  `expected 11 Part 17 Stripe requests, found ${stripeRequests.length}`,
+);
+
+const stripeNames = new Set<string>();
+for (const request of stripeRequests) {
+  assert.ok(!stripeNames.has(request.name), `duplicate Part 17 Stripe request name: ${request.name}`);
+  stripeNames.add(request.name);
+  assert.ok(request.request?.description, `${request.name} has no description`);
+  const tests = request.event?.find((event) => event.listen === 'test');
+  assert.ok(tests?.script?.exec?.length, `${request.name} has no test script`);
+  assert.equal(request.response?.length ?? 0, 0, `${request.name} must not include saved examples`);
+  const rawUrl = String(request.request?.url?.raw ?? '');
+  assert.ok(
+    rawUrl.startsWith('{{baseUrl}}/') || rawUrl === 'https://api.stripe.com/v1/payment_methods',
+    `${request.name} has an unexpected URL`,
+  );
+}
+
+const stripeRaw = stripeRequests.map(
+  (item) => `${item.request?.method ?? ''} ${item.request?.url?.raw ?? ''}`,
+);
+for (const required of [
+  'POST https://api.stripe.com/v1/payment_methods',
+  'POST {{baseUrl}}/payment-methods',
+  'POST {{baseUrl}}/payments',
+  'GET {{baseUrl}}/payments/{{part17StripePaymentId}}',
+  'POST {{baseUrl}}/payments/{{part17StripePaymentId}}/confirm',
+  'POST {{baseUrl}}/webhooks/payments/stripe',
+  'GET {{baseUrl}}/admin/payments?limit=50&provider=STRIPE',
+  'GET {{baseUrl}}/admin/payments/{{part17StripePaymentId}}',
+  'POST {{baseUrl}}/admin/payments/{{part17StripePaymentId}}/refund',
+  'GET {{baseUrl}}/admin/payments/{{part17StripePaymentId}}/history',
+  'DELETE {{baseUrl}}/payment-methods/{{part17StripeLocalMethodId}}',
+]) {
+  assert.ok(stripeRaw.includes(required), `missing Part 17 Stripe Postman request: ${required}`);
+}
+
+for (const key of [
+  'stripeSecretKey',
+  'stripeWebhookSecret',
+  'part17StripeRun',
+  'part17StripePaymentMethodId',
+  'part17StripeLocalMethodId',
+  'part17StripePaymentId',
+  'part17StripePaymentReference',
+  'part17StripePaymentAmount',
+  'part17StripePaymentIntentId',
+  'part17StripeRefundId',
+  'part17StripeWebhookBody',
+  'part17StripeWebhookTimestamp',
+  'part17StripeWebhookSignature',
+]) {
+  assert.ok(envKeys.includes(key), `missing Part 17 Stripe environment key: ${key}`);
+}
+
 console.log(
-  'Part 17 Postman folder verified: 16 requests, environment keys present, no duplicates',
+  'Part 17 Postman folders verified: 16 mock requests and 11 Stripe requests, environment keys present, no duplicates',
 );

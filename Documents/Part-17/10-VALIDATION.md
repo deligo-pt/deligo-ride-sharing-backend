@@ -20,8 +20,8 @@ as positive decimals with at most 2 decimal places; currency is a 3-letter upper
 
 | Field | Rules |
 |---|---|
-| `provider` | Optional provider key (default active provider) |
-| `providerMethodId` | Required string 1–255 (provider token reference; never returned) |
+| `provider` | Optional provider key (default active provider; `STRIPE` uses Stripe validation) |
+| `providerMethodId` | Required string 1–255 (provider token reference; never returned). For Stripe must be a card PaymentMethod `pm_...` and is validated with Stripe `PaymentMethod.retrieve`; only card methods are accepted |
 | `type` | `CREDIT_CARD`/`DEBIT_CARD`/`CARD`/`SAVED_CARD`/`DIGITAL_WALLET`/`OTHER` |
 | `brand` | Optional string ≤ 60 |
 | `lastFourDigits` | Optional exactly 4 digits |
@@ -58,6 +58,16 @@ Optional `paymentMethodId`, optional `idempotencyKey`/`Idempotency-Key`.
 ## Params / query
 
 - `:paymentId`, `:methodId` — non-empty ids.
-- `:provider` — lowercase provider key `[a-z0-9_-]{1,32}`.
+- `:provider` — lowercase provider key `[a-z0-9_-]{1,40}` (`stripe`, `mock`, or another registered
+  provider key).
 - Webhook body: provider-defined JSON validated by adapter normalization; malformed shape returns
-  `400 PAYMENT_WEBHOOK_INVALID_PAYLOAD`.
+  `400 PAYMENT_WEBHOOK_INVALID_PAYLOAD`. For Stripe the raw request body and `stripe-signature`
+  header must verify with `STRIPE_WEBHOOK_SECRET`; missing/invalid signature returns `401`.
+- Stripe amount conversion: request amounts are validated as positive 2-decimal values by the shared
+  payment schema and converted to Stripe minor units (cents for EUR and other 2-decimal currencies;
+  zero-decimal currencies must be whole units). Stripe maximum/minimum amount/currency errors are
+  returned as sanitized gateway failures.
+- Environment validation: `STRIPE_SECRET_KEY` must match `sk_` or `rk_` test/live format,
+  `STRIPE_PUBLISHABLE_KEY` must match `pk_` test/live format, and `STRIPE_WEBHOOK_SECRET` must start
+  with `whsec_`; return/cancel URLs must be valid absolute URLs and cannot be localhost in production
+  when Stripe is the default provider.

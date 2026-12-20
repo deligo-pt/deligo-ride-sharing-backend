@@ -128,6 +128,13 @@ export const config = {
     reconciliationBatchSize: env.PAYMENT_RECONCILIATION_BATCH_SIZE,
     maintenanceIntervalSeconds: env.PAYMENT_MAINTENANCE_INTERVAL_SECONDS,
     webhookToleranceSeconds: env.PAYMENT_WEBHOOK_TOLERANCE_SECONDS,
+    checkoutReturnUrl: env.PAYMENT_RETURN_URL,
+    checkoutCancelUrl: env.PAYMENT_CANCEL_URL,
+    stripe: {
+      secretKey: env.STRIPE_SECRET_KEY,
+      publishableKey: env.STRIPE_PUBLISHABLE_KEY,
+      webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+    },
   },
 
   pricing: {

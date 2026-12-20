@@ -53,6 +53,7 @@
     "test:part15": "ts-node --transpile-only scripts/test-part15-location.ts",
     "test:part16": "ts-node --transpile-only scripts/test-part16-pricing.ts",
     "test:part17": "ts-node --transpile-only scripts/test-part17-payments.ts",
+    "test:stripe": "ts-node --transpile-only scripts/test-stripe.ts",
     "test:ride-p0": "ts-node --transpile-only scripts/test-ride-p0.ts",
     "test:config-provider": "ts-node --transpile-only scripts/test-config-provider.ts",
     "test:auth-pipeline": "ts-node --transpile-only scripts/test-auth-pipeline.ts",
@@ -165,6 +166,7 @@
     "pg": "^8.21.0",
     "resend": "^6.12.4",
     "socket.io": "^4.8.3",
+    "stripe": "^23.4.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

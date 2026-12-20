@@ -244,6 +244,19 @@ const resolveRefundForEvent = async (
     });
     paymentId = payment?.id ?? null;
   }
+  if (!paymentId && event.providerTransactionId) {
+    const payment = await tx.payment.findFirst({
+      where: {
+        OR: [
+          { transactionRef: event.providerTransactionId },
+          { attempts: { some: { providerTransactionId: event.providerTransactionId } } },
+          { transactions: { some: { providerReference: event.providerTransactionId } } },
+        ],
+      },
+      select: { id: true },
+    });
+    paymentId = payment?.id ?? null;
+  }
   if (!paymentId) return null;
   let amount: Prisma.Decimal | undefined;
   if (event.amount) {

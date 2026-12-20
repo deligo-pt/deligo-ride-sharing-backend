@@ -32,6 +32,91 @@ See also [Workflow 17](../Workflow/17-part-17-payment-management-workflow.md).
 9. Ambiguous gateway timeout → status stays `PROCESSING` (uncertain), request reference and
    idempotency key preserved; no automatic second charge.
 
+## 1a. Stripe provider flows
+
+The Stripe adapter implements the provider-independent gateway contract with Stripe PaymentIntents,
+Checkout Sessions, saved PaymentMethods, Refunds and signed webhooks. All mutating Stripe calls use
+the existing attempt/refund/order idempotency key; amounts are converted to Stripe minor units
+(EUR cents, with zero-decimal currency support) and currency is sent lowercase to Stripe.
+
+### Saved PaymentMethod flow (`POST /payment-methods` then `POST /payments`)
+
+1. Frontend creates a PaymentMethod (`pm_...`) with the publishable key using Stripe.js / the
+   mobile SDK; raw card data never reaches this backend.
+2. `POST /payment-methods` with `provider: "STRIPE"` and `providerMethodId: "pm_..."` calls Stripe
+   `PaymentMethod.retrieve`, checks it is a card, stores only the provider reference and safe card
+   metadata (brand, last four, expiry) in `PaymentMethod`.
+3. `POST /payments` with a Stripe saved method and `paymentType=IMMEDIATE`:
+   - Backend retrieves the PaymentMethod's attached Stripe Customer if present; if not attached, it
+     creates a Stripe Customer with metadata `deligoCustomerId` (idempotency key
+     `stripe-customer:{pmId}`) and attaches the PaymentMethod (`stripe-attach:{pmId}`). Stripe
+     requires this Customer attachment before the same PaymentMethod can be reused for another
+     PaymentIntent. Then it creates and confirms the PaymentIntent with `capture_method=automatic`,
+     `customer`, `payment_method`, metadata (`paymentReference`, `rideId`, `customerId`,
+     `correlationId` optional) and `return_url`.
+   - `succeeded` → payment `SUCCEEDED`; `requires_action` → `REQUIRES_ACTION` with next-action
+     redirect URL and required action; card errors map to gateway failure metadata; uncertain
+     network/API failures stay `PROCESSING` for reconciliation.
+4. `POST /payments` with `paymentType=AUTHORIZATION` uses `capture_method=manual`; Stripe
+   `requires_capture` maps to `AUTHORIZED`. `capturePayment` calls Stripe
+   `PaymentIntents.capture` with `amount_to_capture` set to the authoritative final fare (never
+   above the authorization) and mapping `succeeded` to `CAPTURED`.
+5. `cancelPayment` cancels an attached PaymentIntent via Stripe or expires an open Checkout Session;
+   `retrievePayment`/`reconcilePayment` retrieve the PaymentIntent (following a Checkout Session or
+   charge reference when needed), list its Refunds, and return a normalized provider snapshot.
+   Payment/reconciliation discrepancies (amount, currency, reference, duplicate charge, refunds)
+   are detected by the shared service.
+6. Retry creates a new attempt/idempotency key; retention of card details stays with Stripe, and
+   removing a saved method calls Stripe `PaymentMethod.detach` (already-detached/missing references
+   are treated as removed locally) before marking the local record `REMOVED`.
+
+### Hosted Checkout Session flow (no saved method)
+
+1. `POST /payments` with Stripe provider and no `paymentMethodId` creates a Checkout Session in
+   `payment` mode with a single line item for the authoritative fare, metadata
+   (`paymentReference`, `rideId`, `customerId`), `client_reference_id=paymentReference`,
+   `success_url=PAYMENT_RETURN_URL` and `cancel_url=PAYMENT_CANCEL_URL` (both receive a
+   `paymentReference` query parameter), and an expiry derived from `PAYMENT_SESSION_TTL_MINUTES`.
+   For `AUTHORIZATION` the PaymentIntent uses manual capture. The Payment returns `REQUIRES_ACTION`
+   with `session.hostedPaymentUrl` (Stripe Checkout URL), `providerSessionId` (`cs_...`) and expiry.
+2. Customer opens the hosted URL and pays with a Stripe-supported method/card. Stripe sends signed
+   webhooks to `POST /api/v1/webhooks/payments/stripe`; the Customer returns to the frontend return
+   URL, which must call `POST /payments/:paymentId/confirm` and/or poll `/status`.
+3. `confirm` retrieves the Checkout Session and associated PaymentIntent: open sessions stay
+   `REQUIRES_ACTION`; completed paid sessions succeed; manual-capture authorization completes via
+   `payment_intent.amount_capturable_updated` → `AUTHORIZED`; expired sessions map to `EXPIRED`.
+4. `cancelPayment` expires an open Checkout Session and returns `CANCELLED`; retry creates a new
+   session with a new idempotency key.
+5. Refunds use Stripe `Refund` requests against the PaymentIntent (`payment_intent` or `charge`
+   reference from the stored transaction ref) with full/partial amount support and the same
+   idempotency/metadata/audit rules as the shared refund service.
+
+### Stripe webhook event mapping
+
+`StripeAdapter.verifyWebhook` constructs the event from the raw body and `stripe-signature` header
+using `STRIPE_WEBHOOK_SECRET` (timestamp tolerance from Stripe SDK; invalid signature/payload are
+rejected), then normalizes mapped events into the shared pipeline:
+
+| Stripe event | Normalized event | Payment state |
+|---|---|---|
+| `payment_intent.succeeded` (`capture_method=automatic`) | `payment.succeeded` | `SUCCEEDED` |
+| `payment_intent.succeeded` (`capture_method=manual`) | `payment.captured` | `CAPTURED` |
+| `payment_intent.amount_capturable_updated` | `payment.authorized` | `AUTHORIZED` |
+| `payment_intent.payment_failed` | `payment.failed` | `FAILED` |
+| `payment_intent.canceled` | `payment.cancelled` | `CANCELLED` |
+| `payment_intent.processing` | `payment.processing` | `PROCESSING` |
+| `payment_intent.requires_action` | `payment.requires_action` | `REQUIRES_ACTION` |
+| `refund.created` / `refund.updated` / `refund.failed` | `refund.pending` / `refund.processing` / `refund.succeeded` / `refund.failed` / `refund.cancelled` from Refund status | Derived `PaymentRefund` status and payment refund derivation |
+| `charge.refunded` | Refund status-derived `refund.*` | Derived refund/payment state |
+| `charge.dispute.created` / `charge.dispute.closed` | `payment.disputed` | `DISPUTED` (same-state events processed/skipped safely) |
+| `checkout.session.completed` / `checkout.session.async_payment_succeeded` | `payment.succeeded` only when `payment_status=paid`; otherwise left unsupported without state change | `SUCCEEDED` when paid |
+| `checkout.session.async_payment_failed` / `checkout.session.expired` | `payment.failed` / `payment.expired` | `FAILED` / `EXPIRED` |
+
+Stripe `payment_intent.succeeded` is mapped to `payment.captured` only for manual-capture intents;
+this aligns with the shared transitions and avoids leaving an authorized capture as `SUCCEEDED`.
+All event IDs (`evt_...`) use the existing `(provider, providerEventId)` duplicate protection and
+amount/currency/transaction-reference checks.
+
 ## 2. Status transitions
 
 Allowed transitions are explicit in `payment.constant.ts`; transitions are applied under
@@ -84,7 +169,9 @@ events. Every change writes a `PaymentStatusHistory` row.
 ## 6. Webhooks (`POST /webhooks/payments/:provider`)
 
 1. Raw body preserved by `express.json` verify hook.
-2. Gateway verifies signature/authenticity; invalid → `401`, event not trusted.
+2. Gateway verifies signature/authenticity; invalid → `401`, event not trusted. Stripe uses the
+   `stripe-signature` header and `STRIPE_WEBHOOK_SECRET`; mock uses the mock signature headers;
+   capability-gated providers without webhook verification return `422`.
 3. Payload validated; missing fields → `400`.
 4. Deduplicate by `(provider, providerEventId)`: existing row → `200 duplicate: true`, no financial
    operation. Concurrent duplicates rely on the unique constraint (P2002 treated as duplicate).
@@ -104,12 +191,15 @@ events. Every change writes a `PaymentStatusHistory` row.
 
 ## 7. Saved payment methods
 
-- Register: capability check → gateway reference validation (when supported) → ownership checked via
-  current Customer → unique `(provider, providerMethodId)` → default handling (single default per
-  customer, first method defaults) → never return token.
+- Register: capability check → gateway reference validation (when supported; Stripe validates
+  `pm_...` via `PaymentMethod.retrieve` and requires a card method) → ownership checked via current
+  Customer → unique `(provider, providerMethodId)` → default handling (single default per customer,
+  first method defaults) → never return token. Stripe PaymentMethods are attached to a Stripe
+  Customer on first payment use so they can be reused.
 - List: customer's non-removed methods, default first.
-- Remove: ownership → gateway deactivation when supported → local `REMOVED`, `isDefault=false` →
-  preserve all historical payments/attempts → platform audit log entry.
+- Remove: ownership → gateway deactivation when supported (Stripe detaches the PaymentMethod) →
+  local `REMOVED`, `isDefault=false` → preserve all historical payments/attempts → platform audit
+  log entry.
 
 ## 8. Refunds (`admin:refund:initiate` / internal)
 
@@ -121,7 +211,10 @@ events. Every change writes a `PaymentStatusHistory` row.
 3. Concurrency: payment row locked during validation/creation; PENDING refund reserves balance.
 4. Create `PaymentRefund` `PENDING`, derive Payment status (ADR-003), history, publish
    `payment.refund.requested`, record `AdminAuditLog` when initiated by an Admin.
-5. Execute gateway `refundPayment` with capability/partial-refund checks:
+5. Execute gateway `refundPayment` with capability/partial-refund checks (Stripe `Refund` created
+   with `amount` in minor units, `payment_intent`/`charge`, metadata `paymentReference` and the
+   refund idempotency key; status `succeeded`/`failed`/`canceled`/`pending`/`requires_action`
+   maps to the Part 17 refund statuses):
    - `SUCCEEDED` → refund `SUCCEEDED`, Payment `PARTIALLY_REFUNDED`/`REFUNDED`,
      `payment.refund.succeeded`.
    - `PROCESSING`/timeout/unknown → refund `PROCESSING` (no `REQUIRES_REVIEW`), Payment

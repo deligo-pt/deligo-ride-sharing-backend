@@ -2,9 +2,9 @@
 
 ## Delivered
 
-- **Audit & plan:** `01-CODEBASE-AUDIT.md` (§26 report) and `02-IMPLEMENTATION-PLAN.md` with the four
-  recorded decisions (provider adapter + mocked/capability-gated RedUniq, evolved Payment aggregate,
-  Part 17 gateway-refund boundary, deliverables).
+- **Audit & plan:** `01-CODEBASE-AUDIT.md` (§26 report and Stripe addendum) and
+  `02-IMPLEMENTATION-PLAN.md` with the recorded decisions (provider adapter for Stripe + mocked /
+  capability-gated RedUniq, evolved Payment aggregate, Part 17 gateway-refund boundary, deliverables).
 - **Schema (`prisma/schema/payment.prisma` + migration):** evolved `Payment` (`Decimal(12,2)`,
   extended statuses, customer/ride/fare references, idempotency/provider refs) and added
   `PaymentAttempt`, `PaymentTransaction`, `PaymentMethod`, `PaymentRefund`, `PaymentWebhookEvent`,
@@ -13,8 +13,8 @@
   - `payment.constant.ts` — statuses, transition map, event names, config keys, sanitizers.
   - `payment.interface.ts`, `payment.validation.ts`, `payment.errors.ts`, `payment.observability.ts`.
   - `payment.events.ts` — outbox publishing with ADR-004 lowercase-dotted names.
-  - `gateway/payment.gateway.ts`, `gateway/mock-payment.gateway.ts`, `gateway/reduniq/reduniq.adapter.ts`,
-    `gateway/payment.gateway.registry.ts`.
+  - `gateway/payment.gateway.ts`, `gateway/mock-payment.gateway.ts`, `gateway/stripe/stripe.adapter.ts`,
+    `gateway/reduniq/reduniq.adapter.ts`, `gateway/payment.gateway.registry.ts`.
   - `payment.service.ts` — create/initiate/authorize/capture/confirm/retry/cancel/retrieve status,
     listing/details/status presentation, ownership/scoping, final-fare integration.
   - `payment-method.service.ts` — tokenized saved method register/list/remove.
@@ -29,11 +29,33 @@
   `fare.final.calculated` and `ride.completed` subscribers registered; `payment-maintenance`
   queue/worker added to `src/worker.ts` and `src/server.ts`; env config in `src/config/env.ts` /
   `src/config/index.ts` and `.env.example`; admin permission codes verified in existing catalogue.
+- **Stripe provider (added on branch `part-17-by-mesbah`):**
+  - `stripe` SDK dependency; `StripeAdapter` registered as `STRIPE` with full gateway capabilities.
+  - PaymentIntents with saved `pm_...` methods (automatic immediate charge or manual-capture
+    authorization), lazy Stripe Customer attachment for reusable PaymentMethods, hosted Stripe
+    Checkout Sessions when no saved method is supplied, cancel/expire, partial/full Refunds,
+    PaymentIntent/Refund retrieval and reconciliation snapshots, PaymentMethod retrieve/tokenize/
+    detach, minor-unit currency conversion including zero-decimal currencies, idempotency keys,
+    and controlled Stripe error mapping with retryability classification.
+  - Stripe webhook verification using raw body + `stripe-signature` + `STRIPE_WEBHOOK_SECRET`,
+    with normalized mapping for payment_intent lifecycle, refunds, charge.refunded, disputes and
+    paid checkout sessions.
+  - Env config: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`,
+    `PAYMENT_RETURN_URL`, `PAYMENT_CANCEL_URL`; `.env.example` placeholders; production validation
+    for missing keys/localhost URLs when Stripe is the default provider; local test-mode setup
+    documented.
+  - `scripts/test-stripe.ts` (`npm run test:stripe`, offline fake-client + real webhook signature
+    tests); Part 17 test env helper makes `PAYMENT_DEFAULT_PROVIDER=MOCK` deterministic regardless of
+    local `.env`; new Postman folder `17B - Part 17 Stripe Test Mode` (11 requests) with environment
+    placeholders and verify coverage; real Stripe test-mode smoke verification performed locally.
+
 - **Docs:** Part 17 docs `01`–`12`, workflow `17-part-17-payment-management-workflow.md`, Postman
-  folder/guide and frontend implementation guide section.
-- **Tests:** `scripts/test-part17-payments.ts`, `scripts/verify-part17-postman.ts`,
-  `scripts/run-part17-postman.ts` and `package.json` scripts; all use local isolated infrastructure
-  and `MockPaymentGateway`.
+  folder/guide and frontend implementation guide section, including Stripe setup/keys/webhooks,
+  saved-method and hosted Checkout flows, event mapping, testing and frontend integration.
+- **Tests:** `scripts/test-part17-payments.ts`, `scripts/test-stripe.ts`,
+  `scripts/verify-part17-postman.ts`, `scripts/run-part17-postman.ts` and `package.json` scripts; the
+  deterministic suites use local isolated infrastructure plus `MockPaymentGateway` / injected fake
+  Stripe client (no real provider calls in automated tests).
 
 ## Reconciliation decisions & boundaries
 
