@@ -25,6 +25,7 @@ const CHECKER_CODES = [
   'admin:permission:manage',
   'admin:pricing-config:approve',
   'admin:refund:approve',
+  'admin:financial-adjustment:approve',
 ];
 const checkerGuard = [
   authenticate,

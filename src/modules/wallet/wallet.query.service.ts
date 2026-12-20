@@ -2,8 +2,18 @@ import type { Prisma } from '@prisma/client';
 import prisma from '../../config/db';
 import { buildPaginationMeta } from '../../types/api.types';
 import { WALLET_CURRENCY } from './wallet.constant';
-import type { MyTransactionList, MyWalletView } from './wallet.interface';
-import type { MyTransactionsQuery } from './wallet.validation';
+import { WalletErrors } from './wallet.errors';
+import type {
+  MyTransactionList,
+  MyWalletView,
+  WalletBalanceView,
+  WalletTransactionList,
+  WalletView,
+} from './wallet.interface';
+import { presentWallet } from './wallet.presenter';
+import { WalletAdminService } from './wallet.admin.service';
+import { WalletService } from './wallet.service';
+import type { CustomerTransactionsQuery, MyTransactionsQuery } from './wallet.validation';
 
 /** Amounts leave the API as strings with exactly 2 decimals, so no client ever rounds a float. */
 const money = (value: Prisma.Decimal): string => value.toFixed(2);
@@ -71,4 +81,44 @@ const listMyTransactions = async (
   };
 };
 
-export const WalletQueryService = { getMyWallet, listMyTransactions };
+/**
+ * The Customer's own wallet (Part 18 §19.1). Always the caller's: the wallet is found from the
+ * authenticated user, never from the request. It is created on first use if it does not exist.
+ */
+const getCustomerWallet = async (userId: string): Promise<WalletView> => {
+  const wallet = await prisma.$transaction(async (tx) => {
+    await WalletService.lockCustomerWallet(tx, userId);
+    return tx.wallet.findUniqueOrThrow({ where: { userId } });
+  });
+  return presentWallet(wallet);
+};
+
+const getCustomerBalance = async (userId: string): Promise<WalletBalanceView> => {
+  const wallet = await getCustomerWallet(userId);
+  return {
+    walletReference: wallet.walletReference,
+    currency: wallet.currency,
+    availableBalance: wallet.availableBalance,
+    status: wallet.status,
+  };
+};
+
+const listCustomerTransactions = async (
+  userId: string,
+  query: CustomerTransactionsQuery,
+): Promise<WalletTransactionList> => {
+  const wallet = await prisma.wallet.findUnique({
+    where: { userId },
+    select: { id: true, walletReference: true, ownerType: true },
+  });
+  if (!wallet || wallet.ownerType !== 'CUSTOMER') throw WalletErrors.notFound();
+  return WalletAdminService.listTransactionsForWallet(wallet.id, wallet.walletReference, query);
+};
+
+export const WalletQueryService = {
+  getMyWallet,
+  listMyTransactions,
+  getCustomerWallet,
+  getCustomerBalance,
+  listCustomerTransactions,
+};

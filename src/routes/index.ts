@@ -57,7 +57,7 @@ import {
   adminUserReferralRouter,
   referralRouter,
 } from '../modules/referral/referral.route';
-import { walletRouter } from '../modules/wallet/wallet.route';
+import { adminLedgerRouter, adminWalletRouter, walletRouter } from '../modules/wallet/wallet.route';
 import { configRouter } from '../modules/settings/setting.route';
 import {
   adminEligibilityRouter,
@@ -120,6 +120,8 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/admin/settings', route: adminSettingRouter },
   { path: '/admin/pricing', route: adminPricingRouter },
   { path: '/admin/payments', route: adminPaymentRouter },
+  { path: '/admin/wallets', route: adminWalletRouter },
+  { path: '/admin/ledger', route: adminLedgerRouter },
   { path: '/payments', route: paymentRouter },
   { path: '/payment-methods', route: paymentMethodRouter },
   { path: '/webhooks/payments', route: paymentWebhookRouter },
