@@ -4,6 +4,7 @@ import { DispatchLocationIntegration } from '../dispatch/dispatch.location.integ
 import { LocationTrackingService } from '../location/location.tracking.service';
 import { PricingFinalFareService } from '../pricing/pricing.final.service';
 import { PaymentService } from '../payment/payment.service';
+import { WalletIntegrationService } from '../wallet/wallet.integration.service';
 import { asDriverId } from '../../types/identity';
 import { subscribeDomainEvent, type DomainEventEnvelope } from './outbox.relay';
 
@@ -85,6 +86,23 @@ const onFinalFareCalculatedPayment = async (event: DomainEventEnvelope): Promise
   await PaymentService.handleFinalFareEvent(payloadOf(event));
 };
 
+/** Part 18 consumes Part 17 payment outcomes (top-ups, split payments) and Part 21 wallet refunds. */
+const onPaymentConfirmedWallet = async (event: DomainEventEnvelope): Promise<void> => {
+  await WalletIntegrationService.onPaymentConfirmed(payloadOf(event));
+};
+
+const onPaymentFailedWallet = async (event: DomainEventEnvelope): Promise<void> => {
+  await WalletIntegrationService.onPaymentFailed(event.eventName, payloadOf(event));
+};
+
+const onRefundRequestedWallet = async (event: DomainEventEnvelope): Promise<void> => {
+  await WalletIntegrationService.onRefundRequested(event.eventId, payloadOf(event));
+};
+
+const onRideFareFinalWallet = async (event: DomainEventEnvelope): Promise<void> => {
+  await WalletIntegrationService.onRideFareFinal(payloadOf(event), event.aggregateId);
+};
+
 export const registerDomainEventSubscribers = (): void => {
   subscribeDomainEvent('driver.account.status.changed', onDriverAccountStatusChanged);
   subscribeDomainEvent('driver.eligibility.changed', onDriverEligibilityChanged);
@@ -104,4 +122,12 @@ export const registerDomainEventSubscribers = (): void => {
   subscribeDomainEvent('ride.completed', onRideCompletedPricing);
   subscribeDomainEvent('ride.completed', onRideCompletedPayment);
   subscribeDomainEvent('fare.final.calculated', onFinalFareCalculatedPayment);
+  subscribeDomainEvent('payment.captured', onPaymentConfirmedWallet);
+  subscribeDomainEvent('payment.succeeded', onPaymentConfirmedWallet);
+  subscribeDomainEvent('payment.failed', onPaymentFailedWallet);
+  subscribeDomainEvent('payment.cancelled', onPaymentFailedWallet);
+  subscribeDomainEvent('payment.expired', onPaymentFailedWallet);
+  subscribeDomainEvent('refund.requested', onRefundRequestedWallet);
+  subscribeDomainEvent('fare.final.calculated', onRideFareFinalWallet);
+  subscribeDomainEvent('ride.completed', onRideFareFinalWallet);
 };
