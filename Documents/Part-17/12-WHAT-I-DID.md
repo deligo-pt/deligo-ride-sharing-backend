@@ -45,8 +45,9 @@
     for missing keys/localhost URLs when Stripe is the default provider; local test-mode setup
     documented.
   - `scripts/test-stripe.ts` (`npm run test:stripe`, offline fake-client + real webhook signature
-    tests); Part 17 test env helper makes `PAYMENT_DEFAULT_PROVIDER=MOCK` deterministic regardless of
-    local `.env`; single provider-aware Postman folder `17 - Part 17 Payment Management` (16 requests
+    tests, also included in `npm run test:safe`); the local-only test guard forces
+    `PAYMENT_DEFAULT_PROVIDER=MOCK` and clears Stripe key variables so tests stay deterministic and
+    offline regardless of local `.env`; single provider-aware Postman folder `17 - Part 17 Payment Management` (16 requests
     with `part17Provider=MOCK|STRIPE`, no duplicate folders/requests) with environment placeholders
     and verify coverage; real Stripe test-mode smoke verification performed locally.
 

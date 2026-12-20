@@ -227,6 +227,7 @@ test('a throwaway local environment starts, and every external channel is blocke
 /** Can run with no infrastructure at all: no database, no Redis, no network. Only these run in `npm test`. */
 const NO_INFRA = new Set([
   'test-safety',
+  'test-stripe',
   'test-rustfs',
   'test-private-storage',
   'test-kyc-policy',

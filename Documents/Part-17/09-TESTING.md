@@ -9,12 +9,13 @@ npm run test:part17
 
 - `npm run test:stripe` is an offline deterministic suite for the Stripe adapter. It injects a fake
   Stripe client into `StripeAdapter` and uses a fixed test-only webhook secret with the real Stripe
-  webhook signature verifier, so no Stripe network call, database or Redis connection is made.
+  webhook signature verifier, so no Stripe network call, database or Redis connection is made. It is
+  classified as a no-infrastructure test and is also included in `npm run test:safe` / `test:all`.
 - `npm run test:part17` uses the existing local-only guards:
-  - `scripts/helpers/part17-test-env.ts` forces `PAYMENT_DEFAULT_PROVIDER=MOCK` before the app config
-    is loaded (independent of whether local `.env` selects `STRIPE`);
-  - `scripts/helpers/local-only-env.ts` refuses non-local DB/Redis and blocks outbound
-    axios/fetch/S3/push;
+  - `scripts/helpers/local-only-env.ts` refuses non-local DB/Redis, blocks outbound
+    axios/fetch/S3/push, forces `PAYMENT_DEFAULT_PROVIDER=MOCK` before the app config is loaded
+    (independent of whether local `.env` selects `STRIPE`), and clears Stripe secret/publishable/
+    webhook key variables so local-only scripts cannot reach Stripe;
   - `scripts/helpers/isolated-redis-db.ts` gives the suite a dedicated local Redis DB;
   - the database name must start with `throwaway` and be local; never run against hosted/production
     or a shared database;

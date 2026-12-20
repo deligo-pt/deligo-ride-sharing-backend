@@ -4,7 +4,6 @@
  *
  * Run: `npm run test:postman:part17`
  */
-import './helpers/part17-test-env';
 import './helpers/isolated-redis-db';
 import './helpers/local-only-env';
 import './helpers/without-step-up';

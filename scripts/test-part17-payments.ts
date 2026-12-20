@@ -1,4 +1,3 @@
-import './helpers/part17-test-env';
 import './helpers/isolated-redis-db';
 import './helpers/without-step-up';
 import './helpers/local-only-env';

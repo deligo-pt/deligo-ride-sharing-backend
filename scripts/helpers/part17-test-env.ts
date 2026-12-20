@@ -1,3 +1,0 @@
-process.env.PAYMENT_DEFAULT_PROVIDER = 'MOCK';
-process.env.PAYMENT_RETRY_BASE_MS = '60000';
-process.env.PAYMENT_MAX_RETRIES = '3';

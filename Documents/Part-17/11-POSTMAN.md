@@ -70,8 +70,9 @@ Unified provider variables added for the single folder:
 
 The tracked environment file contains empty placeholders for `stripeSecretKey` and
 `stripeWebhookSecret`. Never commit real/test secrets; for manual Stripe runs paste the values into
-Postman's environment **Current Value** (or your local untracked copy). The old duplicate
-`part17Stripe*` variables/folder are removed.
+Postman's environment **Current Value** (or use your own untracked local environment copy). The
+single folder uses only these unified `part17*` variables and has no duplicate provider folder or
+duplicate request flow.
 
 ## 1. Automated mock verification
 

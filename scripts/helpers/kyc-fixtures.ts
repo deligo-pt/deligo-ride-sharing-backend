@@ -226,6 +226,22 @@ export const runner = () => {
 export const cleanup = async (): Promise<void> => {
   const ids = [...createdUserIds];
   try {
+    await prisma.driverRegistration.deleteMany({
+      where: {
+        OR: [{ initiatedByUserId: { in: ids } }, { driverProfile: { userId: { in: ids } } }],
+      },
+    });
+    await prisma.driverRegistration.updateMany({
+      where: { invitation: { invitedById: { in: ids } } },
+      data: { invitationId: null },
+    });
+    await prisma.driverOperatorAssociation.updateMany({
+      where: { invitation: { invitedById: { in: ids } } },
+      data: { invitationId: null },
+    });
+    await prisma.driverInvitation.deleteMany({
+      where: { OR: [{ invitedById: { in: ids } }, { acceptedUserId: { in: ids } }] },
+    });
     // Operators and their reviewers are protected by foreign keys, so they go first.
     await prisma.tvdeOperatorDocument.deleteMany({ where: { operator: { userId: { in: ids } } } });
     await prisma.tvdeOperator.deleteMany({ where: { userId: { in: ids } } });
