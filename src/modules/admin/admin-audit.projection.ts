@@ -140,6 +140,19 @@ registerAuditProjection('ELIGIBILITY_OVERRIDE', [
   { path: 'status', masking: 'NONE' },
 ]);
 
+registerAuditProjection('WALLET', [
+  { path: 'status', masking: 'NONE' },
+  { path: 'walletReference', masking: 'NONE' },
+]);
+
+registerAuditProjection('WALLET_ADJUSTMENT', [
+  { path: 'status', masking: 'NONE' },
+  { path: 'adjustmentType', masking: 'NONE' },
+  { path: 'amount', masking: 'NONE' },
+  { path: 'currency', masking: 'NONE' },
+  { path: 'walletReference', masking: 'NONE' },
+]);
+
 registerAuditProjection('RIDE', [
   { path: 'driverProfileId', masking: 'NONE' },
   { path: 'sessionStatus', masking: 'NONE' },

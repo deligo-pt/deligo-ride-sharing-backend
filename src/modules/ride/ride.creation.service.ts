@@ -3,6 +3,7 @@ import { Prisma, type Ride, type VehicleType } from '@prisma/client';
 import prisma from '../../config/db';
 import { loadRideConfig, type RideRuntimeConfig } from './ride.config';
 import { redis } from '../../utils/redis';
+import { roundMoney } from '../../utils/money';
 import { getMultiStopRouteData } from '../../utils/map.service';
 import { isPointInPolygon, parsePolygon } from '../../utils/geo.utils';
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
@@ -202,13 +203,16 @@ const assertPaymentReady = async (
   if (method === 'WALLET') {
     const wallet = await prisma.wallet.findUnique({
       where: { userId: customerUserId },
-      select: { balance: true, currency: true },
+      select: { balance: true, reservedBalance: true, currency: true, status: true },
     });
-    const balance = wallet ? Number(wallet.balance) : 0;
     if (wallet && wallet.currency !== 'EUR') {
       throw RideErrors.paymentNotReady('Your wallet currency is not supported for this ride.');
     }
-    if (balance + FLOAT_COMPARISON_EPSILON < estimatedFare) {
+    if (wallet && wallet.status !== 'ACTIVE') {
+      throw RideErrors.paymentNotReady('Your wallet cannot be used for this ride right now.');
+    }
+    const available = wallet ? wallet.balance.minus(wallet.reservedBalance) : new Prisma.Decimal(0);
+    if (available.lessThan(roundMoney(estimatedFare))) {
       throw RideErrors.paymentNotReady(
         'Your wallet balance does not cover the estimated fare for this ride.',
       );

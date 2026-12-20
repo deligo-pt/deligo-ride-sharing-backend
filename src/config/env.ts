@@ -249,6 +249,21 @@ const envObject = z.object({
       .optional(),
   ),
 
+  // Part 18 — wallet features stay disabled until the business and accountant approve them (§10, §11).
+  WALLET_TOP_UP_ENABLED: boolOptIn,
+  WALLET_PAYMENT_ENABLED: boolOptIn,
+  WALLET_SPLIT_PAYMENT_ENABLED: boolOptIn,
+  WALLET_TOP_UP_MIN_AMOUNT: z.coerce.number().positive().max(1_000_000).default(5),
+  WALLET_TOP_UP_MAX_AMOUNT: z.coerce.number().positive().max(1_000_000).default(500),
+  WALLET_MAX_BALANCE: z.coerce.number().positive().max(1_000_000).default(1000),
+  WALLET_RESERVATION_TTL_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+  WALLET_PENDING_TOP_UP_STUCK_MINUTES: z.coerce.number().int().min(1).max(10_080).default(60),
+  WALLET_STUCK_TRANSACTION_MINUTES: z.coerce.number().int().min(1).max(10_080).default(15),
+  WALLET_MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
+  WALLET_RECONCILIATION_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(10_080).default(60),
+  WALLET_RECONCILIATION_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(500),
+  WALLET_RECONCILIATION_ESCALATE_AFTER_RUNS: z.coerce.number().int().min(1).max(100).default(3),
+
   LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
   LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
   LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),

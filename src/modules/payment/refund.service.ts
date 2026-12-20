@@ -618,7 +618,7 @@ export const dispatchRefund = async (
   logPayment('info', {
     operation: 'refund',
     paymentId: payment.id,
-    rideId: payment.rideId,
+    rideId: payment.rideId ?? undefined,
     actorId: instruction.actor?.userId ?? null,
     metadata: { refundId: finalized.id, status: finalized.status },
   });

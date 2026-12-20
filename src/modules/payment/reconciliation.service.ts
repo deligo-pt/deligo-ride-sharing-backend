@@ -267,7 +267,7 @@ const applySnapshotToLockedPayment = async (
   let amountMatches = true;
   if (providerAmount && !providerAmount.equals(roundMoney(currentPayment.amount))) {
     let allowCaptureRecovery = false;
-    if (snapshot.status === 'CAPTURED' || snapshot.status === 'SUCCEEDED') {
+    if (currentPayment.rideId && (snapshot.status === 'CAPTURED' || snapshot.status === 'SUCCEEDED')) {
       try {
         const authoritative = await resolveAuthoritativeRideFare(tx, currentPayment.rideId);
         allowCaptureRecovery = authoritative.amount.equals(providerAmount);

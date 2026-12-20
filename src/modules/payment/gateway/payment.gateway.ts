@@ -29,7 +29,8 @@ export interface PaymentGatewayInfo {
 
 export interface GatewayPaymentRequest {
   paymentReference: string;
-  rideId: string;
+  /** Absent for a wallet top-up, which pays for no ride. */
+  rideId?: string | null;
   customerId: string;
   amount: string;
   currency: string;

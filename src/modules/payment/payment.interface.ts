@@ -2,6 +2,7 @@ import type {
   PaymentMethodStatus,
   PaymentMethodType,
   PaymentOperationType,
+  PaymentPurpose,
   PaymentReconciliationStatus,
   PaymentRefundStatus,
   PaymentStatus,
@@ -30,7 +31,10 @@ export interface PaymentView {
   id: string;
   paymentReference: string;
   customerId: string;
-  rideId: string;
+  /** Null only for a wallet top-up payment. */
+  rideId: string | null;
+  purpose: PaymentPurpose;
+  walletTransactionReference: string | null;
   fareReference: string | null;
   provider: string;
   amount: number;
@@ -169,7 +173,7 @@ export interface PaymentWebhookAck {
 export interface CustomerSummaryView {
   paymentId: string;
   paymentReference: string | null;
-  rideId: string;
+  rideId: string | null;
   status: PaymentStatus;
   amount: number | null;
   currency: string | null;

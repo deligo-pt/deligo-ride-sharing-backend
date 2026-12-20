@@ -782,6 +782,18 @@ export const ADMIN_PERMISSION_CATALOGUE: readonly AdminPermissionDefinition[] = 
     basis: 'NEW. Part 18',
   },
   {
+    code: 'admin:wallet:status-change',
+    area: 'Payments, Wallets and Refunds',
+    purpose: 'Freeze, suspend, reactivate or close a Customer wallet',
+    tier: 'T3',
+    superAdminOnly: false,
+    dataAccessLog: false,
+    stepUp: ['FINANCIAL_ADJUSTMENT'],
+    makerChecker: [],
+    gate: 'FA',
+    basis: 'NEW. Part 18 §6.2, §25.9',
+  },
+  {
     code: 'admin:financial-adjustment:create',
     area: 'Payments, Wallets and Refunds',
     purpose: 'Request a manual wallet, earning or Operator adjustment',
