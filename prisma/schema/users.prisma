@@ -376,6 +376,61 @@ model AdminProfile {
 enum WalletTransactionType {
   REFERRAL_REWARD
   ADJUSTMENT
+  CREDIT
+  DEBIT
+  TOP_UP
+  RIDE_PAYMENT
+  REFUND
+  REVERSAL
+  RESERVATION
+  RELEASE
+}
+
+/// CUSTOMER wallets are owned by `CustomerProfile.id` (ADR-001). USER is the legacy per-User wallet
+/// that holds referral rewards of every other role; no Driver or Operator wallet is approved (Part 18 §5.2).
+enum WalletOwnerType {
+  CUSTOMER
+  USER
+}
+
+enum WalletType {
+  CUSTOMER_WALLET
+  LEGACY_USER_WALLET
+}
+
+enum WalletStatus {
+  ACTIVE
+  FROZEN
+  SUSPENDED
+  CLOSED
+}
+
+enum WalletTransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REVERSED
+}
+
+enum WalletTransactionDirection {
+  CREDIT
+  DEBIT
+  NONE
+}
+
+enum WalletSourceType {
+  WALLET_TOP_UP
+  WALLET_PAYMENT
+  PAYMENT_CONFIRMATION
+  APPROVED_REFUND
+  FINANCIAL_ADJUSTMENT
+  WALLET_RESERVATION
+  WALLET_RELEASE
+  APPROVED_EXTERNAL_FINANCIAL_EVENT
+  REFERRAL_REWARD
+  WALLET_REVERSAL
 }
 
 model Wallet {
@@ -383,14 +438,35 @@ model Wallet {
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  balance  Decimal @default(0) @db.Decimal(12, 2)
-  currency String  @default("EUR")
+  walletReference String          @unique @default(dbgenerated("('WLT-' || upper(substr(replace((gen_random_uuid())::text, '-', ''), 1, 12)))"))
+  ownerType       WalletOwnerType @default(USER)
+  /// CustomerProfile.id for CUSTOMER wallets, User.id for USER wallets. Set by a database trigger.
+  ownerId         String          @default("")
+  walletType      WalletType      @default(LEGACY_USER_WALLET)
+
+  /// Ledger balance: the sum of completed wallet transaction amounts and of the wallet's ledger entries.
+  balance         Decimal @default(0) @db.Decimal(12, 2)
+  reservedBalance Decimal @default(0) @db.Decimal(12, 2)
+  pendingBalance  Decimal @default(0) @db.Decimal(12, 2)
+  currency        String  @default("EUR")
+
+  status          WalletStatus @default(ACTIVE)
+  statusReason    String?
+  statusChangedAt DateTime?
+  statusChangedBy String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  transactions WalletTransaction[]
+  transactions   WalletTransaction[]
+  reservations   WalletReservation[]
+  adjustments    WalletAdjustment[]
+  ledgerEntries  LedgerEntry[]
+  reconciliation WalletReconciliationRecord[]
 
+  @@unique([ownerType, ownerId, walletType, currency])
+  @@index([status])
+  @@index([ownerType, ownerId])
   @@map("wallets")
 }
 
@@ -399,22 +475,63 @@ model WalletTransaction {
   walletId String
   wallet   Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
 
+  transactionReference String? @unique @default(dbgenerated("('WTX-' || upper(substr(replace((gen_random_uuid())::text, '-', ''), 1, 14)))"))
+
+  /// Signed effect on the wallet's ledger balance (0 for reservations, releases and pending top-ups).
   amount      Decimal               @db.Decimal(12, 2)
+  /// Absolute value of the operation, always positive.
+  grossAmount Decimal               @default(0) @db.Decimal(12, 2)
+  /// Signed effect on the wallet's reserved balance.
+  reservedDelta Decimal             @default(0) @db.Decimal(12, 2)
+  direction   WalletTransactionDirection @default(NONE)
   type        WalletTransactionType
+  status      WalletTransactionStatus @default(COMPLETED)
   currency    String                @default("EUR")
   description String?
   reference   String?
+
+  sourceType WalletSourceType?
+  sourceId   String?
 
   balanceAfter Decimal? @db.Decimal(12, 2)
 
   referralId String?
   referral   Referral? @relation(fields: [referralId], references: [id], onDelete: Restrict)
 
+  rideId           String?
+  paymentReference String?
+  refundReference  String?
+
+  /// The transaction a refund credits against, or a reversal reverses.
+  originalTransactionId String?
+  originalTransaction   WalletTransaction?  @relation("WalletTransactionOriginal", fields: [originalTransactionId], references: [id], onDelete: Restrict)
+  derivedTransactions   WalletTransaction[] @relation("WalletTransactionOriginal")
+
+  reservationId String?
+  reservation   WalletReservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+
+  ledgerTransactionId String?
+  ledgerTransaction   LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+
+  initiatedByUserId String?
+  failureCode       String?
+  failureReason     String?
+  metadata          Json?
+
   idempotencyKey String? @unique
 
-  createdAt DateTime @default(now())
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  adjustment WalletAdjustment?
 
   @@index([walletId])
   @@index([referralId])
+  @@index([walletId, createdAt])
+  @@index([status, type, createdAt])
+  @@index([rideId])
+  @@index([paymentReference])
+  @@index([originalTransactionId])
+  @@index([reservationId])
   @@map("wallet_transactions")
 }
