@@ -39,7 +39,7 @@ Finalized plan mapped to the Part 17 specification (§1–§32) and the recorded
 | §22 Reliability | Stable idempotency scopes, row-locked atomic transitions, outbox reuse, timeout → uncertain then reconcile. |
 | §23 Background jobs | `payment.maintenance.service.ts` + `payment-maintenance` queue/worker (recovery, retry, refund, webhook, reconciliation, session expiry). |
 | §24 Monitoring | `payment.observability.ts` metrics + admin reconciliation/discrepancy views. |
-| §25 Testing | `scripts/test-part17-payments.ts`, `scripts/test-stripe.ts`, Postman mock and Stripe test-mode folders, verify/run scripts; local throwaway DB/Redis, mocked gateway for deterministic suite and injected fake Stripe client for adapter tests. |
+| §25 Testing | `scripts/test-part17-payments.ts`, `scripts/test-stripe.ts`, single provider-aware Postman folder (`part17Provider=MOCK|STRIPE`), verify/run scripts; local throwaway DB/Redis, mocked gateway for deterministic suite and injected fake Stripe client for adapter tests. |
 | §26 Audit | Phase 0 report (`01-CODEBASE-AUDIT.md`). |
 | §27 Decisions | Captured above and in `01-CODEBASE-AUDIT.md` §3. |
 | §28 Phases | Execution order in §2 below. |

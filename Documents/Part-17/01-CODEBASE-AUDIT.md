@@ -155,7 +155,8 @@ After that snapshot, Stripe was added as the first fully implemented provider: `
 Sessions, saved PaymentMethod validation/attachment, authorization/capture, cancel/expire, refunds,
 retrieval/reconciliation snapshots, signed `stripe-signature` webhooks and normalized event mapping.
 It is registered as `STRIPE` in `payment.gateway.registry.ts`, configured through the environment
-variables documented in `04-CONFIGURATION-AND-SEED.md`, covered by `npm run test:stripe` and
-`17B - Part 17 Stripe Test Mode` in Postman. RedUniq remains capability-gated/NOT IMPLEMENTED pending
+variables documented in `04-CONFIGURATION-AND-SEED.md`, covered by `npm run test:stripe` and the
+provider-aware `17 - Part 17 Payment Management` Postman folder (`part17Provider=STRIPE`). RedUniq
+remains capability-gated/NOT IMPLEMENTED pending
 official documentation and credentials; no schema migration was required for Stripe because provider
 references already use existing string columns and indexes.

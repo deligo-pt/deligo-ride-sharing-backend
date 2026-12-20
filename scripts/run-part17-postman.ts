@@ -166,6 +166,7 @@ async function main(): Promise<void> {
     rideId = ride.id;
 
     setEnv('part17Run', RUN);
+    setEnv('part17Provider', 'MOCK');
     setEnv('part17CustomerToken', await tokenFor(customer as never));
     setEnv('part17AdminToken', await tokenFor(admin as never));
     setEnv('part17RideId', ride.id);

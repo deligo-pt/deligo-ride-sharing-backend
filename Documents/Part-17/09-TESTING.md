@@ -20,9 +20,11 @@ npm run test:part17
     or a shared database;
   - `MockPaymentGateway` is injected via the gateway registry override, so no real provider call or
     Stripe key is used by this suite.
-- Real Stripe test-mode verification is manual: set local `.env` keys and
-  `PAYMENT_DEFAULT_PROVIDER=STRIPE`, use test cards/`tok_visa`, and run the Postman `17B` folder and/or
-  Stripe CLI webhook forwarding. Test keys and webhook secrets must never be committed to the repo.
+- Real Stripe test-mode verification is manual: set local `.env` keys, `PAYMENT_DEFAULT_PROVIDER=STRIPE`,
+  Postman `part17Provider=STRIPE` with local `stripeSecretKey`/`stripeWebhookSecret` values, use test
+  cards/`tok_visa`, and run the single Postman `17 - Part 17 Payment Management` folder and/or Stripe
+  CLI webhook forwarding. The folder's `part17Provider=MOCK` mode is the offline mock regression; no
+  duplicate Stripe-only folder exists. Test keys and webhook secrets must never be committed.
 
 ## Stripe adapter coverage (`npm run test:stripe`)
 
@@ -60,5 +62,6 @@ npm run postman:verify:part17
 npm run test:postman:part17
 ```
 
-Manual Stripe test-mode verification (Postman `17B` folder and CLI webhook forwarding) is described
-in [11 - Postman](./11-POSTMAN.md). Postman manual verification: see [11 - Postman](./11-POSTMAN.md).
+Manual Stripe test-mode verification (single Postman `17 - Part 17 Payment Management` folder with
+`part17Provider=STRIPE` and CLI webhook forwarding) is described in [11 - Postman](./11-POSTMAN.md).
+Postman manual verification: see [11 - Postman](./11-POSTMAN.md).

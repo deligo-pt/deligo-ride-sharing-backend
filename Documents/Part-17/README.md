@@ -24,7 +24,7 @@ Events use ADR-004 `lowercase.dotted` names through `outbox_events`.
 | [08 - Errors](./08-ERRORS.md) | Part 17 error codes and HTTP statuses |
 | [09 - Testing](./09-TESTING.md) | `test:part17`, `test:stripe`, local isolated infrastructure, mocked gateway rules |
 | [10 - Validation](./10-VALIDATION.md) | Request validation rules |
-| [11 - Postman](./11-POSTMAN.md) | Mock and Stripe test-mode folders, environment variables and requests |
+| [11 - Postman](./11-POSTMAN.md) | Single provider-aware Part 17 folder (`part17Provider=MOCK|STRIPE`), environment variables and requests |
 | [12 - What I Did](./12-WHAT-I-DID.md) | Delivered scope, decisions and boundaries |
 
 ## Quick summary

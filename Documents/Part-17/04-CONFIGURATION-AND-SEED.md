@@ -50,8 +50,11 @@ URLs in that configuration.
    Stripe Dashboard (or create a dedicated endpoint for this backend).
 4. For local webhook delivery, use the Stripe CLI:
    `stripe listen --forward-to http://localhost:<PORT>/api/v1/webhooks/payments/stripe` and put the
-   printed temporary `whsec_...` into `STRIPE_WEBHOOK_SECRET` for that local session. The Postman
-   `17B` folder can also send locally signed Stripe webhook payloads without the CLI.
+   printed temporary `whsec_...` into `STRIPE_WEBHOOK_SECRET` for that local session. Make sure the
+   Stripe CLI is authenticated to the same Stripe account as `STRIPE_SECRET_KEY` (for example run
+   `stripe listen --api-key <sk_test_...> ...`, or select the matching profile); otherwise its
+   signing secret will not match this backend. The Part 17 Postman folder with
+   `part17Provider=STRIPE` can also send locally signed Stripe webhook payloads without the CLI.
 5. Set `PAYMENT_DEFAULT_PROVIDER=STRIPE` in the local backend environment. Test cards and test
    PaymentMethods (`tok_visa`, `pm_...`) work only with test-mode keys; live mode additionally
    requires Stripe account/business activation and live webhook endpoint configuration.

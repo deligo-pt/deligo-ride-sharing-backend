@@ -133,8 +133,9 @@ and must never be placed in frontend code, mobile bundles or committed files.
   - 3-D Secure/authentication: `4000 0025 0000 3155`
   - Generic decline: `4000 0000 0000 0002`
   - Insufficient funds decline: `4000 0000 0000 9995`
-- Postman folder `17B - Part 17 Stripe Test Mode` demonstrates the saved-method, manually signed
-  webhook, admin refund and method-removal flow with test keys.
+- The Part 17 Postman folder `17 - Part 17 Payment Management` with `part17Provider=STRIPE`
+  demonstrates the saved-method, manually signed webhook, admin refund and method-removal flow with
+  test keys; set `part17Provider=MOCK` for the offline mock mode.
 
 ## 2. Customer payment creation
 
@@ -517,12 +518,12 @@ Complete tables: [Documents/Part-17/08-ERRORS.md](../../Documents/Part-17/08-ERR
 - **Stripe test mode:** set `PAYMENT_DEFAULT_PROVIDER=STRIPE`, a test `STRIPE_SECRET_KEY` (`sk_test_...`),
   a test `STRIPE_WEBHOOK_SECRET` (`whsec_...`), and local `PAYMENT_RETURN_URL`/`PAYMENT_CANCEL_URL`
   in the backend `.env`; put the publishable key (`pk_test_...`) in the frontend environment. Use
-  Stripe test cards from section 1a and the Postman folder `17B - Part 17 Stripe Test Mode`. For real
-  webhook delivery locally use `stripe listen --forward-to
-  http://localhost:<PORT>/api/v1/webhooks/payments/stripe` (or use the folder's locally signed S05
-  request). Live keys belong only in deployment secret storage; Stripe live mode also requires
-  account/business activation and a live webhook endpoint pointing to
-  `/api/v1/webhooks/payments/stripe`.
+  Stripe test cards from section 1a and the Postman folder `17 - Part 17 Payment Management` with
+  `part17Provider=STRIPE`. For real webhook delivery locally use `stripe listen --forward-to
+  http://localhost:<PORT>/api/v1/webhooks/payments/stripe` with the Stripe CLI authenticated to the
+  same account as the test keys (or use the folder's request `09` locally signed webhook). Live keys
+  belong only in deployment secret storage; Stripe live mode also requires account/business
+  activation and a live webhook endpoint pointing to `/api/v1/webhooks/payments/stripe`.
 - **Offline simulation (`MOCK`):** set `PAYMENT_DEFAULT_PROVIDER=MOCK` to simulate the gateway
   locally without any real provider credentials or transactions. The signed mock webhook header is
   `x-mock-signature` (HMAC-SHA256 hex over the raw body using the local mock secret); the Postman

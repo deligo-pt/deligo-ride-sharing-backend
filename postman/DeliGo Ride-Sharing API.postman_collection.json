@@ -27658,18 +27658,68 @@
     },
     {
       "name": "17 - Part 17 Payment Management",
-      "description": "Part 17 Payment Management: Customer payment create/list/detail/status/confirm/retry, saved tokenized methods, signed mock webhook, Admin payment search/detail/history, authorized partial refund, reconciliation and discrepancies. Run on a local throwaway database with PAYMENT_DEFAULT_PROVIDER=MOCK; no real provider credentials are used.",
+      "description": "Part 17 Payment Management end-to-end flow: Customer saved payment method, payment create/list/detail/status/confirm/retry, provider-signed webhook, Admin payment search/detail/history, partial refund, reconciliation and discrepancies. Set part17Provider=MOCK for the offline mock provider or part17Provider=STRIPE with Stripe test keys (stripeSecretKey, stripeWebhookSecret) for Stripe test mode. The mock runner sets part17Provider=MOCK automatically; never commit real provider secrets in the environment file.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('part17Run')) pm.environment.set('part17Run', String(Date.now()));",
+              "if (!pm.environment.get('part17Provider')) pm.environment.set('part17Provider', 'STRIPE');",
+              "pm.environment.set('part17Provider', String(pm.environment.get('part17Provider')).toUpperCase());"
+            ]
+          }
+        }
+      ],
       "item": [
         {
-          "name": "00 - Customer creates payment",
+          "name": "00 - Customer lists saved payment methods",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payment-methods",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payment-methods"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Customer lists their non-removed saved methods. Works for both MOCK (offline) and STRIPE (provider reference validated by Stripe) modes."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Payment methods array', () => { pm.expect(json.data.paymentMethods).to.be.an('array'); });",
+                  "pm.test('Provider token not exposed', () => { pm.expect(pm.response.text()).to.not.include('tok-postman-'); pm.expect(pm.response.text()).to.not.include('pm_'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "01 - Customer registers tokenized payment method",
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Idempotency-Key",
-                "value": "part17-create-{{part17Run}}",
-                "type": "text"
-              },
               {
                 "key": "Content-Type",
                 "value": "application/json",
@@ -27678,7 +27728,94 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"rideId\": \"{{part17RideId}}\"\n}",
+              "raw": "{\n  \"provider\": \"{{part17Provider}}\",\n  \"providerMethodId\": \"{{part17ProviderMethodId}}\",\n  \"type\": \"CARD\",\n  \"isDefault\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payment-methods",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payment-methods"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Registers the provider tokenized reference. In MOCK mode the request uses a local token reference; in STRIPE mode the pre-request creates a Stripe test card PaymentMethod (tok_visa) through the Stripe API using stripeSecretKey, then the backend validates it and returns a saved method without exposing the provider token."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const run = pm.environment.get('part17Run') || String(Date.now());",
+                  "if (!pm.environment.get('part17Run')) pm.environment.set('part17Run', run);",
+                  "const provider = String(pm.environment.get('part17Provider') || 'STRIPE').toUpperCase();",
+                  "pm.environment.set('part17Provider', provider);",
+                  "if (provider === 'STRIPE') {",
+                  "  const secret = pm.environment.get('stripeSecretKey') || '';",
+                  "  if (!secret) throw new Error('stripeSecretKey must be set in the Postman environment for Stripe mode');",
+                  "  pm.sendRequest({ url: 'https://api.stripe.com/v1/payment_methods', method: 'POST', header: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/x-www-form-urlencoded' }, body: { mode: 'raw', raw: 'type=card&card[token]=tok_visa' } }, function (err, res) {",
+                  "    if (err) throw new Error('Stripe PaymentMethod request failed: ' + err.message);",
+                  "    let parsed = null; try { parsed = res.json(); } catch (e) {}",
+                  "    if (res.code !== 200 || !parsed || !parsed.id) throw new Error('Stripe PaymentMethod creation failed with status ' + res.code);",
+                  "    pm.environment.set('part17ProviderMethodId', parsed.id);",
+                  "  });",
+                  "} else {",
+                  "  pm.environment.set('part17ProviderMethodId', 'tok-postman-' + run);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201 or 200', () => { pm.expect([201,200]).to.include(pm.response.code); });",
+                  "const m = json && json.data && json.data.paymentMethod;",
+                  "pm.test('Saved method returned without provider token', () => { pm.expect(m && m.id).to.be.a('string'); pm.expect(m.provider).to.eql(pm.environment.get('part17Provider')); pm.expect(pm.response.text()).to.not.include(pm.environment.get('part17ProviderMethodId')); });",
+                  "if (m) pm.environment.set('part17PaymentMethodId', m.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Customer creates payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "part17-create-{{part17Run}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rideId\": \"{{part17RideId}}\",\n  \"paymentMethodId\": \"{{part17PaymentMethodId}}\",\n  \"paymentType\": \"IMMEDIATE\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -27704,7 +27841,7 @@
                 }
               ]
             },
-            "description": "Customer creates/initiates the single Payment for their Ride using the authoritative fare. Requires a local MOCK provider configuration."
+            "description": "Customer creates and initiates the single Payment for their Ride using the saved method and the authoritative fare. Returns SUCCEEDED in MOCK mode and with Stripe test card tok_visa; Stripe PaymentIntent reference is captured for the signed webhook request."
           },
           "response": [],
           "event": [
@@ -27716,15 +27853,16 @@
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
                   "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
                   "const p = json && json.data && json.data.payment;",
-                  "pm.test('Payment created/initiated', () => { pm.expect(p && p.id).to.be.a('string'); pm.expect(['SUCCEEDED','AUTHORIZED','REQUIRES_ACTION','PROCESSING','FAILED']).to.include(p.status); });",
-                  "if (p) { pm.environment.set('part17PaymentId', p.id); pm.environment.set('part17PaymentReference', p.paymentReference); pm.environment.set('part17PaymentAmount', Number(p.amount).toFixed(2)); }"
+                  "pm.test('Payment created/initiated', () => { pm.expect(p && p.id).to.be.a('string'); pm.expect(p.provider).to.eql(pm.environment.get('part17Provider')); pm.expect(p.status).to.eql('SUCCEEDED'); });",
+                  "if (p) { pm.environment.set('part17PaymentId', p.id); pm.environment.set('part17PaymentReference', p.paymentReference); pm.environment.set('part17PaymentAmount', Number(p.amount).toFixed(2)); const a = p.attempts && p.attempts[0]; if (a && a.providerTransactionId) pm.environment.set('part17PaymentIntentId', a.providerTransactionId); }",
+                  "if (String(pm.environment.get('part17Provider')) === 'STRIPE') pm.test('Stripe PaymentIntent reference available', () => { pm.expect(String(pm.environment.get('part17PaymentIntentId') || '')).to.match(/^pi_/); });"
                 ]
               }
             }
           ]
         },
         {
-          "name": "01 - Customer lists payments",
+          "name": "03 - Customer lists payments",
           "request": {
             "method": "GET",
             "header": [],
@@ -27734,7 +27872,7 @@
                 "{{baseUrl}}"
               ],
               "path": [
-                "payments?limit=50"
+                "payments"
               ]
             },
             "auth": {
@@ -27747,7 +27885,7 @@
                 }
               ]
             },
-            "description": "Customer payment history scoped to the authenticated Customer profile."
+            "description": "Customer payment history scoped to the authenticated Customer profile; the created payment is present."
           },
           "response": [],
           "event": [
@@ -27766,7 +27904,7 @@
           ]
         },
         {
-          "name": "02 - Customer gets payment details",
+          "name": "04 - Customer gets payment details",
           "request": {
             "method": "GET",
             "header": [],
@@ -27790,7 +27928,7 @@
                 }
               ]
             },
-            "description": "Customer reads their own payment details, attempts, transactions and refunds (never saved tokens)."
+            "description": "Customer reads full payment details including attempts/transactions/refunds while saved provider tokens and raw card data remain hidden."
           },
           "response": [],
           "event": [
@@ -27801,15 +27939,17 @@
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
                   "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Own payment returned', () => { pm.expect(json.data.payment.id).to.eql(pm.environment.get('part17PaymentId')); });",
-                  "pm.test('Saved token never exposed', () => { pm.expect(pm.response.text()).to.not.include('tok-postman-'); });"
+                  "const p = json && json.data && json.data.payment;",
+                  "pm.test('Own payment returned', () => { pm.expect(p && p.id).to.eql(pm.environment.get('part17PaymentId')); });",
+                  "pm.test('Provider token and raw card tokens never exposed', () => { pm.expect(pm.response.text()).to.not.include('tok-postman-'); pm.expect(pm.response.text()).to.not.include('tok_visa'); pm.expect(pm.response.text()).to.not.include(pm.environment.get('part17ProviderMethodId')); });",
+                  "if (p && p.attempts && p.attempts[0] && p.attempts[0].providerTransactionId) pm.environment.set('part17PaymentIntentId', p.attempts[0].providerTransactionId);"
                 ]
               }
             }
           ]
         },
         {
-          "name": "03 - Customer gets payment status",
+          "name": "05 - Customer gets payment status",
           "request": {
             "method": "GET",
             "header": [],
@@ -27834,7 +27974,7 @@
                 }
               ]
             },
-            "description": "Customer reads the current internal payment status."
+            "description": "Read-only internal payment status for polling and confirmation flows."
           },
           "response": [],
           "event": [
@@ -27852,7 +27992,7 @@
           ]
         },
         {
-          "name": "04 - Customer confirms payment",
+          "name": "06 - Customer confirms payment",
           "request": {
             "method": "POST",
             "header": [
@@ -27892,7 +28032,7 @@
                 }
               ]
             },
-            "description": "Customer confirms/resumes payment; backend verifies trusted gateway status, never a frontend success flag."
+            "description": "Confirms/resumes the payment through trusted gateway state retrieval; the already successful payment remains SUCCEEDED."
           },
           "response": [],
           "event": [
@@ -27903,14 +28043,15 @@
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
                   "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Payment returned', () => { pm.expect(json.data.payment.id).to.eql(pm.environment.get('part17PaymentId')); });"
+                  "const p = json && json.data && json.data.payment;",
+                  "pm.test('Payment returned', () => { pm.expect(p && p.id).to.eql(pm.environment.get('part17PaymentId')); pm.expect(p.status).to.eql('SUCCEEDED'); });"
                 ]
               }
             }
           ]
         },
         {
-          "name": "05 - Customer retries payment (already paid)",
+          "name": "07 - Customer retries payment (already paid)",
           "request": {
             "method": "POST",
             "header": [
@@ -27950,7 +28091,7 @@
                 }
               ]
             },
-            "description": "Retry is rejected once the payment is captured/succeeded; the request demonstrates safe retry eligibility enforcement."
+            "description": "Retry is rejected for an already paid payment; clients branch on the returned conflict code."
           },
           "response": [],
           "event": [
@@ -27962,106 +28103,6 @@
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
                   "pm.test('Status code is 409', () => { pm.expect(pm.response.code).to.eql(409); });",
                   "pm.test('Already paid or not retryable', () => { pm.expect(['PAYMENT_ALREADY_PAID','PAYMENT_NOT_RETRYABLE']).to.include(json.code); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "06 - Customer lists saved payment methods",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/payment-methods",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "payment-methods"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17CustomerToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Lists the Customer saved tokenized payment methods without exposing provider tokens."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Payment methods array', () => { pm.expect(json.data.paymentMethods).to.be.an('array'); });",
-                  "pm.test('Provider token not exposed', () => { pm.expect(pm.response.text()).to.not.include('tok-postman-'); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "07 - Customer registers tokenized payment method",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"provider\": \"MOCK\",\n  \"providerMethodId\": \"tok-postman-{{part17Run}}\",\n  \"type\": \"CARD\",\n  \"brand\": \"VISA\",\n  \"lastFourDigits\": \"4242\",\n  \"expiryMonth\": 12,\n  \"expiryYear\": 2030,\n  \"isDefault\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/payment-methods",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "payment-methods"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17CustomerToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Registers a provider-issued tokenized payment method reference; raw card data is never accepted."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 201 or 200', () => { pm.expect([201,200]).to.include(pm.response.code); });",
-                  "const m = json && json.data && json.data.paymentMethod;",
-                  "pm.test('Saved method returned without provider token', () => { pm.expect(m && m.id).to.be.a('string'); pm.expect(pm.response.text()).to.not.include('tok-postman-'); });",
-                  "if (m) pm.environment.set('part17PaymentMethodId', m.id);"
                 ]
               }
             }
@@ -28092,7 +28133,7 @@
                 }
               ]
             },
-            "description": "Removes a saved payment method, deactivates it and preserves historical payment records."
+            "description": "Removes the saved method (backend detaches Stripe PaymentMethods when applicable), marks it REMOVED, preserves history and never exposes the provider token."
           },
           "response": [],
           "event": [
@@ -28103,25 +28144,30 @@
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
                   "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Method is REMOVED', () => { pm.expect(json.data.paymentMethod.status).to.eql('REMOVED'); });"
+                  "pm.test('Method is REMOVED', () => { const m = json && json.data && json.data.paymentMethod; pm.expect(m && m.status).to.eql('REMOVED'); pm.expect(pm.response.text()).to.not.include(pm.environment.get('part17ProviderMethodId')); });"
                 ]
               }
             }
           ]
         },
         {
-          "name": "09 - Mock gateway webhook payment succeeded",
+          "name": "09 - Provider webhook payment succeeded",
           "request": {
             "method": "POST",
             "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
               {
                 "key": "x-mock-signature",
                 "value": "{{part17WebhookSignature}}",
                 "type": "text"
               },
               {
-                "key": "Content-Type",
-                "value": "application/json",
+                "key": "stripe-signature",
+                "value": "{{part17WebhookStripeSignature}}",
                 "type": "text"
               }
             ],
@@ -28135,27 +28181,17 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/webhooks/payments/mock",
+              "raw": "{{baseUrl}}/webhooks/payments/{{part17WebhookProvider}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "webhooks",
                 "payments",
-                "mock"
+                "{{part17WebhookProvider}}"
               ]
             },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17CustomerToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Signed mock gateway webhook; the backend verifies HMAC over the raw body, deduplicates by provider event id and applies safe transitions. Pre-request computes the signature."
+            "description": "Sends a valid signed payment succeeded webhook. In MOCK mode it signs the mock payload with x-mock-signature; in STRIPE mode it signs a Stripe payment_intent.succeeded event with stripeWebhookSecret in the stripe-signature t=...,v1=... format. Events are deduplicated and processed/skipped safely."
           },
           "response": [],
           "event": [
@@ -28165,14 +28201,36 @@
                 "type": "text/javascript",
                 "exec": [
                   "const p17CryptoJs = require('crypto-js');",
-                  "const rawRun = pm.environment.get('part17Run') || String(Date.now());",
-                  "const eventId = 'evt-postman-' + rawRun;",
-                  "const payload = { providerEventId: eventId, eventType: 'payment.succeeded', paymentReference: pm.environment.get('part17PaymentReference'), amount: pm.environment.get('part17PaymentAmount') || '20.00', currency: 'EUR' };",
-                  "const raw = JSON.stringify(payload);",
-                  "const signature = p17CryptoJs.HmacSHA256(raw, 'deligo-local-mock-webhook-secret').toString(CryptoJS.enc.Hex);",
+                  "const run = pm.environment.get('part17Run') || String(Date.now());",
+                  "const provider = String(pm.environment.get('part17Provider') || 'STRIPE').toUpperCase();",
+                  "const paymentReference = pm.environment.get('part17PaymentReference');",
+                  "const amount = pm.environment.get('part17PaymentAmount') || '20.00';",
+                  "const eventId = 'evt-postman-' + provider.toLowerCase() + '-' + run;",
+                  "let webhookProvider = 'mock';",
+                  "let mockSignature = 'unused';",
+                  "let stripeSignature = 't=0,v1=unused';",
+                  "if (provider === 'STRIPE') {",
+                  "  webhookProvider = 'stripe';",
+                  "  const ts = Math.floor(Date.now() / 1000);",
+                  "  const currency = 'eur';",
+                  "  const minor = Math.round(Number(amount) * 100);",
+                  "  const payload = { id: eventId, object: 'event', type: 'payment_intent.succeeded', created: ts, data: { object: { id: pm.environment.get('part17PaymentIntentId'), object: 'payment_intent', status: 'succeeded', capture_method: 'automatic', amount: minor, amount_received: minor, currency: currency, metadata: { paymentReference: paymentReference } } } };",
+                  "  const raw = JSON.stringify(payload);",
+                  "  const secret = pm.environment.get('stripeWebhookSecret') || '';",
+                  "  if (!secret) throw new Error('stripeWebhookSecret must be set in the Postman environment for Stripe mode');",
+                  "  const sig = p17CryptoJs.HmacSHA256(ts + '.' + raw, secret).toString(CryptoJS.enc.Hex);",
+                  "  stripeSignature = 't=' + ts + ',v1=' + sig;",
+                  "  pm.environment.set('part17WebhookBody', raw);",
+                  "} else {",
+                  "  const payload = { providerEventId: eventId, eventType: 'payment.succeeded', paymentReference: paymentReference, amount: amount, currency: 'EUR' };",
+                  "  const raw = JSON.stringify(payload);",
+                  "  mockSignature = p17CryptoJs.HmacSHA256(raw, 'deligo-local-mock-webhook-secret').toString(CryptoJS.enc.Hex);",
+                  "  pm.environment.set('part17WebhookBody', raw);",
+                  "}",
+                  "pm.environment.set('part17WebhookProvider', webhookProvider);",
                   "pm.environment.set('part17WebhookEventId', eventId);",
-                  "pm.environment.set('part17WebhookBody', raw);",
-                  "pm.environment.set('part17WebhookSignature', signature);"
+                  "pm.environment.set('part17WebhookSignature', mockSignature);",
+                  "pm.environment.set('part17WebhookStripeSignature', stripeSignature);"
                 ]
               }
             },
@@ -28183,7 +28241,7 @@
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
                   "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Webhook processed or duplicate', () => { pm.expect(json.data.received).to.eql(true); pm.expect(['PROCESSED','SKIPPED']).to.include(json.data.processingStatus); });"
+                  "pm.test('Webhook processed or duplicate', () => { pm.expect(json && json.data && json.data.received).to.eql(true); pm.expect(['PROCESSED','SKIPPED']).to.include(json.data.processingStatus); });"
                 ]
               }
             }
@@ -28201,7 +28259,7 @@
               ],
               "path": [
                 "admin",
-                "payments?limit=50"
+                "payments"
               ]
             },
             "auth": {
@@ -28214,7 +28272,7 @@
                 }
               ]
             },
-            "description": "Admin (`admin:payment:view`) searches platform payments."
+            "description": "Admin searches payments (admin:payment:view); the created payment is present."
           },
           "response": [],
           "event": [
@@ -28258,7 +28316,7 @@
                 }
               ]
             },
-            "description": "Admin (`admin:payment:view`) views full payment details including attempts, transactions and refunds."
+            "description": "Admin views full payment details including attempts, transactions, provider references and refunds."
           },
           "response": [],
           "event": [
@@ -28302,7 +28360,7 @@
                 }
               ]
             },
-            "description": "Admin (`admin:payment:view`) views the append-only payment status history."
+            "description": "Admin views the append-only payment status history."
           },
           "response": [],
           "event": [
@@ -28320,18 +28378,18 @@
           ]
         },
         {
-          "name": "13 - Admin initiates refund",
+          "name": "13 - Admin initiates partial refund",
           "request": {
             "method": "POST",
             "header": [
               {
-                "key": "Idempotency-Key",
-                "value": "{{part17RefundIdempotencyKey}}",
+                "key": "Content-Type",
+                "value": "application/json",
                 "type": "text"
               },
               {
-                "key": "Content-Type",
-                "value": "application/json",
+                "key": "Idempotency-Key",
+                "value": "{{part17RefundIdempotencyKey}}",
                 "type": "text"
               }
             ],
@@ -28366,7 +28424,7 @@
                 }
               ]
             },
-            "description": "Admin (`admin:refund:initiate` + step-up) initiates an authorized gateway refund. Part 17 executes the refund; eligibility/approval stays Part 21."
+            "description": "Admin initiates an authorized partial refund with a stable idempotency key. Returns a provider refund reference and status for both MOCK and STRIPE modes."
           },
           "response": [],
           "event": [
@@ -28387,7 +28445,8 @@
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
                   "pm.test('Status code is 201 or 200', () => { pm.expect([201,200]).to.include(pm.response.code); });",
                   "const refund = json && json.data && json.data.refund;",
-                  "pm.test('Refund succeeded or processing', () => { pm.expect(refund && refund.id).to.be.a('string'); pm.expect(['SUCCEEDED','PROCESSING','PENDING']).to.include(refund.status); });",
+                  "pm.test('Refund succeeded or processing', () => { pm.expect(refund && refund.id).to.be.a('string'); pm.expect(refund.provider).to.eql(pm.environment.get('part17Provider')); pm.expect(['SUCCEEDED','PROCESSING','PENDING']).to.include(refund.status); });",
+                  "if (String(pm.environment.get('part17Provider')) === 'STRIPE') pm.test('Stripe refund reference present', () => { pm.expect(String((refund && refund.providerRefundId) || '')).to.match(/^re_/); });",
                   "if (refund) pm.environment.set('part17RefundId', refund.id);"
                 ]
               }
@@ -28407,7 +28466,7 @@
               "path": [
                 "admin",
                 "payments",
-                "reconciliation?limit=50"
+                "reconciliation"
               ]
             },
             "auth": {
@@ -28420,7 +28479,7 @@
                 }
               ]
             },
-            "description": "Admin (`admin:payment-reconciliation:view`) views reconciliation records generated by provider comparison."
+            "description": "Admin views payment reconciliation records (admin:payment-reconciliation:view)."
           },
           "response": [],
           "event": [
@@ -28450,7 +28509,7 @@
               "path": [
                 "admin",
                 "payments",
-                "discrepancies?limit=50"
+                "discrepancies"
               ]
             },
             "auth": {
@@ -28463,7 +28522,7 @@
                 }
               ]
             },
-            "description": "Admin (`admin:payment-reconciliation:view`) views unresolved payment discrepancies."
+            "description": "Admin views unresolved payment discrepancies (admin:payment-reconciliation:view)."
           },
           "response": [],
           "event": [
@@ -28475,635 +28534,6 @@
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
                   "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
                   "pm.test('Discrepancies array', () => { pm.expect(json.data.discrepancies).to.be.an('array'); });"
-                ]
-              }
-            }
-          ]
-        }
-      ],
-      "event": [
-        {
-          "listen": "prerequest",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "if (!pm.environment.get('part17AdminToken')) { const v = pm.environment.get('part16AdminToken') || pm.environment.get('part13AdminToken') || pm.environment.get('adminToken'); if (v) pm.environment.set('part17AdminToken', v); }",
-              "if (!pm.environment.get('part17CustomerToken')) { const v = pm.environment.get('part16CustomerToken') || pm.environment.get('part13CustomerToken') || pm.environment.get('customerToken'); if (v) pm.environment.set('part17CustomerToken', v); }",
-              "if (!pm.environment.get('part17RideId')) { const v = pm.environment.get('part16RideId') || pm.environment.get('part13RideId'); if (v) pm.environment.set('part17RideId', v); }",
-              "if (!pm.environment.get('part17Run')) pm.environment.set('part17Run', String(Date.now()));",
-              "if (!pm.environment.get('part17RefundIdempotencyKey')) pm.environment.set('part17RefundIdempotencyKey', 'part17-refund-' + pm.environment.get('part17Run'));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "17B - Part 17 Stripe Test Mode",
-      "description": "Part 17 Payment Management with Stripe test mode. Uses a Stripe test secret key to create a test PaymentMethod (tok_visa), registers it as a saved method, creates and confirms an immediate Stripe payment, verifies a Stripe-signed webhook, and runs an Admin partial refund. Requires PAYMENT_DEFAULT_PROVIDER=STRIPE and STRIPE_SECRET_KEY/STRIPE_WEBHOOK_SECRET in the local API environment, and stripeSecretKey/stripeWebhookSecret test-mode variables in this Postman environment. Never use live keys in Postman.",
-      "event": [
-        {
-          "listen": "prerequest",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "if (!pm.environment.get('part17StripeRun')) pm.environment.set('part17StripeRun', String(Date.now()));"
-            ]
-          }
-        }
-      ],
-      "item": [
-        {
-          "name": "S00 - Stripe creates a test card PaymentMethod",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/x-www-form-urlencoded",
-                "type": "text"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "type=card&card[token]=tok_visa",
-              "options": {
-                "raw": {
-                  "language": "text"
-                }
-              }
-            },
-            "url": {
-              "raw": "https://api.stripe.com/v1/payment_methods",
-              "protocol": "https",
-              "host": [
-                "api",
-                "stripe",
-                "com"
-              ],
-              "path": [
-                "v1",
-                "payment_methods"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{stripeSecretKey}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Direct Stripe test-mode API call that creates a reusable card PaymentMethod from the tok_visa test token. Set stripeSecretKey to a Stripe test secret key (sk_test_...) in the Postman environment. Do not commit real keys."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Stripe test PaymentMethod created', () => { pm.expect(json && json.id).to.be.a('string'); pm.expect(json.id.startsWith('pm_')).to.eql(true); pm.expect(json.type).to.eql('card'); });",
-                  "if (json && json.id) pm.environment.set('part17StripePaymentMethodId', json.id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S01 - Customer registers the Stripe saved payment method",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"provider\": \"STRIPE\",\n  \"providerMethodId\": \"{{part17StripePaymentMethodId}}\",\n  \"type\": \"CARD\",\n  \"isDefault\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/payment-methods",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "payment-methods"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17CustomerToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Customer registers the Stripe Provider PaymentMethod reference as a saved method. The backend validates the reference with Stripe and never returns the provider token."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 201 or 200', () => { pm.expect([201,200]).to.include(pm.response.code); });",
-                  "const m = json && json.data && json.data.paymentMethod;",
-                  "pm.test('Stripe saved method returned without provider token', () => { pm.expect(m && m.id).to.be.a('string'); pm.expect(m.provider).to.eql('STRIPE'); pm.expect(pm.response.text()).to.not.include(pm.environment.get('part17StripePaymentMethodId')); });",
-                  "if (m) pm.environment.set('part17StripeLocalMethodId', m.id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S02 - Customer creates an immediate Stripe payment",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              },
-              {
-                "key": "Idempotency-Key",
-                "value": "part17-stripe-create-{{part17StripeRun}}",
-                "type": "text"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"rideId\": \"{{part17RideId}}\",\n  \"paymentMethodId\": \"{{part17StripeLocalMethodId}}\",\n  \"paymentType\": \"IMMEDIATE\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/payments",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "payments"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17CustomerToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Customer creates an immediate Stripe payment for their Ride using the saved Stripe method. The backend confirms a PaymentIntent in test mode and should return SUCCEEDED. Use a Ride that does not already have a payment."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
-                  "const p = json && json.data && json.data.payment;",
-                  "pm.test('Stripe payment succeeded', () => { pm.expect(p && p.id).to.be.a('string'); pm.expect(p.provider).to.eql('STRIPE'); pm.expect(p.status).to.eql('SUCCEEDED'); });",
-                  "if (p) { pm.environment.set('part17StripePaymentId', p.id); pm.environment.set('part17StripePaymentReference', p.paymentReference); pm.environment.set('part17StripePaymentAmount', Number(p.amount).toFixed(2)); const a = p.attempts && p.attempts[0]; if (a && a.providerTransactionId) pm.environment.set('part17StripePaymentIntentId', a.providerTransactionId); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S03 - Customer gets Stripe payment details",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/payments/{{part17StripePaymentId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "payments",
-                "{{part17StripePaymentId}}"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17CustomerToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Customer reads the Stripe payment details and confirms no Stripe provider token or raw card token is exposed. Also captures the PaymentIntent reference for the signed webhook request."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "const p = json && json.data && json.data.payment;",
-                  "pm.test('Stripe payment details returned', () => { pm.expect(p && p.id).to.eql(pm.environment.get('part17StripePaymentId')); pm.expect(p.provider).to.eql('STRIPE'); pm.expect(p.status).to.eql('SUCCEEDED'); });",
-                  "pm.test('Provider token never exposed', () => { pm.expect(pm.response.text()).to.not.include(pm.environment.get('part17StripePaymentMethodId')); pm.expect(pm.response.text()).to.not.include('tok_visa'); });",
-                  "if (p && p.attempts && p.attempts[0] && p.attempts[0].providerTransactionId) pm.environment.set('part17StripePaymentIntentId', p.attempts[0].providerTransactionId);",
-                  "pm.test('PaymentIntent reference available', () => { pm.expect(String(pm.environment.get('part17StripePaymentIntentId') || '')).to.match(/^pi_/); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S04 - Customer confirms Stripe payment",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/payments/{{part17StripePaymentId}}/confirm",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "payments",
-                "{{part17StripePaymentId}}",
-                "confirm"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17CustomerToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Customer confirms the Stripe payment. The backend may reconcile trusted provider state, but the already successful test payment remains SUCCEEDED."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Confirmed payment is SUCCEEDED', () => { const p = json && json.data && json.data.payment; pm.expect(p && p.id).to.eql(pm.environment.get('part17StripePaymentId')); pm.expect(p.status).to.eql('SUCCEEDED'); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S05 - Stripe-signed webhook payment_intent.succeeded",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              },
-              {
-                "key": "stripe-signature",
-                "value": "{{part17StripeWebhookSignature}}",
-                "type": "text"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{{part17StripeWebhookBody}}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/webhooks/payments/stripe",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "webhooks",
-                "payments",
-                "stripe"
-              ]
-            },
-            "description": "Sends a locally signed Stripe webhook event to POST /api/v1/webhooks/payments/stripe. The signature uses stripeWebhookSecret in the Stripe t=...,v1=... format and the payload matches the created payment."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const p17CryptoJs = require('crypto-js');",
-                  "const run = pm.environment.get('part17StripeRun') || String(Date.now());",
-                  "const ts = Math.floor(Date.now() / 1000);",
-                  "const currency = 'eur';",
-                  "const amount = Math.round(Number(pm.environment.get('part17StripePaymentAmount') || '0') * 100);",
-                  "const payload = JSON.stringify({ id: 'evt_postman_stripe_' + run, object: 'event', type: 'payment_intent.succeeded', created: ts, data: { object: { id: pm.environment.get('part17StripePaymentIntentId'), object: 'payment_intent', status: 'succeeded', capture_method: 'automatic', amount: amount, amount_received: amount, currency: currency, metadata: { paymentReference: pm.environment.get('part17StripePaymentReference') } } } });",
-                  "const secret = pm.environment.get('stripeWebhookSecret') || '';",
-                  "const signature = p17CryptoJs.HmacSHA256(ts + '.' + payload, secret).toString(CryptoJS.enc.Hex);",
-                  "pm.environment.set('part17StripeWebhookBody', payload);",
-                  "pm.environment.set('part17StripeWebhookTimestamp', String(ts));",
-                  "pm.environment.set('part17StripeWebhookSignature', 't=' + ts + ',v1=' + signature);"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Stripe webhook processed or duplicate', () => { pm.expect(json && json.data && json.data.received).to.eql(true); pm.expect(['PROCESSED','SKIPPED']).to.include(json.data.processingStatus); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S06 - Admin lists Stripe payments",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/admin/payments?limit=50&provider=STRIPE",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "admin",
-                "payments"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17AdminToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Admin searches payments filtered by provider STRIPE; the created Stripe payment is returned."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "const ids = ((json && json.data && json.data.payments) || []).map((p) => p.id);",
-                  "pm.test('Stripe payment is listed', () => pm.expect(ids).to.include(pm.environment.get('part17StripePaymentId')));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S07 - Admin views Stripe payment details",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/admin/payments/{{part17StripePaymentId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "admin",
-                "payments",
-                "{{part17StripePaymentId}}"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17AdminToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Admin views full Stripe payment details including attempts, transactions and provider references."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "const p = json && json.data && json.data.payment;",
-                  "pm.test('Stripe payment detail returned', () => { pm.expect(p && p.id).to.eql(pm.environment.get('part17StripePaymentId')); pm.expect(p.provider).to.eql('STRIPE'); pm.expect(p.status).to.eql('SUCCEEDED'); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S08 - Admin initiates partial Stripe refund",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              },
-              {
-                "key": "Idempotency-Key",
-                "value": "part17-stripe-refund-{{part17StripeRun}}",
-                "type": "text"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"amount\": \"1.00\",\n  \"currency\": \"EUR\",\n  \"reasonCode\": \"requested_by_customer\",\n  \"reason\": \"Postman Part 17 Stripe partial refund verification\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/admin/payments/{{part17StripePaymentId}}/refund",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "admin",
-                "payments",
-                "{{part17StripePaymentId}}",
-                "refund"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17AdminToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Admin initiates a 1.00 EUR partial refund on the Stripe payment. The backend creates a Stripe Refund in test mode and records the provider refund reference."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 201 or 200', () => { pm.expect([201,200]).to.include(pm.response.code); });",
-                  "const refund = json && json.data && json.data.refund;",
-                  "pm.test('Stripe refund recorded', () => { pm.expect(refund && refund.id).to.be.a('string'); pm.expect(refund.provider).to.eql('STRIPE'); pm.expect(['SUCCEEDED','PROCESSING','PENDING']).to.include(refund.status); pm.expect(String(refund.providerRefundId || '')).to.match(/^re_/); });",
-                  "if (refund) pm.environment.set('part17StripeRefundId', refund.id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S09 - Admin views Stripe payment history",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/admin/payments/{{part17StripePaymentId}}/history",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "admin",
-                "payments",
-                "{{part17StripePaymentId}}",
-                "history"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17AdminToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Admin views the append-only Stripe payment status history."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('History is present', () => { pm.expect(json.data.history).to.be.an('array'); pm.expect(json.data.history.length).to.be.above(0); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "S10 - Customer removes Stripe saved payment method",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/payment-methods/{{part17StripeLocalMethodId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "payment-methods",
-                "{{part17StripeLocalMethodId}}"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{part17CustomerToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "description": "Customer removes the saved Stripe method. The backend detaches the Stripe PaymentMethod and marks the local record REMOVED without exposing the provider token."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Stripe method is REMOVED', () => { const m = json && json.data && json.data.paymentMethod; pm.expect(m && m.status).to.eql('REMOVED'); pm.expect(pm.response.text()).to.not.include(pm.environment.get('part17StripePaymentMethodId')); });"
                 ]
               }
             }

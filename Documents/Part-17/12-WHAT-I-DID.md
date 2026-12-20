@@ -46,8 +46,9 @@
     documented.
   - `scripts/test-stripe.ts` (`npm run test:stripe`, offline fake-client + real webhook signature
     tests); Part 17 test env helper makes `PAYMENT_DEFAULT_PROVIDER=MOCK` deterministic regardless of
-    local `.env`; new Postman folder `17B - Part 17 Stripe Test Mode` (11 requests) with environment
-    placeholders and verify coverage; real Stripe test-mode smoke verification performed locally.
+    local `.env`; single provider-aware Postman folder `17 - Part 17 Payment Management` (16 requests
+    with `part17Provider=MOCK|STRIPE`, no duplicate folders/requests) with environment placeholders
+    and verify coverage; real Stripe test-mode smoke verification performed locally.
 
 - **Docs:** Part 17 docs `01`–`12`, workflow `17-part-17-payment-management-workflow.md`, Postman
   folder/guide and frontend implementation guide section, including Stripe setup/keys/webhooks,
