@@ -329,6 +329,12 @@ sign in -> invite other administrators
 |---|---|
 | [Payment Management](19-payment-management/README.md) | Payment creation/initiation, Stripe saved PaymentMethod and hosted Checkout flows, publishable/test-key setup, hosted sessions and confirm/resume, retry eligibility, saved tokenized methods, Driver/Operator/Fleet scoped summaries, Admin search/detail/history, authorized gateway refunds, reconciliation/discrepancies, statuses and error codes |
 
+### 20 - Wallet & Transaction Management (Part 18)
+
+| Guide | Contents |
+|---|---|
+| [Wallet & Transaction Management](20-wallet-and-transaction-management/README.md) | Customer wallet and balances, top-up through Part 17, wallet and split ride payment, idempotency, transaction history, Admin wallet search, maker-checker adjustments, status changes, ledger and reconciliation views, feature flags and error codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
@@ -570,6 +576,8 @@ Implementation guide for frontend/
 `-- 18-fare-calculation-and-pricing/
     `-- README.md
 `-- 19-payment-management/
+    `-- README.md
+`-- 20-wallet-and-transaction-management/
     `-- README.md
 ```
 
