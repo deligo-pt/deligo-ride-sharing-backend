@@ -1093,6 +1093,12 @@ async function safeDefaultTests(): Promise<void> {
       RUSTFS_BUCKET: 'c',
       ADMIN_FRONTEND_URL: 'https://admin.example.com',
       DATA_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64'),
+      // Production requires an explicit payment provider; these are throwaway values, never sent anywhere.
+      PAYMENT_DEFAULT_PROVIDER: 'STRIPE',
+      STRIPE_SECRET_KEY: `sk_test_${crypto.randomBytes(16).toString('hex')}`,
+      STRIPE_WEBHOOK_SECRET: `whsec_${crypto.randomBytes(16).toString('hex')}`,
+      PAYMENT_RETURN_URL: 'https://app.example.com/payments/return',
+      PAYMENT_CANCEL_URL: 'https://app.example.com/payments/cancel',
     };
     const script =
       "const { config } = require('./src/config'); " +
