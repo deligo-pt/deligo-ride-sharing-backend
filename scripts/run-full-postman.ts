@@ -1,5 +1,5 @@
 /**
- * Runs the entire unified Postman collection with Newman against an in-process API.
+ * Runs folders 00 to 16 of the unified Postman collection with Newman against an in-process API.
  *
  * - Uses the local development database and the seeded accounts.
  * - Uses the test-only Redis stand-in so login rate limits do not poison a full run.
@@ -68,6 +68,17 @@ const TEMP_DIR = path.join(ROOT, '.tmp-full-postman');
 const TEMP_ENVIRONMENT = path.join(TEMP_DIR, 'environment.json');
 const REPORT_JSON = path.join(TEMP_DIR, 'full-newman.json');
 const RUN = crypto.randomBytes(4).toString('hex');
+
+/**
+ * Parts 17 to 19 and the remaining endpoints need their own provider doubles, flags and accounts, so
+ * they have their own runners. `npm run test:postman:all` runs this one and those.
+ */
+const OWN_RUNNER = /^(17|18|19|20) - /;
+const FOLDERS = (
+  JSON.parse(fs.readFileSync(path.join(ROOT, COLLECTION), 'utf8')) as { item: { name: string }[] }
+).item
+  .map((folder) => folder.name)
+  .filter((name) => !OWN_RUNNER.test(name));
 
 interface EnvValue {
   key: string;
@@ -143,6 +154,7 @@ const runNewman = (): Promise<number> =>
       'off',
       '--timeout-request',
       '30000',
+      ...FOLDERS.flatMap((folder) => ['--folder', folder]),
     ];
     const child = spawn(
       'npx',
@@ -156,6 +168,12 @@ const runNewman = (): Promise<number> =>
     child.on('close', (code) => resolve(code ?? 1));
   });
 
+/** Every sign-in comes from its own address, so a rerun is not refused by the login rate limit. */
+const jsonHeaders = (): Record<string, string> => ({
+  'Content-Type': 'application/json',
+  'X-Forwarded-For': `10.${crypto.randomInt(256)}.${crypto.randomInt(256)}.${crypto.randomInt(1, 255)}`,
+});
+
 async function login(
   baseUrl: string,
   route: string,
@@ -166,7 +184,7 @@ async function login(
   if (adminLogin) await giveAdminMfa(email);
   const response = await fetch(`${baseUrl}${route}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ email, password }),
   });
   const payload = (await response.json()) as {
@@ -180,7 +198,7 @@ async function login(
   if (!token && adminLogin && payload.data?.mfaChallengeToken) {
     const finish = await fetch(`${baseUrl}/auth/login/mfa`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: jsonHeaders(),
       body: JSON.stringify({
         mfaChallengeToken: payload.data.mfaChallengeToken,
         code: currentAdminCode(),
@@ -204,7 +222,7 @@ async function login(
 async function customerSignIn(baseUrl: string, email: string): Promise<string> {
   const requestOtp = await fetch(`${baseUrl}/auth/customer/request-otp`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ email }),
   });
   const session = (await requestOtp.json()) as {
@@ -216,7 +234,7 @@ async function customerSignIn(baseUrl: string, email: string): Promise<string> {
   }
   const verify = await fetch(`${baseUrl}/auth/customer/verify-otp`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: jsonHeaders(),
     body: JSON.stringify({ authSessionId: session.data.authSessionId, email, otp: '123456' }),
   });
   const login = (await verify.json()) as {

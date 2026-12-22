@@ -121,7 +121,7 @@ for (const variable of usedVariables) {
   assert.ok(envKeySet.has(variable), `Part 15 uses {{${variable}}} but the environment has no such key`);
 }
 
-const postmanFiles = fs.readdirSync(path.join(ROOT, 'postman')).filter((file) => file.endsWith('.json'));
+const postmanFiles = fs.readdirSync(path.join(ROOT, 'postman')).filter((file) => file.endsWith('.json') && !file.endsWith('.local.json'));
 assert.deepEqual(
   postmanFiles.sort(),
   ['DeliGo Ride-Sharing API.postman_collection.json', 'DeliGo-TVDE-Local.postman_environment.json'].sort(),
