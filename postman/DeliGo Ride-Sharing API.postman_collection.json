@@ -31729,7 +31729,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('The outstanding payable and the open findings are reported', () => { const { report } = json.data; pm.expect(report.driverEarnings.outstandingPlatformPayable).to.match(/^-?\\d+\\.\\d{2}$/); pm.expect(report.openReconciliationFindings).to.be.a('number'); });"
                 ]
               }
             }
@@ -32308,7 +32309,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('The outstanding payable and the open findings are reported', () => { const { report } = json.data; pm.expect(report.driverEarnings.outstandingPlatformPayable).to.match(/^-?\\d+\\.\\d{2}$/); pm.expect(report.openReconciliationFindings).to.be.a('number'); });"
                 ]
               }
             }
@@ -38472,65 +38474,6 @@
               ]
             },
             {
-              "name": "POST /operator/documents/uploads",
-              "request": {
-                "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/operator/documents/uploads",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "operator",
-                    "documents",
-                    "uploads"
-                  ]
-                },
-                "auth": {
-                  "type": "bearer",
-                  "bearer": [
-                    {
-                      "key": "token",
-                      "value": "{{operatorToken}}",
-                      "type": "string"
-                    }
-                  ]
-                },
-                "description": "Role: TVDE_OPERATOR. Uses an external service: PRIVATE_STORAGE_UNAVAILABLE is the correct answer when it is not configured.",
-                "body": {
-                  "mode": "formdata",
-                  "formdata": [
-                    {
-                      "key": "documentType",
-                      "value": "IMT_LICENCE_CERTIFICATE",
-                      "type": "text"
-                    },
-                    {
-                      "key": "file",
-                      "type": "file",
-                      "src": "fixtures/sample-id.png"
-                    }
-                  ]
-                }
-              },
-              "response": [],
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                      "pm.test('The endpoint exists', () => { pm.expect(json && json.message).to.not.eql('Route not found'); });",
-                      "pm.test('No server error', () => { if (!json || json.code !== 'PRIVATE_STORAGE_UNAVAILABLE') pm.expect(pm.response.code).to.be.below(500); });",
-                      "pm.test('Standard response envelope', () => { pm.expect(json).to.have.property('success', pm.response.code < 400); });"
-                    ]
-                  }
-                }
-              ]
-            },
-            {
               "name": "POST /operator/driver-invitations",
               "request": {
                 "method": "POST",
@@ -38791,66 +38734,6 @@
                       "let json = null; try { json = pm.response.json(); } catch (e) {}",
                       "pm.test('The endpoint exists', () => { pm.expect(json && json.message).to.not.eql('Route not found'); });",
                       "pm.test('No server error', () => { pm.expect(pm.response.code).to.be.below(500); });",
-                      "pm.test('Standard response envelope', () => { pm.expect(json).to.have.property('success', pm.response.code < 400); });"
-                    ]
-                  }
-                }
-              ]
-            },
-            {
-              "name": "POST /operator/vehicles/documents/uploads",
-              "request": {
-                "method": "POST",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrl}}/operator/vehicles/documents/uploads",
-                  "host": [
-                    "{{baseUrl}}"
-                  ],
-                  "path": [
-                    "operator",
-                    "vehicles",
-                    "documents",
-                    "uploads"
-                  ]
-                },
-                "auth": {
-                  "type": "bearer",
-                  "bearer": [
-                    {
-                      "key": "token",
-                      "value": "{{operatorToken}}",
-                      "type": "string"
-                    }
-                  ]
-                },
-                "description": "Role: TVDE_OPERATOR, FLEET_MANAGER. Uses an external service: PRIVATE_STORAGE_UNAVAILABLE is the correct answer when it is not configured.",
-                "body": {
-                  "mode": "formdata",
-                  "formdata": [
-                    {
-                      "key": "documentType",
-                      "value": "INSURANCE",
-                      "type": "text"
-                    },
-                    {
-                      "key": "file",
-                      "type": "file",
-                      "src": "fixtures/sample-id.png"
-                    }
-                  ]
-                }
-              },
-              "response": [],
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                      "pm.test('The endpoint exists', () => { pm.expect(json && json.message).to.not.eql('Route not found'); });",
-                      "pm.test('No server error', () => { if (!json || json.code !== 'PRIVATE_STORAGE_UNAVAILABLE') pm.expect(pm.response.code).to.be.below(500); });",
                       "pm.test('Standard response envelope', () => { pm.expect(json).to.have.property('success', pm.response.code < 400); });"
                     ]
                   }

@@ -1,6 +1,7 @@
 /**
  * Compares the live Express routes with the unified Postman collection: every endpoint must have a
- * request, and no request may appear twice in one folder. Opens no connection for its own use.
+ * request, every request must reach an endpoint that exists, no name may appear twice in one folder,
+ * and the "Remaining API Endpoints" folder may not repeat another folder. Opens no connection.
  *
  * Run: `npm run postman:verify:coverage`
  */
@@ -40,6 +41,10 @@ prototype.route = function trackedRoute(routePath) {
   note(this, { paths: [routePath], route: created });
   return created;
 };
+
+const REMAINING = '20 - Remaining API Endpoints';
+/** Requested on purpose, to prove that it answers 404. */
+const REMOVED = new Set(['POST /api/v1/vehicles']);
 
 interface Item {
   name: string;
@@ -84,7 +89,8 @@ const main = (): void => {
     'DeliGo Ride-Sharing API.postman_collection.json',
   );
   const collection = JSON.parse(fs.readFileSync(file, 'utf8')) as { item: Item[] };
-  const covered = new Set<string>();
+  const covered = new Map<string, string[]>();
+  const stale: string[] = [];
   let requests = 0;
   const visit = (items: Item[], folder: string): void => {
     const names = items.map((item) => item.name);
@@ -102,7 +108,11 @@ const main = (): void => {
       const [match] = routes
         .filter((candidate) => candidate.method === method && candidate.pattern.test(target))
         .sort((a, b) => a.parameters - b.parameters);
-      if (match) covered.add(match.endpoint);
+      if (match) {
+        covered.set(match.endpoint, [...(covered.get(match.endpoint) ?? []), folder]);
+      } else if (!REMOVED.has(`${method} ${target}`)) {
+        stale.push(`${folder}/${item.name}: ${method} ${target}`);
+      }
     }
   };
   visit(collection.item, 'collection');
@@ -110,8 +120,13 @@ const main = (): void => {
     .filter((candidate) => !covered.has(candidate.endpoint))
     .map(({ endpoint }) => endpoint);
   assert.deepEqual(missing, [], 'endpoints without a Postman request');
+  assert.deepEqual(stale, [], 'requests to an endpoint that does not exist');
+  const repeated = [...covered]
+    .filter(([, folders]) => folders.length > 1 && folders.some((name) => name.includes(REMAINING)))
+    .map(([endpoint]) => endpoint);
+  assert.deepEqual(repeated, [], `${REMAINING} repeats another request`);
   console.log(
-    `Postman coverage verified: ${routes.length} endpoints, ${requests} requests, none missing`,
+    `Postman coverage verified: ${routes.length} endpoints, ${requests} requests, none missing, stale or repeated`,
   );
 };
 
