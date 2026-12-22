@@ -100,6 +100,7 @@ const createForRide = async (
       driverProfileId: driverId,
       tvdeOperatorId: ride.operatorId,
       activatedAt: { lte: ride.completedAt },
+      OR: [{ terminatedAt: null }, { terminatedAt: { gte: ride.assignedAt ?? ride.createdAt } }],
     },
     orderBy: { activatedAt: 'desc' },
     select: { contractType: true },
@@ -240,7 +241,10 @@ const confirmResponsibility = async (earningId: string): Promise<boolean> =>
     return true;
   });
 
-/** The approved availability conditions, also used by the job to select candidates. */
+/**
+ * The approved availability conditions, also used by the job to select candidates. A partly refunded
+ * payment was captured too, but it counts only once the refund was taken from the earning.
+ */
 const availabilityWhere = (): Prisma.DriverEarningWhereInput => ({
   earningStatus: { in: ['PENDING', 'PROCESSING'] },
   payoutResponsibility: { not: 'UNCONFIRMED' },
@@ -248,7 +252,13 @@ const availabilityWhere = (): Prisma.DriverEarningWhereInput => ({
     lte: new Date(Date.now() - config.driverEarnings.availabilityDelayHours * 3_600_000),
   },
   ...(config.driverEarnings.requirePaymentConfirmation && {
-    ride: { payment: { status: { in: CONFIRMED_PAYMENT_STATUSES } } },
+    OR: [
+      { ride: { payment: { status: { in: CONFIRMED_PAYMENT_STATUSES } } } },
+      {
+        ride: { payment: { status: 'PARTIALLY_REFUNDED' } },
+        adjustments: { some: { sourceType: 'REFUND', status: 'APPLIED' } },
+      },
+    ],
   }),
 });
 
@@ -267,11 +277,18 @@ const makeAvailable = async (earningId: string): Promise<boolean> => {
         actor: SYSTEM_ACTOR,
       });
     }
+    const payment = await tx.payment.findUnique({
+      where: { rideId: earning.rideId },
+      select: { paymentReference: true },
+    });
     const updated = await changeEarning(tx, earning, {
       to: 'AVAILABLE',
       action: 'MADE_AVAILABLE',
       actor: SYSTEM_ACTOR,
-      data: { availableAt: new Date() },
+      data: {
+        availableAt: new Date(),
+        paymentReference: earning.paymentReference ?? payment?.paymentReference ?? null,
+      },
     });
     await publishEarningEvent(tx, EARNING_EVENT_NAMES.AVAILABLE, updated, SYSTEM_ACTOR);
     return updated;

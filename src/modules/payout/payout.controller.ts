@@ -93,7 +93,11 @@ export const DriverPayoutDestinationController = {
   setDefault: respond(async (req) => ({
     message: 'Default payout destination updated',
     data: {
-      destination: await PayoutDestinationService.setDefault(await requireDriverId(req), id(req)),
+      destination: await PayoutDestinationService.setDefault(
+        await requireDriverId(req),
+        req.user!.id,
+        id(req),
+      ),
     },
   })),
   remove: respond(async (req) => {

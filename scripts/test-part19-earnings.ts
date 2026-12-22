@@ -228,6 +228,20 @@ runSuite('Part 19 earnings test', async () => {
       assert.equal((await issueOf(rideId))?.code, code);
       assert.equal(await earningOf(rideId), null);
     }
+    const left = await makeDriver('left', operatorA.operatorId);
+    await prisma.driverOperatorAssociation.updateMany({
+      where: { driverProfileId: left.driverId },
+      data: { status: 'TERMINATED', terminatedAt: new Date(Date.now() - 86_400_000) },
+    });
+    const context = { driverId: left.driverId, operatorId: operatorA.operatorId };
+    const after = await makeRide(context);
+    assert.equal(await EarningService.generateForRide(after), null);
+    assert.equal((await issueOf(after))?.code, 'ASSOCIATION_INVALID');
+    const before = await makeRide({
+      ...context,
+      completedAt: new Date(Date.now() - 2 * 86_400_000),
+    });
+    assert.ok(await EarningService.generateForRide(before), 'it was active during that Ride');
     const listed = await call('GET', '/admin/earnings/issues?limit=100', maker.token);
     expectStatus(listed, 200);
     assert.ok(listed.body.data.issues.length >= 4);
@@ -308,6 +322,30 @@ runSuite('Part 19 earnings test', async () => {
     );
     assert.equal(listed.body.data.policies.length, 2);
     expectStatus(await call('GET', `/admin/earning-policies/${v1.id}`, maker.token), 200);
+  });
+
+  await test('a draft that was discarded never applies, not even to a Ride inside its dates', async () => {
+    const operator = await makeOperator('discarded');
+    const driver = await makeDriver('discarded', operator.operatorId);
+    const draft = await call(
+      'POST',
+      '/admin/earning-policies',
+      maker.token,
+      policyBody({
+        applicableOperators: [operator.operatorId],
+        effectiveFrom: new Date(Date.now() - 86_400_000).toISOString(),
+      }),
+    );
+    expectStatus(draft, 201);
+    const { id } = draft.body.data.policy;
+    expectStatus(await call('POST', `/admin/earning-policies/${id}/deactivate`, maker.token), 200);
+    const rideId = await makeRide({
+      driverId: driver.driverId,
+      operatorId: operator.operatorId,
+      completedAt: new Date(Date.now() - 3_600_000),
+    });
+    assert.equal(await EarningService.generateForRide(rideId), null);
+    assert.equal((await issueOf(rideId))?.code, 'POLICY_NOT_FOUND');
   });
 
   await test('overlapping policies resolve to the most specific one, whatever the order they were made', async () => {
@@ -431,6 +469,34 @@ runSuite('Part 19 earnings test', async () => {
       ['PENDING', 'PROCESSING', 'AVAILABLE'],
     );
     assert.deepEqual(await eventsOf(earning.id), ['earning.created', 'earning.available']);
+  });
+
+  await test('a partly refunded payment counts once the refund was taken from the earning', async () => {
+    const rideId = await makeRide({ ...forA, payment: null });
+    const earning = (await EarningService.generateForRide(rideId))!;
+    assert.equal(earning.paymentReference, null);
+    const payment = await prisma.payment.create({
+      data: {
+        paymentReference: `P19-${RUN}-late`,
+        customerId: (await prisma.ride.findUniqueOrThrow({ where: { id: rideId } })).customerId,
+        rideId,
+        amount: 100,
+        status: 'PARTIALLY_REFUNDED',
+        provider: 'MOCK',
+      },
+    });
+    assert.equal(await EarningService.makeAvailable(earning.id), false);
+    await EarningIntegrationService.onRefundSucceeded({
+      rideId,
+      refundId: `${RUN}-pending`,
+      amount: '25.00',
+      currency: 'EUR',
+    });
+    assert.equal((await reload(earning.id)).earningStatus, 'PENDING');
+    assert.equal(await EarningService.makeAvailable(earning.id), true);
+    const available = await reload(earning.id);
+    assert.equal(available.adjustmentAmount.toFixed(2), '-20.00');
+    assert.equal(available.paymentReference, payment.paymentReference);
   });
 
   await test('hold is immediate and audited; release needs a second administrator', async () => {
@@ -836,6 +902,7 @@ runSuite('Part 19 earnings test', async () => {
     const report = await call('GET', '/admin/earnings/report', maker.token);
     expectStatus(report, 200);
     assert.ok(Number(report.body.data.report.customerFares.totalFinalFares) > 0);
+    assert.ok(Number(report.body.data.report.driverEarnings.outstandingPlatformPayable) > 0);
     expectStatus(await call('GET', '/admin/earnings/reconciliation?status=OPEN', maker.token), 200);
     expectStatus(
       await call('GET', '/admin/earnings/unknown', maker.token),
@@ -883,6 +950,11 @@ runSuite('Part 19 earnings test', async () => {
       });
     }
     assert.equal((await find()).status, 'ESCALATED');
+    const findingsOf = async (token: string): Promise<number> =>
+      (await call('GET', '/operator/driver-earnings/report', token)).body.data.report
+        .openReconciliationFindings;
+    assert.ok((await findingsOf(operatorA.token)) >= 1);
+    assert.equal(await findingsOf(operatorB.token), 0, 'another Operator never sees them');
     await prisma.$executeRaw`UPDATE "driver_earnings" SET "adjustmentAmount" = "adjustmentAmount" - 1 WHERE "id" = ${victim.id}`;
     await EarningReconciliationService.run();
     assert.equal((await find()).status, 'RESOLVED');

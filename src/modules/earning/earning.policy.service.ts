@@ -227,7 +227,9 @@ const deactivate = async (actor: PolicyActor, policyId: string): Promise<DriverE
       throw EarningErrors.policyTransition(policy.status);
     }
     const now = new Date();
-    const end = policy.effectiveFrom > now ? policy.effectiveFrom : now;
+    // A draft never applied, so its window closes empty and it can never match an earlier Ride.
+    const end =
+      policy.status === 'DRAFT' || policy.effectiveFrom > now ? policy.effectiveFrom : now;
     const inactive = await tx.driverEarningPolicy.update({
       where: { id: policy.id },
       data: {

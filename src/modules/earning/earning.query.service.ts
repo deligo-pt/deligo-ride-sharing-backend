@@ -216,6 +216,7 @@ const balances = async (
     pending: ZERO,
     available: ZERO,
     onHold: ZERO,
+    outstanding: ZERO,
     reserved: ZERO,
     processing: ZERO,
     paid: ZERO,
@@ -243,6 +244,8 @@ const balances = async (
     total.net = total.net.plus(amounts.netEarningAmount);
     total.adjustments = total.adjustments.plus(amounts.adjustmentAmount);
     total.paid = total.paid.plus(amounts.paidAmount);
+    if (row.payoutResponsibility === 'PLATFORM')
+      total.outstanding = total.outstanding.plus(payableOf(amounts)).minus(amounts.paidAmount);
     if (row.earningStatus === 'REVERSED')
       total.reversed = total.reversed.plus(amounts.netEarningAmount);
     if (row.earningStatus === 'PENDING' || row.earningStatus === 'PROCESSING')
@@ -266,6 +269,7 @@ const balances = async (
     onHoldEarnings: toFixedMoney(total.onHold),
     reservedPayoutAmount: toFixedMoney(total.reserved),
     processingPayoutAmount: toFixedMoney(total.processing),
+    outstandingPlatformPayable: toFixedMoney(total.outstanding),
     paidEarnings: toFixedMoney(total.paid),
     reversedEarnings: toFixedMoney(total.reversed),
     authorizedAdjustments: toFixedMoney(total.adjustments),
@@ -319,6 +323,30 @@ const byPeriod = async (
   }));
 };
 
+/** Unresolved findings; for one Operator only those about its own Rides, earnings and payouts. */
+const countOpenFindings = async (operatorId?: string): Promise<number> => {
+  if (!operatorId) {
+    return prisma.driverFinanceReconciliationRecord.count({
+      where: { status: { not: 'RESOLVED' } },
+    });
+  }
+  const [row] = await prisma.$queryRaw<Array<{ count: number }>>(Prisma.sql`
+    SELECT count(*)::int AS "count"
+      FROM "driver_finance_reconciliation_records" f
+     WHERE f."status" <> 'RESOLVED' AND CASE f."subjectType"
+       WHEN 'DRIVER_EARNING' THEN EXISTS (
+         SELECT 1 FROM "driver_earnings" d WHERE d."id" = f."subjectId" AND d."operatorId" = ${operatorId})
+       WHEN 'DRIVER_EARNING_ADJUSTMENT' THEN EXISTS (
+         SELECT 1 FROM "driver_earning_adjustments" j JOIN "driver_earnings" d ON d."id" = j."earningId"
+          WHERE j."id" = f."subjectId" AND d."operatorId" = ${operatorId})
+       WHEN 'DRIVER_PAYOUT' THEN EXISTS (
+         SELECT 1 FROM "driver_payouts" o WHERE o."id" = f."subjectId" AND o."operatorId" = ${operatorId})
+       WHEN 'RIDE_REFUND' THEN EXISTS (
+         SELECT 1 FROM "rides" r WHERE r."id" = split_part(f."subjectId", ':', 1) AND r."operatorId" = ${operatorId})
+       ELSE false END`);
+  return row?.count ?? 0;
+};
+
 /** §22. Operational totals only: none of them states an accounting or VAT treatment. */
 const report = async (query: ReportQuery): Promise<Record<string, unknown>> => {
   const operator = query.operatorId ? { operatorId: query.operatorId } : {};
@@ -347,7 +375,7 @@ const report = async (query: ReportQuery): Promise<Record<string, unknown>> => {
       _sum: { amount: true },
       _count: true,
     }),
-    prisma.driverFinanceReconciliationRecord.count({ where: { status: { not: 'RESOLVED' } } }),
+    countOpenFindings(query.operatorId),
   ]);
   return {
     from: query.from ?? null,

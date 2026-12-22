@@ -108,10 +108,22 @@ const own = async (
 const makeDefault = async (
   tx: TransactionClient,
   destination: DriverPayoutDestination,
+  actor: FinanceActor,
 ): Promise<DriverPayoutDestination> => {
+  if (destination.isDefault) return destination;
   await tx.driverPayoutDestination.updateMany({
     where: { driverId: destination.driverId, isDefault: true, id: { not: destination.id } },
     data: { isDefault: false },
+  });
+  await tx.driverPayoutDestinationHistory.create({
+    data: {
+      destinationId: destination.id,
+      action: 'MADE_DEFAULT',
+      previousStatus: destination.verificationStatus,
+      newStatus: destination.verificationStatus,
+      actorId: actor.userId,
+      actorRole: actor.role,
+    },
   });
   return tx.driverPayoutDestination.update({
     where: { id: destination.id },
@@ -172,6 +184,7 @@ const create = async (
 
 const setDefault = async (
   driverId: string,
+  userId: string,
   destinationId: string,
 ): Promise<Record<string, unknown>> =>
   prisma.$transaction(async (tx) => {
@@ -179,7 +192,7 @@ const setDefault = async (
     if (destination.verificationStatus !== 'VERIFIED') {
       throw PayoutErrors.destinationNotVerified(destination.verificationStatus);
     }
-    return present(await makeDefault(tx, destination));
+    return present(await makeDefault(tx, destination, { userId, role: 'DRIVER' }));
   });
 
 const deactivate = async (
@@ -272,7 +285,7 @@ const decide = async (
       const hasDefault = await tx.driverPayoutDestination.count({
         where: { driverId: seen.driverId, isDefault: true },
       });
-      if (hasDefault === 0) changed = await makeDefault(tx, changed);
+      if (hasDefault === 0) changed = await makeDefault(tx, changed, admin);
     }
     await AdminAuditService.record(tx, {
       actor: { type: admin.role, userId: admin.userId, sessionId: admin.sessionId ?? null },

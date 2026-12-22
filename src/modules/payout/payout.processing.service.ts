@@ -82,6 +82,25 @@ export const reservationIsStale = async (
   );
 };
 
+/** Why the money must not leave right now, or null when it may. */
+const submissionProblem = async (
+  tx: TransactionClient,
+  payout: DriverPayout,
+): Promise<string | null> => {
+  const driver = await tx.driverProfile.findUniqueOrThrow({
+    where: { id: payout.driverId },
+    select: { accountStatus: true },
+  });
+  if (driver.accountStatus !== 'ACTIVE') return `DRIVER_ACCOUNT_${driver.accountStatus}`;
+  const destination = await tx.driverPayoutDestination.findUniqueOrThrow({
+    where: { id: payout.payoutDestinationId },
+    select: { verificationStatus: true },
+  });
+  if (destination.verificationStatus !== 'VERIFIED')
+    return `DESTINATION_${destination.verificationStatus}`;
+  return (await reservationIsStale(tx, payout.id)) ? 'EARNING_CHANGED_AFTER_RESERVATION' : null;
+};
+
 const newAttempt = async (
   tx: TransactionClient,
   payout: DriverPayout,
@@ -112,22 +131,7 @@ const prepare = async (payoutId: string): Promise<Submission | null> => {
     const payout = await lockPayout(tx, payoutId);
     if (payout.payoutStatus !== 'APPROVED') return null;
     const gateway = getPayoutGateway(payout.provider);
-    const driver = await tx.driverProfile.findUniqueOrThrow({
-      where: { id: payout.driverId },
-      select: { accountStatus: true },
-    });
-    const destination = await tx.driverPayoutDestination.findUniqueOrThrow({
-      where: { id: payout.payoutDestinationId },
-    });
-    const stale = await reservationIsStale(tx, payout.id);
-    const problem =
-      driver.accountStatus !== 'ACTIVE'
-        ? `DRIVER_ACCOUNT_${driver.accountStatus}`
-        : destination.verificationStatus !== 'VERIFIED'
-          ? `DESTINATION_${destination.verificationStatus}`
-          : stale
-            ? 'EARNING_CHANGED_AFTER_RESERVATION'
-            : null;
+    const problem = await submissionProblem(tx, payout);
     if (problem) {
       await changePayout(tx, payout, {
         to: 'PENDING_REVIEW',
@@ -428,6 +432,8 @@ const retry = async (
         const payout = await lockPayout(tx, payoutId);
         if (payout.payoutStatus !== 'REQUIRES_REVIEW')
           throw PayoutErrors.notRetryable(payout.payoutStatus);
+        const problem = await submissionProblem(tx, payout);
+        if (problem) throw PayoutErrors.notRetryable(payout.payoutStatus, problem);
         const attempt = await newAttempt(tx, payout);
         const after = await changePayout(tx, payout, {
           to: 'PROCESSING',
@@ -445,8 +451,13 @@ const retry = async (
         };
       });
       await send(payoutId, submission);
+    } else {
+      // Still pending or no answer: nothing is sent and the payout stays in review.
+      await prisma.$transaction(async (tx) => {
+        const payout = await lockPayout(tx, payoutId);
+        await audit(tx, payout, payout);
+      });
     }
-    // Still pending or no answer: nothing is sent and the payout stays in review.
     return prisma.driverPayout.findUniqueOrThrow({ where: { id: payoutId } });
   }
 

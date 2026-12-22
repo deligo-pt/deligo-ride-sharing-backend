@@ -67,8 +67,11 @@ export const PayoutErrors = {
     error(403, 'PAYOUT_OPERATOR_REVIEW_DISABLED', 'Operator review of payouts is not enabled.'),
   operatorReviewPending: () =>
     error(409, 'PAYOUT_OPERATOR_REVIEW_PENDING', 'The Operator has not reviewed this payout yet.'),
-  notRetryable: (status: string) =>
-    error(409, 'PAYOUT_NOT_RETRYABLE', 'This payout cannot be retried.', { status }),
+  notRetryable: (status: string, reason?: string) =>
+    error(409, 'PAYOUT_NOT_RETRYABLE', 'This payout cannot be retried.', {
+      status,
+      ...(reason && { reason }),
+    }),
   overrideInvalid: (status: string, outcome: string) =>
     error(
       409,

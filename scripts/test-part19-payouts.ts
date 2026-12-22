@@ -155,6 +155,12 @@ runSuite('Part 19 payouts test', async () => {
     const { id } = created.body.data.destination;
     const row = await prisma.driverPayoutDestination.findUniqueOrThrow({ where: { id } });
     assert.ok(!JSON.stringify(row).includes(account));
+    for (const data of [{ accountHolderName: 'Someone Else' }, { accountLast4: '0000' }]) {
+      await assert.rejects(
+        () => prisma.driverPayoutDestination.update({ where: { id }, data }),
+        /immutable/,
+      );
+    }
     expectStatus(
       await call('POST', `/driver/payout-destinations/${id}/default`, driver.token),
       409,
@@ -204,8 +210,8 @@ runSuite('Part 19 payouts test', async () => {
     const history = (await call('GET', `/admin/payout-destinations/${second}`, maker.token)).body
       .data.destination.history;
     assert.deepEqual(
-      history.map((row: { newStatus: string }) => row.newStatus),
-      ['PENDING_VERIFICATION', 'VERIFIED', 'SUSPENDED', 'REJECTED', 'DEACTIVATED'],
+      history.map((row: { action: string }) => row.action),
+      ['CREATED', 'VERIFIED', 'MADE_DEFAULT', 'SUSPENDED', 'REJECTED', 'DEACTIVATED'],
     );
     const other = await makeDriver('stranger', operatorA.operatorId);
     expectStatus(await call('DELETE', `/driver/payout-destinations/${first}`, other.token), 404);
@@ -574,6 +580,34 @@ runSuite('Part 19 payouts test', async () => {
     assert.equal((await payoutOf(id)).payoutStatus, 'SUCCEEDED');
     assert.equal(provider.sentCount(), before + 1);
     assert.equal(await prisma.ledgerTransaction.count({ where: { sourceId: id } }), 1);
+  });
+
+  await test('an uncertain payout is not sent again to an account or a Driver that may not be paid', async () => {
+    const driver = await readyDriver(26);
+    const id = await approved(driver);
+    const before = provider.sentCount();
+    provider.queue('LOST');
+    await PayoutProcessingService.submit(id);
+    const retry = () => call('POST', `/admin/payouts/${id}/retry`, maker.token, { reason: REASON });
+    const account = (await payoutOf(id)).payoutDestinationId;
+    const decide = async (action: string): Promise<void> =>
+      expectStatus(
+        await call('POST', `/admin/payout-destinations/${account}/${action}`, maker.token, {
+          reason: REASON,
+        }),
+        200,
+      );
+    await decide('suspend');
+    expectStatus(await retry(), 409, 'PAYOUT_NOT_RETRYABLE');
+    await decide('verify');
+    const profile = { where: { id: driver.driverId } };
+    await prisma.driverProfile.update({ ...profile, data: { accountStatus: 'SUSPENDED' } });
+    expectStatus(await retry(), 409, 'PAYOUT_NOT_RETRYABLE');
+    assert.equal((await payoutOf(id)).payoutStatus, 'REQUIRES_REVIEW');
+    assert.equal(provider.sentCount(), before, 'nothing was sent');
+    await prisma.driverProfile.update({ ...profile, data: { accountStatus: 'ACTIVE' } });
+    expectStatus(await retry(), 200);
+    assert.equal((await payoutOf(id)).payoutStatus, 'SUCCEEDED');
   });
 
   await test('the reconciliation job settles pending transfers and escalates the ones left unanswered', async () => {
