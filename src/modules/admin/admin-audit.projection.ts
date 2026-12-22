@@ -153,6 +153,31 @@ registerAuditProjection('WALLET_ADJUSTMENT', [
   { path: 'walletReference', masking: 'NONE' },
 ]);
 
+registerAuditProjection('DRIVER_EARNING', [
+  { path: 'earningStatus', masking: 'NONE' },
+  { path: 'earningReference', masking: 'NONE' },
+  { path: 'adjustmentReference', masking: 'NONE' },
+  { path: 'adjustmentType', masking: 'NONE' },
+  { path: 'amount', masking: 'NONE' },
+]);
+
+registerAuditProjection('DRIVER_EARNING_POLICY', [
+  { path: 'status', masking: 'NONE' },
+  { path: 'policyKey', masking: 'NONE' },
+  { path: 'version', masking: 'NONE' },
+]);
+
+registerAuditProjection('DRIVER_PAYOUT', [
+  { path: 'payoutStatus', masking: 'NONE' },
+  { path: 'payoutReference', masking: 'NONE' },
+  { path: 'amount', masking: 'NONE' },
+  { path: 'outcome', masking: 'NONE' },
+]);
+
+registerAuditProjection('DRIVER_PAYOUT_DESTINATION', [
+  { path: 'verificationStatus', masking: 'NONE' },
+]);
+
 registerAuditProjection('RIDE', [
   { path: 'driverProfileId', masking: 'NONE' },
   { path: 'sessionStatus', masking: 'NONE' },

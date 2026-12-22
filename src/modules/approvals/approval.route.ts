@@ -26,6 +26,9 @@ const CHECKER_CODES = [
   'admin:pricing-config:approve',
   'admin:refund:approve',
   'admin:financial-adjustment:approve',
+  'admin:earning:release',
+  'admin:payout:approve',
+  'admin:payout:override',
 ];
 const checkerGuard = [
   authenticate,
@@ -122,6 +125,10 @@ router.post(
       'admin:permission:manage',
       'admin:pricing-config:approve',
       'admin:refund:initiate',
+      'admin:financial-adjustment:create',
+      'admin:earning:release',
+      'admin:payout:approve',
+      'admin:payout:override',
     ],
     { mode: 'ANY' },
   ),
