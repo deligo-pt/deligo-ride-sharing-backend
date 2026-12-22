@@ -28,6 +28,7 @@ import { startLocationMaintenanceWorker } from './queues/location-maintenance.wo
 import { startLocationHistoryWorker } from './queues/location-history.worker';
 import { startPricingMaintenanceWorker } from './queues/pricing-maintenance.worker';
 import { startPaymentMaintenanceWorker } from './queues/payment-maintenance.worker';
+import { startWalletMaintenanceWorker } from './queues/wallet-maintenance.worker';
 
 // Server Entry Point
 
@@ -77,6 +78,7 @@ async function bootstrap(): Promise<void> {
   let locationHistory: { close: () => Promise<void> } | null = null;
   let pricingMaintenance: { close: () => Promise<void> } | null = null;
   let paymentMaintenance: { close: () => Promise<void> } | null = null;
+  let walletMaintenance: { close: () => Promise<void> } | null = null;
 
   if (config.worker.embedded) {
     activeWorker = rideWorker;
@@ -92,6 +94,7 @@ async function bootstrap(): Promise<void> {
     locationHistory = await startLocationHistoryWorker();
     pricingMaintenance = await startPricingMaintenanceWorker();
     paymentMaintenance = await startPaymentMaintenanceWorker();
+    walletMaintenance = await startWalletMaintenanceWorker();
     await scheduleVehicleExpirySweep();
     // The vehicle-expiry worker is a module-level Worker that starts on import; this reference
     // keeps it alive and exposes it to the shutdown path.
@@ -126,6 +129,7 @@ async function bootstrap(): Promise<void> {
         await locationHistory?.close();
         await pricingMaintenance?.close();
         await paymentMaintenance?.close();
+        await walletMaintenance?.close();
         await vehicleExpiryWorker.close();
         if (activeWorker) {
           await activeWorker.close();

@@ -21,6 +21,7 @@ import {
 } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { WalletService } from '../src/modules/wallet/wallet.service';
+import type { LedgerDb } from '../src/modules/wallet/wallet.interface';
 import { AdminProfileProvisioner } from '../src/modules/admin/admin-profile.provisioner';
 import { syncAdminPermissions } from '../src/modules/admin/admin-permission.registry';
 import { ADMIN_PERMISSION_CATALOGUE } from '../src/modules/admin/admin-permission-catalogue';
@@ -570,7 +571,7 @@ const ensureWallet = async (tx: Tx, userId: string, balance: number): Promise<vo
     create: { userId, balance: 0, currency: CURRENCY },
   });
   if (balance > 0) {
-    await WalletService.postEntry(tx, {
+    await WalletService.postEntry(tx as unknown as LedgerDb, {
       userId,
       amount: balance.toFixed(2),
       type: 'ADJUSTMENT',

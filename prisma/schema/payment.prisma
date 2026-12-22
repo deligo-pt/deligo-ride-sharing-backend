@@ -82,6 +82,11 @@ enum PaymentReconciliationStatus {
   ESCALATED
 }
 
+enum PaymentPurpose {
+  RIDE
+  WALLET_TOP_UP
+}
+
 model Payment {
   id               String @id @default(uuid())
   paymentReference String @unique
@@ -90,8 +95,13 @@ model Payment {
   customerId      String
   customerProfile CustomerProfile @relation("CustomerPayments", fields: [customerId], references: [id], onDelete: Restrict)
 
-  rideId String @unique
-  ride   Ride   @relation(fields: [rideId], references: [id], onDelete: Restrict)
+  /// Null only for a wallet top-up (Part 18), which pays for no ride.
+  rideId String? @unique
+  ride   Ride?   @relation(fields: [rideId], references: [id], onDelete: Restrict)
+
+  purpose PaymentPurpose @default(RIDE)
+  /// Part 18 WalletTransaction.transactionReference a WALLET_TOP_UP payment funds.
+  walletTransactionReference String? @unique
 
   /// Part 16 RideFare.id or FareQuote.id used as the authoritative amount reference.
   fareReference String?

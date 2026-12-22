@@ -146,6 +146,8 @@ export const presentPayment = (
   paymentReference: payment.paymentReference,
   customerId: payment.customerId,
   rideId: payment.rideId,
+  purpose: payment.purpose,
+  walletTransactionReference: payment.walletTransactionReference,
   fareReference: payment.fareReference,
   provider: payment.provider,
   amount: toMoneyNumber(payment.amount),
@@ -1009,7 +1011,7 @@ const executeAttempt = async (
   logPayment('info', {
     operation: `gateway:${attempt.operationType}`,
     paymentId,
-    rideId: payment.rideId,
+    rideId: payment.rideId ?? undefined,
     provider: attempt.provider,
     metadata: {
       attemptId,
@@ -1090,6 +1092,7 @@ export const createPayment = async (
   dto: CreatePaymentDto,
   headerIdempotencyKey: string | undefined,
   actor?: PaymentActor,
+  options: { externalAmount?: Prisma.Decimal } = {},
 ): Promise<{ payment: PaymentDetailView; replayed: boolean }> => {
   const customerId = await resolveCustomerId(userId);
   const rawKey = dto.idempotencyKey ?? headerIdempotencyKey?.trim() ?? null;
@@ -1155,6 +1158,12 @@ export const createPayment = async (
       const maxAmount = new Prisma.Decimal(config.payment.maxAmount);
       if (fare.amount.greaterThan(maxAmount)) throw PaymentErrors.amountInvalid();
 
+      // Part 18 split payment: the card is charged only what the wallet does not cover.
+      const chargeAmount = options.externalAmount ?? fare.amount;
+      if (chargeAmount.lessThanOrEqualTo(0) || chargeAmount.greaterThan(fare.amount)) {
+        throw PaymentErrors.amountInvalid();
+      }
+
       if (dto.amount !== undefined) {
         const supplied = parsePositiveAmount(dto.amount, { max: maxAmount });
         if (!supplied) throw PaymentErrors.amountInvalid();
@@ -1180,7 +1189,7 @@ export const createPayment = async (
           rideId: dto.rideId,
           fareReference: fare.fareReference,
           provider,
-          amount: fare.amount,
+          amount: chargeAmount,
           currency: fare.currency,
           status: 'PENDING',
           paymentType,
@@ -1195,12 +1204,13 @@ export const createPayment = async (
         newStatus: 'PENDING',
         operationType: 'CREATE',
         actorId: actor?.userId ?? null,
-        amount: fare.amount,
+        amount: chargeAmount,
         currency: fare.currency,
         metadata: {
           paymentReference: payment.paymentReference,
           rideId: payment.rideId,
           fareReference: fare.fareReference,
+          ...(options.externalAmount ? { splitWithWallet: true, fareAmount: fare.amount.toFixed(2) } : {}),
           fareSource: fare.source,
           paymentType,
         },
@@ -1248,6 +1258,153 @@ export const createPayment = async (
     mode: 'initial',
     actor,
   });
+  PaymentMetrics.increment('paymentsCreated');
+  return { payment: initiated.payment, replayed: false };
+};
+
+/**
+ * Part 18 §11: a ride paid in full from the wallet. The wallet debit is already in this
+ * transaction; this records the Payment so Part 17 sees the ride as paid and never charges a
+ * second time. The provider is WALLET, which has no gateway: wallet refunds are Part 18's (ADR-003).
+ */
+export const recordWalletPayment = async (
+  tx: TransactionClient,
+  input: {
+    customerId: string;
+    rideId: string;
+    amount: Prisma.Decimal;
+    currency: string;
+    fareReference: string | null;
+    walletTransactionReference: string | null;
+    idempotencyKey: string;
+    actorId?: string | null;
+    correlationId?: string | null;
+  },
+): Promise<Payment> => {
+  const created = await tx.payment.create({
+    data: {
+      paymentReference: formatPaymentReference(),
+      customerId: input.customerId,
+      rideId: input.rideId,
+      fareReference: input.fareReference,
+      provider: 'WALLET',
+      amount: input.amount,
+      currency: input.currency,
+      status: 'PENDING',
+      paymentType: 'IMMEDIATE',
+      method: 'WALLET',
+      idempotencyKey: scopedCreateIdempotencyKey(input.customerId, input.idempotencyKey),
+    },
+  });
+  await recordPaymentHistory(tx, {
+    paymentId: created.id,
+    previousStatus: null,
+    newStatus: 'PENDING',
+    operationType: 'CREATE',
+    actorId: input.actorId ?? null,
+    amount: created.amount,
+    currency: created.currency,
+    metadata: { paymentReference: created.paymentReference, rideId: input.rideId, provider: 'WALLET' },
+    correlationId: input.correlationId ?? null,
+  });
+  return applyPaymentTransition(tx, created, 'SUCCEEDED', {
+    operationType: 'CAPTURE',
+    actorId: input.actorId ?? null,
+    correlationId: input.correlationId ?? null,
+    reasonCode: 'WALLET_PAYMENT',
+    metadata: { walletTransactionReference: input.walletTransactionReference },
+    update: { paidAt: new Date(), capturedAt: new Date() },
+  });
+};
+
+/**
+ * Part 18 §10: the external payment that funds a wallet top-up. Part 17 owns the gateway side
+ * (session, attempts, webhooks); Part 18 credits the wallet only after a trusted confirmation of
+ * this Payment (`payment.captured` / `payment.succeeded`). The payment pays for no ride.
+ */
+export const createWalletTopUpPayment = async (
+  userId: string,
+  input: {
+    walletTransactionReference: string;
+    amount: Prisma.Decimal;
+    currency: string;
+    idempotencyKey: string;
+    paymentMethodId?: string;
+  },
+  actor?: PaymentActor,
+): Promise<{ payment: PaymentDetailView; replayed: boolean }> => {
+  const customerId = await resolveCustomerId(userId);
+  const scopedKey = scopedCreateIdempotencyKey(customerId, `wallet-top-up:${input.idempotencyKey}`);
+  const existing = await prisma.payment.findUnique({
+    where: { idempotencyKey: scopedKey },
+    include: paymentFullInclude,
+  });
+  if (existing) {
+    if (
+      existing.customerId !== customerId ||
+      existing.purpose !== 'WALLET_TOP_UP' ||
+      existing.walletTransactionReference !== input.walletTransactionReference
+    ) {
+      throw PaymentErrors.idempotencyConflict();
+    }
+    return { payment: presentDetail(existing), replayed: true };
+  }
+
+  assertSupportedCurrency(input.currency);
+  const maxAmount = new Prisma.Decimal(config.payment.maxAmount);
+  if (input.amount.lessThanOrEqualTo(0) || input.amount.greaterThan(maxAmount)) {
+    throw PaymentErrors.amountInvalid();
+  }
+
+  let chosenMethod: PaymentMethod | null = null;
+  if (input.paymentMethodId) {
+    chosenMethod = await resolveSavedMethodForUsage(customerId, input.paymentMethodId);
+  }
+  const provider = chosenMethod?.provider ?? config.payment.defaultProvider;
+  const method: PaymentMethodKind = chosenMethod
+    ? (PAYMENT_LEGACY_METHOD_BY_TYPE[chosenMethod.type] ?? 'CARD')
+    : 'CARD';
+  assertLegacyMethodSupported(method);
+  const gateway = getPaymentGateway(provider);
+  if (!gateway.capabilities.createPayment) throw PaymentErrors.capabilityUnsupported('createPayment');
+
+  const payment = await prisma.$transaction(async (tx) => {
+    const created = await tx.payment.create({
+      data: {
+        paymentReference: formatPaymentReference(),
+        customerId,
+        rideId: null,
+        purpose: 'WALLET_TOP_UP',
+        walletTransactionReference: input.walletTransactionReference,
+        provider,
+        amount: input.amount,
+        currency: input.currency.toUpperCase(),
+        status: 'PENDING',
+        paymentType: 'IMMEDIATE',
+        method,
+        paymentMethodId: chosenMethod?.id ?? null,
+        idempotencyKey: scopedKey,
+      },
+    });
+    await recordPaymentHistory(tx, {
+      paymentId: created.id,
+      previousStatus: null,
+      newStatus: 'PENDING',
+      operationType: 'CREATE',
+      actorId: actor?.userId ?? null,
+      amount: created.amount,
+      currency: created.currency,
+      metadata: {
+        paymentReference: created.paymentReference,
+        purpose: 'WALLET_TOP_UP',
+        walletTransactionReference: input.walletTransactionReference,
+      },
+      correlationId: actor?.correlationId ?? null,
+    });
+    return created;
+  });
+
+  const initiated = await initiateAttempt(payment.id, { mode: 'initial', actor });
   PaymentMetrics.increment('paymentsCreated');
   return { payment: initiated.payment, replayed: false };
 };
@@ -1493,6 +1650,7 @@ export const capturePayment = async (
       return { attemptId: null, captured: false, reasonCode: 'AUTHORIZATION_EXPIRED' };
     }
 
+    if (!payment.rideId) throw PaymentErrors.notRetryable('Only a ride payment is captured later.');
     const fare = await resolveAuthoritativeRideFare(tx, payment.rideId);
     if (fare.currency !== payment.currency) {
       await recordOpenDiscrepancy(tx, {
@@ -1928,6 +2086,7 @@ const captureForCompletedRide = async (rideId: string): Promise<void> => {
       if (fresh.status !== 'PENDING') return false;
       const attemptCount = await tx.paymentAttempt.count({ where: { paymentId: payment.id } });
       if (attemptCount > 0) return false;
+      if (!fresh.rideId) return false;
       const fare = await resolveAuthoritativeRideFare(tx, fresh.rideId);
       if (fare.currency !== fresh.currency) {
         await recordOpenDiscrepancy(tx, {
@@ -2020,7 +2179,7 @@ const assertPaymentAccess = async (
       where: { userId },
       select: { id: true },
     });
-    if (!driver || payment.ride.driverProfileId !== driver.id) {
+    if (!driver || !payment.ride || payment.ride.driverProfileId !== driver.id) {
       throw PaymentErrors.accessDenied();
     }
     return 'SCOPED_SUMMARY';
@@ -2030,7 +2189,12 @@ const assertPaymentAccess = async (
       where: { userId },
       select: { id: true, status: true },
     });
-    if (!operator || operator.status !== 'APPROVED' || payment.ride.operatorId !== operator.id) {
+    if (
+      !operator ||
+      operator.status !== 'APPROVED' ||
+      !payment.ride ||
+      payment.ride.operatorId !== operator.id
+    ) {
       throw PaymentErrors.accessDenied();
     }
     return 'SCOPED_SUMMARY';
@@ -2057,6 +2221,7 @@ const assertPaymentAccess = async (
     const membership = memberships[0];
     if (
       membership.tvdeOperator.status !== 'APPROVED' ||
+      !payment.ride ||
       payment.ride.operatorId !== membership.tvdeOperatorId
     ) {
       throw PaymentErrors.accessDenied();
@@ -2187,6 +2352,8 @@ export const listUnresolvedDiscrepancies = async (
 };
 
 export const PaymentService = {
+  createWalletTopUpPayment,
+  recordWalletPayment,
   createPayment,
   initiatePayment,
   authorizePayment,

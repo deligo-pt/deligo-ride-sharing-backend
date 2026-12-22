@@ -95,7 +95,10 @@ CustomerLifecycleRegistry.register({
   module: 'wallet',
   async assess(customerId, workflow) {
     const funded = await prisma.wallet.findFirst({
-      where: { balance: { gt: 0 }, user: { customerProfile: { id: customerId } } },
+      where: {
+        OR: [{ balance: { gt: 0 } }, { reservedBalance: { gt: 0 } }, { pendingBalance: { gt: 0 } }],
+        user: { customerProfile: { id: customerId } },
+      },
       select: { id: true },
     });
     if (!funded) return [];

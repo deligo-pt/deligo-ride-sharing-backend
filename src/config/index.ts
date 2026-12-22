@@ -138,6 +138,22 @@ export const config = {
     },
   },
 
+  wallet: {
+    topUpEnabled: env.WALLET_TOP_UP_ENABLED === true,
+    paymentEnabled: env.WALLET_PAYMENT_ENABLED === true,
+    splitPaymentEnabled: env.WALLET_SPLIT_PAYMENT_ENABLED === true,
+    topUpMinAmount: env.WALLET_TOP_UP_MIN_AMOUNT,
+    topUpMaxAmount: env.WALLET_TOP_UP_MAX_AMOUNT,
+    maxBalance: env.WALLET_MAX_BALANCE,
+    reservationTtlMinutes: env.WALLET_RESERVATION_TTL_MINUTES,
+    pendingTopUpStuckMinutes: env.WALLET_PENDING_TOP_UP_STUCK_MINUTES,
+    stuckTransactionMinutes: env.WALLET_STUCK_TRANSACTION_MINUTES,
+    maintenanceIntervalSeconds: env.WALLET_MAINTENANCE_INTERVAL_SECONDS,
+    reconciliationIntervalMinutes: env.WALLET_RECONCILIATION_INTERVAL_MINUTES,
+    reconciliationBatchSize: env.WALLET_RECONCILIATION_BATCH_SIZE,
+    reconciliationEscalateAfterRuns: env.WALLET_RECONCILIATION_ESCALATE_AFTER_RUNS,
+  },
+
   pricing: {
     quoteExpiryMinutes: env.PRICING_QUOTE_EXPIRY_MINUTES,
     maxBillableDistanceKm: env.PRICING_MAX_BILLABLE_DISTANCE_KM,

@@ -27,3 +27,7 @@ Documents/Postman-Testing/*-newman.html
 Documents/Postman-Testing/*-newman.json
 newman-report*
 *.lcov
+
+# Private AI context (never commit)
+ai-context/
+CLAUDE.md

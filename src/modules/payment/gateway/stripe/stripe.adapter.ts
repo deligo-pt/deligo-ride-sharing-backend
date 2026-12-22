@@ -550,15 +550,15 @@ export class StripeAdapter implements PaymentGateway {
 
   private metadataFor(input: {
     paymentReference: string;
-    rideId: string;
+    rideId?: string | null;
     customerId: string;
     correlationId?: string | null;
   }): Record<string, string> {
     const metadata: Record<string, string> = {
       paymentReference: input.paymentReference,
-      rideId: input.rideId,
       customerId: input.customerId,
     };
+    if (input.rideId) metadata.rideId = input.rideId;
     if (input.correlationId) metadata.correlationId = input.correlationId.slice(0, 500);
     return metadata;
   }

@@ -19,6 +19,7 @@ import { AuthService } from '../src/modules/auth/auth.service';
 import { ReferralService } from '../src/modules/referral/referral.service';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { withAdminMfa } from './helpers/admin-mfa';
+import { purgeWalletData } from './helpers/purge-wallet-ledger';
 
 const RUN = crypto.randomBytes(3).toString('hex').toUpperCase();
 const EMAIL_PREFIX = `ra.${RUN.toLowerCase()}.`;
@@ -1369,7 +1370,7 @@ async function cleanup(): Promise<void> {
       ],
     },
   });
-  await prisma.walletTransaction.deleteMany({ where: { wallet: { userId: { in: all } } } });
+  await purgeWalletData(prisma, all);
   await prisma.walletTransaction.deleteMany({ where: { referralId: { in: referralIds } } });
   await prisma.referral.deleteMany({ where: { id: { in: referralIds } } });
   await prisma.user.updateMany({ where: { id: { in: all } }, data: { referrerId: null } });

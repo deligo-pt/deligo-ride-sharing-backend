@@ -8,6 +8,8 @@ type PaymentEventSource = Pick<
   | 'id'
   | 'paymentReference'
   | 'rideId'
+  | 'purpose'
+  | 'walletTransactionReference'
   | 'customerId'
   | 'provider'
   | 'amount'
@@ -35,6 +37,8 @@ export const publishPaymentDomainEvent = async (
       paymentId: payment.id,
       paymentReference: payment.paymentReference,
       rideId: payment.rideId,
+      purpose: payment.purpose,
+      walletTransactionReference: payment.walletTransactionReference,
       customerId: payment.customerId,
       provider: payment.provider,
       amount: amountToNumber(payment.amount),

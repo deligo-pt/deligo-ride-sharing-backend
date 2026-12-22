@@ -1,0 +1,250 @@
+// Part 18 — Wallet & Transaction Management. Wallet / WalletTransaction live in users.prisma.
+// The single platform ledger (ADR-013): Parts 19 and 20 post to it through account codes.
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+  CLEARING
+}
+
+enum LedgerAccountStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum LedgerTransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum WalletReservationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+  EXPIRED
+}
+
+enum WalletAdjustmentType {
+  CREDIT
+  DEBIT
+}
+
+enum WalletAdjustmentStatus {
+  PENDING_APPROVAL
+  APPLIED
+  REJECTED
+  CANCELLED
+  FAILED
+}
+
+enum WalletReconciliationRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum WalletReconciliationCheck {
+  BALANCE_MISMATCH
+  RESERVED_MISMATCH
+  PENDING_MISMATCH
+  UNBALANCED_JOURNAL
+  MISSING_LEDGER_ENTRIES
+  DUPLICATE_TRANSACTION
+  STUCK_TRANSACTION
+  EXPIRED_RESERVATION
+  REFUND_INCONSISTENT
+  TOP_UP_PAYMENT_MISMATCH
+  NEGATIVE_BALANCE
+}
+
+enum WalletReconciliationRecordStatus {
+  OPEN
+  RESOLVED
+  ESCALATED
+}
+
+/// Chart of accounts. Not a wallet: a wallet is a customer-facing balance, an account is a book.
+/// The codes are provisional until the Portugal-qualified accountant approves the chart (§26 Q22).
+model LedgerAccount {
+  id          String              @id @default(uuid())
+  accountCode String              @unique
+  accountName String
+  accountType LedgerAccountType
+  currency    String              @default("EUR")
+  status      LedgerAccountStatus @default(ACTIVE)
+  description String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  entries LedgerEntry[]
+
+  @@map("ledger_accounts")
+}
+
+/// A balanced journal. Immutable once COMPLETED: a correction is a new journal that mirrors it.
+model LedgerTransaction {
+  id                   String                  @id @default(uuid())
+  transactionReference String                  @unique
+  sourceType           String
+  sourceId             String?
+  description          String?
+  currency             String                  @default("EUR")
+  status               LedgerTransactionStatus @default(COMPLETED)
+  idempotencyKey       String?                 @unique
+
+  reversalOfId String?             @unique
+  reversalOf   LedgerTransaction?  @relation("LedgerReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy   LedgerTransaction?  @relation("LedgerReversal")
+
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  entries            LedgerEntry[]
+  walletTransactions WalletTransaction[]
+
+  @@index([sourceType, sourceId])
+  @@index([status, createdAt])
+  @@map("ledger_transactions")
+}
+
+model LedgerEntry {
+  id                  String            @id @default(uuid())
+  ledgerTransactionId String
+  ledgerTransaction   LedgerTransaction @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  accountId           String
+  account             LedgerAccount     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  /// Set on the Customer Wallet Liability leg so a wallet's ledger balance can be recomputed.
+  walletId String?
+  wallet   Wallet? @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  debitAmount  Decimal  @default(0) @db.Decimal(12, 2)
+  creditAmount Decimal  @default(0) @db.Decimal(12, 2)
+  currency     String   @default("EUR")
+  createdAt    DateTime @default(now())
+
+  @@index([ledgerTransactionId])
+  @@index([accountId, createdAt])
+  @@index([walletId])
+  @@map("ledger_entries")
+}
+
+model WalletReservation {
+  id                   String                  @id @default(uuid())
+  reservationReference String                  @unique
+  walletId             String
+  wallet               Wallet                  @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  amount     Decimal                 @db.Decimal(12, 2)
+  currency   String                  @default("EUR")
+  sourceType WalletSourceType
+  sourceId   String
+  status     WalletReservationStatus @default(ACTIVE)
+
+  idempotencyKey String @unique
+
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  releasedAt    DateTime?
+  releaseReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  transactions WalletTransaction[]
+
+  @@index([walletId, status])
+  @@index([status, expiresAt])
+  @@index([sourceType, sourceId])
+  @@map("wallet_reservations")
+}
+
+model WalletAdjustment {
+  id                  String                 @id @default(uuid())
+  adjustmentReference String                 @unique
+  walletId            String
+  wallet              Wallet                 @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  originalTransactionId String?
+  adjustmentType        WalletAdjustmentType
+  amount                Decimal                @db.Decimal(12, 2)
+  currency              String                 @default("EUR")
+  reason                String
+  evidenceReference     String?
+  status                WalletAdjustmentStatus @default(PENDING_APPROVAL)
+
+  requestedById String
+  approvedById  String?
+  rejectedById  String?
+
+  makerCheckerRequestId String? @unique
+  walletTransactionId   String? @unique
+  walletTransaction     WalletTransaction? @relation(fields: [walletTransactionId], references: [id], onDelete: Restrict)
+
+  idempotencyKey String  @unique
+  failureReason  String?
+
+  createdAt  DateTime  @default(now())
+  approvedAt DateTime?
+  appliedAt  DateTime?
+  updatedAt  DateTime  @updatedAt
+
+  @@index([walletId, createdAt])
+  @@index([status, createdAt])
+  @@map("wallet_adjustments")
+}
+
+model WalletReconciliationRun {
+  id           String                        @id @default(uuid())
+  runReference String                        @unique
+  status       WalletReconciliationRunStatus @default(RUNNING)
+  trigger      String                        @default("SCHEDULED")
+
+  walletsChecked Int @default(0)
+  discrepancies  Int @default(0)
+  escalated      Int @default(0)
+
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  errorMessage String?
+
+  records WalletReconciliationRecord[]
+
+  @@index([startedAt])
+  @@map("wallet_reconciliation_runs")
+}
+
+model WalletReconciliationRecord {
+  id    String                  @id @default(uuid())
+  runId String
+  run   WalletReconciliationRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+
+  walletId String?
+  wallet   Wallet? @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  check               WalletReconciliationCheck
+  subjectType         String?
+  subjectId           String?
+  expectedValue       String?
+  actualValue         String?
+  details             Json?
+  status              WalletReconciliationRecordStatus @default(OPEN)
+  /// Number of consecutive runs that found the same open discrepancy.
+  occurrences         Int                              @default(1)
+  resolutionNote      String?
+  resolvedAt          DateTime?
+  escalatedAt         DateTime?
+
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@index([status, check])
+  @@index([walletId, status])
+  @@index([runId])
+  @@map("wallet_reconciliation_records")
+}
