@@ -263,6 +263,8 @@ The eligibility engine is the hub. Every relevant upstream mutation calls back i
 | [15 - Real-Time Location Tracking](./15-part-15-real-time-location-tracking-workflow.md) | GPS ingestion, tracking sessions, geofence, monitoring. |
 | [16 - Fare Calculation & Pricing](./16-part-16-fare-calculation-pricing-workflow.md) | Quotes, final fare, adjustments, events, maintenance. |
 | [17 - Payment Management](./17-part-17-payment-management-workflow.md) | Payment lifecycle, Stripe provider adapter (PaymentIntents/Checkout/refunds/signed webhooks), auth/capture, webhooks, refunds, reconciliation, maintenance. |
+| [18 - Wallet & Transaction Management](./18-part-18-wallet-and-transaction-management-workflow.md) | Wallet, top-up, wallet and split payment, double-entry ledger, adjustments, reconciliation. |
+| [19 - Driver Earnings & Payouts](./19-part-19-driver-earnings-and-payouts-workflow.md) | Earning policies, one earning per Ride, holds and adjustments, payout reservation, approval, transfer and reconciliation. |
 
 ---
 

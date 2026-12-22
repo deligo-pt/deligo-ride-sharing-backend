@@ -335,6 +335,12 @@ sign in -> invite other administrators
 |---|---|
 | [Wallet & Transaction Management](20-wallet-and-transaction-management/README.md) | Customer wallet and balances, top-up through Part 17, wallet and split ride payment, idempotency, transaction history, Admin wallet search, maker-checker adjustments, status changes, ledger and reconciliation views, feature flags and error codes |
 
+### 21 - Driver Earnings & Payouts (Part 19)
+
+| Guide | Contents |
+|---|---|
+| [Driver Earnings & Payouts](21-driver-earnings-and-payouts/README.md) | Driver balance, earnings and period totals, payout accounts, payout requests and statuses, Operator and Fleet Manager views, Admin holds, adjustments, approvals, policies and monitoring, feature flags and error codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
@@ -578,6 +584,8 @@ Implementation guide for frontend/
 `-- 19-payment-management/
     `-- README.md
 `-- 20-wallet-and-transaction-management/
+    `-- README.md
+`-- 21-driver-earnings-and-payouts/
     `-- README.md
 ```
 
