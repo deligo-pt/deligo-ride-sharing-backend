@@ -24,6 +24,15 @@ const boolOptIn = z.preprocess(
   z.boolean().optional(),
 );
 
+const upperEnum = <const T extends readonly [string, ...string[]]>(
+  values: T,
+  fallback: T[number],
+) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : fallback),
+    z.enum(values),
+  );
+
 const envObject = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   SAMESITE_COOKIE: z.enum(['lax', 'strict', 'none']).default('lax'),
@@ -264,6 +273,49 @@ const envObject = z.object({
   WALLET_RECONCILIATION_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(500),
   WALLET_RECONCILIATION_ESCALATE_AFTER_RUNS: z.coerce.number().int().min(1).max(100).default(3),
 
+  // Part 19 — every open business or legal decision (§28) stays off or unconfirmed by default.
+  DRIVER_PAYOUT_RESPONSIBILITY: upperEnum(['UNCONFIRMED', 'PLATFORM', 'OPERATOR'], 'UNCONFIRMED'),
+  DRIVER_EARNING_AVAILABILITY_ENABLED: boolOptIn,
+  DRIVER_EARNING_AVAILABILITY_DELAY_HOURS: z.coerce.number().int().min(0).max(8760).default(0),
+  DRIVER_EARNING_REQUIRE_PAYMENT_CONFIRMATION: z
+    .preprocess((val) => String(val).toLowerCase() !== 'false', z.boolean())
+    .default(true),
+  DRIVER_EARNING_REFUND_ADJUSTMENT_ENABLED: boolOptIn,
+  DRIVER_EARNING_HOLD_ON_ACCOUNT_SUSPENSION: boolOptIn,
+  OPERATOR_EARNING_POLICY_MANAGEMENT_ENABLED: boolOptIn,
+  DRIVER_PAYOUTS_ENABLED: boolOptIn,
+  DRIVER_PAYOUT_PROVIDER: upperEnum(['NONE', 'MOCK'], 'NONE'),
+  DRIVER_PAYOUT_WEBHOOK_SECRET: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim() : undefined),
+    z.string().min(16).optional(),
+  ),
+  DRIVER_PAYOUT_APPROVAL_MODE: upperEnum(['ADMIN', 'THRESHOLD', 'AUTOMATIC'], 'ADMIN'),
+  DRIVER_PAYOUT_AUTO_APPROVAL_MAX_AMOUNT: z.coerce.number().min(0).max(1_000_000).default(0),
+  DRIVER_PAYOUT_OPERATOR_REVIEW_ENABLED: boolOptIn,
+  DRIVER_PAYOUT_CANCELLATION_ENABLED: boolOptIn,
+  DRIVER_PARTIAL_PAYOUTS_ENABLED: boolOptIn,
+  DRIVER_PAYOUT_MIN_AMOUNT: z.coerce.number().positive().max(1_000_000).default(0.01),
+  /** 0 means no upper limit. */
+  DRIVER_PAYOUT_MAX_AMOUNT: z.coerce.number().min(0).max(1_000_000).default(0),
+  DRIVER_PAYOUT_MAX_OPEN_REQUESTS: z.coerce.number().int().min(1).max(20).default(1),
+  DRIVER_PAYOUT_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(15_000),
+  DRIVER_PAYOUT_STUCK_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+  DRIVER_EARNING_RECOVERY_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  DRIVER_EARNINGS_MAINTENANCE_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(3600)
+    .default(60),
+  DRIVER_EARNINGS_RECONCILIATION_INTERVAL_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10_080)
+    .default(60),
+  DRIVER_EARNINGS_ESCALATE_AFTER_RUNS: z.coerce.number().int().min(1).max(100).default(3),
+  DRIVER_EARNINGS_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(200),
+
   LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
   LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
   LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
@@ -410,6 +462,13 @@ const envSchema = envObject.superRefine((data, ctx) => {
 
   if (data.JWT_ACCESS_SECRET && data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET) {
     fail('JWT_REFRESH_SECRET', 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET');
+  }
+
+  if (data.DRIVER_PAYOUT_PROVIDER === 'MOCK') {
+    fail('DRIVER_PAYOUT_PROVIDER', 'DRIVER_PAYOUT_PROVIDER cannot be MOCK in production');
+  }
+  if (data.DRIVER_PAYOUTS_ENABLED && data.DRIVER_PAYOUT_PROVIDER === 'NONE') {
+    fail('DRIVER_PAYOUTS_ENABLED', 'DRIVER_PAYOUTS_ENABLED needs a verified payout provider');
   }
 
   if (!process.env.PAYMENT_DEFAULT_PROVIDER?.trim()) {
