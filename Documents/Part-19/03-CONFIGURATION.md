@@ -7,7 +7,7 @@ Validated in `src/config/env.ts`; available as `config.driverEarnings` and `conf
 | `DRIVER_PAYOUT_RESPONSIBILITY` | `UNCONFIRMED` | `UNCONFIRMED`, `PLATFORM` or `OPERATOR`. Only `PLATFORM` posts the payable and allows payouts |
 | `DRIVER_EARNING_AVAILABILITY_ENABLED` | `false` | Lets pending earnings become available |
 | `DRIVER_EARNING_AVAILABILITY_DELAY_HOURS` | `0` | Wait after the Ride was completed |
-| `DRIVER_EARNING_REQUIRE_PAYMENT_CONFIRMATION` | `true` | The Customer payment must be captured first |
+| `DRIVER_EARNING_REQUIRE_PAYMENT_CONFIRMATION` | `true` | The Customer payment must be captured first. A partly refunded payment counts once the refund was taken from the earning |
 | `DRIVER_EARNING_REFUND_ADJUSTMENT_ENABLED` | `false` | Reduce the earning in proportion to a refund |
 | `DRIVER_EARNING_HOLD_ON_ACCOUNT_SUSPENSION` | `false` | Hold unpaid earnings while the Driver is suspended |
 | `OPERATOR_EARNING_POLICY_MANAGEMENT_ENABLED` | `false` | Operators manage policies for their own Drivers |

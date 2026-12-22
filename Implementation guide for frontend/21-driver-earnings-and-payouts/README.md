@@ -110,7 +110,8 @@ The second administrator calls `POST /admin/approvals/:approvalId/approve` with
 
 Immediate actions: hold an earning; reject or retry a payout; verify, reject or suspend a payout
 account. `retry` works on a failed or uncertain payout, except when the bank returned the transfer
-(`failureCode: TRANSFER_RETURNED`).
+(`failureCode: TRANSFER_RETURNED`). A 409 `PAYOUT_NOT_RETRYABLE` can carry a `reason` in its details:
+the Driver is not active, the account is not verified, or the earnings changed.
 
 Monitoring: `GET /admin/earnings/issues` (Rides without an earning), `/admin/earnings/reconciliation`
 (findings; look at `status=ESCALATED` first) and `/admin/earnings/report` (operational totals, not accounting figures).

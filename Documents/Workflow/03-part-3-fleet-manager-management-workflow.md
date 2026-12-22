@@ -25,12 +25,14 @@ two things: an **active membership** with the Operator, and the **granted permis
 
 ## Permission Model
 
-`FleetManagerPermission` covers per-module grants: `DRIVER_INVITE`, `ASSOCIATION_VIEW`,
-`ASSOCIATION_REVIEW`, `ASSOCIATION_SUSPEND`, `ASSOCIATION_TERMINATE`, `VEHICLE_VIEW`,
-`VEHICLE_CREATE`, `VEHICLE_UPDATE`, `VEHICLE_SUSPEND`, `VEHICLE_DEACTIVATE`, `ASSIGNMENT_VIEW`,
-`ASSIGNMENT_CREATE`, `ASSIGNMENT_UPDATE`, `ASSIGNMENT_SUSPEND`, `ASSIGNMENT_REACTIVATE`,
-`ASSIGNMENT_TERMINATE`, `DRIVER_VIEW`, plus management-only grants. `ALL` is a convenience wildcard
-(`hasPermission` treats it as fully granted).
+`FleetManagerPermission` covers per-module grants: `DRIVER_VIEW`, `DRIVER_INVITE`,
+`ASSOCIATION_REVIEW`, `ASSOCIATION_SUSPEND`, `ASSOCIATION_REINSTATE`, `ASSOCIATION_TERMINATE`,
+`ASSOCIATION_TERMINATION_CONFIRM`, `ASSOCIATION_MANAGE`, `CONTRACT_UPLOAD`, `CONTRACT_ACCEPT`,
+`VEHICLE_VIEW`, `VEHICLE_CREATE`, `VEHICLE_UPDATE`, `VEHICLE_DOCUMENT_MANAGE`, `VEHICLE_SUSPEND`,
+`VEHICLE_DEACTIVATE`, `ASSIGNMENT_VIEW`, `ASSIGNMENT_CREATE`, `ASSIGNMENT_UPDATE`,
+`ASSIGNMENT_SUSPEND`, `ASSIGNMENT_REACTIVATE`, `ASSIGNMENT_TERMINATE`, `EARNING_VIEW`,
+`PAYOUT_VIEW` and `PAYOUT_REVIEW`. The Operator's owner implicitly has all of them (`ALL` in
+`association.access.ts`, which is not a value that can be granted).
 
 ## Step-by-Step Flow
 

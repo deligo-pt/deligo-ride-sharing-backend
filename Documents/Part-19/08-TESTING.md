@@ -10,19 +10,19 @@ npm run test:postman:part19      # Postman folder 19
 npm run test:postman:coverage    # Postman folder 20
 npm run test:postman:all         # every Postman folder
 npm run postman:verify:part19    # structure of folder 19
-npm run postman:verify:coverage  # every backend route has a request
+npm run postman:verify:coverage  # every route has a request, none is stale or repeated
 ```
 
 | Suite | Covers |
 |---|---|
-| `test:part19:earnings` (27) | Calculation for each policy type, versioning, duplicate and parallel events, availability, hold, adjustments, refunds, Operator change, access, recovery, reconciliation |
-| `test:part19:payouts` (28) | Destinations, flags, limits, ten parallel requests, approval modes, success, failure, timeout, retry, webhooks, override, returned transfers, debts, access |
+| `test:part19:earnings` (29) | Calculation for each policy type, versioning, duplicate and parallel events, availability, hold, adjustments, refunds, Operator change, access, recovery, reconciliation |
+| `test:part19:payouts` (29) | Destinations, flags, limits, ten parallel requests, approval modes, success, failure, timeout, retry, webhooks, override, returned transfers, debts, access |
 
 ## Postman
 
-- `19 - Part 19 Driver Earnings & Payouts`: 61 requests, run in order, covering all 44 routes and the
+- `19 - Part 19 Driver Earnings & Payouts`: 61 requests, run in order, covering all 52 routes and the
   approvals between two administrators.
-- `20 - Remaining API Endpoints`: 165 requests for older routes that had none.
+- `20 - Remaining API Endpoints`: 163 requests for older routes that had none.
 
 To run folder 19 by hand, start the server with the flags of `scripts/helpers/part19-env.ts`, set the
 four `part19...Token` variables, and use a Driver with an available balance of at least 20.00. After

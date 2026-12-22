@@ -33,7 +33,8 @@ Money already paid becomes a debt that the next payout in the same Operator cont
 4. **Result.** Success consumes the reservation and posts the journal. A confirmed failure returns the
    money. **A timeout or unclear answer is `REQUIRES_REVIEW`, never `FAILED`**: the money stays reserved.
 5. **Retry.** A failed payout reserves its money again. An uncertain one is sent again only after the
-   provider confirms it never received it.
+   provider confirms it never received it, and only while the Driver is active, the account is verified
+   and the reserved earnings still cover it; otherwise the answer is `PAYOUT_NOT_RETRYABLE`.
 6. **Override.** Two administrators, with evidence, settle an uncertain payout, or record that the bank
    returned a completed one. A returned transfer is not retried; the Driver makes a new request.
 

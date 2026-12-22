@@ -56,6 +56,13 @@ administrator calls `POST /admin/approvals/:approvalId/approve` with `{ expected
 `POST /webhooks/payouts/:provider`, authenticated by the provider's signature over the raw body only
 (mock: header `x-mock-payout-signature`, HMAC-SHA256 hex).
 
+## Report
+
+`/report` returns `customerFares` (final fares and the tax in them), `driverEarnings` (the summary
+fields), `payouts` by status, `adjustments` by type and `openReconciliationFindings`.
+`outstandingPlatformPayable` is what the platform still owes Drivers, reserved and held amounts
+included. With an Operator, every figure covers only that Operator.
+
 ## Validation
 
 - `reason`: 10 to 500 characters. Unknown body fields are refused.

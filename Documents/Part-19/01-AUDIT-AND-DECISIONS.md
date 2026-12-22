@@ -15,7 +15,7 @@ The audit below was made read-only, before any code was written.
 4. **Duplicated ownership.** None. A Driver wallet or stored Driver balance would have duplicated the
    ledger (ADR-013), so neither was created.
 5. **Integration gaps.** See "Known gaps" below.
-6. **Required changes.** One additive migration; new modules `earning` and `payout`; one new ledger
+6. **Required changes.** Two additive migrations; new modules `earning` and `payout`; one new ledger
    account (`DRIVER_PAYOUT_CLEARING`); three permission codes; three Fleet Manager permissions.
 7. **Risks.** Paying twice, paying the same money from two requests, and paying before the legal
    responsibility is settled. Handled by one provider key per payout, a lock per Driver with

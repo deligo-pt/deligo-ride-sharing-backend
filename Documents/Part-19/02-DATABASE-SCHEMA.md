@@ -1,6 +1,7 @@
 # 02 - Database Schema
 
-Migration `20261222090000_part19_driver_earnings` (additive). Schema: `prisma/schema/driver-earnings.prisma`.
+Migrations `20261222090000_part19_driver_earnings` and `20261222120000_part19_payout_destination_guard`
+(additive). Schema: `prisma/schema/driver-earnings.prisma`.
 
 | Model | Table | Purpose |
 |---|---|---|

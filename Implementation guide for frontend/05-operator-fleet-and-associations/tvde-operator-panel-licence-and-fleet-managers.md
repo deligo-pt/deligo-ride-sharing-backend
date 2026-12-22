@@ -241,6 +241,9 @@ Each change is recorded in the server's Operator audit log.
 | `ASSIGNMENT_SUSPEND` | Suspend an assignment |
 | `ASSIGNMENT_REACTIVATE` | Reactivate an assignment |
 | `ASSIGNMENT_TERMINATE` | Terminate an assignment |
+| `EARNING_VIEW` | Read the earnings of the Operator's Drivers |
+| `PAYOUT_VIEW` | Read the payouts of the Operator's Drivers |
+| `PAYOUT_REVIEW` | Review a payout, when Operator review is enabled |
 
 ## 5. Permission boundaries
 
