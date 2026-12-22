@@ -7,6 +7,7 @@
  * Run with `pnpm run test:batch1-p0`. Nothing leaves the machine.
  */
 import { network } from './helpers/local-only-env';
+import './helpers/with-admin-mfa';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';

@@ -307,6 +307,7 @@ main()
     await redis.flushdb();
     await prisma.$disconnect();
     redis.disconnect();
-    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    // Closing sockets need a moment: on Windows, exiting while they close aborts the process.
+    await new Promise<void>((resolve) => setTimeout(resolve, 1000));
     process.exit(process.exitCode ?? 0);
   });
