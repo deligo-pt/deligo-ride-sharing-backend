@@ -182,7 +182,6 @@ export interface PreparedRefund {
   refundId: string | null;
 }
 
-/** Everything that can be decided without writing: the payment, its gateway and the request keys. */
 export const prepareRefund = async (
   instruction: RefundInstruction,
   db: TransactionClient | typeof prisma = prisma,
@@ -192,6 +191,14 @@ export const prepareRefund = async (
     include: { refunds: true, paymentMethod: true },
   });
   if (!payment) throw PaymentErrors.paymentNotFound();
+
+  // A top-up payment funded a wallet credit. Refunding the card would leave that credit spendable,
+  // so the credit has to be reversed on the wallet side first (Part 18 §15.4).
+  if (payment.purpose === 'WALLET_TOP_UP') {
+    throw PaymentErrors.refundNotAllowed(
+      'A wallet top-up payment cannot be refunded to the card. Reverse the wallet credit first.',
+    );
+  }
 
   const gateway = getPaymentGateway(payment.provider);
   if (!gateway.capabilities.refundPayment) {
@@ -225,7 +232,6 @@ export const prepareRefund = async (
   return { payment, gateway, parsedAmount, idempotencyKey, refundId };
 };
 
-/** The amount a refund may take now, or the reason it may not. Run under the payment lock to decide. */
 export const resolveRefundAmount = (
   locked: Payment & { refunds: PaymentRefund[] },
   parsedAmount: Prisma.Decimal | null,
@@ -387,7 +393,6 @@ export const reserveRefundInTx = async (
   return { replay: false as const, refund };
 };
 
-/** The provider half: sends a reserved PENDING refund and records what came back. */
 export const dispatchRefund = async (
   payment: PaymentForRefund,
   refund: PaymentRefund,
@@ -626,10 +631,6 @@ export const dispatchRefund = async (
   return finalized;
 };
 
-/**
- * Sends a refund that was reserved but not yet sent. The provider call is idempotent on the stored
- * key, so a repeat after a lost follow-up or a crash cannot refund twice.
- */
 export const dispatchStoredRefund = async (
   refundId: string,
   instruction: Pick<RefundInstruction, 'actor' | 'correlationId'> = {},

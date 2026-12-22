@@ -86,6 +86,13 @@ const listMyTransactions = async (
  * authenticated user, never from the request. It is created on first use if it does not exist.
  */
 const getCustomerWallet = async (userId: string): Promise<WalletView> => {
+  // A read takes no row lock, so polling a balance never waits for, or delays, a money movement.
+  const existing = await prisma.wallet.findUnique({ where: { userId } });
+  if (existing) {
+    if (existing.ownerType !== 'CUSTOMER') throw WalletErrors.accessDenied();
+    return presentWallet(existing);
+  }
+  // First use: only now is a wallet created (the insert is idempotent under concurrent first reads).
   const wallet = await prisma.$transaction(async (tx) => {
     await WalletService.lockCustomerWallet(tx, userId);
     return tx.wallet.findUniqueOrThrow({ where: { userId } });

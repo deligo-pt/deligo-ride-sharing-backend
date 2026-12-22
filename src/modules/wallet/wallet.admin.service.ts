@@ -215,7 +215,21 @@ const getReconciliation = async (query: AdminReconciliationQuery) => {
     ...(query.walletId && { walletId: query.walletId }),
   };
   const [latestRun, total, records] = await Promise.all([
-    prisma.walletReconciliationRun.findFirst({ orderBy: { startedAt: 'desc' } }),
+    prisma.walletReconciliationRun.findFirst({
+      orderBy: { startedAt: 'desc' },
+      // `errorMessage` is left out on purpose: it can carry a raw database or provider error.
+      select: {
+        id: true,
+        runReference: true,
+        status: true,
+        trigger: true,
+        walletsChecked: true,
+        discrepancies: true,
+        escalated: true,
+        startedAt: true,
+        completedAt: true,
+      },
+    }),
     prisma.walletReconciliationRecord.count({ where }),
     prisma.walletReconciliationRecord.findMany({
       where,

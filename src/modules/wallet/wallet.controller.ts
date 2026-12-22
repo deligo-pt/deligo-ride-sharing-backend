@@ -2,6 +2,9 @@ import type { Request } from 'express';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
 import type { PaymentActor } from '../payment/payment.interface';
+import { idempotencyKeyField } from '../payment/payment.validation';
+import { WALLET_IDEMPOTENCY_KEY_MAX_LENGTH } from './wallet.constant';
+import { WalletErrors } from './wallet.errors';
 import { WalletAdjustmentService, type AdjustmentActor } from './wallet.adjustment.service';
 import { WalletAdminService, type StatusActor } from './wallet.admin.service';
 import { WalletPaymentService } from './wallet.payment.service';
@@ -20,10 +23,16 @@ import type {
   WalletPaymentBody,
 } from './wallet.validation';
 
+const idempotencyHeader = idempotencyKeyField.max(WALLET_IDEMPOTENCY_KEY_MAX_LENGTH);
+
+/** The `Idempotency-Key` header, or undefined when absent. A present key must be a bounded string. */
 const headerIdempotencyKey = (req: Request): string | undefined => {
   const value = req.headers['idempotency-key'];
-  const raw = Array.isArray(value) ? value[0] : value;
-  return raw?.trim() || undefined;
+  const raw = (Array.isArray(value) ? value[0] : value)?.trim();
+  if (!raw) return undefined;
+  const parsed = idempotencyHeader.safeParse(raw);
+  if (!parsed.success) throw WalletErrors.idempotencyKeyInvalid();
+  return parsed.data;
 };
 
 const paymentActor = (req: Request): PaymentActor => ({

@@ -46,6 +46,17 @@ const resolveCustomer = async (userId: string): Promise<{ id: string }> => {
 
 const fmt = (value: Prisma.Decimal): string => value.toFixed(2);
 
+/**
+ * A card payment (Part 17) and a wallet payment for one ride race on the unique `payments.rideId`.
+ * The loser is told the ride already has a payment, not shown a raw constraint error.
+ */
+const rethrowRideRace = (err: unknown): never => {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+    throw WalletErrors.paymentAlreadyExists();
+  }
+  throw err;
+};
+
 const pay = async (
   userId: string,
   input: WalletPaymentInput,
@@ -157,7 +168,7 @@ const pay = async (
       reservation: reserved.reservation,
       payment: null,
     };
-  });
+  }).catch(rethrowRideRace);
 
   if (!split) {
     return {

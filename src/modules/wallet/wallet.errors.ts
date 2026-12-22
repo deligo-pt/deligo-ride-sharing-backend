@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type -- concise error factory helpers are contextually typed */
 import { AppError } from '../../utils/errors';
+import { WALLET_IDEMPOTENCY_KEY_MAX_LENGTH } from './wallet.constant';
 
 const error = (statusCode: number, code: string, message: string, details?: unknown): AppError =>
   new AppError(message, statusCode, code, details);
@@ -37,6 +38,12 @@ export const WalletErrors = {
     }),
   idempotencyKeyRequired: () =>
     error(400, 'WALLET_IDEMPOTENCY_KEY_REQUIRED', 'An Idempotency-Key is required.'),
+  idempotencyKeyInvalid: () =>
+    error(
+      400,
+      'WALLET_IDEMPOTENCY_KEY_INVALID',
+      `The Idempotency-Key must be between 1 and ${WALLET_IDEMPOTENCY_KEY_MAX_LENGTH} characters.`,
+    ),
   idempotencyConflict: () =>
     error(
       409,

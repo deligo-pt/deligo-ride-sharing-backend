@@ -248,14 +248,23 @@ const checkGlobal = async (): Promise<Finding[]> => {
   }
 
   // A completed top-up needs a captured payment, and a captured top-up payment needs a completed top-up.
+  // A payment that was refunded or disputed is only healthy once its wallet credit has been
+  // reversed: while the credit is still COMPLETED the customer holds money the platform gave back.
   const paymentMismatch = await prisma.$queryRaw<
     Array<{ id: string; walletId: string; kind: string; txStatus: string; paymentStatus: string | null }>
   >`
-    SELECT t."id", t."walletId", 'TX_WITHOUT_PAYMENT' AS "kind", t."status"::text AS "txStatus", p."status"::text AS "paymentStatus"
+    SELECT t."id", t."walletId",
+           CASE WHEN p."id" IS NOT NULL AND t."status"::text = 'COMPLETED'
+                     AND p."status"::text IN ('REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED')
+                THEN 'CREDIT_AFTER_REFUND' ELSE 'TX_WITHOUT_PAYMENT' END AS "kind",
+           t."status"::text AS "txStatus", p."status"::text AS "paymentStatus"
     FROM "wallet_transactions" t LEFT JOIN "payments" p ON p."walletTransactionReference" = t."transactionReference"
     WHERE t."type"::text = 'TOP_UP' AND t."status"::text IN ('COMPLETED', 'REVERSED')
-      AND (p."id" IS NULL OR p."status"::text NOT IN ('CAPTURED', 'SUCCEEDED', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED')
-           OR p."amount" <> t."grossAmount")
+      AND (p."id" IS NULL
+           OR p."amount" <> t."grossAmount"
+           OR (t."status"::text = 'COMPLETED' AND p."status"::text NOT IN ('CAPTURED', 'SUCCEEDED'))
+           OR (t."status"::text = 'REVERSED' AND p."status"::text NOT IN
+                ('CAPTURED', 'SUCCEEDED', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED')))
     UNION ALL
     SELECT t."id", t."walletId", 'PAYMENT_WITHOUT_CREDIT', t."status"::text, p."status"::text
     FROM "payments" p JOIN "wallet_transactions" t ON t."transactionReference" = p."walletTransactionReference"
@@ -268,7 +277,12 @@ const checkGlobal = async (): Promise<Finding[]> => {
       walletId: row.walletId,
       subjectType: 'WALLET_TRANSACTION',
       subjectId: row.id,
-      expected: row.kind === 'TX_WITHOUT_PAYMENT' ? 'captured payment' : 'completed top-up',
+      expected:
+        row.kind === 'TX_WITHOUT_PAYMENT'
+          ? 'captured payment'
+          : row.kind === 'CREDIT_AFTER_REFUND'
+            ? 'credit reversed after the payment was refunded or disputed'
+            : 'completed top-up',
       actual: `${row.txStatus} / payment ${row.paymentStatus ?? 'none'}`,
       details: { kind: row.kind },
     });
