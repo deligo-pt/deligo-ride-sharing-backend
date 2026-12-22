@@ -41,6 +41,9 @@ enum FleetManagerPermission {
   ASSIGNMENT_SUSPEND
   ASSIGNMENT_REACTIVATE
   ASSIGNMENT_TERMINATE
+  EARNING_VIEW
+  PAYOUT_VIEW
+  PAYOUT_REVIEW
 }
 
 /// Reserved for the dev versioned-contract flow (association-contracts.prisma). No code writes this
