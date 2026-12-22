@@ -1,8 +1,10 @@
 /**
- * Validates the Part 6 section of the unified Postman collection and environment.
+ * Validates the Part 6 (Driver-Operator association) requests of the unified Postman collection
+ * and environment. They live in sub-folders of the role panels, listed in `PART6_FOLDERS`.
  *
  * - Parses both JSON files.
- * - Confirms every Driver-Operator association endpoint is present in the `Part 6 - ...` folders.
+ * - Confirms every Part 6 folder exists and is not empty.
+ * - Confirms every Driver-Operator association endpoint is present in those folders.
  * - Confirms every Part 6 request has a test script and a description.
  * - Confirms every `{{variable}}` used by Part 6 exists in the environment.
  * - Confirms the licence-renewal request is present.
@@ -104,10 +106,22 @@ const expected = [
   'PATCH /operator/licence',
 ];
 
-const part6Folders = collection.item.filter((folder) => folder.name.startsWith('Part 6 - '));
-check(part6Folders.length === 11, `Expected 11 Part 6 folders, found ${part6Folders.length}`);
-const requests = part6Folders.flatMap((group) => group.item ?? []);
-check(requests.length === 71, `Expected 71 Part 6 requests, found ${requests.length}`);
+const PART6_FOLDERS: ReadonlyArray<readonly [panel: string, folder: string]> = [
+  ['03 - Driver Panel', 'Driver-Operator Association'],
+  ['04 - TVDE Operator Panel', 'Driver-Operator Association'],
+  ['04 - TVDE Operator Panel', 'Fleet Manager permissions'],
+  ['04 - TVDE Operator Panel', 'Licence'],
+  ['05 - Fleet Manager Panel', 'Driver-Operator Association'],
+  ['06 - Admin Panel', 'Driver-Operator Association'],
+];
+
+const requests = PART6_FOLDERS.flatMap(([panel, folder]) => {
+  const items = collection.item
+    .find((entry) => entry.name === panel)
+    ?.item?.find((entry) => entry.name === folder)?.item;
+  check(Boolean(items?.length), `Missing or empty folder "${panel} / ${folder}"`);
+  return items ?? [];
+});
 
 const endpoints = requests.map((item) => normalized(item.request as PostmanRequest));
 const counts = new Map<string, number>();
@@ -130,10 +144,10 @@ for (const item of requests) {
 
 const licence = requests.find(
   (item) =>
-    item.name === 'Owner - renew IMT licence dates' &&
+    item.name === 'Owner - Renew IMT licence dates' &&
     normalized(item.request as PostmanRequest) === 'PATCH /operator/licence',
 );
-check(Boolean(licence), 'Missing "Owner - renew IMT licence dates" in the Part 6 collection');
+check(Boolean(licence), 'Missing "Owner - Renew IMT licence dates" in the Part 6 folders');
 
 const envKeys = new Set(environment.values.map((value) => value.key));
 const usedVariables = new Set<string>();
@@ -157,5 +171,5 @@ if (failures.length > 0) {
 
 console.log(
   `Part 6 section verified: ${requests.length} executable requests / ` +
-    `${part6Folders.length} folders; ${expected.length} endpoints; all variables defined.`,
+    `${PART6_FOLDERS.length} folders; ${expected.length} endpoints; all variables defined.`,
 );

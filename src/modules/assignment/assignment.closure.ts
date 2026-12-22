@@ -9,6 +9,7 @@ export const lockDriverAssociation = async (
   await tx.$queryRaw`
     SELECT "id" FROM "driver_operator_associations"
     WHERE "driverProfileId" = ${driverProfileId} AND "tvdeOperatorId" = ${tvdeOperatorId}
+      AND "status" IN ('ACTIVE', 'TERMINATION_REQUESTED')
     FOR SHARE
   `;
 };

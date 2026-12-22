@@ -14584,7 +14584,7 @@
                       "  pm.expect(json).to.be.an('object');",
                       "  pm.expect(json.success).to.eql(false);",
                       "  pm.expect(json.statusCode).to.eql(403);",
-                      "  pm.expect(json.code).to.eql('FORBIDDEN');",
+                      "  pm.expect(json.code).to.eql('RBAC_ROLE_FORBIDDEN');",
                       "  pm.expect(json.errorSources).to.be.an('array').and.not.be.empty;",
                       "});"
                     ]
@@ -14614,7 +14614,7 @@
                     }
                   ]
                 },
-                "description": "Only the TVDE Operator owner can manage members. Expect `403 FORBIDDEN`."
+                "description": "Only the TVDE Operator owner can manage members. Expect `403 RBAC_ROLE_FORBIDDEN`."
               },
               "response": []
             },
@@ -18510,7 +18510,7 @@
                       "  pm.expect(json).to.be.an('object');",
                       "  pm.expect(json.success).to.eql(false);",
                       "  pm.expect(json.statusCode).to.eql(403);",
-                      "  pm.expect(json.code).to.eql('FORBIDDEN');",
+                      "  pm.expect(json.code).to.eql('RBAC_ROLE_FORBIDDEN');",
                       "  pm.expect(json.errorSources).to.be.an('array').and.not.be.empty;",
                       "});"
                     ]
@@ -18551,7 +18551,7 @@
                   "mode": "raw",
                   "raw": "{}"
                 },
-                "description": "Admins can view and force-stop but cannot confirm. Expect `403 FORBIDDEN`."
+                "description": "Admins can view and force-stop but cannot confirm. Expect `403 RBAC_ROLE_FORBIDDEN`."
               },
               "response": []
             }
@@ -18789,7 +18789,7 @@
                       "    pm.expect(json.statusCode).to.eql(pm.response.code);",
                       "    pm.expect(json.errorSources).to.be.an('array');",
                       "  });",
-                      "  pm.test('Expected error code', () => pm.expect([\"FORBIDDEN\"]).to.include(json.code));",
+                      "  pm.test('Expected error code', () => pm.expect([\"RBAC_ROLE_FORBIDDEN\"]).to.include(json.code));",
                       "}"
                     ]
                   }
@@ -18852,7 +18852,7 @@
                       "    pm.expect(json.statusCode).to.eql(pm.response.code);",
                       "    pm.expect(json.errorSources).to.be.an('array');",
                       "  });",
-                      "  pm.test('Expected error code', () => pm.expect([\"FORBIDDEN\"]).to.include(json.code));",
+                      "  pm.test('Expected error code', () => pm.expect([\"RBAC_ROLE_FORBIDDEN\"]).to.include(json.code));",
                       "}"
                     ]
                   }
@@ -18917,7 +18917,7 @@
                       "    pm.expect(json.statusCode).to.eql(pm.response.code);",
                       "    pm.expect(json.errorSources).to.be.an('array');",
                       "  });",
-                      "  pm.test('Expected error code', () => pm.expect([\"FORBIDDEN\"]).to.include(json.code));",
+                      "  pm.test('Expected error code', () => pm.expect([\"RBAC_ROLE_FORBIDDEN\"]).to.include(json.code));",
                       "}"
                     ]
                   }

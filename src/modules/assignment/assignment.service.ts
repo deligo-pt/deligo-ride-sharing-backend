@@ -215,7 +215,7 @@ const loadParties = async (
   ]);
 
   if (!driver) throw new NotFoundError('Driver profile');
-  // Another Operator's Vehicle is intentionally a 404, not a 403, to prevent ID probing.
+
   if (!vehicle || vehicle.tvdeOperatorId !== operatorId) throw new NotFoundError('Vehicle');
 
   const now = new Date();
@@ -251,9 +251,29 @@ const setDriverOffline = async (tx: TransactionClient, driverProfileId: string):
   });
 };
 
-// ---------------------------------------------------------------------------------------------
-// Candidate selection
-// ---------------------------------------------------------------------------------------------
+const lockDriversForWrite = async (
+  tx: TransactionClient,
+  operatorId: string,
+  driverProfileIds: readonly string[],
+): Promise<void> => {
+  const ids = [...new Set(driverProfileIds)].sort();
+  for (const id of ids) await lockDriverAssociation(tx, id, operatorId);
+  for (const id of ids) await lockDriverAccount(tx, id);
+};
+
+const findAssignmentForWrite = async (
+  tx: TransactionClient,
+  id: string,
+  operatorId: string,
+): Promise<AssignmentDetailRow> => {
+  const owner = await tx.driverVehicleAssignment.findFirst({
+    where: { id, tvdeOperatorId: operatorId },
+    select: { driverProfileId: true },
+  });
+  if (!owner) throw new NotFoundError('Assignment');
+  await lockDriversForWrite(tx, operatorId, [owner.driverProfileId]);
+  return findAssignmentDetail(tx, id, operatorId);
+};
 
 const candidateSearchWhere = (search?: string): Prisma.DriverProfileWhereInput =>
   search
@@ -290,7 +310,6 @@ const listEligibleDrivers = async (actor: AssignmentActor, query: CandidateQuery
     operatorAssociations: {
       some: { tvdeOperatorId: context.operatorId, status: 'ACTIVE' },
     },
-    // A Driver who already holds a live assignment (including a suspension) is not available.
     vehicleAssignments: { none: { status: { in: LIVE_ASSIGNMENT_STATUSES } } },
     ...candidateSearchWhere(query.search),
   };
@@ -320,7 +339,6 @@ const listEligibleDrivers = async (actor: AssignmentActor, query: CandidateQuery
 const listEligibleVehicles = async (actor: AssignmentActor, query: CandidateQuery) => {
   const context = await operatorContext(actor, 'ASSIGNMENT_VIEW', { requireApproved: false });
 
-  // Keep the vehicle status truthful before deciding it is assignable.
   await VehicleExpiryService.syncMatching({ tvdeOperatorId: context.operatorId });
 
   const where: Prisma.VehicleWhereInput = {
@@ -351,10 +369,6 @@ const listEligibleVehicles = async (actor: AssignmentActor, query: CandidateQuer
 
   return { items, meta: buildPaginationMeta(total, query.page, query.limit) };
 };
-
-// ---------------------------------------------------------------------------------------------
-// List / detail / history
-// ---------------------------------------------------------------------------------------------
 
 const assignmentSearchWhere = (search?: string): Prisma.DriverVehicleAssignmentWhereInput =>
   search
@@ -493,17 +507,12 @@ const getAdminAssignmentHistory = async (actor: AssignmentActor, id: string) => 
   };
 };
 
-// ---------------------------------------------------------------------------------------------
-// Create / change / lifecycle
-// ---------------------------------------------------------------------------------------------
-
 const createAssignment = async (actor: AssignmentActor, input: CreateAssignmentInput) => {
   const context = await operatorContext(actor, 'ASSIGNMENT_CREATE');
 
   try {
     const created = await prisma.$transaction(async (tx) => {
-      await lockDriverAccount(tx, input.driverProfileId);
-      await lockDriverAssociation(tx, input.driverProfileId, context.operatorId);
+      await lockDriversForWrite(tx, context.operatorId, [input.driverProfileId]);
       const parties = await loadParties(
         tx,
         input.driverProfileId,
@@ -563,8 +572,11 @@ const changeAssignment = async (
       }
 
       const nextDriverProfileId = input.driverProfileId ?? current.driverProfileId;
-      await lockDriverAccount(tx, nextDriverProfileId);
-      await lockDriverAssociation(tx, nextDriverProfileId, context.operatorId);
+
+      await lockDriversForWrite(tx, context.operatorId, [
+        nextDriverProfileId,
+        current.driverProfileId,
+      ]);
       const nextVehicleId = input.vehicleId ?? current.vehicleId;
       if (nextDriverProfileId === current.driverProfileId && nextVehicleId === current.vehicleId) {
         throw new BadRequestError(
@@ -578,7 +590,6 @@ const changeAssignment = async (
       assertAssignable(parties.driverAssessment, parties.vehicleAssessment);
       await assertNoConflict(tx, nextDriverProfileId, nextVehicleId, current.id);
 
-      // Status-guarded update: a concurrent suspend/change cannot also replace this row.
       const replaced = await tx.driverVehicleAssignment.updateMany({
         where: { id: current.id, status: 'ACTIVE' },
         data: {
@@ -661,7 +672,7 @@ const suspendAssignment = async (
   const context = await operatorContext(actor, 'ASSIGNMENT_SUSPEND');
 
   const suspended = await prisma.$transaction(async (tx) => {
-    const current = await findAssignmentDetail(tx, id, context.operatorId);
+    const current = await findAssignmentForWrite(tx, id, context.operatorId);
     if (current.status !== 'ACTIVE') throw invalidState(current.status, 'suspend');
 
     const now = new Date();
@@ -703,8 +714,7 @@ const reactivateAssignment = async (
     const reactivated = await prisma.$transaction(async (tx) => {
       const current = await findAssignmentDetail(tx, id, context.operatorId);
       if (current.status !== 'SUSPENDED') throw invalidState(current.status, 'reactivate');
-      await lockDriverAccount(tx, current.driverProfileId);
-      await lockDriverAssociation(tx, current.driverProfileId, context.operatorId);
+      await lockDriversForWrite(tx, context.operatorId, [current.driverProfileId]);
 
       const parties = await loadParties(
         tx,
@@ -760,7 +770,7 @@ const terminateAssignment = async (
   const context = await operatorContext(actor, 'ASSIGNMENT_TERMINATE');
 
   const terminated = await prisma.$transaction(async (tx) => {
-    const current = await findAssignmentDetail(tx, id, context.operatorId);
+    const current = await findAssignmentForWrite(tx, id, context.operatorId);
     if (current.status !== 'ACTIVE' && current.status !== 'SUSPENDED') {
       throw invalidState(current.status, 'terminate');
     }

@@ -33,6 +33,7 @@ import { DriverDocumentValidation } from '../src/modules/driver-document/driver-
 import { DispatchEligibilityService } from '../src/modules/dispatch/dispatch.service';
 import { EligibilitySweepService } from '../src/modules/eligibility/eligibility.sweep';
 import { RideService } from '../src/modules/ride/ride.service';
+import { ConfigProvider } from '../src/modules/settings/config.provider';
 import { rideQueue } from '../src/queues/ride.queue';
 import {
   addQualifications,
@@ -299,6 +300,16 @@ const eventually = async (assertion: () => Promise<void>): Promise<void> => {
 const expectOffline = (userId: string): Promise<void> =>
   eventually(async () => assert.equal(await isOnline(userId), false, 'still online'));
 
+/** Resolves once another transaction on this database is waiting for a row lock. */
+const lockWaiter = (): Promise<void> =>
+  eventually(async () => {
+    const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+      SELECT count(*)::bigint AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'
+    `;
+    assert.ok(Number(row.waiting) > 0, 'no transaction is waiting for a lock');
+  });
+
 const reasonCodes = async (userId: string): Promise<string[]> =>
   (await EligibilityService.evaluateOne(prisma, userId)).reasonCodes;
 
@@ -536,14 +547,51 @@ async function run(): Promise<void> {
     });
 
     // ------------------------------------------------------------------ H2
-    const assertClosed = async (driver: { assignmentId: string; userId: string }) => {
+    const assertClosed = async (
+      driver: { assignmentId: string; userId: string },
+      fromStatus: 'ACTIVE' | 'SUSPENDED' = 'ACTIVE',
+    ) => {
       const assignment = await prisma.driverVehicleAssignment.findUniqueOrThrow({
         where: { id: driver.assignmentId },
         include: { history: true },
       });
       assert.equal(assignment.status, 'TERMINATED');
-      assert.ok(assignment.history.some((entry) => entry.action === 'TERMINATED'));
+      assert.ok(assignment.terminatedAt && assignment.terminationReason);
+      const closure = assignment.history.find((entry) => entry.action === 'TERMINATED');
+      assert.ok(closure, 'the closure is recorded in the history');
+      assert.equal(closure.fromStatus, fromStatus);
+      assert.equal((closure.metadata as { cause?: string }).cause, 'ASSOCIATION_CHANGE');
       await expectOffline(driver.userId);
+    };
+
+    const assignmentStatus = async (assignmentId: string) =>
+      (await prisma.driverVehicleAssignment.findUniqueOrThrow({ where: { id: assignmentId } }))
+        .status;
+
+    const withTerminationConfirmation = async (required: boolean, body: () => Promise<void>) => {
+      ConfigProvider.setOverride('associations.termination.confirmation_required', required);
+      try {
+        await body();
+      } finally {
+        ConfigProvider.clearOverrides();
+      }
+    };
+
+    type TerminationParty = 'OPERATOR' | 'DRIVER';
+    const terminationStep = async (
+      party: TerminationParty,
+      step: 'termination-request' | 'termination-confirm',
+      operator: Operator,
+      driver: Awaited<ReturnType<typeof makeDriver>>,
+    ) => {
+      const root = party === 'OPERATOR' ? '/operator' : '/drivers/me';
+      const token = party === 'OPERATOR' ? operator.token : await tokenFor(driver.user);
+      expectStatus(
+        await call('PATCH', `${root}/associations/${driver.associationId}/${step}`, token, {
+          reason: 'Termination for the hardening test',
+        }),
+        200,
+      );
     };
 
     await test('H2: suspending an association terminates the assignment and frees both', async () => {
@@ -578,6 +626,213 @@ async function run(): Promise<void> {
         200,
       );
       await assertClosed(driver);
+    });
+
+    await test('H2: an Admin suspension closes the assignment too', async () => {
+      const operator = await makeOperator();
+      const driver = await makeDriver(operator, { online: true });
+      expectStatus(
+        await call('PATCH', `/associations/${driver.associationId}/suspend`, adminToken, {
+          reason: 'Suspended for the hardening test',
+        }),
+        200,
+      );
+      await assertClosed(driver);
+    });
+
+    await test('H2: a direct termination by either party closes the assignment', async () => {
+      await withTerminationConfirmation(false, async () => {
+        for (const party of ['OPERATOR', 'DRIVER'] as const) {
+          const operator = await makeOperator();
+          const driver = await makeDriver(operator, { online: true });
+          await terminationStep(party, 'termination-request', operator, driver);
+          await assertClosed(driver);
+        }
+      });
+    });
+
+    await test('H2: a confirmed termination closes the assignment on confirmation', async () => {
+      await withTerminationConfirmation(true, async () => {
+        for (const [requester, confirmer] of [
+          ['OPERATOR', 'DRIVER'],
+          ['DRIVER', 'OPERATOR'],
+        ] as const) {
+          const operator = await makeOperator();
+          const driver = await makeDriver(operator, { online: true });
+          await terminationStep(requester, 'termination-request', operator, driver);
+          assert.equal(await assignmentStatus(driver.assignmentId), 'ACTIVE');
+          await terminationStep(confirmer, 'termination-confirm', operator, driver);
+          await assertClosed(driver);
+        }
+      });
+    });
+
+    await test('H2: an association exit closes a SUSPENDED assignment', async () => {
+      const operator = await makeOperator();
+      const driver = await makeDriver(operator);
+      expectStatus(
+        await call(
+          'PATCH',
+          `/operator/assignments/${driver.assignmentId}/suspend`,
+          operator.token,
+          { reason: 'Suspended for the hardening test' },
+        ),
+        200,
+      );
+      assert.equal(await assignmentStatus(driver.assignmentId), 'SUSPENDED');
+      expectStatus(
+        await call('PATCH', `/associations/${driver.associationId}/terminate`, adminToken, {
+          reason: 'Terminated for the hardening test',
+        }),
+        200,
+      );
+      await assertClosed(driver, 'SUSPENDED');
+
+      const replacement = await makeDriver(operator, { vehicle: false });
+      const res = await call('POST', '/operator/assignments', operator.token, {
+        driverProfileId: replacement.profileId,
+        vehicleId: driver.vehicleId,
+      });
+      expectStatus(res, 201);
+    });
+
+    // The two tests below hold row locks in the same order as the association service and start an
+    // assignment in between, so a lock-order inversion deadlocks every time rather than by chance.
+    await test('H2: creating an assignment during an association exit does not deadlock', async () => {
+      const operator = await makeOperator();
+      const driver = await makeDriver(operator, { vehicle: false });
+      const vehicle = await makeVehicle(operator);
+
+      let creating!: ReturnType<typeof call>;
+      await prisma.$transaction(async (tx) => {
+        // Exit paths write the association, then the Driver.
+        await tx.driverOperatorAssociation.update({
+          where: { id: driver.associationId },
+          data: {
+            status: 'SUSPENDED',
+            previousStatus: 'ACTIVE',
+            suspendedAt: new Date(),
+            suspensionReason: 'Suspended for the hardening test',
+          },
+        });
+        creating = call('POST', '/operator/assignments', operator.token, {
+          driverProfileId: driver.profileId,
+          vehicleId: vehicle.id,
+        });
+        await lockWaiter();
+        await tx.driverProfile.update({
+          where: { id: driver.profileId },
+          data: { isAvailable: false },
+        });
+      });
+
+      const res = await creating;
+      expectStatus(res, 409);
+      assert.equal(res.body.code, 'ASSIGNMENT_DRIVER_NOT_ELIGIBLE', res.text);
+    });
+
+    await test('H2: creating an assignment during a reinstatement does not deadlock', async () => {
+      const operator = await makeOperator();
+      const driver = await makeDriver(operator, { vehicle: false });
+      const vehicle = await makeVehicle(operator);
+      await prisma.driverOperatorAssociation.update({
+        where: { id: driver.associationId },
+        data: {
+          status: 'SUSPENDED',
+          previousStatus: 'ACTIVE',
+          suspendedAt: new Date(),
+          suspensionReason: 'Suspended for the hardening test',
+        },
+      });
+
+      let creating!: ReturnType<typeof call>;
+      await prisma.$transaction(async (tx) => {
+        // Activation paths lock the Driver, then write the association.
+        await tx.$queryRaw`
+          SELECT 1 FROM "driver_profiles" WHERE "id" = ${driver.profileId} FOR NO KEY UPDATE
+        `;
+        creating = call('POST', '/operator/assignments', operator.token, {
+          driverProfileId: driver.profileId,
+          vehicleId: vehicle.id,
+        });
+        await lockWaiter();
+        await tx.driverOperatorAssociation.update({
+          where: { id: driver.associationId },
+          data: {
+            status: 'ACTIVE',
+            previousStatus: null,
+            suspendedAt: null,
+            suspensionReason: null,
+          },
+        });
+      });
+
+      expectStatus(await creating, 201);
+    });
+
+    // An exit writes the association, then the Driver, then closes the assignment. The request is
+    // sent once the exit holds the first two, so a write that touches the assignment before the
+    // Driver deadlocks against the exit every time. Locking in the exit's order makes the request
+    // wait first and then find the assignment already closed.
+    const sendDuringExit = async (
+      driver: Awaited<ReturnType<typeof makeDriver>>,
+      send: () => ReturnType<typeof call>,
+    ): Promise<Awaited<ReturnType<typeof call>>> => {
+      let pending!: ReturnType<typeof call>;
+      await prisma.$transaction(async (tx) => {
+        await tx.driverOperatorAssociation.update({
+          where: { id: driver.associationId },
+          data: {
+            status: 'SUSPENDED',
+            previousStatus: 'ACTIVE',
+            suspendedAt: new Date(),
+            suspensionReason: 'Suspended for the hardening test',
+          },
+        });
+        await tx.driverProfile.update({
+          where: { id: driver.profileId },
+          data: { isAvailable: false },
+        });
+        pending = send();
+        await lockWaiter();
+        await tx.driverVehicleAssignment.updateMany({
+          where: { id: driver.assignmentId, status: 'ACTIVE' },
+          data: {
+            status: 'TERMINATED',
+            terminatedAt: new Date(),
+            terminationReason: 'Association suspended for the hardening test',
+          },
+        });
+      });
+      return pending;
+    };
+
+    for (const action of ['suspend', 'terminate'] as const) {
+      await test(`H2: ${action} of an assignment during an association exit does not deadlock`, async () => {
+        const operator = await makeOperator();
+        const driver = await makeDriver(operator);
+        const res = await sendDuringExit(driver, () =>
+          call('PATCH', `/operator/assignments/${driver.assignmentId}/${action}`, operator.token, {
+            reason: 'Raced with an association exit',
+          }),
+        );
+        expectStatus(res, 409);
+        assert.equal(res.body.code, 'ASSIGNMENT_INVALID_STATE', res.text);
+      });
+    }
+
+    await test('H2: changing the Driver of an assignment during an association exit does not deadlock', async () => {
+      const operator = await makeOperator();
+      const driver = await makeDriver(operator);
+      const replacement = await makeDriver(operator, { vehicle: false });
+      const res = await sendDuringExit(driver, () =>
+        call('POST', `/operator/assignments/${driver.assignmentId}/change`, operator.token, {
+          driverProfileId: replacement.profileId,
+          reason: 'Raced with an association exit',
+        }),
+      );
+      expectStatus(res, 409);
+      assert.equal(res.body.code, 'ASSIGNMENT_INVALID_STATE', res.text);
     });
 
     // ------------------------------------------------------------------ H3

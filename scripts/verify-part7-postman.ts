@@ -1,5 +1,7 @@
 /**
- * Structural verification for the Part 7 section of the unified Postman collection and environment.
+ * Structural verification for the Part 7 (Vehicle management) section of the unified Postman
+ * collection and environment. The requests live in sub-folders of the role panels, listed in
+ * `PART7_FOLDERS`; the sign-in requests they depend on live in `01 - Shared Authentication`.
  *
  * Run: `npm run postman:verify:part7`
  */
@@ -56,10 +58,23 @@ const check = (condition: boolean, message: string): void => {
 const rawUrl = (request: PostmanRequest): string =>
   typeof request.url === 'string' ? request.url : request.url.raw;
 
-const groups = collection.item.filter((folder) => folder.name.startsWith('Part 7 - '));
-check(groups.length === 5, `Expected 5 Part 7 folders, found ${groups.length}`);
+const PART7_FOLDERS: ReadonlyArray<readonly [panel: string, folder: string]> = [
+  ['03 - Driver Panel', 'Vehicle'],
+  ['04 - TVDE Operator Panel', 'Vehicles and Documents'],
+  ['05 - Fleet Manager Panel', 'Vehicle lifecycle'],
+  ['06 - Admin Panel', 'Vehicle review'],
+];
 
-const requests = groups.flatMap((group) => group.item ?? []);
+const findFolder = (panel: string, folder: string): PostmanItem | undefined =>
+  collection.item
+    .find((entry) => entry.name === panel)
+    ?.item?.find((entry) => entry.name === folder);
+
+const requests = PART7_FOLDERS.flatMap(([panel, folder]) => {
+  const items = findFolder(panel, folder)?.item;
+  check(Boolean(items?.length), `Missing or empty folder "${panel} / ${folder}"`);
+  return items ?? [];
+});
 check(requests.length >= 35, `Expected at least 35 requests, found ${requests.length}`);
 
 const normalize = (request: PostmanRequest): string => {
@@ -72,10 +87,6 @@ const normalize = (request: PostmanRequest): string => {
 };
 
 const expected = [
-  'POST /auth/operator/login',
-  'POST /auth/fleet-manager/login',
-  'POST /auth/admin/login',
-  'POST /auth/driver/login',
   'POST /operator/vehicles',
   'GET /operator/vehicles',
   'GET /operator/vehicles/{{vehicleId}}',
@@ -98,6 +109,19 @@ const expected = [
 const actual = new Set(requests.map((item) => normalize(item.request as PostmanRequest)));
 for (const endpoint of expected) {
   check(actual.has(endpoint), `Missing Part 7 request "${endpoint}"`);
+}
+
+// Sign-in is shared by every Part: the Part 7 requests reuse the tokens these requests store.
+const signIn = (
+  findFolder('01 - Shared Authentication', 'Password sign-in')?.item ?? []
+).flatMap((item) => (item.request ? [normalize(item.request)] : []));
+for (const endpoint of [
+  'POST /auth/operator/login',
+  'POST /auth/fleet-manager/login',
+  'POST /auth/admin/login',
+  'POST /auth/driver/login',
+]) {
+  check(signIn.includes(endpoint), `Missing shared sign-in request "${endpoint}"`);
 }
 
 const envKeys = new Set(environment.values.map((item) => item.key));
@@ -151,5 +175,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `Part 7 Postman verification passed: ${requests.length} requests across ${groups.length} folders.`,
+  `Part 7 Postman verification passed: ${requests.length} requests across ${PART7_FOLDERS.length} folders.`,
 );
