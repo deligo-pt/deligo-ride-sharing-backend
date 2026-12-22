@@ -5,6 +5,7 @@ import { LocationTrackingService } from '../location/location.tracking.service';
 import { PricingFinalFareService } from '../pricing/pricing.final.service';
 import { PaymentService } from '../payment/payment.service';
 import { WalletIntegrationService } from '../wallet/wallet.integration.service';
+import { EarningIntegrationService } from '../earning/earning.integration.service';
 import { asDriverId } from '../../types/identity';
 import { subscribeDomainEvent, type DomainEventEnvelope } from './outbox.relay';
 
@@ -103,6 +104,19 @@ const onRideFareFinalWallet = async (event: DomainEventEnvelope): Promise<void> 
   await WalletIntegrationService.onRideFareFinal(payloadOf(event), event.aggregateId);
 };
 
+/** Part 19 consumes Ride completion, the final fare, approved refunds and account changes. */
+const onRideCompletedEarning = async (event: DomainEventEnvelope): Promise<void> => {
+  await EarningIntegrationService.onRideCompleted(payloadOf(event), event.aggregateId);
+};
+
+const onRefundSucceededEarning = async (event: DomainEventEnvelope): Promise<void> => {
+  await EarningIntegrationService.onRefundSucceeded(payloadOf(event));
+};
+
+const onDriverAccountStatusEarning = async (event: DomainEventEnvelope): Promise<void> => {
+  await EarningIntegrationService.onDriverAccountStatusChanged(payloadOf(event));
+};
+
 export const registerDomainEventSubscribers = (): void => {
   subscribeDomainEvent('driver.account.status.changed', onDriverAccountStatusChanged);
   subscribeDomainEvent('driver.eligibility.changed', onDriverEligibilityChanged);
@@ -130,4 +144,8 @@ export const registerDomainEventSubscribers = (): void => {
   subscribeDomainEvent('refund.requested', onRefundRequestedWallet);
   subscribeDomainEvent('fare.final.calculated', onRideFareFinalWallet);
   subscribeDomainEvent('ride.completed', onRideFareFinalWallet);
+  subscribeDomainEvent('ride.completed', onRideCompletedEarning);
+  subscribeDomainEvent('fare.final.calculated', onRideCompletedEarning);
+  subscribeDomainEvent('refund.succeeded', onRefundSucceededEarning);
+  subscribeDomainEvent('driver.account.status.changed', onDriverAccountStatusEarning);
 };
