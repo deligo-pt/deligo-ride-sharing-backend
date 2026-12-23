@@ -5,10 +5,18 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import type { DriverDocumentFileRole, DriverDocumentType, Prisma, User } from '@prisma/client';
+import type {
+  DriverDocumentFileRole,
+  DriverDocumentType,
+  Prisma,
+  User as UserRow,
+} from '@prisma/client';
 import prisma from '../../src/config/db';
 import { config } from '../../src/config';
 import { mkDriver, mkSession, type DriverFixture, type DriverFixtureOptions } from './kyc-fixtures';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 export const ALL_TYPES: DriverDocumentType[] = [
   'DRIVING_LICENCE',

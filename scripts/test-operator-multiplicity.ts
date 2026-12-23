@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Router } from 'express';
 import jwt from 'jsonwebtoken';
-import type { FleetManagerPermission, User, UserRole } from '@prisma/client';
+import type { FleetManagerPermission, User as UserRow, UserRole } from '@prisma/client';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
@@ -20,6 +20,9 @@ import { operatorAssignmentRouter } from '../src/modules/assignment/assignment.r
 import { operatorVehicleRouter } from '../src/modules/vehicle/vehicle.route';
 import { operatorEligibilityRouter } from '../src/modules/eligibility/eligibility.route';
 import { runner } from './helpers/kyc-fixtures';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /** M7 - a Fleet Manager of several Operators (ADR-014), and the one-live-link invariants. */
 

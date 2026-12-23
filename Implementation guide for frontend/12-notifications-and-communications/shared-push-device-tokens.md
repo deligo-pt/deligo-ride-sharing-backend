@@ -1,14 +1,18 @@
-# Shared: Push Device Tokens
+# Shared: Push Device Registration (FID)
 
-## 1. Save a token
+Push notifications are sent to a **Firebase Installation ID (FID)**. FCM registration tokens are no
+longer accepted: `PATCH /api/v1/users/fcm-token` has been removed.
 
-`PATCH /api/v1/users/fcm-token`
+## 1. Register the device
+
+`PATCH /api/v1/users/fid`
 
 ```json
-{ "fcmToken": "fcm-device-token" }
+{ "fid": "cXjT3h9kQm2yVbN1pLrS4a" }
 ```
 
-Requires a Bearer token. `fcmToken` must be a non-empty string.
+Requires a Bearer token. `fid` is 1 to 64 characters of `A-Z a-z 0-9 _ -`. Any other field,
+including `fcmToken`, is rejected with `422`.
 
 `200`:
 
@@ -16,47 +20,70 @@ Requires a Bearer token. `fcmToken` must be a non-empty string.
 {
   "success": true,
   "statusCode": 200,
-  "message": "FCM token saved successfully",
+  "message": "FID saved successfully.",
   "data": {
-    "message": "FCM token saved successfully."
+    "message": "FID saved successfully."
   }
 }
 ```
 
-The same token is removed from any other user before it is saved to this one.
+An account has one FID: the last device to register gets the pushes. The same FID is removed from
+any other user before it is saved to this one.
 
-## 2. When to save
+## 2. Client setup
 
-- After sign-in.
-- After Firebase refreshes the token.
+| SDK | Minimum version |
+|---|---|
+| Android `firebase-messaging` | 25.1.0 |
+| Apple `FirebaseMessaging` | 12.16.0 |
+| Web `firebase/messaging` | 12.14.0 |
+| Flutter `firebase_messaging` | 17.0.0 |
+
+Turn on FID registration and use `register()` and `onRegistered` instead of `getToken()` and
+`onTokenRefresh`. See the
+[Firebase migration guide](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids).
+
+## 3. When to register
+
+Send the FID, even if it has not changed:
+
+- After every sign-in.
+- On every app launch or reconnect while signed in.
+- Whenever `onRegistered` fires.
 - After the user enables notifications.
-- After app launch/reconnect if the token changed.
 
-## 3. Logout
+The server clears the stored FID more often than the device changes it (section 5), so do not skip
+the call because the value is the same.
+
+## 4. Logout
 
 `POST /api/v1/auth/logout`
 
 ```json
 {
   "refreshToken": "<latest>",
-  "fcmToken": "<this device>"
+  "fid": "<this device>"
 }
 ```
 
-- `fcmToken` clears the saved token only if it matches this device.
-- Omit it and the account's token is cleared regardless of device.
-- `clearFcmToken: false` keeps it.
+- `fid` clears the saved FID only if it matches this device.
+- Omit it and the account's FID is cleared regardless of device.
+- `clearFid: false` keeps it.
 
-`POST /api/v1/auth/logout-all` clears the token.
+## 5. When the server clears the FID
 
-## 4. Invalid tokens
+- Logout and logout-all.
+- Revoking one session, or all other sessions. This can clear the FID of the device you are on, so
+  register again afterwards.
+- Password change or reset.
+- Refresh-token reuse.
+- An unverified email account being claimed by its owner.
+- Admin suspension, deactivation or block, and a KYC decision that leaves the account not active.
+  The notice about that decision is still pushed.
+- Firebase reporting the FID as not registered.
 
-If Firebase reports an invalid/unregistered token, the server clears it automatically. The client
-should request a fresh token and save it again.
+## 6. UI rules
 
-## 5. UI rules
-
-- Never send a token without a signed-in session.
-- Do not store the token as the user id.
-- Re-save after a token refresh.
+- Never send a FID without a signed-in session.
+- Do not use the FID as the user id.
 - A push is best-effort; the in-app inbox is durable.

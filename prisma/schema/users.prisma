@@ -118,7 +118,7 @@ model User {
   referralReceived    Referral?            @relation("ReferralReferee")
   referralAdminEvents ReferralAdminEvent[] @relation("ReferralAdminActor")
 
-  fcmToken  String?
+  fid       String?   @unique
   isDeleted Boolean   @default(false)
   deletedAt DateTime?
 

@@ -88,14 +88,10 @@ omitted/false shows all).
 }
 ```
 
-## 4. Push token
+## 4. Push FID
 
-`PATCH /api/v1/users/fcm-token` with `{ "fcmToken": "..." }`.
-
-- Saves the token to the current user.
-- Removes the same token from any other user.
-- Logout can clear it; logout-all clears it.
-- `clearFcmToken: false` on logout keeps it.
+`PATCH /api/v1/users/fid` with `{ "fid": "..." }`. See
+[push device registration](shared-push-device-tokens.md) for when the server clears it.
 
 ## 5. Realtime
 

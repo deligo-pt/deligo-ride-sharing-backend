@@ -20,7 +20,7 @@
  *
  * Channels. Push and Email are independent rows. A channel that is unavailable now still gets a row,
  * `SKIPPED` with a fixed outcome code, so the ledger explains every recipient/channel:
- *   PUSH   no FCM token (null or empty)                  NO_PUSH_TOKEN
+ *   PUSH   no FID (null or empty)                  NO_PUSH_TOKEN
  *   EMAIL  no address (null or empty)                    NO_EMAIL
  *          address present but `isEmailVerified` != true EMAIL_NOT_VERIFIED
  * (the same codes as the Step 5.5 sender's skip reasons). Available channels are `PENDING`.
@@ -279,7 +279,7 @@ const loadChannelAvailability = async (
   const ids = [...userIds].sort();
   const [pushRows, emailRows] = await Promise.all([
     db.user.findMany({
-      where: { id: { in: ids }, fcmToken: { not: null }, NOT: { fcmToken: '' } },
+      where: { id: { in: ids }, fid: { not: null }, NOT: { fid: '' } },
       select: { id: true },
       orderBy: [{ id: 'asc' }],
     }),

@@ -175,8 +175,8 @@ const SessionIdParamSchema = z.object({
 
 const LogoutSchema = z.object({
   refreshToken: z.string().optional(),
-  fcmToken: z.string().min(1).optional(),
-  clearFcmToken: z.boolean().optional(),
+  fid: z.string().min(1).optional(),
+  clearFid: z.boolean().optional(),
 });
 
 export type LogoutInput = z.infer<typeof LogoutSchema>;
@@ -229,7 +229,6 @@ const CreateAdminSchema = z.object({
   lastName: z.string().min(1, 'Last name is required').trim(),
   email: z.string().email('Invalid email address').toLowerCase().trim(),
   role: z.enum(['ADMIN', 'SUPER_ADMIN']).default('ADMIN'),
-  /** Why the account is being created. Written to the audit log. */
   reason: z.string().trim().min(3).max(500),
 });
 

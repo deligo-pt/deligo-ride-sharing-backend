@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import type { AddressInfo } from 'node:net';
-import type { OperatorStatus, User, UserRole } from '@prisma/client';
+import type { OperatorStatus, User as UserRow, UserRole } from '@prisma/client';
 import { createApp } from '../src/app';
 import { config } from '../src/config';
 import prisma from '../src/config/db';
@@ -41,6 +41,9 @@ import {
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 const RUN = crypto.randomBytes(4).toString('hex');
 const DAY = 86_400_000;

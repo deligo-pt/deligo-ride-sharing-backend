@@ -581,6 +581,7 @@ export const deliverDispatchOffer = async (
       type: NotificationType.RIDE_REQUEST,
       title: 'New ride request',
       message: `Pickup: ${offer.ride.pickupAddress}`,
+      urgentUntil: expiresAt,
       data: {
         offerId: offer.id,
         rideId: offer.rideId,

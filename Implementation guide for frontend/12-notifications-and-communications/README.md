@@ -22,7 +22,7 @@ Shared rules are in [shared-auth-and-errors.md](../shared-auth-and-errors.md).
 | GET | `/api/v1/notifications` | Any signed-in role |
 | PATCH | `/api/v1/notifications/read-all` | Any signed-in role |
 | PATCH | `/api/v1/notifications/:id/read` | Any signed-in role |
-| PATCH | `/api/v1/users/fcm-token` | Any signed-in role |
+| PATCH | `/api/v1/users/fid` | Any signed-in role |
 | POST | `/api/v1/notifications/broadcast` | Admin |
 | POST | `/api/v1/notifications/test-sms` | Admin |
 

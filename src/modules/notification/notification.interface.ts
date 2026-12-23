@@ -24,6 +24,10 @@ export interface DispatchOptions {
   channels?: NotificationChannel[];
   data?: Record<string, unknown>;
   emailHtml?: string;
+  /** Push to this FID instead of the stored one, for a notice about access being removed. */
+  fid?: string | null;
+  /** Sends the push at high priority and drops it if it cannot be delivered by this time. */
+  urgentUntil?: Date;
 }
 
 export type IoServer = SocketIoServer<

@@ -16,8 +16,11 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import type { AddressInfo } from 'node:net';
-import type { User, UserRole } from '@prisma/client';
+import type { User as UserRow, UserRole } from '@prisma/client';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /* eslint-disable @typescript-eslint/no-require-imports -- the app must load after the test env */
 const { createApp } = require('../src/app') as typeof import('../src/app');

@@ -176,7 +176,7 @@ Mobile:
 ```json
 {
   "refreshToken": "<latestRefreshToken>",
-  "fcmToken": "<thisDevicePushToken>"
+  "fid": "<thisDeviceFid>"
 }
 ```
 
@@ -184,8 +184,8 @@ Optional fields:
 
 | Field | Effect |
 |---|---|
-| `fcmToken` | Clears the saved push token only if it matches this device |
-| `clearFcmToken: false` | Keeps the push token |
+| `fid` | Clears the saved push FID only if it matches this device |
+| `clearFid: false` | Keeps the push FID |
 
 `200`:
 

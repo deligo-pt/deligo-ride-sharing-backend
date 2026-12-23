@@ -19,9 +19,12 @@ import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import { io as ioClient, type Socket as ClientSocket } from 'socket.io-client';
 import type { AddressInfo } from 'node:net';
-import type { User, UserRole } from '@prisma/client';
+import type { User as UserRow, UserRole } from '@prisma/client';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { verifiedCompliance } from './helpers/compliance-fixtures';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /* eslint-disable @typescript-eslint/no-require-imports -- app must load after the test env */
 const { createApp } = require('../src/app') as typeof import('../src/app');

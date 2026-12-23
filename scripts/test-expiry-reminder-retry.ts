@@ -185,7 +185,7 @@ const driverRows = async (): Promise<Rows> => {
       role: 'DRIVER',
       email: `${runId}.${seq}@retry.example`,
       isEmailVerified: true,
-      fcmToken: `token-${runId}-${seq}`,
+      fid: `fid-${runId}-${seq}`,
     },
     select: { id: true },
   });
@@ -521,7 +521,7 @@ const main = async (): Promise<void> => {
 
   await test('not set when nothing reached the provider (skip, cancel, token lookup failure)', async () => {
     const skipped = await driverRows();
-    await prisma.user.update({ where: { id: skipped.userId }, data: { fcmToken: null } });
+    await prisma.user.update({ where: { id: skipped.userId }, data: { fid: null } });
     assert.equal((await deliver(skipped.push)).outcome, 'SKIPPED');
     const cancelled = await driverRows();
     await prisma.driverDocument.update({
@@ -531,8 +531,8 @@ const main = async (): Promise<void> => {
     assert.equal((await deliver(cancelled.push)).outcome, 'CANCELLED');
     const lookup = await driverRows();
     const tokens: PushTokenStore = {
-      getFcmToken: () => Promise.reject(new Error('db')),
-      clearFcmToken: async () => undefined,
+      getFid: () => Promise.reject(new Error('db')),
+      clearFid: async () => undefined,
     };
     const push = { ...deps().push, tokens };
     assert.equal((await deliver(lookup.push, { push })).code, 'PUSH_TOKEN_LOOKUP_FAILED');
@@ -547,9 +547,9 @@ const main = async (): Promise<void> => {
     const real = createPrismaPushTokenStore(prisma);
     const tokens: PushTokenStore = {
       ...real,
-      getFcmToken: async (userId) => {
+      getFid: async (userId) => {
         await new Promise((resolve) => setTimeout(resolve, 200));
-        return real.getFcmToken(userId);
+        return real.getFid(userId);
       },
     };
     const push = { ...deps().push, tokens };

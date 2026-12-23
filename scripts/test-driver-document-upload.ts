@@ -7,12 +7,15 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import jwt from 'jsonwebtoken';
-import type { User } from '@prisma/client';
+import type { User as UserRow } from '@prisma/client';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { config } from '../src/config';
 import { redis } from '../src/utils/redis';
 import { cleanup, mkDriver, mkSession, mkUser, runner } from './helpers/kyc-fixtures';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /** POST /driver-documents/uploads over HTTP, with the real authentication and database. */
 

@@ -7,16 +7,17 @@
  * Firebase (as `NotificationService` does), so nothing in a test imports it. Used by
  * src/queues/expiry-reminder.worker.ts.
  */
+import { getMessaging } from 'firebase-admin/messaging';
 import { Resend } from 'resend';
 import { config } from '../../config';
 import prisma from '../../config/db';
 import { isDevTestRecipient } from '../../utils/devTestRecipient';
-import admin from '../../utils/firebase';
+import { firebaseApp } from '../../utils/firebase';
 import { createPrismaEmailContactStore, type EmailSenderDeps } from './expiry-reminder.email';
 import { createPrismaPushTokenStore, type PushSenderDeps } from './expiry-reminder.push';
 
 export const createExpiryReminderPushDeps = (): PushSenderDeps => ({
-  messaging: admin.messaging(),
+  messaging: getMessaging(firebaseApp),
   tokens: createPrismaPushTokenStore(prisma),
 });
 

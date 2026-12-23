@@ -214,8 +214,8 @@ const logout = catchAsync(async (req, res) => {
     jti: req.user?.jti,
     userId: req.user?.id,
     refreshToken: body.refreshToken || fromCookie?.token,
-    fcmToken: body.fcmToken,
-    clearFcmToken: body.clearFcmToken,
+    fid: body.fid,
+    clearFid: body.clearFid,
   });
 
   if (req.user) clearRefreshTokenCookie(res, req.user.role);

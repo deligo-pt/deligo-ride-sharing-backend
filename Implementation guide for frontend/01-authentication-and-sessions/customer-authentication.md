@@ -268,7 +268,7 @@ removes the phone number. Do not assume an old social link or phone still exists
 | Cookies | `credentials: 'include'` on auth calls | Not needed |
 | Refresh token location | `rt_customer` HttpOnly cookie | `data.tokens.refreshToken` |
 | Refresh body | `{}` | `{ "refreshToken": "..." }` |
-| Logout body | `{}` | `{ "refreshToken": "...", "fcmToken": "..." }` |
+| Logout body | `{}` | `{ "refreshToken": "...", "fid": "..." }` |
 | Access token storage | Memory; refresh after page reload | Memory or secure storage |
 
 If a browser may hold cookies from several portals, send `X-Auth-Portal: customer` on refresh and

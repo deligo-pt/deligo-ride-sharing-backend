@@ -1,5 +1,6 @@
 import { NotificationType, Prisma } from '@prisma/client';
-import admin from '../../utils/firebase';
+import { getMessaging } from 'firebase-admin/messaging';
+import { firebaseApp } from '../../utils/firebase';
 import prisma from '../../config/db';
 import { sendBulkGateSms } from '../../utils/bulkgate';
 import { isDevTestRecipient } from '../../utils/devTestRecipient';
@@ -107,29 +108,43 @@ const pushOverWebSocket = (opts: DispatchOptions, record: { id: string } | null)
   emitNotification(opts.userId, record?.id ?? '', opts);
 };
 
-const sendPush = async (opts: DispatchOptions): Promise<void> => {
-  const user = await prisma.user.findUnique({
-    where: { id: opts.userId },
-    select: { id: true, fcmToken: true },
-  });
+/** Delivery options for a push that is worthless after `expiresAt`, such as a ride offer. */
+const urgentDelivery = (expiresAt: Date) => ({
+  android: { priority: 'high' as const, ttl: Math.max(0, expiresAt.getTime() - Date.now()) },
+  apns: {
+    headers: {
+      'apns-priority': '10',
+      'apns-expiration': String(Math.floor(expiresAt.getTime() / 1000)),
+    },
+  },
+});
 
-  if (!user?.fcmToken) {
+const sendPush = async (opts: DispatchOptions): Promise<void> => {
+  const fid =
+    opts.fid ??
+    (
+      await prisma.user.findUnique({
+        where: { id: opts.userId },
+        select: { fid: true },
+      })
+    )?.fid;
+
+  if (!fid) {
     return;
   }
 
-  const token = user.fcmToken;
-
   try {
-    await admin.messaging().send({
-      token,
+    await getMessaging(firebaseApp).send({
+      fid,
       notification: { title: opts.title, body: opts.message },
       data: serializePushData(opts.data),
+      ...(opts.urgentUntil && urgentDelivery(opts.urgentUntil)),
     });
   } catch (err: unknown) {
     if (isInvalidTokenError(err)) {
       await prisma.user.updateMany({
-        where: { id: opts.userId, fcmToken: token },
-        data: { fcmToken: null },
+        where: { id: opts.userId, fid },
+        data: { fid: null },
       });
     } else {
       console.error(`[PUSH] Failed to send to userId=${opts.userId}:`, err);
@@ -170,19 +185,19 @@ const pushToUsers = async (
   result: BulkResult,
 ): Promise<void> => {
   const users = await prisma.user.findMany({
-    where: { id: { in: userIds }, fcmToken: { not: null } },
-    select: { fcmToken: true },
+    where: { id: { in: userIds }, fid: { not: null } },
+    select: { fid: true },
   });
-  const tokens = [...new Set(users.map((u) => u.fcmToken).filter((t): t is string => !!t))];
-  if (tokens.length === 0) return;
+  const fids = users.map((u) => u.fid).filter((f): f is string => !!f);
+  if (fids.length === 0) return;
 
-  const deadTokens: string[] = [];
+  const deadFids: string[] = [];
 
-  for (let i = 0; i < tokens.length; i += FCM_BATCH_SIZE) {
-    const batch = tokens.slice(i, i + FCM_BATCH_SIZE);
+  for (let i = 0; i < fids.length; i += FCM_BATCH_SIZE) {
+    const batch = fids.slice(i, i + FCM_BATCH_SIZE);
     try {
-      const response = await admin.messaging().sendEachForMulticast({
-        tokens: batch,
+      const response = await getMessaging(firebaseApp).sendEachForMulticast({
+        fids: batch,
         notification: { title: payload.title, body: payload.message },
         data: serializePushData(payload.data),
       });
@@ -190,18 +205,18 @@ const pushToUsers = async (
       result.push.sent += response.successCount;
       result.push.failed += response.failureCount;
       response.responses.forEach((r, idx) => {
-        if (!r.success && isInvalidTokenError(r.error)) deadTokens.push(batch[idx]);
+        if (!r.success && isInvalidTokenError(r.error)) deadFids.push(batch[idx]);
       });
     } catch (err) {
       result.push.failed += batch.length;
-      console.error(`[PUSH] Multicast batch failed (${batch.length} tokens):`, err);
+      console.error(`[PUSH] Multicast batch failed (${batch.length} devices):`, err);
     }
   }
 
-  if (deadTokens.length > 0) {
+  if (deadFids.length > 0) {
     const cleared = await prisma.user.updateMany({
-      where: { fcmToken: { in: deadTokens } },
-      data: { fcmToken: null },
+      where: { fid: { in: deadFids } },
+      data: { fid: null },
     });
     result.push.tokensCleared += cleared.count;
   }

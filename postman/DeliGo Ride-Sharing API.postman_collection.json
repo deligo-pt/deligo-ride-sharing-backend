@@ -15507,7 +15507,7 @@
                     }
                   ]
                 },
-                "description": "Paginated list of users. `role` is optional: without it the list contains **every role** (Customers, Drivers, Operators, Fleet Managers, Admins and Super Admins) and each row includes the user's `fcmToken`. The `role` filter accepts only `CUSTOMER` or `DRIVER`, so filter the unfiltered list by `role` on the client to find other roles. Saves the first user's id into `userId` (used by *Change a user's status* and the KYC user actions).\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN.",
+                "description": "Paginated list of users. `role` is optional: without it the list contains **every role** (Customers, Drivers, Operators, Fleet Managers, Admins and Super Admins). The push `fid` is never returned. The `role` filter accepts only `CUSTOMER` or `DRIVER`, so filter the unfiltered list by `role` on the client to find other roles. Saves the first user's id into `userId` (used by *Change a user's status* and the KYC user actions).\n\n**Expected success:** `200`\n**Possible failures:** `422 VALIDATION_ERROR` (plus `401`/`403`/`422`/`429` as in the API error guide).\n**Who can call it:** ADMIN, SUPER_ADMIN.",
                 "auth": {
                   "type": "bearer",
                   "bearer": [

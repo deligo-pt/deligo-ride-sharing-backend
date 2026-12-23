@@ -235,8 +235,13 @@ const afterCommit = async (
   result: DriverTransitionResult,
 ): Promise<void> => {
   const notice = noticeFor(params, plan);
+  // Revocation below clears the FID and the notice is sent without waiting, so read it first.
+  const noticeFid = (
+    await prisma.user.findUnique({ where: { id: params.userId }, select: { fid: true } })
+  )?.fid;
   void NotificationService.dispatch({
     userId: params.userId,
+    fid: noticeFid,
     ...notice,
     data: {
       kycStatus: result.profile.kycStatus,

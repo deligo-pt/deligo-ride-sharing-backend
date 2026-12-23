@@ -6,7 +6,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express, { type Router } from 'express';
 import jwt from 'jsonwebtoken';
-import type { User, UserRole, UserStatus } from '@prisma/client';
+import type { User as UserRow, UserRole, UserStatus } from '@prisma/client';
 import prisma from '../src/config/db';
 import redis from '../src/utils/redis-client';
 import { config } from '../src/config';
@@ -19,6 +19,9 @@ import { protect } from '../src/middlewares/protect';
 import { requireAdminPermission } from '../src/middlewares/adminPermission';
 import { StepUpService } from '../src/utils/step-up';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /**
  * M4 - the four-layer authorization pipeline and the Admin permission codes on the Admin routes.
@@ -158,7 +161,7 @@ const OPEN_TO_UNGRANTED_ADMIN = new Set<string>([
   'GET /config/public',
   'GET /kyc/requirements',
   'GET /users/permissions/catalogue',
-  'PATCH /users/fcm-token',
+  'PATCH /users/fid',
   'GET /profile/me',
   'PATCH /profile/me',
   'GET /reviews/me',

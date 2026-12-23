@@ -27,6 +27,7 @@ import { verifyAccessToken } from '../src/middlewares/auth';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { OtpService } from '../src/modules/auth/otp.service';
 import { KycService } from '../src/modules/kyc/kyc.service';
+import { UserService } from '../src/modules/user/user.service';
 import { OperatorAccess } from '../src/modules/operator/operator.access';
 import { requireOperatorScope } from '../src/middlewares/operatorScope';
 import { persistErrorLog } from '../src/utils/errorLogger';
@@ -698,7 +699,7 @@ async function sessionTests(): Promise<void> {
 
   await test('POST /auth/logout-all ends every session, every access token and every refresh token', async () => {
     const user = await mkUser('TVDE_OPERATOR');
-    await prisma.user.update({ where: { id: user.id }, data: { fcmToken: `fcm-${RUN}` } });
+    await prisma.user.update({ where: { id: user.id }, data: { fid: `fid-${RUN}` } });
     const [a, b, c] = [await loginAs(user), await loginAs(user), await loginAs(user)];
     // One of them has been rotated, so that an old refresh token exists too.
     const rotated = ok(await refresh(c.refreshToken), 'rotate').tokens as Tokens;
@@ -712,7 +713,10 @@ async function sessionTests(): Promise<void> {
       expectStatus(await refresh(token), 401, 'old refresh token');
     }
     assert.equal(await liveSessions(user.id), 0);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).fcmToken, null);
+    assert.equal(
+      (await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { fid: true } })).fid,
+      null,
+    );
     assert.equal(await redis.exists(`revoked:user:${user.id}`), 1, 'no Redis marker');
     expectStatus(await call('POST', '/auth/logout-all'), 401, 'unauthenticated');
   });
@@ -1265,6 +1269,135 @@ async function otpTests(): Promise<void> {
 
 // ============================================================================ 6. account status
 
+async function pushTargetTests(): Promise<void> {
+  section('push target (FID): who it belongs to, when it is cleared, and where it never appears');
+
+  const newFid = (): string => `c${crypto.randomBytes(10).toString('hex')}`;
+  const storedFid = async (userId: string): Promise<string | null> =>
+    (await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { fid: true } })).fid;
+  const register = async (token: string, fid = newFid()): Promise<string> => {
+    ok(await call('PATCH', '/users/fid', { token, body: { fid } }), 'register FID');
+    return fid;
+  };
+
+  await test('PATCH /users/fid takes only a FID, moves it between accounts, and the old route is gone', async () => {
+    const first = await mkUser('TVDE_OPERATOR');
+    const second = await mkUser('TVDE_OPERATOR');
+    const a = await loginAs(first);
+    const b = await loginAs(second);
+
+    for (const body of [
+      {},
+      { fcmToken: 'x' },
+      { fid: newFid(), fcmToken: 'x' },
+      { fid: 'cAbc:APA91-an-old-registration-token' },
+    ]) {
+      const result = await call('PATCH', '/users/fid', { token: a.accessToken, body });
+      expectStatus(result, 422, JSON.stringify(body));
+    }
+    const gone = await fetch(`${baseUrl}/users/fcm-token`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${a.accessToken}` },
+    });
+    assert.equal(gone.status, 404);
+
+    const fid = await register(a.accessToken);
+    assert.equal(await storedFid(first.id), fid);
+    await register(b.accessToken, fid);
+    assert.equal(await storedFid(first.id), null);
+    assert.equal(await storedFid(second.id), fid);
+  });
+
+  await test('no user row carries the FID unless a query selects it, the admin list included', async () => {
+    const user = await mkUser('DRIVER');
+    const fid = await register((await loginAs(user)).accessToken);
+    const row = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    assert.ok(!('fid' in row));
+    const admin = await loginAs(await mkUser('ADMIN'));
+    const list = await call('GET', '/users?role=DRIVER&limit=100', {
+      token: admin.accessToken,
+    });
+    ok(list, 'admin list');
+    assert.ok(!JSON.stringify(list.body).includes(fid));
+    assert.ok(!JSON.stringify(list.body).includes('"fid"'));
+  });
+
+  await test('logout, session revocation, password change and refresh-token reuse clear it', async () => {
+    const user = await mkUser('TVDE_OPERATOR');
+
+    let a = await loginAs(user);
+    await register(a.accessToken);
+    ok(await call('POST', '/auth/logout', { token: a.accessToken, body: {} }), 'logout');
+    assert.equal(await storedFid(user.id), null, 'logout');
+
+    a = await loginAs(user);
+    const b = await loginAs(user);
+    await register(a.accessToken);
+    await AuthService.revokeOwnSession(user.id, sessionIdOf(b.accessToken));
+    assert.equal(await storedFid(user.id), null, 'revoke one session');
+
+    await register(a.accessToken);
+    await AuthService.revokeOtherSessions(user.id, sessionIdOf(a.accessToken));
+    assert.equal(await storedFid(user.id), null, 'revoke other sessions');
+
+    const fid = await register(a.accessToken);
+    ok(await refresh(a.refreshToken), 'rotate');
+    assert.equal(await storedFid(user.id), fid, 'an ordinary refresh keeps it');
+    expectStatus(await refresh(a.refreshToken), 401, 'reused refresh token');
+    assert.equal(await storedFid(user.id), null, 'refresh-token reuse');
+
+    a = await loginAs(user);
+    await register(a.accessToken);
+    await AuthService.changePassword(user.id, {
+      currentPassword: PASSWORD,
+      newPassword: NEW_PASSWORD,
+    });
+    assert.equal(await storedFid(user.id), null, 'password change');
+  });
+
+  await test('suspension clears it, still pushes the notice, and cannot be undone by a late request', async () => {
+    const user = await mkUser('TVDE_OPERATOR');
+    const tokens = await loginAs(user);
+    await register(tokens.accessToken);
+    const admin = await loginAs(await mkUser('ADMIN'));
+    const before = network.blockedPushes;
+
+    ok(
+      await call('PATCH', `/users/${user.id}/status`, {
+        token: admin.accessToken,
+        body: { status: 'SUSPENDED', reason: 'Test status change' },
+      }),
+      'suspend',
+    );
+    assert.equal(await storedFid(user.id), null);
+    for (let i = 0; i < 40 && network.blockedPushes === before; i += 1) await sleep(50);
+    assert.equal(network.blockedPushes, before + 1, 'the suspension notice was not pushed');
+
+    await assert.rejects(
+      UserService.saveFid(user.id, sessionIdOf(tokens.accessToken), newFid()),
+      /revoked/i,
+    );
+    assert.equal(await storedFid(user.id), null);
+  });
+
+  await test('an operator block clears it and still pushes the notice', async () => {
+    const user = await mkUser('TVDE_OPERATOR');
+    await prisma.tvdeOperator
+      .create({ data: { userId: user.id, status: 'APPROVED' } })
+      .then((o) => {
+        createdOperatorIds.add(o.id);
+      });
+    await register((await loginAs(user)).accessToken);
+    const admin = await mkUser('ADMIN');
+    const before = network.blockedPushes;
+
+    await KycService.blockUser(asAdmin(admin.id), user.id, { reason: 'Test review' });
+    assert.equal(await storedFid(user.id), null);
+    for (let i = 0; i < 40 && network.blockedPushes === before; i += 1) await sleep(50);
+    assert.ok(network.blockedPushes > before, 'the block notice was not pushed');
+  });
+}
+
 async function statusTests(): Promise<void> {
   section(
     'account status: one policy for login, OTP, refresh and social; KYC and approvals cannot lift a suspension',
@@ -1378,7 +1511,10 @@ async function statusTests(): Promise<void> {
       await prisma.driverDocument.create({
         data: { driverProfileId: profile.id, verificationStatus: 'PENDING' },
       });
-      await assert.rejects(KycService.acceptUser(asAdmin(admin.id), user.id, { reason: 'Test review' }), /Cannot approve/);
+      await assert.rejects(
+        KycService.acceptUser(asAdmin(admin.id), user.id, { reason: 'Test review' }),
+        /Cannot approve/,
+      );
       await assert.rejects(
         KycService.rejectUser(asAdmin(admin.id), user.id, { rejectionReason: 'x' }),
         /Cannot reject/,
@@ -2064,6 +2200,7 @@ async function run(): Promise<void> {
     await sessionTests();
     await tokenTests();
     await otpTests();
+    await pushTargetTests();
     await statusTests();
     await rateLimitTests();
     await rbacTests();

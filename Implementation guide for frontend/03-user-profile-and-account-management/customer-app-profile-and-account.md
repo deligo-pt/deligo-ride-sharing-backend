@@ -207,29 +207,10 @@ There is no customer self-service "delete account" endpoint in this API. A Custo
 their Customer profile (not the account) when the platform allows it: see
 [deactivate and reactivate](customer-app-customer-module.md#6-deactivate-and-reactivate).
 
-## 6. FCM token
+## 6. Push FID
 
-`PATCH /api/v1/users/fcm-token`
-
-```json
-{ "fcmToken": "fcm-device-token" }
-```
-
-`200`:
-
-```json
-{
-  "success": true,
-  "statusCode": 200,
-  "message": "FCM token saved successfully",
-  "data": {
-    "message": "FCM token saved successfully."
-  }
-}
-```
-
-The same token is removed from any other user before it is saved to this one. The token is also
-cleared by logout (unless `clearFcmToken: false`) and logout-all.
+`PATCH /api/v1/users/fid` with `{ "fid": "..." }`. Register after sign-in and on every app launch.
+See [push device registration](../12-notifications-and-communications/shared-push-device-tokens.md).
 
 ## 7. Errors
 

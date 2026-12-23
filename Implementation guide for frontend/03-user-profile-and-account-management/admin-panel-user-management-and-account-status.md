@@ -71,7 +71,6 @@ If `role` is omitted, every role is listed, but the role-specific `driverProfile
         "lastName": "Driver",
         "role": "DRIVER",
         "status": "ACTIVE",
-        "fcmToken": null,
         "driverProfile": {
           "id": "d1...",
           "licenseNumber": "DL-123456",
@@ -100,7 +99,7 @@ If `role` is omitted, every role is listed, but the role-specific `driverProfile
 }
 ```
 
-The user fields are `id`, `email`, `phone`, `firstName`, `lastName`, `role`, `status`, `fcmToken`.
+The user fields are `id`, `email`, `phone`, `firstName`, `lastName`, `role`, `status`. The push FID is never returned.
 `driverProfile` also has `licenseNumber`, `kycStatus`, `isAvailable`, `averageRating`, `totalRides`
 and a flat `vehicle` (or `null`). `customerProfile` has `id`, `totalRides`, `averageRating`,
 `homeAddress`.

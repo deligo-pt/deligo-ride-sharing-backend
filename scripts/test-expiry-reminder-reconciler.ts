@@ -164,7 +164,7 @@ const makeUser = async (label: string, role: UserRole, spec: UserSpec = {}): Pro
       preferredLanguage: spec.language === undefined ? 'EN' : spec.language,
       email: spec.email === undefined ? `${runId}.${seq}@reconciler.test` : spec.email,
       isEmailVerified: spec.emailVerified ?? true,
-      fcmToken: spec.token === undefined ? `fcm-token-${runId}-${seq}-PRIVATE` : spec.token,
+      fid: spec.token === undefined ? `fid-${runId}-${seq}-PRIVATE` : spec.token,
     },
     select: { id: true },
   });
@@ -972,7 +972,7 @@ const main = async (): Promise<void> => {
             // Only the availability lookups (they filter on the contact columns) fail; the
             // resolver's language lookup on the same table still works.
             findMany: (args: { where: Record<string, unknown> }) =>
-              'fcmToken' in args.where || 'email' in args.where
+              'fid' in args.where || 'email' in args.where
                 ? Promise.reject(new Error(SECRET_ERROR))
                 : prisma.user.findMany(args),
           },
@@ -1093,22 +1093,22 @@ const main = async (): Promise<void> => {
     const after = queries.length; // the lookups below are the test's own, not the reconciler's
     const user = await prisma.user.findUniqueOrThrow({
       where: { id: driver.userId },
-      select: { email: true, fcmToken: true },
+      select: { email: true, fid: true },
     });
     const text = JSON.stringify([result, await ledger(), captured]);
-    assert.ok(user.email && user.fcmToken);
+    assert.ok(user.email && user.fid);
     assert.ok(!text.includes(user.email), 'email address leaked');
-    assert.ok(!text.includes(user.fcmToken), 'push token leaked');
+    assert.ok(!text.includes(user.fid), 'push FID leaked');
     assert.ok(!text.includes('PRIVATE'));
     // No SELECT list names the contact columns (they appear only in WHERE as IS NOT NULL checks).
     for (const { query } of queries.slice(before, after)) {
       if (!/^\s*SELECT/i.test(query)) continue;
       const selectList = query.slice(0, query.search(/\bFROM\b/i));
-      assert.ok(!/"email"|"fcmToken"/.test(selectList), `contact column selected: ${selectList}`);
+      assert.ok(!/"email"|"fid"/.test(selectList), `contact column selected: ${selectList}`);
     }
     // And no bound parameter carries an address or token.
     for (const { params } of queries.slice(before, after)) {
-      assert.ok(!params.includes('reconciler.test') && !params.includes('fcm-token'));
+      assert.ok(!params.includes('reconciler.test') && !params.includes('fid-'));
     }
   });
 

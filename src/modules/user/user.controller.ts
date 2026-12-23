@@ -1,12 +1,12 @@
 import { UserService } from './user.service';
 import { adminActionContext } from '../admin/admin-actor';
-import { ListUsersQuery, SaveFcmTokenDto, UpdateUserStatusInput } from './user.validation';
+import { ListUsersQuery, SaveFidDto, UpdateUserStatusInput } from './user.validation';
 import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 
-const saveFcmToken = catchAsync(async (req, res) => {
-  const { fcmToken } = req.body as SaveFcmTokenDto;
-  const result = await UserService.saveFcmToken(req.user!.id, fcmToken);
+const saveFid = catchAsync(async (req, res) => {
+  const { fid } = req.body as SaveFidDto;
+  const result = await UserService.saveFid(req.user!.id, req.user!.sessionId, fid);
 
   sendResponse(res, {
     statusCode: 200,
@@ -44,5 +44,5 @@ const updateUserStatus = catchAsync(async (req, res) => {
 export const UserController = {
   listUsers,
   updateUserStatus,
-  saveFcmToken,
+  saveFid,
 };

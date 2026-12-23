@@ -10,10 +10,10 @@ import { UserStatusPermissions } from './user.permissions';
 const router: Router = Router();
 
 router.patch(
-  '/fcm-token',
+  '/fid',
   authenticateOnboarding,
-  validateRequest(UserValidation.saveFcmToken),
-  UserController.saveFcmToken,
+  validateRequest(UserValidation.saveFid),
+  UserController.saveFid,
 );
 
 router.get(

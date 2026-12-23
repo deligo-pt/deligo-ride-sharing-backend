@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
-const saveFcmTokenBodySchema = z.object({
-  fcmToken: z.string({ error: 'fcmToken is required' }).min(1, 'fcmToken cannot be empty'),
+const saveFidBodySchema = z.strictObject({
+  fid: z
+    .string({ error: 'fid is required' })
+    .regex(/^[A-Za-z0-9_-]{1,64}$/, 'fid must be a Firebase Installation ID'),
 });
 
-export type SaveFcmTokenDto = z.infer<typeof saveFcmTokenBodySchema>;
+export type SaveFidDto = z.infer<typeof saveFidBodySchema>;
 
 const ListUsersQuerySchema = z.object({
   role: z.enum(['CUSTOMER', 'DRIVER']).optional(),
@@ -31,5 +33,5 @@ export type UpdateUserStatusInput = z.infer<typeof UpdateUserStatusSchema>;
 export const UserValidation = {
   listUsers: { query: ListUsersQuerySchema },
   updateUserStatus: { params: UserIdParamSchema, body: UpdateUserStatusSchema },
-  saveFcmToken: { body: saveFcmTokenBodySchema },
+  saveFid: { body: saveFidBodySchema },
 };

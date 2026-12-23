@@ -71,15 +71,15 @@ Business rules:
 | Unknown user | `404 NOT_FOUND` |
 | Restoration state unknown | `200` with `reconciliationRequired: true` and `note` |
 
-## 4. FCM token
+## 4. Push FID
 
-`PATCH /api/v1/users/fcm-token`
+`PATCH /api/v1/users/fid`
 
 | Field | Required | Rule |
 |---|---|---|
-| `fcmToken` | Yes | Non-empty string |
+| `fid` | Yes | 1 to 64 characters of `A-Z a-z 0-9 _ -`; no other field is accepted |
 
-Saving a token removes the same token from every other user. Logout and logout-all can clear it.
+See [push device registration](../12-notifications-and-communications/shared-push-device-tokens.md).
 
 ## 5. Error table
 
@@ -104,5 +104,5 @@ Saving a token removes the same token from every other user. Logout and logout-a
 | `isAvailable` | Online toggle |
 | `currentLatitude`, `currentLongitude` | Location field |
 | `status`, `reason` | Admin status dialog |
-| `fcmToken` | Device registration |
+| `fid` | Device registration |
 | `""` | General banner |

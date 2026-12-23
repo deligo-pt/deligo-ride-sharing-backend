@@ -826,7 +826,7 @@ and re-checks the eligibility of its Drivers. The Operator is notified either wa
 `GET /api/v1/users` response has `meta: { page, limit, total, totalPage }`. `role` accepts only
 `CUSTOMER` or `DRIVER` when supplied. Without `role`, every role is listed, but the role-specific
 `driverProfile`/`customerProfile` blocks are only populated when `role` is `DRIVER` or `CUSTOMER`.
-Each user includes `id`, `email`, `phone`, `firstName`, `lastName`, `role`, `status`, `fcmToken`;
+Each user includes `id`, `email`, `phone`, `firstName`, `lastName`, `role`, `status`;
 with `role=DRIVER`, the user also has `driverProfile` with `licenseNumber`, `kycStatus`,
 `isAvailable`, `averageRating`, `totalRides` and `vehicle`.
 

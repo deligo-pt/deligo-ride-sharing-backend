@@ -90,8 +90,7 @@ names, `role`, `countryCode`, `avatar`, `preferredLanguage`.
         "lastName": "Silva",
         "email": "driver@example.com",
         "phone": null,
-        "status": "PENDING_VERIFICATION",
-        "fcmToken": null
+        "status": "PENDING_VERIFICATION"
       },
       "vehicle": null,
       "document": {
@@ -237,10 +236,10 @@ After a suspension only an Admin unblock can restore access.
 A Driver with a ride `IN_PROGRESS` is not interrupted by an account status change; the ride finishes,
 then the Driver stays offline. A ride that has not started is released to another Driver.
 
-## 4. FCM token
+## 4. Push FID
 
-`PATCH /api/v1/users/fcm-token` with `{ "fcmToken": "..." }`. The latest token is kept; older users'
-tokens are cleared. Logout can clear it.
+`PATCH /api/v1/users/fid` with `{ "fid": "..." }`. Register after sign-in and on every app launch.
+See [push device registration](../12-notifications-and-communications/shared-push-device-tokens.md).
 
 ## 5. Errors
 

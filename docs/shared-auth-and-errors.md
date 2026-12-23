@@ -57,7 +57,7 @@ An unknown value is `400 BAD_REQUEST` ("Unknown portal").
 | Method and path | Body | Notes |
 |---|---|---|
 | `POST /auth/refresh` | `{}` (cookie) or `{ "refreshToken": "..." }` | `/auth/refresh-token` is the same route. Returns `data.tokens` |
-| `POST /auth/logout` | `{}` or `{ "refreshToken": "...", "fcmToken": "..." }` | Send the **latest** refresh token. `clearFcmToken: false` keeps the push token |
+| `POST /auth/logout` | `{}` or `{ "refreshToken": "...", "fid": "..." }` | Send the **latest** refresh token. `clearFid: false` keeps the push FID |
 | `POST /auth/logout-all` | none | Every device |
 | `GET /auth/sessions` | | `data.sessions[]`: `id`, `userAgent`, `ipAddress`, `rememberMe`, `createdAt`, `expiresAt`, `isCurrent` |
 | `DELETE /auth/sessions/:sessionId` | | `404` if it is not yours |
@@ -149,7 +149,7 @@ Approval results arrive as notifications.
 
 | Method and path | Notes |
 |---|---|
-| `PATCH /users/fcm-token` | `{ "fcmToken": "..." }`, for push |
+| `PATCH /users/fid` | `{ "fid": "..." }`, for push |
 | `GET /notifications?page=&limit=&unread=true` | `data.notifications[]`, `data.pagination`, `data.unreadCount` |
 | `PATCH /notifications/:id/read`, `PATCH /notifications/read-all` | |
 

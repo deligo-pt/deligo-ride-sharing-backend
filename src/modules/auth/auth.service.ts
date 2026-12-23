@@ -158,11 +158,17 @@ const lockUserSessions = async (tx: TransactionClient, userId: string): Promise<
   await tx.$queryRaw`SELECT 1 FROM "users" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 };
 
+/** A signed-out device must stop receiving pushes; a signed-in one registers its FID again. */
+const clearFid = async (tx: TransactionClient, userId: string): Promise<void> => {
+  await tx.user.updateMany({ where: { id: userId, fid: { not: null } }, data: { fid: null } });
+};
+
 const revokeSessionRows = async (tx: TransactionClient, userId: string): Promise<void> => {
   await tx.session.updateMany({
     where: { userId, OR: [{ isRevoked: false }, { revokedReason: 'ROTATED' }] },
     data: { isRevoked: true, revokedReason: 'REVOKED' },
   });
+  await clearFid(tx, userId);
 };
 
 const endUserAccess = async (
@@ -194,7 +200,7 @@ const claimUnverifiedEmail = async (
 
   const claimed = await tx.user.updateMany({
     where: { id: userId, isEmailVerified: false },
-    data: { isEmailVerified: true, phone: null, isPhoneVerified: false, fcmToken: null },
+    data: { isEmailVerified: true, phone: null, isPhoneVerified: false },
   });
   if (claimed.count === 0) {
     return false;
@@ -211,7 +217,7 @@ const claimUnverifiedEmail = async (
 
 const logEmailClaim = (userId: string): void => {
   console.warn(
-    `[AUTH] Email ownership of user ${userId} proven for the first time: earlier sign-in methods, sessions, push token and phone were removed.`,
+    `[AUTH] Email ownership of user ${userId} proven for the first time: earlier sign-in methods, sessions, push FID and phone were removed.`,
   );
 };
 
@@ -2000,8 +2006,8 @@ const logoutUser = async (options: {
   exp?: number;
   userId?: string;
   refreshToken?: string;
-  fcmToken?: string;
-  clearFcmToken?: boolean;
+  fid?: string;
+  clearFid?: boolean;
 }): Promise<{ message: string }> => {
   const tokenSession = options.refreshToken
     ? await findRefreshTokenSession(options.refreshToken)
@@ -2021,15 +2027,15 @@ const logoutUser = async (options: {
     });
   }
 
-  if (options.clearFcmToken !== false) {
+  if (options.clearFid !== false) {
     for (const ownerId of ownerIds) {
       try {
         await prisma.user.updateMany({
-          where: { id: ownerId, ...(options.fcmToken && { fcmToken: options.fcmToken }) },
-          data: { fcmToken: null },
+          where: { id: ownerId, ...(options.fid && { fid: options.fid }) },
+          data: { fid: null },
         });
       } catch (err) {
-        console.error(`[AUTH] Failed to clear fcmToken on logout for ${ownerId}:`, err);
+        console.error(`[AUTH] Failed to clear the FID on logout for ${ownerId}:`, err);
       }
     }
   }
@@ -2078,10 +2084,13 @@ const revokeOwnSession = async (
 ): Promise<{ message: string }> => {
   const revoked = await prisma.$transaction(async (tx) => {
     await lockUserSessions(tx, userId);
-    return tx.session.updateMany({
+    const result = await tx.session.updateMany({
       where: { id: sessionId, userId, isRevoked: false, expiresAt: { gt: new Date() } },
       data: { isRevoked: true, revokedReason: 'REVOKED' },
     });
+    // The FID is not tied to a session, so it may belong to the revoked device.
+    if (result.count > 0) await clearFid(tx, userId);
+    return result;
   });
 
   if (revoked.count === 0) {
@@ -2114,6 +2123,7 @@ const revokeOtherSessions = async (userId: string, keepSessionId: string): Promi
       where: { id: { in: rows.map((row) => row.id) } },
       data: { isRevoked: true, revokedReason: 'REVOKED' },
     });
+    await clearFid(tx, userId);
     return rows;
   });
 
@@ -2129,12 +2139,6 @@ const revokeOtherSessions = async (userId: string, keepSessionId: string): Promi
 
 const logoutAllSessions = async (userId: string): Promise<{ message: string }> => {
   await revokeAllUserSessions(userId);
-
-  try {
-    await prisma.user.updateMany({ where: { id: userId }, data: { fcmToken: null } });
-  } catch (err) {
-    console.error(`[AUTH] Failed to clear fcmToken on logout-all for ${userId}:`, err);
-  }
 
   return { message: 'Signed out of all devices' };
 };

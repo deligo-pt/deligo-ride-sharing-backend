@@ -1,7 +1,12 @@
 import type { UserStatus } from '@prisma/client';
 import { MakerCheckerService } from '../approvals/maker-checker.service';
 import prisma from '../../config/db';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import {
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+} from '../../utils/errors';
 import { ONBOARDING_ROLES } from '../../utils/accountStatus';
 import { buildPaginationMeta } from '../../types/api.types';
 import { AuthService } from '../auth/auth.service';
@@ -17,19 +22,29 @@ import { UserStatusPermissions } from './user.permissions';
 import { EligibilityService } from '../driver/eligibility.service';
 import { ProfileReference } from '../profile/profile.reference';
 
-const saveFcmToken = async (userId: string, fcmToken: string): Promise<{ message: string }> => {
-  await prisma.$transaction([
-    prisma.user.updateMany({
-      where: { fcmToken, id: { not: userId } },
-      data: { fcmToken: null },
-    }),
-    prisma.user.update({
-      where: { id: userId },
-      data: { fcmToken },
-    }),
-  ]);
+const saveFid = async (
+  userId: string,
+  sessionId: string | undefined,
+  fid: string,
+): Promise<{ message: string }> => {
+  await prisma.$transaction(async (tx) => {
+    // The lock that revocation takes, so a request already in flight cannot put a FID back on an
+    // account whose session was just revoked.
+    await AuthService.lockUserSessions(tx, userId);
+    const session = await tx.session.findFirst({
+      where: { id: sessionId ?? '', userId },
+      select: { isRevoked: true },
+    });
+    // Rotated sessions are refused too: revoking one session or logging out marks only the newest.
+    if (!session || session.isRevoked) {
+      throw new UnauthorizedError('Session has been revoked. Please sign in again.');
+    }
 
-  return { message: 'FCM token saved successfully.' };
+    await tx.user.updateMany({ where: { fid, id: { not: userId } }, data: { fid: null } });
+    await tx.user.update({ where: { id: userId }, data: { fid } });
+  });
+
+  return { message: 'FID saved successfully.' };
 };
 
 const listUsers = async (query: ListUsersQuery) => {
@@ -55,7 +70,6 @@ const listUsers = async (query: ListUsersQuery) => {
         lastName: true,
         role: true,
         status: true,
-        fcmToken: true,
         driverProfile:
           role === 'DRIVER'
             ? {
@@ -275,7 +289,12 @@ const updateUserStatus = async (
     return result;
   });
 
+  let noticeFid: string | null | undefined;
+
   if (payload.status !== 'ACTIVE') {
+    // Revocation clears the FID, so keep it for the notice below.
+    noticeFid = (await prisma.user.findUnique({ where: { id: userId }, select: { fid: true } }))
+      ?.fid;
     await AuthService.revokeAllUserSessions(userId, {
       keepRideCancel: payload.status === 'SUSPENDED',
     });
@@ -309,6 +328,7 @@ const updateUserStatus = async (
     userId,
     type: 'SECURITY',
     ...notice,
+    fid: noticeFid,
     data: { status: payload.status },
   }).catch(logNotificationFailure('user-status'));
 
@@ -318,5 +338,5 @@ const updateUserStatus = async (
 export const UserService = {
   listUsers,
   updateUserStatus,
-  saveFcmToken,
+  saveFid,
 };

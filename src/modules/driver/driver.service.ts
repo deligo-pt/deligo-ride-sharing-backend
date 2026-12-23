@@ -34,7 +34,6 @@ const getDriverDashboard = async (userId: string) => {
           email: true,
           phone: true,
           status: true,
-          fcmToken: true,
         },
       },
       vehicleAssignments: { ...activeAssignmentArgs, select: { vehicle: true } },

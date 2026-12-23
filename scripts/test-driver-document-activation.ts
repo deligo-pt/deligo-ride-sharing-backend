@@ -6,7 +6,7 @@ import './helpers/local-only-env';
 import { storage } from './helpers/driver-document-upload-test-env';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
-import type { DriverDocumentType, User } from '@prisma/client';
+import type { DriverDocumentType, User as UserRow } from '@prisma/client';
 import {
   addQualifications,
   addVehicleDocuments,
@@ -37,6 +37,9 @@ import {
   type Driver,
 } from './helpers/private-document-flow';
 import { legacyKycSubmit } from './helpers/legacy-kyc-submit';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /**
  * Private documents through to an eligible driver: the projection onto the legacy row, the KYC

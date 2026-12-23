@@ -169,7 +169,7 @@ const makeUser = async (role: UserRole): Promise<string> => {
       role,
       email: `${runId}.${seq}@delivery.example`,
       isEmailVerified: true,
-      fcmToken: `fcm-token-${runId}-${seq}-PRIVATE`,
+      fid: `fid-${runId}-${seq}-PRIVATE`,
     },
     select: { id: true },
   });
@@ -431,7 +431,7 @@ const main = async (): Promise<void> => {
 
   await test('the two channels are independent: a dead push does not touch the email', async () => {
     const d = await driverRows();
-    providers.push = firebaseError('messaging/registration-token-not-registered');
+    providers.push = firebaseError('messaging/installation-id-not-registered');
     assert.deepEqual(await deliver(d.push), { outcome: 'FAILED', code: 'PUSH_TOKEN_INVALID' });
     assert.deepEqual(await deliver(d.email), { outcome: 'SENT' });
     assert.equal((await rowOf(d.push)).status, 'FAILED');
@@ -636,7 +636,7 @@ const main = async (): Promise<void> => {
   say('\nChannel gone or suppressed at send time');
   await test('token removed / email unverified / email removed since reconciliation: SKIPPED', async () => {
     const a = await driverRows();
-    await prisma.user.update({ where: { id: a.userId }, data: { fcmToken: null } });
+    await prisma.user.update({ where: { id: a.userId }, data: { fid: null } });
     assert.deepEqual(await deliver(a.push), { outcome: 'SKIPPED', code: 'NO_PUSH_TOKEN' });
     await prisma.user.update({ where: { id: a.userId }, data: { isEmailVerified: false } });
     assert.deepEqual(await deliver(a.email), { outcome: 'SKIPPED', code: 'EMAIL_NOT_VERIFIED' });
@@ -767,7 +767,7 @@ const main = async (): Promise<void> => {
 
   await test('permanent failures are FAILED at once and never retried', async () => {
     const d = await driverRows();
-    providers.push = firebaseError('messaging/registration-token-not-registered');
+    providers.push = firebaseError('messaging/installation-id-not-registered');
     providers.email = resendError('validation_error', 422);
     assert.equal((await deliver(d.push)).code, 'PUSH_TOKEN_INVALID');
     assert.equal((await deliver(d.email)).code, 'EMAIL_REQUEST_REJECTED');
@@ -780,7 +780,7 @@ const main = async (): Promise<void> => {
     }
     assert.equal(sendCount(), 2);
     const user = await prisma.user.findUniqueOrThrow({ where: { id: d.userId } });
-    assert.equal(user.fcmToken, null); // the dead token was cleared
+    assert.equal(user.fid, null); // the dead FID was cleared
   });
 
   await test('retries stop at maxAttempts: FAILED / RETRIES_EXHAUSTED', async () => {
@@ -1024,7 +1024,7 @@ const main = async (): Promise<void> => {
     assert.equal(status.unconfirmed, 1);
     assert.equal(status.insideDeliveryWindow, true);
     const text = JSON.stringify(status);
-    for (const hidden of [a.userId, a.profileId, a.push, '@delivery.example', 'fcm-token']) {
+    for (const hidden of [a.userId, a.profileId, a.push, '@delivery.example', 'fid-']) {
       assert.ok(!text.includes(hidden), `exposed: ${hidden}`);
     }
     assert.deepEqual(await ledger(), before); // read-only
@@ -1338,7 +1338,7 @@ const main = async (): Promise<void> => {
     await deliver(d.push);
     await deliver(d.email);
     const everything = captured.join('\n') + JSON.stringify(await ledger());
-    for (const secret of ['@delivery.example', 'fcm-token', 'PRIVATE', 'provider text']) {
+    for (const secret of ['@delivery.example', 'fid-', 'PRIVATE', 'provider text']) {
       assert.ok(!everything.includes(secret), `leaked: ${secret}`);
     }
   });

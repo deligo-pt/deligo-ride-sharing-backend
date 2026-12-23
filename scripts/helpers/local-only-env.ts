@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import axios from 'axios';
 import { S3Client } from '@aws-sdk/client-s3';
-import * as firebaseAdmin from 'firebase-admin';
+import { Messaging } from 'firebase-admin/messaging';
 import { evaluateLocalOnlyEnv, isLocalUrl } from './local-only-rules';
 
 const problems = evaluateLocalOnlyEnv(process.env);
@@ -114,20 +114,13 @@ S3Client.prototype.send = async () => {
   throw new Error('storage (S3/RustFS) calls are disabled in this test');
 };
 
-// `admin.messaging()` is a getter-backed export, so it is replaced with defineProperty.
+// Patched on the class, so it covers every `getMessaging()` instance however it was imported.
 const blockedPush = async (): Promise<never> => {
   network.blockedPushes += 1;
   throw new Error('push notifications are disabled in this test');
 };
-Object.defineProperty(firebaseAdmin, 'messaging', {
-  configurable: true,
-  writable: true,
-  value: () => ({
-    send: blockedPush,
-    sendEach: blockedPush,
-    sendEachForMulticast: blockedPush,
-    sendMulticast: blockedPush,
-    subscribeToTopic: blockedPush,
-    unsubscribeFromTopic: blockedPush,
-  }),
-});
+Messaging.prototype.send = blockedPush;
+Messaging.prototype.sendEach = blockedPush;
+Messaging.prototype.sendEachForMulticast = blockedPush;
+Messaging.prototype.subscribeToTopic = blockedPush;
+Messaging.prototype.unsubscribeFromTopic = blockedPush;

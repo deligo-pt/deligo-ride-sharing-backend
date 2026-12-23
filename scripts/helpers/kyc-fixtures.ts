@@ -4,13 +4,22 @@
  */
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import type { DocumentStatus, KycStatus, OperatorStatus, User, UserStatus } from '@prisma/client';
+import type {
+  DocumentStatus,
+  KycStatus,
+  OperatorStatus,
+  User as UserRow,
+  UserStatus,
+} from '@prisma/client';
 import prisma from '../../src/config/db';
 import { redis } from '../../src/utils/redis';
 import { config } from '../../src/config';
 import { AuthService } from '../../src/modules/auth/auth.service';
 import type { SingleDocumentPayload } from '../../src/modules/kyc/kyc.interface';
 import { grantAdminPermissions } from './admin-permissions';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 export const RUN = crypto.randomBytes(3).toString('hex');
 let counter = 0;

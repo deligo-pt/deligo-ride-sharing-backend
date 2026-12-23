@@ -1,11 +1,18 @@
-import * as admin from 'firebase-admin';
+import {
+  cert,
+  getApp,
+  getApps,
+  initializeApp,
+  type App,
+  type ServiceAccount,
+} from 'firebase-admin/app';
 import * as path from 'path';
 import * as fs from 'fs';
 import { config } from '../config';
 
-function initFirebase(): admin.app.App {
-  if (admin.apps.length > 0) {
-    return admin.app();
+function initFirebase(): App {
+  if (getApps().length > 0) {
+    return getApp();
   }
 
   const absolutePath = path.resolve(config.firebase.serviceAccountPath);
@@ -19,19 +26,17 @@ function initFirebase(): admin.app.App {
       console.error(`❌ Firebase service account file not found at: ${absolutePath}`);
       console.error('   Set FIREBASE_SERVICE_ACCOUNT_PATH in your .env to the correct path.');
     }
-    return admin.initializeApp();
+    return initializeApp();
   }
 
-  const serviceAccount = JSON.parse(fs.readFileSync(absolutePath, 'utf-8')) as admin.ServiceAccount;
+  const serviceAccount = JSON.parse(fs.readFileSync(absolutePath, 'utf-8')) as ServiceAccount;
 
-  const app = admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
+  const app = initializeApp({
+    credential: cert(serviceAccount),
   });
 
   console.info('✅ Firebase Admin SDK initialized');
   return app;
 }
 
-initFirebase();
-
-export default admin;
+export const firebaseApp = initFirebase();

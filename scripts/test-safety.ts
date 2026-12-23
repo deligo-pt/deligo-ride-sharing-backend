@@ -187,7 +187,11 @@ test('a throwaway local environment starts, and every external channel is blocke
         endpoint: 'https://storage.invalid',
         credentials: { accessKeyId: 'a', secretAccessKey: 'b' },
       }).send(new ListBucketsCommand({})).catch(() => {});
-      await require('firebase-admin').messaging().send({}).catch(() => {});
+      require('firebase-admin/app').initializeApp({ projectId: 'local-only-no-project' });
+      const messaging = require('firebase-admin/messaging').getMessaging();
+      await messaging.send({ fid: 'x' }).catch(() => {});
+      await messaging.sendEach([{ fid: 'x' }]).catch(() => {});
+      await messaging.sendEachForMulticast({ fids: ['x'] }).catch(() => {});
       console.log('RESULT ' + JSON.stringify({
         network,
         smtpUser: process.env.SMTP_USER,
@@ -212,7 +216,7 @@ test('a throwaway local environment starts, and every external channel is blocke
     blockedRequests: 2,
     blockedFetches: 1,
     blockedStorageCalls: 1,
-    blockedPushes: 1,
+    blockedPushes: 3,
   });
   assert.equal(result.smtpUser, '');
   assert.equal(result.smtpPass, '');

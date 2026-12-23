@@ -17,7 +17,7 @@ import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import type { User } from '@prisma/client';
+import type { User as UserRow } from '@prisma/client';
 import prisma from '../src/config/db';
 import { config } from '../src/config';
 import { redis } from '../src/utils/redis';
@@ -26,6 +26,9 @@ import { asDriverId } from '../src/types/identity';
 import { DriverAvailabilityService } from '../src/utils/redis';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 const ROOT = path.resolve(__dirname, '..');
 const COLLECTION = path.join('postman', 'DeliGo Ride-Sharing API.postman_collection.json');

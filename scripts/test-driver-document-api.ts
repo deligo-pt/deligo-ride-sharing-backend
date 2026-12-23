@@ -6,7 +6,7 @@ import './helpers/driver-document-upload-test-env';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import type { DriverDocumentFileRole, DriverDocumentType, User } from '@prisma/client';
+import type { DriverDocumentFileRole, DriverDocumentType, User as UserRow } from '@prisma/client';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
@@ -27,6 +27,9 @@ import {
   type Driver,
 } from './helpers/private-document-flow';
 import { legacyKycSubmit } from './helpers/legacy-kyc-submit';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /** The per-document read and reconciliation endpoints, over HTTP with the real database. */
 

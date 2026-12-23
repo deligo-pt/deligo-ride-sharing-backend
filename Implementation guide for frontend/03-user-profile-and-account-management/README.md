@@ -24,7 +24,7 @@ unblocking, and Admin user management. Shared headers, cookies and errors are in
 | Method | Path | Access |
 |---|---|---|
 | GET | `/api/v1/profile/me` | Any signed-in role |
-| PATCH | `/api/v1/users/fcm-token` | Any signed-in role |
+| PATCH | `/api/v1/users/fid` | Any signed-in role |
 
 ### Customer
 

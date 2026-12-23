@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import jwt from 'jsonwebtoken';
-import type { User, UserRole } from '@prisma/client';
+import type { User as UserRow, UserRole } from '@prisma/client';
 import prisma from '../src/config/db';
 import redis from '../src/utils/redis-client';
 import { config } from '../src/config';
@@ -15,6 +15,9 @@ import { CustomerProvisioner } from '../src/modules/customer/customer.provisione
 import { CustomerLifecycleService } from '../src/modules/customer/customer.lifecycle';
 import { CustomerValidationService } from '../src/modules/customer/customer.validation-service';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /**
  * M5 - customer lifecycle, addresses, emergency contacts, preferences and the admin APIs.

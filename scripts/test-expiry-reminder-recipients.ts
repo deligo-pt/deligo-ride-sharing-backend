@@ -815,13 +815,13 @@ const main = async (): Promise<void> => {
     }
   });
 
-  await test('no query reads an email, phone, FCM token, document URL or other personal column', async () => {
+  await test('no query reads an email, phone, FID, document URL or other personal column', async () => {
     const [, selects] = await selectsDuring(() => resolveExpiryRecipients(db, mixedBatch()));
     const text = selects.join('\n');
     for (const forbidden of [
       '"email"',
       '"phone"',
-      '"fcmToken"',
+      '"fid"',
       'isEmailVerified',
       'isPhoneVerified',
       'firstName',

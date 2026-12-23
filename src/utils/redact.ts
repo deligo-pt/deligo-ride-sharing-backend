@@ -41,7 +41,8 @@ const PERSONAL_KEYS: ReadonlySet<string> = new Set([
   'registeredaddress',
   'dateofbirth',
   'birthdate',
-  'fcmtoken',
+  'fid',
+  'fids',
   'referralcode',
   'imtdriverregistrationnumber',
 ]);

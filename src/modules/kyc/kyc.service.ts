@@ -1099,6 +1099,9 @@ const blockUser = async (
     );
   });
 
+  // Revocation clears the FID, so keep it for the notice below.
+  const noticeFid = (await prisma.user.findUnique({ where: { id: userId }, select: { fid: true } }))
+    ?.fid;
   await AuthService.revokeAllUserSessions(userId);
 
   if (user.tvdeOperatorProfile) {
@@ -1111,6 +1114,7 @@ const blockUser = async (
   void NotificationService.dispatch({
     userId,
     type: 'SECURITY',
+    fid: noticeFid,
     title: 'Account Blocked',
     message: 'Your account has been suspended by an administrator. Please contact support.',
     data: { status: 'SUSPENDED' },

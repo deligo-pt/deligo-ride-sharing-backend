@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import jwt from 'jsonwebtoken';
-import type { DriverDocumentFileRole, DriverDocumentType, User } from '@prisma/client';
+import type { DriverDocumentFileRole, DriverDocumentType, User as UserRow } from '@prisma/client';
 import type { Request } from 'express';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
@@ -24,6 +24,9 @@ import {
   runner,
   sleep,
 } from './helpers/kyc-fixtures';
+
+/** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
+type User = Omit<UserRow, 'fid'>;
 
 /**
  * GET /driver-documents/files/:fileId/download-url over HTTP, with the real authentication and

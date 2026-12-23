@@ -5,14 +5,14 @@
  * is a separate function with the same Firebase semantics that REPORTS what happened. It decides
  * nothing about milestones or recipients: it is told who to notify and what to say.
  *
- *  - The FCM token is read from the database at send time (`PushTokenStore.getFcmToken`), so a job
- *    payload never has to carry one and a token that was replaced or cleared since scheduling is
+ *  - The FID is read from the database at send time (`PushTokenStore.getFid`), so a job
+ *    payload never has to carry one and a FID that was replaced or cleared since scheduling is
  *    never used.
- *  - A dead token is cleared exactly as NotificationService does it: only if the stored token is
- *    still the one that failed (`updateMany where id AND fcmToken = token`), so a token the device
+ *  - A dead FID is cleared exactly as NotificationService does it: only if the stored FID is
+ *    still the one that failed (`updateMany where id AND fid = token`), so a FID the device
  *    registered in the meantime survives. Nothing else is written: no KYC, document, Operator,
  *    Driver, account or eligibility state.
- *  - Nothing here logs a token, a message or a contact detail.
+ *  - Nothing here logs a FID, a message or a contact detail.
  *
  * Providers are injected (`PushSenderDeps`), so the logic is testable without Firebase, and this
  * file imports neither Firebase, Prisma nor config. See expiry-reminder.providers.ts for the
@@ -24,7 +24,7 @@ import { failure, type ExpiryReminderSendResult } from './expiry-reminder.send-r
 export type PushSkipReason = 'NO_PUSH_TOKEN';
 
 export type PushFailureCode =
-  /** FCM says the token is dead (unregistered / invalid). Permanent; the stored token is cleared. */
+  /** FCM says the FID is not registered. Permanent; the stored FID is cleared. */
   | 'PUSH_TOKEN_INVALID'
   /** FCM rejected the request itself (bad argument, payload, options, package name). Permanent. */
   | 'PUSH_REQUEST_REJECTED'
@@ -36,7 +36,7 @@ export type PushFailureCode =
   | 'PUSH_PROVIDER_UNAVAILABLE'
   /** The request did not reach FCM, or timed out. Transient. */
   | 'PUSH_NETWORK_ERROR'
-  /** The token could not be read from the database. Transient. */
+  /** The FID could not be read from the database. Transient. */
   | 'PUSH_TOKEN_LOOKUP_FAILED'
   /** An error this classifier does not recognise. Treated as transient (the caller bounds retries). */
   | 'PUSH_UNKNOWN_ERROR';
@@ -44,7 +44,7 @@ export type PushFailureCode =
 export type PushSendResult = ExpiryReminderSendResult<PushSkipReason, PushFailureCode>;
 
 export interface PushMessage {
-  token: string;
+  fid: string;
   notification: { title: string; body: string };
   data?: Record<string, string>;
 }
@@ -55,10 +55,10 @@ export interface PushMessagingClient {
 }
 
 export interface PushTokenStore {
-  /** The recipient's CURRENT token, or null when they have none. */
-  getFcmToken(userId: string): Promise<string | null>;
-  /** Clears `token` for the user only if it is still the stored one. */
-  clearFcmToken(userId: string, token: string): Promise<void>;
+  /** The recipient's CURRENT FID, or null when they have none. */
+  getFid(userId: string): Promise<string | null>;
+  /** Clears `fid` for the user only if it is still the stored one. */
+  clearFid(userId: string, fid: string): Promise<void>;
 }
 
 export interface PushSenderDeps {
@@ -135,17 +135,17 @@ export const sendExpiryReminderPush = async (
   deps: PushSenderDeps,
   input: SendExpiryReminderPushInput,
 ): Promise<PushSendResult> => {
-  let token: string | null;
+  let fid: string | null;
   try {
-    token = await deps.tokens.getFcmToken(input.userId);
+    fid = await deps.tokens.getFid(input.userId);
   } catch {
     return failure('PUSH_TOKEN_LOOKUP_FAILED', true);
   }
-  if (!token || token.trim() === '') return { outcome: 'SKIPPED', reason: 'NO_PUSH_TOKEN' };
+  if (!fid || fid.trim() === '') return { outcome: 'SKIPPED', reason: 'NO_PUSH_TOKEN' };
 
   try {
     const messageId = await deps.messaging.send({
-      token,
+      fid,
       notification: { title: input.title, body: input.body },
       ...(input.data && Object.keys(input.data).length > 0 && { data: input.data }),
     });
@@ -156,10 +156,10 @@ export const sendExpiryReminderPush = async (
     const classified = classifyPushError(err);
     if (classified.clearToken) {
       try {
-        await deps.tokens.clearFcmToken(input.userId, token);
+        await deps.tokens.clearFid(input.userId, fid);
       } catch {
         // The send result matters more than the housekeeping: report it, note the cleanup gap.
-        console.warn('[EXPIRY-REMINDER][PUSH] could not clear a dead push token (will be retried)');
+        console.warn('[EXPIRY-REMINDER][PUSH] could not clear a dead FID (will be retried)');
       }
     }
     return failure(classified.code, classified.retryable);
@@ -171,25 +171,25 @@ export interface PushTokenDb {
   user: {
     findUnique(args: {
       where: { id: string };
-      select: { fcmToken: true };
-    }): PromiseLike<{ fcmToken: string | null } | null>;
+      select: { fid: true };
+    }): PromiseLike<{ fid: string | null } | null>;
     updateMany(args: {
-      where: { id: string; fcmToken: string };
-      data: { fcmToken: null };
+      where: { id: string; fid: string };
+      data: { fid: null };
     }): PromiseLike<unknown>;
   };
 }
 
-/** Same queries as NotificationService.sendPush: read the token, clear it only if unchanged. */
+/** Same queries as NotificationService.sendPush: read the FID, clear it only if unchanged. */
 export const createPrismaPushTokenStore = (db: PushTokenDb): PushTokenStore => ({
-  getFcmToken: async (userId): Promise<string | null> => {
-    const user = await db.user.findUnique({ where: { id: userId }, select: { fcmToken: true } });
-    return user?.fcmToken ?? null;
+  getFid: async (userId): Promise<string | null> => {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { fid: true } });
+    return user?.fid ?? null;
   },
-  clearFcmToken: async (userId, token): Promise<void> => {
+  clearFid: async (userId, fid): Promise<void> => {
     await db.user.updateMany({
-      where: { id: userId, fcmToken: token },
-      data: { fcmToken: null },
+      where: { id: userId, fid },
+      data: { fid: null },
     });
   },
 });

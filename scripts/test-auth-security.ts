@@ -335,10 +335,13 @@ const preRegister = async (via: 'facebook' | 'apple'): Promise<PreRegistration> 
   const data = ok(await signInAgain(), 'pre-registration');
   createdUserIds.add(data.user.id);
   const rotated = ok(await refresh(data.tokens.refreshToken), 'first rotation').tokens;
-  // A phone nobody proved and a push token: both would keep reaching this person.
+  // A phone nobody proved and a push FID: both would keep reaching this person.
   await prisma.user.update({
     where: { id: data.user.id },
-    data: { phone: `+1555${crypto.randomInt(1_000_000, 9_999_999)}`, fcmToken: 'their-device' },
+    data: {
+      phone: `+1555${crypto.randomInt(1_000_000, 9_999_999)}`,
+      fid: `their-device-${crypto.randomInt(1_000_000_000)}`,
+    },
   });
 
   return {
@@ -355,10 +358,13 @@ const assertPreRegistrantLockedOut = async (
   owner: any,
 ): Promise<void> => {
   assert.equal(owner.user.id, squatter.userId, 'the owner should receive the existing account');
-  const stored = await prisma.user.findUniqueOrThrow({ where: { id: squatter.userId } });
+  const stored = await prisma.user.findUniqueOrThrow({
+    where: { id: squatter.userId },
+    omit: { fid: false },
+  });
   assert.equal(stored.isEmailVerified, true);
   assert.equal(stored.phone, null, 'unproven phone number was kept');
-  assert.equal(stored.fcmToken, null, 'push token was kept');
+  assert.equal(stored.fid, null, 'push FID was kept');
 
   assert.equal(await profileStatus(squatter.tokens.accessToken), 401, 'old access token');
   expectStatus(await refresh(squatter.tokens.refreshToken), 401, 'old refresh token');

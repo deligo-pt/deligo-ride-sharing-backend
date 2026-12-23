@@ -78,7 +78,7 @@ const firebaseError = (code: string, message = 'provider message'): Error =>
 
 // ---- push stubs -----------------------------------------------------------------------------
 
-const TOKEN = 'fcm-SECRET-TOKEN-0123456789';
+const TOKEN = 'SECRET-FID-0123456789';
 
 interface PushStub {
   deps: PushSenderDeps;
@@ -103,12 +103,12 @@ const pushStub = (options: {
       },
     },
     tokens: {
-      getFcmToken: async (userId) => {
+      getFid: async (userId) => {
         stub.lookups.push(userId);
         if (options.lookupError !== undefined) return fail(options.lookupError);
         return options.token === undefined ? TOKEN : options.token;
       },
-      clearFcmToken: async (userId, token) => {
+      clearFid: async (userId, token) => {
         if (options.clearError !== undefined) return fail(options.clearError);
         stub.cleared.push([userId, token]);
       },
@@ -176,14 +176,14 @@ const main = async (): Promise<void> => {
     assert.deepEqual(result, { outcome: 'SENT', providerMessageId: 'projects/p/messages/abc' });
     assert.deepEqual(stub.sent, [
       {
-        token: TOKEN,
+        fid: TOKEN,
         notification: { title: 'Title', body: 'Body' },
         data: { type: 'EXPIRY_REMINDER' },
       },
     ]);
   });
 
-  await test('the token is read from the store at send time, once per send', async () => {
+  await test('the FID is read from the store at send time, once per send', async () => {
     const stub = pushStub({});
     await sendExpiryReminderPush(stub.deps, pushInput);
     await sendExpiryReminderPush(stub.deps, pushInput);
@@ -197,7 +197,7 @@ const main = async (): Promise<void> => {
     assert.ok(!('data' in stub.sent[0]));
   });
 
-  await test('missing token (null, empty, blank): SKIPPED NO_PUSH_TOKEN and nothing is sent', async () => {
+  await test('missing FID (null, empty, blank): SKIPPED NO_PUSH_TOKEN and nothing is sent', async () => {
     for (const token of [null, '', '   ']) {
       const stub = pushStub({ token });
       assert.deepEqual(await sendExpiryReminderPush(stub.deps, pushInput), {
@@ -208,28 +208,19 @@ const main = async (): Promise<void> => {
     }
   });
 
-  await test('invalid / unregistered token: permanent PUSH_TOKEN_INVALID and the token is cleared', async () => {
-    for (const error of [
-      firebaseError('messaging/registration-token-not-registered'),
-      firebaseError('messaging/invalid-registration-token'),
-      firebaseError(
-        'messaging/invalid-argument',
-        'The registration token is not a valid FCM registration token',
-      ),
-    ]) {
-      const stub = pushStub({ sendError: error });
-      assert.deepEqual(await sendExpiryReminderPush(stub.deps, pushInput), {
-        outcome: 'FAILED',
-        retryable: false,
-        code: 'PUSH_TOKEN_INVALID',
-      });
-      assert.deepEqual(stub.cleared, [['user-1', TOKEN]]);
-    }
+  await test('unregistered FID: permanent PUSH_TOKEN_INVALID and the FID is cleared', async () => {
+    const stub = pushStub({ sendError: firebaseError('messaging/installation-id-not-registered') });
+    assert.deepEqual(await sendExpiryReminderPush(stub.deps, pushInput), {
+      outcome: 'FAILED',
+      retryable: false,
+      code: 'PUSH_TOKEN_INVALID',
+    });
+    assert.deepEqual(stub.cleared, [['user-1', TOKEN]]);
   });
 
   await test('a failed cleanup does not change the result and logs no token', async () => {
     const stub = pushStub({
-      sendError: firebaseError('messaging/registration-token-not-registered', TOKEN),
+      sendError: firebaseError('messaging/installation-id-not-registered', TOKEN),
       clearError: new Error(`db down for ${TOKEN}`),
     });
     const [result, output] = await withLogs(() => sendExpiryReminderPush(stub.deps, pushInput));
@@ -306,7 +297,7 @@ const main = async (): Promise<void> => {
 
   await test('no result or log ever contains the token, whatever the error says', async () => {
     const errors: unknown[] = [
-      firebaseError('messaging/registration-token-not-registered', `bad ${TOKEN}`),
+      firebaseError('messaging/installation-id-not-registered', `bad ${TOKEN}`),
       firebaseError('messaging/server-unavailable', `down ${TOKEN}`),
       firebaseError('messaging/invalid-argument', `${TOKEN} invalid`),
       new Error(`mystery ${TOKEN}`),
@@ -344,38 +335,24 @@ const main = async (): Promise<void> => {
 
   console.log('\nPush: shared token classification and cleanup');
 
-  await test('isInvalidTokenError behaves exactly as the original NotificationService test did', () => {
-    // The original, kept here verbatim to prove the extraction changed nothing.
-    const original = (err: unknown): boolean => {
-      const { code = '', message = '' } = (err ?? {}) as { code?: string; message?: string };
-      return (
-        code === 'messaging/registration-token-not-registered' ||
-        code === 'messaging/invalid-registration-token' ||
-        (code === 'messaging/invalid-argument' && /registration token/i.test(message))
-      );
-    };
-    const codes = [
-      '',
-      'messaging/registration-token-not-registered',
-      'messaging/invalid-registration-token',
-      'messaging/invalid-argument',
-      'messaging/server-unavailable',
-      'app/network-error',
-    ];
-    const messages = ['', 'Invalid Registration Token', 'registration token', 'something else'];
-    let checked = 0;
-    for (const code of codes) {
-      for (const message of messages) {
-        assert.equal(isInvalidTokenError({ code, message }), original({ code, message }));
-        checked += 1;
-      }
-    }
-    for (const odd of [null, undefined, 'x', 7, {}, { code: null }]) {
-      assert.equal(isInvalidTokenError(odd), original(odd));
-    }
-    assert.ok(checked > 20);
+  await test('only an unregistered FID counts as dead', () => {
     assert.equal(
-      classifyPushError(firebaseError('messaging/invalid-registration-token')).clearToken,
+      isInvalidTokenError(firebaseError('messaging/installation-id-not-registered')),
+      true,
+    );
+    for (const other of [
+      firebaseError('messaging/registration-token-not-registered'),
+      firebaseError('messaging/invalid-argument', 'registration token'),
+      firebaseError('messaging/server-unavailable'),
+      null,
+      undefined,
+      'x',
+      {},
+    ]) {
+      assert.equal(isInvalidTokenError(other), false);
+    }
+    assert.equal(
+      classifyPushError(firebaseError('messaging/installation-id-not-registered')).clearToken,
       true,
     );
   });
@@ -386,7 +363,7 @@ const main = async (): Promise<void> => {
       user: {
         findUnique: async (args: unknown) => {
           calls.push({ op: 'findUnique', args });
-          return { fcmToken: TOKEN };
+          return { fid: TOKEN };
         },
         updateMany: async (args: unknown) => {
           calls.push({ op: 'updateMany', args });
@@ -395,20 +372,20 @@ const main = async (): Promise<void> => {
       },
     };
     const store = createPrismaPushTokenStore(db);
-    assert.equal(await store.getFcmToken('u1'), TOKEN);
-    await store.clearFcmToken('u1', TOKEN);
+    assert.equal(await store.getFid('u1'), TOKEN);
+    await store.clearFid('u1', TOKEN);
     assert.deepEqual(calls, [
-      { op: 'findUnique', args: { where: { id: 'u1' }, select: { fcmToken: true } } },
-      // only while the stored token is still the one that failed
+      { op: 'findUnique', args: { where: { id: 'u1' }, select: { fid: true } } },
+      // only while the stored FID is still the one that failed
       {
         op: 'updateMany',
-        args: { where: { id: 'u1', fcmToken: TOKEN }, data: { fcmToken: null } },
+        args: { where: { id: 'u1', fid: TOKEN }, data: { fid: null } },
       },
     ]);
     const noUser = createPrismaPushTokenStore({
       user: { findUnique: async () => null, updateMany: async () => ({}) },
     });
-    assert.equal(await noUser.getFcmToken('missing'), null);
+    assert.equal(await noUser.getFid('missing'), null);
   });
 
   await test('the sender writes nothing but the dead-token clear (no other store call)', async () => {
@@ -787,7 +764,7 @@ const main = async (): Promise<void> => {
   console.log('\nBoundary');
 
   await test('no sender call writes anything except the optional dead-token clear', async () => {
-    // The only mutating function in the whole sender surface is PushTokenStore.clearFcmToken.
+    // The only mutating function in the whole sender surface is PushTokenStore.clearFid.
     const push = pushStub({});
     const email = emailStub({});
     await sendExpiryReminderPush(push.deps, pushInput);

@@ -549,7 +549,7 @@ Mobile:
 ```json
 {
   "refreshToken": "<refreshToken>",
-  "fcmToken": "<this device's push token>"
+  "fid": "<this device's FID>"
 }
 ```
 
@@ -558,8 +558,8 @@ The server ends the session that the refresh token belongs to. If you also send 
 > ⚠️ **An access token alone is not enough.** If you send only an access token from before your latest refresh, with no refresh token, the server can't find your current session, and **it stays signed in**. The same applies if you send an old, already replaced refresh token.
 
 - Wait for any refresh in progress to finish first (on web, run logout under the same lock). Otherwise the refresh can create a new session that your logout request doesn't know about.
-- `fcmToken` (optional): clears the saved push token only if it matches this device's token. If you leave it out, the account's saved push token is cleared, whichever device set it.
-- `clearFcmToken: false` (optional): keeps the push token.
+- `fid` (optional): clears the saved push FID only if it matches this device's FID. If you leave it out, the account's saved FID is cleared, whichever device set it.
+- `clearFid: false` (optional): keeps the push FID.
 
 Response `200` (the refresh cookie is also cleared):
 

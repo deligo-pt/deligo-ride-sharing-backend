@@ -51,7 +51,18 @@ const softDeleteExtension = Prisma.defineExtension({
   },
 });
 
-function buildExtendedClient(base: PrismaClient) {
+/** `fid` is a device address: it is left out of every user row unless a query selects it. */
+const OMIT = { user: { fid: true } } as const;
+
+function createBaseClient() {
+  return new PrismaClient({
+    adapter: new PrismaPg({ connectionString: config.database.url }),
+    omit: OMIT,
+    log: config.database.logQueries ? ['query', 'warn', 'error'] : ['warn', 'error'],
+  });
+}
+
+function buildExtendedClient(base: ReturnType<typeof createBaseClient>) {
   return base.$extends(softDeleteExtension);
 }
 
@@ -62,12 +73,7 @@ declare global {
 }
 
 function createPrismaClient(): ExtendedPrismaClient {
-  const adapter = new PrismaPg({ connectionString: config.database.url });
-  const base = new PrismaClient({
-    adapter,
-    log: config.database.logQueries ? ['query', 'warn', 'error'] : ['warn', 'error'],
-  });
-  return buildExtendedClient(base);
+  return buildExtendedClient(createBaseClient());
 }
 
 const prisma: ExtendedPrismaClient = global.__prisma ?? createPrismaClient();
