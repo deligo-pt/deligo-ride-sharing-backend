@@ -23,8 +23,8 @@ AUDIT_REPORT.md
 .tmp-*/
 *.newman.html
 *.newman.json
-Documents/Postman-Testing/*-newman.html
-Documents/Postman-Testing/*-newman.json
+docs/backend/postman/*-newman.html
+docs/backend/postman/*-newman.json
 newman-report*
 *.lcov
 

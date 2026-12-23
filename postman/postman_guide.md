@@ -54,7 +54,7 @@ The full collection mutates seeded data. For repeatable manual runs:
 3. Run `npx prisma migrate deploy` and `npm run seed:dev`.
 4. When finished, drop/recreate the database before the next full run.
 
-See [Part 13 Testing](../Documents/Part-13/07-TESTING.md) for the local-only guard used by the automated runners.
+See [Part 13 Testing](../docs/backend/modules/Part-13/07-TESTING.md) for the local-only guard used by the automated runners.
 
 ---
 
@@ -639,4 +639,4 @@ Always use a locally seeded throwaway database; these flows mutate seeded state.
 - [ ] Review the **Tests** tab / run summary for failures.
 - [ ] Drop/recreate the throwaway database before the next full run.
 
-For exact automated verification results, see [Documents/Part-13/07-TESTING.md](../Documents/Part-13/07-TESTING.md) and [Documents/Postman-Testing/README.md](../Documents/Postman-Testing/README.md).
+For exact automated verification results, see [docs/backend/modules/Part-13/07-TESTING.md](../docs/backend/modules/Part-13/07-TESTING.md) and [docs/backend/postman/README.md](../docs/backend/postman/README.md).

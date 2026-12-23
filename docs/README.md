@@ -1,26 +1,27 @@
-# Registration, KYC and Sign-in Documentation
+# DeliGo Ride-Sharing Documentation
 
-The current registration and sign-in guides are in
-[`Implementation guide for frontend/`](../Implementation%20guide%20for%20frontend/README.md). Find your app and read that one guide.
+| Folder | For | Start at |
+|---|---|---|
+| [`frontend/`](frontend/README.md) | Web and mobile developers calling the API | [Frontend implementation guide](frontend/README.md) |
+| [`backend/`](backend/README.md) | Backend developers and whoever deploys the service | [Backend index](backend/README.md) |
+
+## Registration and sign-in
+
+The current guides are in [`frontend/`](frontend/README.md). Find your app and read that one guide.
 
 | You are building | Read |
 |---|---|
-| Driver app | [Driver registration, from sign-up to approval](../Implementation%20guide%20for%20frontend/02-registration-and-approval/driver-app-registration-from-signup-to-approval.md) |
-| Admin or Super Admin panel | [Reviewing registrations](../Implementation%20guide%20for%20frontend/02-registration-and-approval/admin-and-super-admin-reviewing-registrations.md) |
-| TVDE Operator panel | [Operator sign-up and onboarding](../Implementation%20guide%20for%20frontend/02-registration-and-approval/tvde-operator-panel-signup-and-onboarding.md) |
-| Customer app | [Customer authentication, profile and contact verification](../Implementation%20guide%20for%20frontend/02-registration-and-approval/customer-authentication-profile-and-contact-verification.md) |
+| Driver app | [Driver registration, from sign-up to approval](frontend/02-registration-and-approval/driver-app-registration-from-signup-to-approval.md) |
+| Admin or Super Admin panel | [Reviewing registrations](frontend/02-registration-and-approval/admin-and-super-admin-reviewing-registrations.md) |
+| TVDE Operator panel | [Operator sign-up and onboarding](frontend/02-registration-and-approval/tvde-operator-panel-signup-and-onboarding.md) |
+| Customer app | [Customer authentication, profile and contact verification](frontend/02-registration-and-approval/customer-authentication-profile-and-contact-verification.md) |
 
 | Also | Read |
 |---|---|
-| How the registration flows fit together | [Registration and approval overview](../Implementation%20guide%20for%20frontend/02-registration-and-approval/README.md) |
-| Headers, tokens, response format, common errors | [Shared authentication and errors](../Implementation%20guide%20for%20frontend/shared-auth-and-errors.md) |
-| Deploying Driver registration and private documents (backend) | [driver-registration-deployment.md](driver-registration-deployment.md) |
-| Applying the referral program to the hosted database (checklist) | [referral-program-rollout.md](referral-program-rollout.md) |
+| How the registration flows fit together | [Registration and approval overview](frontend/02-registration-and-approval/README.md) |
+| Headers, tokens, response format, common errors | [Shared authentication and errors](frontend/shared-auth-and-errors.md) |
 
-The older guides that used to live here are kept for history only, in
-[`archive/legacy-registration-guides/`](archive/legacy-registration-guides/). Do not build from them.
-
-## Postman
+## Postman collection
 
 All Postman artefacts live in [`postman/`](../postman):
 
@@ -39,8 +40,8 @@ npm run test:postman:part9   # Part 9 folders with fixtures and cleanup
 npm run test:postman:full    # entire unified collection
 ```
 
-Part 8 documentation is in [`Documents/Part-8/`](../Documents/Part-8/README.md). Part 9
+Part 8 documentation is in [`docs/backend/modules/Part-8/`](backend/modules/Part-8/README.md). Part 9
 (Driver Eligibility Management) documentation is in
-[`Documents/Part-9/`](../Documents/Part-9/README.md). Part 10 (Driver Eligibility & Dispatch
-Integration) documentation is in [`Documents/Part-10/`](../Documents/Part-10/README.md). The Part 6
+[`docs/backend/modules/Part-9/`](backend/modules/Part-9/README.md). Part 10 (Driver Eligibility & Dispatch
+Integration) documentation is in [`docs/backend/modules/Part-10/`](backend/modules/Part-10/README.md). The Part 6
 Driver-initiated request also needs `ALLOW_DRIVER_INITIATED_ASSOCIATION=true` on the local server.

@@ -83,7 +83,7 @@ const setEnv = (values: EnvValue[], key: string, value: string): void => {
 
 const runNewman = (): Promise<number> =>
   new Promise((resolve) => {
-    const reports = path.join('Documents', 'Postman-Testing');
+    const reports = path.join('docs', 'backend', 'postman');
     fs.mkdirSync(reports, { recursive: true });
     const collection = JSON.parse(fs.readFileSync(COLLECTION, 'utf8')) as {
       item: { name: string }[];

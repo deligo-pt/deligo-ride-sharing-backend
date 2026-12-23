@@ -236,7 +236,7 @@ async function main(): Promise<void> {
   section('Canonical events (Platform Event Catalogue)');
 
   await test('every published name is in the catalogue', async () => {
-    const docs = path.join(__dirname, '../docs/tvde');
+    const docs = path.join(__dirname, '../docs/backend/tvde');
     const read = (file: string): string => fs.readFileSync(path.join(docs, file), 'utf8');
     const catalogue = read('00C – Platform Event Catalogue – TVDE Backend.md');
     // Customer events are listed there as `customer.*`, named by their owning specification.

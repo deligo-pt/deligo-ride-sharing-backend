@@ -20593,7 +20593,7 @@
                   "mode": "raw",
                   "raw": "{\n  \"isEnabled\": false,\n  \"referrerRewardAmount\": \"5.00\",\n  \"refereeRewardAmount\": 2.5,\n  \"minQualifyingFare\": \"8\"\n}"
                 },
-                "description": "Sets the rewards but keeps the program OFF, so running the collection never starts paying rewards. To launch, send isEnabled: true by hand (see docs/referral-program-rollout.md)."
+                "description": "Sets the rewards but keeps the program OFF, so running the collection never starts paying rewards. To launch, send isEnabled: true by hand (see docs/backend/runbooks/referral-program-rollout.md)."
               }
             },
             {
@@ -30568,7 +30568,7 @@
     },
     {
       "name": "19 - Part 19 Driver Earnings & Payouts",
-      "description": "Part 19: Driver earnings, earning policies, adjustments, payout accounts and payouts. Run in order. Runs offline with the mock payout provider via `npm run test:postman:part19`; every flag it needs is off by default (see Documents/Part-19).",
+      "description": "Part 19: Driver earnings, earning policies, adjustments, payout accounts and payouts. Run in order. Runs offline with the mock payout provider via `npm run test:postman:part19`; every flag it needs is off by default (see docs/backend/modules/Part-19).",
       "item": [
         {
           "name": "01 - Driver views the earnings summary",
