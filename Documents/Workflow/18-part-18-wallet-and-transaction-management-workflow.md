@@ -31,3 +31,6 @@ flowchart TD
 
 Statuses: `ACTIVE` all; `FROZEN` system credits, admin, release; `SUSPENDED` admin, release;
 `CLOSED` release only, terminal, needs zero balance/reserved/pending.
+
+Part 19 posts Driver earnings and payouts to the same ledger: see
+[Part 19](./19-part-19-driver-earnings-and-payouts-workflow.md).

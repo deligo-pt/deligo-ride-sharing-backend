@@ -184,6 +184,12 @@ async function main(): Promise<number> {
       envValue('adminEmail'),
       envValue('adminPassword'),
     );
+    const superAdminToken = await login(
+      baseUrl,
+      '/auth/admin/login',
+      envValue('superAdminEmail'),
+      envValue('superAdminPassword'),
+    );
     const driverToken = await login(
       baseUrl,
       '/auth/driver/login',
@@ -198,6 +204,7 @@ async function main(): Promise<number> {
     setEnv('fmToken', fmToken);
     setEnv('fleetManagerToken', fmToken);
     setEnv('adminToken', adminToken);
+    setEnv('superAdminToken', superAdminToken);
     setEnv('driverToken', driverToken);
     setEnv('part9OperatorId', fixtures.operatorId);
     setEnv('part9PrimaryDriverProfileId', fixtures.primaryDriverProfileId);

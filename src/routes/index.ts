@@ -58,6 +58,21 @@ import {
   referralRouter,
 } from '../modules/referral/referral.route';
 import { adminLedgerRouter, adminWalletRouter, walletRouter } from '../modules/wallet/wallet.route';
+import {
+  adminEarningPolicyRouter,
+  adminEarningRouter,
+  driverEarningRouter,
+  operatorEarningPolicyRouter,
+  operatorEarningRouter,
+} from '../modules/earning/earning.route';
+import {
+  adminPayoutDestinationRouter,
+  adminPayoutRouter,
+  driverPayoutDestinationRouter,
+  driverPayoutRouter,
+  operatorPayoutRouter,
+  payoutWebhookRouter,
+} from '../modules/payout/payout.route';
 import { configRouter } from '../modules/settings/setting.route';
 import {
   adminEligibilityRouter,
@@ -91,6 +106,12 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/drivers/me', route: driverAssociationRouter },
   { path: '/drivers', route: driverRouter },
   { path: '/driver/location', route: driverLocationRouter },
+  { path: '/driver/earnings', route: driverEarningRouter },
+  { path: '/driver/payouts', route: driverPayoutRouter },
+  { path: '/driver/payout-destinations', route: driverPayoutDestinationRouter },
+  { path: '/operator/driver-earnings', route: operatorEarningRouter },
+  { path: '/operator/earning-policies', route: operatorEarningPolicyRouter },
+  { path: '/operator/driver-payouts', route: operatorPayoutRouter },
   { path: '/operator/drivers', route: operatorLocationRouter },
   { path: '/fleet-manager/drivers', route: fleetManagerLocationRouter },
   { path: '/operator/vehicles', route: operatorVehicleRouter },
@@ -104,6 +125,10 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/admin/referrals', route: adminReferralRouter },
   { path: '/admin/users', route: adminUserReferralRouter },
   { path: '/admin/driver-eligibility', route: adminEligibilityRouter },
+  { path: '/admin/earnings', route: adminEarningRouter },
+  { path: '/admin/earning-policies', route: adminEarningPolicyRouter },
+  { path: '/admin/payouts', route: adminPayoutRouter },
+  { path: '/admin/payout-destinations', route: adminPayoutDestinationRouter },
   { path: '/admin', route: adminLocationRouter },
   { path: '/associations', route: adminAssociationRouter },
   { path: '/admin/fleet-managers', route: adminFleetManagerRouter },
@@ -125,6 +150,7 @@ export const moduleRoutes: ModuleRoute[] = [
   { path: '/payments', route: paymentRouter },
   { path: '/payment-methods', route: paymentMethodRouter },
   { path: '/webhooks/payments', route: paymentWebhookRouter },
+  { path: '/webhooks/payouts', route: payoutWebhookRouter },
   { path: '/operator/rides', route: operatorRideRouter },
   { path: '/fleet-manager/memberships', route: fleetManagerMembershipRouter },
   { path: '/fleet-manager/rides', route: fleetManagerRideRouter },

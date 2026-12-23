@@ -1,0 +1,21 @@
+/** Part 19 flags default to off; the suites turn them on for their own process only. */
+import './isolated-redis-db';
+import './without-step-up';
+import './local-only-env';
+
+Object.assign(process.env, {
+  DRIVER_PAYOUT_RESPONSIBILITY: 'PLATFORM',
+  DRIVER_EARNING_AVAILABILITY_ENABLED: 'true',
+  DRIVER_EARNING_REQUIRE_PAYMENT_CONFIRMATION: 'true',
+  DRIVER_EARNING_REFUND_ADJUSTMENT_ENABLED: 'true',
+  DRIVER_EARNING_HOLD_ON_ACCOUNT_SUSPENSION: 'true',
+  OPERATOR_EARNING_POLICY_MANAGEMENT_ENABLED: 'true',
+  DRIVER_PAYOUTS_ENABLED: 'true',
+  DRIVER_PAYOUT_PROVIDER: 'MOCK',
+  DRIVER_PAYOUT_WEBHOOK_SECRET: 'part19-local-webhook-secret-0123456789',
+  DRIVER_PAYOUT_APPROVAL_MODE: 'ADMIN',
+  DRIVER_PAYOUT_CANCELLATION_ENABLED: 'true',
+  DRIVER_PARTIAL_PAYOUTS_ENABLED: 'true',
+  DRIVER_PAYOUT_MIN_AMOUNT: '1',
+  DRIVER_PAYOUT_MAX_AMOUNT: '1000',
+});

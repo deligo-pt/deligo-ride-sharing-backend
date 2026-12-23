@@ -185,6 +185,7 @@ model Ride {
   fareQuoteId     String?             @unique
   fareQuote       FareQuote?          @relation("RideFareQuote", fields: [fareQuoteId], references: [id], onDelete: SetNull)
   rideFare        RideFare?           @relation("RideFinalFare")
+  driverEarning DriverEarning? @relation("RideDriverEarning")
   fareAdjustments FareAdjustment[]    @relation("RideFareAdjustments")
   waitingCharges  FareWaitingCharge[] @relation("RideFareWaitingCharges")
 

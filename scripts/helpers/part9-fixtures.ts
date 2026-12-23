@@ -1,3 +1,4 @@
+import { withoutAuditedUsers } from './audited-users';
 import crypto from 'node:crypto';
 import type { ExtendedPrismaClient } from '../../src/config/db';
 import { addQualifications, verifiedCompliance } from './compliance-fixtures';
@@ -281,7 +282,9 @@ export const createPart9Fixtures = async (
     });
     await db.tvdeOperator.deleteMany({ where: { id: { in: created.operatorIds } } });
     await db.session.deleteMany({ where: { userId: { in: created.userIds } } });
-    await db.user.deleteMany({ where: { id: { in: created.userIds } } });
+    await db.user.deleteMany({
+        where: { id: { in: await withoutAuditedUsers(db, created.userIds) } },
+      });
   };
 
   return {

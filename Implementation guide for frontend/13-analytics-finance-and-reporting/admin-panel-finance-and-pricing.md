@@ -30,7 +30,8 @@ Query: `startDate?`, `endDate?` (ISO datetime).
 - Only completed rides.
 - Commission uses each ride's `vehicleType` pricing rule `adminFeePercentage`; fallback 20% if no
   rule.
-- Driver earnings = fare - commission.
+- `driverEarnings` here is an estimate: fare - commission. What a Driver is really owed comes from the
+  earning policies: see [21 - Driver Earnings & Payouts](../21-driver-earnings-and-payouts/README.md).
 - `startDate`/`endDate` filter `createdAt`.
 
 This differs from the dashboard's hard-coded 20% commission. Label the screens clearly or use one

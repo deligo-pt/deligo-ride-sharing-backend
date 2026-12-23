@@ -82,6 +82,10 @@ class FakeRedis {
     return [];
   }
 
+  async smembers(): Promise<string[]> {
+    return [];
+  }
+
   async zrem(): Promise<number> {
     return 1;
   }

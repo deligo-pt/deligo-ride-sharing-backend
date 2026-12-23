@@ -134,6 +134,9 @@ model DriverProfile {
   trackingSessions     RideTrackingSession[]       @relation("DriverTrackingSessions")
   locationPreference   DriverLocationPreference?   @relation("DriverLocationPreference")
   rideFares            RideFare[]                  @relation("DriverRideFares")
+  earnings             DriverEarning[]             @relation("DriverEarnings")
+  payoutDestinations   DriverPayoutDestination[]   @relation("DriverPayoutDestinations")
+  payouts              DriverPayout[]              @relation("DriverPayouts")
 
   @@index([accountStatus])
   @@map("driver_profiles")

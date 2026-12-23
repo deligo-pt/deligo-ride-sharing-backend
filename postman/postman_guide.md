@@ -135,7 +135,7 @@ The seed also creates pricing rules, Lisbon surcharge zones, the `WELCOME20` pro
 
 ## 4. Recommended manual run order
 
-The collection has thirteen top-level folders:
+The collection has sixteen top-level folders (694 requests):
 
 | Folder | Requests | Purpose |
 |---|---:|---|
@@ -143,15 +143,18 @@ The collection has thirteen top-level folders:
 | `01 - Shared Authentication` | 31 | Customer OTP sign-in, Driver/Operator sign-up, seeded password logins, Admin sign-in (MFA), refresh tokens |
 | `02 - Customer Panel` | 9 | Customer profile, contacts, referrals, wallet |
 | `03 - Driver Panel` | 48 | Driver eligibility, documents, registration, association, history, wallet |
-| `04 - TVDE Operator Panel` | 105 | Onboarding, associations, vehicles, licence, Part 8 assignments, Part 9/10 views |
+| `04 - TVDE Operator Panel` | 113 | Onboarding, associations, vehicles, licence, Part 8 assignments, Part 9/10 views |
 | `05 - Fleet Manager Panel` | 15 | Fleet Manager association/vehicle/assignment permissions |
-| `06 - Admin Panel` | 85 | Admin invitations, users, registration review, KYC/vehicle review, eligibility, referrals, dispatch |
+| `06 - Admin Panel` | 86 | Admin invitations, users, registration review, KYC/vehicle review, eligibility, referrals, dispatch |
 | `08 - Shared Resources` | 7 | Reference/documentation requests |
-| `13 - Part 13 Ride Management` | 46 | Ride lifecycle, takeover protection, outbox, fare/idempotency, cancellation privacy, arrival checks |
+| `13 - Part 13 Ride Management` | 47 | Ride lifecycle, takeover protection, outbox, fare/idempotency, cancellation privacy, arrival checks |
 | `14 - Part 14 Ride Matching & Dispatch` | 34 | Dispatch offers, acceptance, timeout and reassignment flows |
-| `15 - Part 15 Real-Time Location Tracking` | 19 | Driver GPS ingestion, live tracking, geofence and location monitoring |
-| `16 - Part 16 Fare Calculation & Pricing` | 20 | Pricing config drafts/activation approval, history, monitoring, estimate/FareQuote, Ride fare read and fare adjustments |
+| `15 - Part 15 Real-Time Location Tracking` | 20 | Driver GPS ingestion, live tracking, geofence and location monitoring |
+| `16 - Part 16 Fare Calculation & Pricing` | 16 | Pricing config drafts/activation approval, history, monitoring, estimate/FareQuote, Ride fare read and fare adjustments |
 | `17 - Part 17 Payment Management` | 18 | Single provider-aware flow (`part17Provider=STRIPE` or `MOCK`): saved method register, Stripe PaymentIntent/Checkout or mock payment create, list/detail/status/confirm/retry, provider-signed webhook, saved method removal, Admin search/detail/history, refund requested by one admin and approved by a second admin (maker-checker), reconciliation/discrepancies |
+| `18 - Part 18 Wallet & Transaction Management` | 24 | Wallet, top-up, wallet and split payment, admin adjustments, ledger and reconciliation |
+| `19 - Part 19 Driver Earnings & Payouts` | 61 | Earning policies, earnings, payout accounts, payout requests, approvals by two administrators, webhook, Operator and Fleet Manager views |
+| `20 - Remaining API Endpoints` | 163 | Every other backend route, so each API can be tried by hand. Uses `coverageId` where no real record is needed, and then expects a 404 or a validation error |
 
 Run the folders in this order:
 
@@ -169,6 +172,9 @@ Run the folders in this order:
 15 - Part 15 Real-Time Location Tracking
 16 - Part 16 Fare Calculation & Pricing
 17 - Part 17 Payment Management
+18 - Part 18 Wallet & Transaction Management
+19 - Part 19 Driver Earnings & Payouts
+20 - Remaining API Endpoints
 ```
 
 The Part 16 folder includes its own setup requests (Admin/Super Admin login and Customer OTP), so it
@@ -212,6 +218,26 @@ npm run test:stripe
 npm run test:part17
 ```
 
+### Folder 19: Driver earnings and payouts
+
+`npm run test:postman:part19` prepares everything and runs the folder. To run it by hand:
+
+1. Start the server and worker on a throwaway database with the values listed in
+   `scripts/helpers/part19-env.ts`. They turn on the Part 19 flags and the mock payout provider.
+2. Set the `part19...Token` variables: a Driver with an available balance of at least 20.00, an
+   Operator and two different administrators.
+3. Run the requests in order. After an approval, wait for the maintenance job (60 seconds) before
+   opening the payout again.
+
+### Automated runs
+
+```powershell
+npm run test:postman:all         # every folder
+npm run test:postman:part19      # folder 19
+npm run test:postman:coverage    # folder 20
+npm run postman:verify:coverage  # compares the collection with the backend routes
+```
+
 ### How to run a folder
 
 In Postman:
@@ -233,7 +259,7 @@ In Postman:
 3. Populate the Part 9, Part 10 and Part 13 fixture variables using Section 5 below.
 4. Select the collection and click **Run**.
 5. In a full run, `fullE2E=true` skips legacy Part 6/7/registration requests that are intentionally covered by dedicated suites. Skipped requests are not failures.
-6. The reference automated full run reports **279 requests / 697 assertions / 0 failures**.
+6. The reference automated full run (`npm run test:postman:all`) reports **627 requests / 1,541 assertions / 0 failures**.
 
 ### Important notes about Postman auth
 

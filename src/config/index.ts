@@ -154,6 +154,37 @@ export const config = {
     reconciliationEscalateAfterRuns: env.WALLET_RECONCILIATION_ESCALATE_AFTER_RUNS,
   },
 
+  driverEarnings: {
+    payoutResponsibility: env.DRIVER_PAYOUT_RESPONSIBILITY,
+    availabilityEnabled: env.DRIVER_EARNING_AVAILABILITY_ENABLED === true,
+    availabilityDelayHours: env.DRIVER_EARNING_AVAILABILITY_DELAY_HOURS,
+    requirePaymentConfirmation: env.DRIVER_EARNING_REQUIRE_PAYMENT_CONFIRMATION,
+    refundAdjustmentEnabled: env.DRIVER_EARNING_REFUND_ADJUSTMENT_ENABLED === true,
+    holdOnAccountSuspension: env.DRIVER_EARNING_HOLD_ON_ACCOUNT_SUSPENSION === true,
+    operatorPolicyManagementEnabled: env.OPERATOR_EARNING_POLICY_MANAGEMENT_ENABLED === true,
+    recoveryLookbackDays: env.DRIVER_EARNING_RECOVERY_LOOKBACK_DAYS,
+    maintenanceIntervalSeconds: env.DRIVER_EARNINGS_MAINTENANCE_INTERVAL_SECONDS,
+    reconciliationIntervalMinutes: env.DRIVER_EARNINGS_RECONCILIATION_INTERVAL_MINUTES,
+    escalateAfterRuns: env.DRIVER_EARNINGS_ESCALATE_AFTER_RUNS,
+    batchSize: env.DRIVER_EARNINGS_BATCH_SIZE,
+  },
+
+  driverPayouts: {
+    enabled: env.DRIVER_PAYOUTS_ENABLED === true,
+    provider: env.DRIVER_PAYOUT_PROVIDER,
+    webhookSecret: env.DRIVER_PAYOUT_WEBHOOK_SECRET,
+    approvalMode: env.DRIVER_PAYOUT_APPROVAL_MODE,
+    autoApprovalMaxAmount: env.DRIVER_PAYOUT_AUTO_APPROVAL_MAX_AMOUNT,
+    operatorReviewEnabled: env.DRIVER_PAYOUT_OPERATOR_REVIEW_ENABLED === true,
+    cancellationEnabled: env.DRIVER_PAYOUT_CANCELLATION_ENABLED === true,
+    partialPayoutsEnabled: env.DRIVER_PARTIAL_PAYOUTS_ENABLED === true,
+    minAmount: env.DRIVER_PAYOUT_MIN_AMOUNT,
+    maxAmount: env.DRIVER_PAYOUT_MAX_AMOUNT,
+    maxOpenRequests: env.DRIVER_PAYOUT_MAX_OPEN_REQUESTS,
+    providerTimeoutMs: env.DRIVER_PAYOUT_PROVIDER_TIMEOUT_MS,
+    stuckMinutes: env.DRIVER_PAYOUT_STUCK_MINUTES,
+  },
+
   pricing: {
     quoteExpiryMinutes: env.PRICING_QUOTE_EXPIRY_MINUTES,
     maxBillableDistanceKm: env.PRICING_MAX_BILLABLE_DISTANCE_KM,

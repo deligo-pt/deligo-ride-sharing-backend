@@ -561,9 +561,17 @@ async function main(): Promise<void> {
     const actionTypes = (policies.data as unknown as { actionType: string }[]).map(
       (policy) => policy.actionType,
     );
-    assert.equal(actionTypes.length, 6);
+    assert.equal(actionTypes.length, 10);
     assert.ok(actionTypes.includes('REFUND_APPROVAL'));
     assert.ok(actionTypes.includes('WALLET_MANUAL_ADJUSTMENT'));
+    for (const actionType of [
+      'FINANCIAL_HOLD_RELEASE',
+      'EARNING_MANUAL_ADJUSTMENT',
+      'PAYOUT_APPROVAL',
+      'PAYOUT_OVERRIDE',
+    ]) {
+      assert.ok(actionTypes.includes(actionType), actionType);
+    }
     await withdraw(maker, approvalId);
   });
 
