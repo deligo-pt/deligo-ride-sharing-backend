@@ -8,6 +8,7 @@ import type { FleetManagerPermission, PaymentStatus, Prisma, User, UserRole } fr
 import { createApp } from '../../src/app';
 import { config } from '../../src/config';
 import prisma from '../../src/config/db';
+import { EarningIntegrationService } from '../../src/modules/earning/earning.integration.service';
 import { EarningService } from '../../src/modules/earning/earning.service';
 import { redis } from '../../src/utils/redis';
 import { grantAdminPermissions } from './admin-permissions';
@@ -120,6 +121,7 @@ const makeAccount = async (role: UserRole, label: string): Promise<Account> => {
       isEmailVerified: true,
       referralCode: `P19${crypto.randomBytes(5).toString('hex')}`.toUpperCase(),
     },
+    omit: { fid: false },
   });
   userIds.push(user.id);
   return { user, token: await tokenFor(user) };
@@ -276,6 +278,39 @@ export const addFare = async (rideId: string, options: RideOptions): Promise<voi
 
 export { component };
 
+/**
+ * A successful Part 17 refund and the event it publishes. Part 17 sends the whole Payment as
+ * `amount`; the refunded sum is `refundAmount`.
+ */
+export const refundRide = async (
+  rideId: string,
+  refundId: string,
+  amount: string,
+): Promise<void> => {
+  const payment = await prisma.payment.findUnique({ where: { rideId } });
+  if (payment) {
+    await prisma.paymentRefund.createMany({
+      skipDuplicates: true,
+      data: {
+        paymentId: payment.id,
+        provider: payment.provider,
+        amount,
+        currency: 'EUR',
+        status: 'SUCCEEDED',
+        idempotencyKey: refundId,
+      },
+    });
+  }
+  await EarningIntegrationService.onRefundSucceeded({
+    rideId,
+    refundId,
+    amount: payment?.amount.toNumber() ?? 100,
+    currency: 'EUR',
+    refundAmount: Number(amount),
+    refundCurrency: 'EUR',
+  });
+};
+
 export const policyBody = (overrides: object = {}): object => ({
   name: `Policy ${RUN}`,
   earningType: 'PERCENTAGE',
@@ -420,6 +455,8 @@ export const cleanup = async (): Promise<void> => {
     { timeout: 60_000 },
   );
   const rides = { ride: { customerId } };
+  await prisma.fareAdjustment.deleteMany({ where: rides });
+  await prisma.paymentRefund.deleteMany({ where: { payment: rides } });
   await prisma.payment.deleteMany({ where: rides });
   await prisma.rideFare.deleteMany({ where: rides });
   await prisma.ride.deleteMany({ where: { customerId } });

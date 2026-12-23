@@ -15,6 +15,7 @@ import { PayoutProcessingService } from '../src/modules/payout/payout.processing
 import { PayoutService } from '../src/modules/payout/payout.service';
 import {
   RUN,
+  refundRide,
   approveRequest,
   associate,
   availableEarning,
@@ -156,11 +157,16 @@ runSuite('Part 19 payouts test', async () => {
     const row = await prisma.driverPayoutDestination.findUniqueOrThrow({ where: { id } });
     assert.ok(!JSON.stringify(row).includes(account));
     for (const data of [{ accountHolderName: 'Someone Else' }, { accountLast4: '0000' }]) {
+      // Prisma reports the trigger's restrict_violation as a foreign key error and keeps
+      // the trigger's own message only in the adapter's cause.
       await assert.rejects(
         () => prisma.driverPayoutDestination.update({ where: { id }, data }),
-        /immutable/,
+        (error: { meta?: unknown }) => /immutable/.test(JSON.stringify(error.meta)),
       );
     }
+    const unchanged = await prisma.driverPayoutDestination.findUniqueOrThrow({ where: { id } });
+    assert.equal(unchanged.accountHolderName, row.accountHolderName);
+    assert.equal(unchanged.accountLast4, row.accountLast4);
     expectStatus(
       await call('POST', `/driver/payout-destinations/${id}/default`, driver.token),
       409,
@@ -757,11 +763,7 @@ runSuite('Part 19 payouts test', async () => {
     const driver = await readyDriver(40);
     await PayoutProcessingService.submit(await approved(driver));
     const [paid] = await earningsOf(driver);
-    await EarningIntegrationService.onRefundSucceeded({
-      rideId: paid.rideId,
-      refundId: `${RUN}-debt`,
-      amount: '25.00',
-    });
+    await refundRide(paid.rideId, `${RUN}-debt`, '25.00');
     assert.equal((await summaryOf(driver)).availableBalance, '-20.00');
     expectStatus(await ask(driver), 409, 'PAYOUT_INSUFFICIENT_BALANCE');
     await availableEarning(driver.driverId, operatorA.operatorId, 60);
@@ -776,11 +778,7 @@ runSuite('Part 19 payouts test', async () => {
     const reduced = await readyDriver(40);
     const first = await approved(reduced);
     const [earning] = await earningsOf(reduced);
-    await EarningIntegrationService.onRefundSucceeded({
-      rideId: earning.rideId,
-      refundId: `${RUN}-late`,
-      amount: '50.00',
-    });
+    await refundRide(earning.rideId, `${RUN}-late`, '50.00');
     await PayoutProcessingService.submit(first);
     assert.equal((await payoutOf(first)).payoutStatus, 'PENDING_REVIEW');
     assert.equal((await payoutOf(first)).reviewReason, 'EARNING_CHANGED_AFTER_RESERVATION');

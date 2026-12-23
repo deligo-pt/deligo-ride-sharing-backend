@@ -43,6 +43,12 @@ export const EarningErrors = {
       'EARNING_POLICY_EFFECTIVE_DATE_INVALID',
       'A policy cannot take effect in the past: earlier Rides keep the policy they had.',
     ),
+  policyAdminApprovalRequired: () =>
+    error(
+      403,
+      'EARNING_POLICY_ADMIN_APPROVAL_REQUIRED',
+      'The platform pays this Driver, so an administrator has to activate or deactivate the policy.',
+    ),
   policyManagementDisabled: () =>
     error(403, 'EARNING_POLICY_MANAGEMENT_DISABLED', 'Operator earning policies are not enabled.'),
 };

@@ -4,8 +4,10 @@ Base path: `/api/v1`. All routes require `Authorization: Bearer <accessToken>`. 
 status + `code`, never on `message`. Customer routes are for the Customer app (`CUSTOMER`);
 Admin routes require the Admin portal (`ADMIN` / `SUPER_ADMIN`) with the displayed permission.
 
-Payment lifecycle is separate from Ride lifecycle: a Ride can be `COMPLETED` while payment is
-`PENDING`, `PROCESSING` or `FAILED`. The payment amount comes only from Part 16 (estimated fare or
+**Prepaid only:** cash is not accepted. The customer pays the estimated fare right after booking, and
+the Driver search starts only when the payment is `AUTHORIZED` or `SUCCEEDED`
+([booking flow](../09-rides-and-dispatch/customer-app-booking-and-fares.md#pay-for-the-ride)). An
+authorized payment is captured after the Ride completes. The payment amount comes only from Part 16 (estimated fare or
 authoritative final fare); the frontend never calculates or modifies it. The backend supports
 `STRIPE` (test/live keys configured server-side) and `MOCK` for offline local simulation
 (`PAYMENT_DEFAULT_PROVIDER=MOCK`); the frontend only ever uses the Stripe **publishable** key with
@@ -140,6 +142,9 @@ and must never be placed in frontend code, mobile bundles or committed files.
 ## 2. Customer payment creation
 
 ### Request `POST /api/v1/payments`
+
+Call this while the ride is `REQUESTED` (or `SCHEDULED`). A `CANCELLED`, `EXPIRED` or
+`NO_DRIVER_FOUND` ride answers `409 PAYMENT_RIDE_NOT_PAYABLE` here and on `retry`.
 
 Headers: `Authorization: Bearer <customerToken>`, optional `Idempotency-Key: <key>` (or body
 `idempotencyKey`). Send one idempotency key per booking/payment attempt and reuse it on retries.
@@ -379,6 +384,16 @@ Returns `data.history` (append-only status history with `previousStatus`, `newSt
 `operationType`, `actorId`, `providerReference`, `amount`, `currency`, `reasonCode`, `createdAt`).
 Permission `admin:payment:view`.
 
+### Automatic refunds
+
+A paid Ride that is cancelled, expires or finds no Driver before the trip starts is refunded in full
+by the backend, without admin approval. A collected card payment gets a refund row with
+`reasonCode: "RIDE_ENDED_WITHOUT_TRIP"` and `initiatedBy: null`; an authorized-only payment is
+voided (`CANCELLED`); a wallet payment is credited back and shows `REFUNDED`. A payment confirmed
+after the Ride ended is refunded the same way. Rides with a `cancellationFeeReference`, started
+trips, and refunds the provider keeps refusing are left to an admin. Do not request a second refund
+while one is `PENDING` or `PROCESSING`.
+
 ### Refund `POST /api/v1/admin/payments/:paymentId/refund` (202: request only)
 
 **Breaking change:** this call no longer makes the refund. It asks, and a **second administrator** must
@@ -488,6 +503,7 @@ Returns `data.discrepancies` + `meta`: unresolved (`DISCREPANCY`/`ESCALATED`) re
 - State/lifecycle: `PAYMENT_NOT_FOUND` (404), `PAYMENT_ACCESS_DENIED` (403),
   `PAYMENT_INVALID_TRANSITION` (409), `PAYMENT_NOT_RETRYABLE` (409), `PAYMENT_ALREADY_PAID` (409),
   `PAYMENT_AUTHORIZATION_REQUIRED`/`PAYMENT_AUTHORIZATION_EXPIRED` (409),
+  `PAYMENT_RIDE_NOT_PAYABLE` (409, the Ride ended without a trip; do not offer retry),
   `PAYMENT_CAPTURE_EXCEEDS_AUTHORIZATION` (409), `PAYMENT_FARE_NOT_AVAILABLE` (409),
   `PAYMENT_SESSION_EXPIRED` (409), `PAYMENT_PROCESSING_UNCERTAIN` (409).
 - Gateway/capability: `PAYMENT_CAPABILITY_UNSUPPORTED` (422), `PAYMENT_GATEWAY_UNAVAILABLE` (503),
@@ -505,8 +521,9 @@ Complete tables: [Documents/Part-17/08-ERRORS.md](../../Documents/Part-17/08-ERR
 
 ## 9. Recommended UI flows
 
-1. **Book and pay:** after Ride creation (or before submitting a Ride) call
-   `POST /payments` with `rideId` and a stable `Idempotency-Key`. Show status from the response.
+1. **Book and pay:** create the Ride, then call `POST /payments` with its `rideId` and a stable
+   `Idempotency-Key` within the payment window. Show status from the response, then re-read the Ride
+   until it is `SEARCHING`.
    - `SUCCEEDED`: show paid/receipt.
    - `AUTHORIZED`: show pre-authorized; amount is captured after Ride completion by the backend.
    - `REQUIRES_ACTION`: open `payment.session.hostedPaymentUrl`; on return call `confirm`; if

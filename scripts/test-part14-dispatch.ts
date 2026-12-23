@@ -28,6 +28,7 @@ import {
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { payForRide, recordPayment } from './helpers/prepay';
 
 /** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
 type User = Omit<UserRow, 'fid'>;
@@ -396,12 +397,13 @@ const createRideViaApi = async (
     vehicleType,
     passengerCount: overrides.passengerCount ?? 1,
     estimatedFare: matching.grandTotal,
-    paymentMethod: 'CASH',
   });
   expectStatus(created, 201);
   const ride = created.body.data.ride;
   rideIds.push(ride.id);
-  return ride;
+  await payForRide(ride.id);
+  const paid = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
+  return { ...ride, status: paid.status };
 };
 
 const findOfferForRide = async (rideId: string, driverProfileId?: string) =>
@@ -440,6 +442,7 @@ const cleanup = async (): Promise<void> => {
       ],
     },
   });
+  await prisma.payment.deleteMany({ where: { rideId: { in: allRideIds } } });
   await prisma.ride.deleteMany({ where: { id: { in: allRideIds } } });
   await prisma.auditLog.deleteMany({
     where: { OR: [{ rideId: { in: allRideIds } }, { actorId: { in: userIds } }] },
@@ -689,6 +692,7 @@ async function main(): Promise<void> {
         },
       });
       rideIds.push(ride.id);
+      await recordPayment(ride.id);
       await startDispatchForRide(ride.id);
       assert.equal(await findOfferForRide(ride.id, driver.driverProfileId), null, 'pickup outside zone has no candidates');
       overrideRideConfig({ serviceAreaEnforced: false });
@@ -1248,6 +1252,7 @@ async function main(): Promise<void> {
         },
       });
       rideIds.push(ride.id);
+      await recordPayment(ride.id);
       assert.equal(await prisma.dispatchSession.count({ where: { rideId: ride.id } }), 0);
       const recovered = await recoverUnstartedDispatchRides({ limit: 5_000 });
       assert.ok(recovered.started >= 1, JSON.stringify(recovered));
@@ -1542,6 +1547,7 @@ async function main(): Promise<void> {
         },
       });
       rideIds.push(terminalRide.id);
+      await recordPayment(terminalRide.id);
       await markNoDriverFound({ rideId: terminalRide.id, reason: 'No drivers' });
       const terminalRetry = await call('POST', `/admin/dispatch/rides/${terminalRide.id}/retry`, admin.token, {
         reason: 'Should not reopen terminal ride',

@@ -29,6 +29,8 @@ export const RideErrorCodes = {
   RIDE_SERVICE_AREA_UNAVAILABLE: 'RIDE_SERVICE_AREA_UNAVAILABLE',
   PAYMENT_METHOD_REQUIRED: 'PAYMENT_METHOD_REQUIRED',
   PAYMENT_NOT_READY: 'PAYMENT_NOT_READY',
+  RIDE_CASH_NOT_SUPPORTED: 'RIDE_CASH_NOT_SUPPORTED',
+  RIDE_PAYMENT_REQUIRED: 'RIDE_PAYMENT_REQUIRED',
   RIDE_DRIVER_NOT_ASSIGNED: 'RIDE_DRIVER_NOT_ASSIGNED',
   RIDE_IDEMPOTENCY_KEY_REQUIRED: 'RIDE_IDEMPOTENCY_KEY_REQUIRED',
   RIDE_FINAL_TELEMETRY_INVALID: 'RIDE_FINAL_TELEMETRY_INVALID',
@@ -136,6 +138,20 @@ export const RideErrors = {
 
   paymentNotReady: (message: string): AppError =>
     rideError(RideErrorCodes.PAYMENT_NOT_READY, message, 409),
+
+  cashNotSupported: (): AppError =>
+    rideError(
+      RideErrorCodes.RIDE_CASH_NOT_SUPPORTED,
+      'Cash is not accepted. Choose a card or your wallet.',
+      422,
+    ),
+
+  paymentRequired: (): AppError =>
+    rideError(
+      RideErrorCodes.RIDE_PAYMENT_REQUIRED,
+      'This ride has not been paid for yet.',
+      409,
+    ),
 
   driverNotAssigned: (): AppError =>
     rideError(

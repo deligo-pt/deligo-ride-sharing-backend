@@ -36,6 +36,7 @@ import { enqueueOutboxEvent } from '../src/utils/outbox';
 import { createPart13Fixtures, type Part13Fixtures } from './helpers/part13-fixtures';
 import { mkAdmin, runner, sleep } from './helpers/kyc-fixtures';
 import { asAdmin } from './helpers/admin-actor';
+import { recordPayment } from './helpers/prepay';
 
 /** M8 - the in-progress lock (ADR-015), suspension mid-ride (ADR-005) and the platform outbox. */
 
@@ -144,6 +145,7 @@ const mkRide = async (status: RideStatus, crew?: Crew) => {
       completedAt: status === 'COMPLETED' ? new Date() : null,
     },
   });
+  await recordPayment(ride.id);
   return { ...ride, customerUserId: customer.userId };
 };
 

@@ -8,6 +8,8 @@ export const PaymentErrors = {
   customerInvalid: () =>
     error(403, 'PAYMENT_CUSTOMER_INVALID', 'An active Customer profile is required.'),
   rideNotFound: () => error(404, 'PAYMENT_RIDE_NOT_FOUND', 'Ride not found.'),
+  rideNotPayable: () =>
+    error(409, 'PAYMENT_RIDE_NOT_PAYABLE', 'This ride has ended without a trip to pay for.'),
   paymentNotFound: () => error(404, 'PAYMENT_NOT_FOUND', 'Payment not found.'),
   accessDenied: () =>
     error(403, 'PAYMENT_ACCESS_DENIED', 'You do not have permission to access this payment.'),

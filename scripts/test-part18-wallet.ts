@@ -24,6 +24,16 @@ import { purgeWalletData } from './helpers/purge-wallet-ledger';
 type User = Omit<UserRow, 'fid'>;
 
 /* eslint-disable @typescript-eslint/no-require-imports -- the app must load after the test env */
+const { RidePrepaymentService } =
+  require('../src/modules/ride/ride.prepayment.service') as typeof import('../src/modules/ride/ride.prepayment.service');
+const { RideRefundService } =
+  require('../src/modules/ride/ride.refund.service') as typeof import('../src/modules/ride/ride.refund.service');
+const { registerDomainEventSubscribers } =
+  require('../src/modules/events/subscribers') as typeof import('../src/modules/events/subscribers');
+const { relayOutboxEvents } =
+  require('../src/modules/events/outbox.relay') as typeof import('../src/modules/events/outbox.relay');
+const { publishPaymentDomainEvent } =
+  require('../src/modules/payment/payment.events') as typeof import('../src/modules/payment/payment.events');
 const { createApp } = require('../src/app') as typeof import('../src/app');
 const prisma = (require('../src/config/db') as typeof import('../src/config/db')).default;
 const { config } = require('../src/config') as typeof import('../src/config');
@@ -261,6 +271,29 @@ const deliverCaptured = async (result: ApiResult): Promise<void> => {
   });
 };
 
+/** A paid booking that ends before the trip starts. */
+const endWithoutTrip = (rideId: string, status: 'CANCELLED' | 'NO_DRIVER_FOUND' | 'EXPIRED') =>
+  prisma.ride.update({ where: { id: rideId }, data: { status, startedAt: null, completedAt: null } });
+
+const refundsOf = async (rideId: string) => {
+  const payment = await prisma.payment.findUniqueOrThrow({
+    where: { rideId },
+    include: { refunds: true },
+  });
+  return {
+    status: payment.status,
+    refunds: payment.refunds.map((refund) => `${refund.status} ${refund.amount.toFixed(2)}`),
+  };
+};
+
+const payByCard = async (token: string, rideId: string, paymentType = 'IMMEDIATE') => {
+  mockPaymentGateway.reset();
+  expectStatus(
+    await call('POST', '/payments', token, { rideId, method: 'CARD', paymentType }, key()),
+    201,
+  );
+};
+
 async function run(): Promise<void> {
   const server = http.createServer(createApp());
   await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -424,6 +457,22 @@ async function run(): Promise<void> {
     });
 
     // ------------------------------------------------------------ wallet payment
+    await test('a booked ride is prepaid from the wallet on its estimate, which starts the search', async () => {
+      const ride = await makeRide(customerA.profileId, 12);
+      await prisma.rideFare.deleteMany({ where: { rideId: ride.id } });
+      await prisma.ride.update({
+        where: { id: ride.id },
+        data: { status: 'REQUESTED', driverProfileId: null, completedAt: null },
+      });
+      const before = Number(await balanceOf(customerA.user.id));
+      const paid = await call('POST', '/wallet/payments', customerA.token, { rideId: ride.id }, key());
+      expectStatus(paid, 201);
+      const estimate = Number(ride.estimatedFare);
+      assert.equal(await balanceOf(customerA.user.id), (before - estimate).toFixed(2));
+      assert.equal(await RidePrepaymentService.startSearchForPaidRide(ride.id), true);
+      await prisma.ride.update({ where: { id: ride.id }, data: { status: 'CANCELLED' } });
+    });
+
     await test('a wallet payment debits atomically, records a Part 17 payment and replays', async () => {
       const ride = await makeRide(customerA.profileId, 12);
       const before = Number(await balanceOf(customerA.user.id));
@@ -777,9 +826,133 @@ async function run(): Promise<void> {
       assert.ok(Array.isArray(report.ledgerAccounts));
     });
 
+    // ------------------------------------------------------------ refunds of rides that never ran
+    await test('a cancelled wallet ride is credited back once, and only if it never started', async () => {
+      const rider = await makeCustomer('refund1');
+      await fund(rider.user.id, '50.00');
+      const ride = await makeRide(rider.profileId, 18);
+      expectStatus(await call('POST', '/wallet/payments', rider.token, { rideId: ride.id }, key()), 201);
+      await prisma.ride.update({ where: { id: ride.id }, data: { status: 'CANCELLED' } });
+      assert.equal(await RideRefundService.settleEndedRide(ride.id), 'MANUAL', 'the trip had started');
+
+      await endWithoutTrip(ride.id, 'CANCELLED');
+      await Promise.all([
+        RideRefundService.settleEndedRide(ride.id),
+        RideRefundService.settleEndedRide(ride.id),
+      ]);
+      await RideRefundService.settleEndedRide(ride.id);
+      assert.equal(await balanceOf(rider.user.id), '50.00');
+      assert.deepEqual(await refundsOf(ride.id), { status: 'REFUNDED', refunds: ['SUCCEEDED 18.00'] });
+    });
+
+    await test('a split ride gives each part back where it came from', async () => {
+      const rider = await makeCustomer('refund2');
+      await fund(rider.user.id, '30.00');
+      const ride = await makeRide(rider.profileId, 50, 'CARD');
+      mockPaymentGateway.reset();
+      expectStatus(
+        await call('POST', '/wallet/payments', rider.token, { rideId: ride.id, walletAmount: '30.00' }, key()),
+        201,
+      );
+      const payment = await prisma.payment.findUniqueOrThrow({ where: { rideId: ride.id } });
+      await WalletIntegrationService.onPaymentConfirmed({
+        paymentId: payment.id,
+        rideId: ride.id,
+        provider: payment.provider,
+      });
+      assert.equal(await balanceOf(rider.user.id), '0.00');
+      await endWithoutTrip(ride.id, 'EXPIRED');
+      await RideRefundService.settleEndedRide(ride.id);
+      await RideRefundService.settleEndedRide(ride.id);
+      assert.equal(await balanceOf(rider.user.id), '30.00');
+      assert.deepEqual(await refundsOf(ride.id), { status: 'REFUNDED', refunds: ['SUCCEEDED 20.00'] });
+    });
+
+    await test('a split ride whose card part is only authorized is released and voided', async () => {
+      const rider = await makeCustomer('refund3');
+      await fund(rider.user.id, '10.00');
+      const ride = await makeRide(rider.profileId, 40, 'CARD');
+      mockPaymentGateway.reset();
+      expectStatus(
+        await call('POST', '/wallet/payments', rider.token, { rideId: ride.id, walletAmount: '10.00' }, key()),
+        201,
+      );
+      await prisma.payment.update({
+        where: { rideId: ride.id },
+        data: { status: 'AUTHORIZED', paymentType: 'AUTHORIZATION' },
+      });
+      await endWithoutTrip(ride.id, 'NO_DRIVER_FOUND');
+      assert.equal(await RideRefundService.settleEndedRide(ride.id), 'VOIDED');
+      const wallet = await walletOf(rider.user.id);
+      assert.equal(wallet.balance.toFixed(2), '10.00');
+      assert.equal(wallet.reservedBalance.toFixed(2), '0.00');
+      assert.deepEqual(await refundsOf(ride.id), { status: 'CANCELLED', refunds: [] });
+    });
+
+    await test('a card ride is refunded through the provider when the cancel event arrives', async () => {
+      const rider = await makeCustomer('refund4');
+      const ride = await makeRide(rider.profileId, 22, 'CARD');
+      await payByCard(rider.token, ride.id);
+      await prisma.ride.update({
+        where: { id: ride.id },
+        data: { status: 'REQUESTED', driverProfileId: null, startedAt: null, completedAt: null },
+      });
+      registerDomainEventSubscribers();
+      expectStatus(await call('POST', `/rides/${ride.id}/cancel`, rider.token, { reason: 'Changed plans' }), 200);
+      await relayOutboxEvents(1000);
+      assert.deepEqual(await refundsOf(ride.id), { status: 'REFUNDED', refunds: ['SUCCEEDED 22.00'] });
+    });
+
+    await test('money already returned to the wallet is not refunded to the card as well', async () => {
+      const rider = await makeCustomer('refund5');
+      const ride = await makeRide(rider.profileId, 25, 'CARD');
+      await payByCard(rider.token, ride.id);
+      await WalletRefundService.credit({
+        customerId: rider.profileId,
+        rideId: ride.id,
+        amount: '10.00',
+        currency: 'EUR',
+        refundReference: `GOODWILL-${ride.id}`,
+        idempotencyKey: `goodwill-${ride.id}`,
+      }).catch(async () => {
+        // The rider has no wallet until money first reaches it.
+        await fund(rider.user.id, '1.00');
+        await WalletRefundService.credit({
+          customerId: rider.profileId,
+          rideId: ride.id,
+          amount: '10.00',
+          currency: 'EUR',
+          refundReference: `GOODWILL-${ride.id}`,
+          idempotencyKey: `goodwill-${ride.id}`,
+        });
+      });
+      await endWithoutTrip(ride.id, 'CANCELLED');
+      // The sweep picks up what no event delivered.
+      assert.ok((await RideRefundService.settleEndedRides()).includes(ride.id));
+      await RideRefundService.settleEndedRides();
+      assert.deepEqual(await refundsOf(ride.id), {
+        status: 'PARTIALLY_REFUNDED',
+        refunds: ['SUCCEEDED 15.00'],
+      });
+    });
+
+    await test('a payment confirmed after the ride was cancelled is refunded', async () => {
+      const rider = await makeCustomer('refund6');
+      const ride = await makeRide(rider.profileId, 14, 'CARD');
+      await payByCard(rider.token, ride.id);
+      await endWithoutTrip(ride.id, 'CANCELLED');
+      const payment = await prisma.payment.findUniqueOrThrow({ where: { rideId: ride.id } });
+      await publishPaymentDomainEvent(prisma, payment, 'payment.succeeded');
+      await relayOutboxEvents(1000);
+      assert.deepEqual(await refundsOf(ride.id), { status: 'REFUNDED', refunds: ['SUCCEEDED 14.00'] });
+    });
+
     console.log(`\nPart 18 wallet test passed (${passed} checks)`);
   } finally {
     try {
+      await prisma.paymentRefund
+        .deleteMany({ where: { payment: { customerId: { in: customerProfileIds } } } })
+        .catch(() => undefined);
       await prisma.payment
         .deleteMany({ where: { OR: [{ rideId: { in: rideIds } }, { customerId: { in: customerProfileIds } }] } })
         .catch(() => undefined);

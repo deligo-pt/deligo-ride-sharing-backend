@@ -11,6 +11,7 @@ import http from 'node:http';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
+import { payForRide } from './helpers/prepay';
 
 const AIRPORT = { lat: 38.7742, lng: -9.1342 };
 const ORIENTE = { lat: 38.7678, lng: -9.099 };
@@ -149,6 +150,7 @@ async function run(): Promise<void> {
     };
     const { ride } = ok(await call('POST', '/rides/request', customer, rideBody), 'request ride');
 
+    await payForRide(ride.id);
     const requested = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
     assert.equal(requested.promoCodeId, promo.id);
     assert.equal(Number(requested.promoDiscount), quote.discountAmount);
@@ -253,6 +255,7 @@ async function run(): Promise<void> {
         });
       }
       if (user.customerProfile) {
+        await prisma.payment.deleteMany({ where: { customerId: user.customerProfile.id } });
         await prisma.ride.deleteMany({ where: { customerId: user.customerProfile.id } });
       }
       await prisma.user.delete({ where: { id: user.id } });

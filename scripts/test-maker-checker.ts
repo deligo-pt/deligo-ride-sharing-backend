@@ -24,6 +24,7 @@ import { createPart13Fixtures } from './helpers/part13-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { mkUser, runner, sleep } from './helpers/kyc-fixtures';
 import { asAdmin } from './helpers/admin-actor';
+import { recordPayment } from './helpers/prepay';
 
 /** M9 - the maker-checker engine and the three actions it gates (ADR-006, ADR-015). */
 
@@ -230,6 +231,7 @@ const mkRide = async (status: RideStatus) => {
       estimatedFare: 12,
     },
   });
+  await recordPayment(ride.id);
   return { ...ride, driverUserId: fixtures.driverUserId };
 };
 

@@ -10,6 +10,7 @@
  */
 import 'dotenv/config';
 import './helpers/without-step-up';
+import './helpers/mock-payments';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -19,6 +20,7 @@ import { createPart9Fixtures } from './helpers/part9-fixtures';
 import { createPart10Fixtures } from './helpers/part10-fixtures';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
 import { currentAdminCode, giveAdminMfa } from './helpers/admin-mfa';
+import { startLocalOutboxRelay } from './helpers/local-outbox-relay';
 import { DriverAvailabilityService } from '../src/utils/redis';
 import { asDriverId } from '../src/types/identity';
 
@@ -260,6 +262,8 @@ async function cleanupPart13Customer(email: string): Promise<void> {
     if (rideIds.length > 0) {
       await prisma.dispatchEventOutbox.deleteMany({ where: { rideId: { in: rideIds } } });
     }
+    await prisma.paymentRefund.deleteMany({ where: { payment: { rideId: { in: rideIds } } } });
+    await prisma.payment.deleteMany({ where: { rideId: { in: rideIds } } });
     for (const ride of rides) {
       await prisma.rideIdempotencyRecord.deleteMany({ where: { rideId: ride.id } });
       await prisma.rideEventOutbox.deleteMany({ where: { rideId: ride.id } });
@@ -275,6 +279,7 @@ async function cleanupPart13Customer(email: string): Promise<void> {
 
 async function main(): Promise<number> {
   const server = http.createServer(createApp());
+  const stopOutboxRelay = startLocalOutboxRelay();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
@@ -757,6 +762,7 @@ async function main(): Promise<number> {
     if (process.env.KEEP_POSTMAN_REPORT !== 'true') {
       fs.rmSync(TEMP_DIR, { recursive: true, force: true });
     }
+    stopOutboxRelay();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await prisma.$disconnect();
   }

@@ -17,21 +17,31 @@ const onRideCompleted = async (
   if (rideId) await EarningService.generateForRide(rideId);
 };
 
-/** `refund.succeeded` from Part 21: `{ refundId, rideId, amount, currency }`. */
+/**
+ * `payment.refund.succeeded` from Part 17. `amount` there is the whole Payment; the refunded sum is
+ * `refundAmount`.
+ */
 const onRefundSucceeded = async (payload: Record<string, unknown>): Promise<void> => {
   const rideId = text(payload.rideId);
   const refundId = text(payload.refundId);
-  const amount = toDecimal(payload.amount);
+  const amount = toDecimal(payload.refundAmount);
   if (!rideId || !refundId || !amount.isPositive() || amount.isZero()) return;
   const ride = await prisma.ride.findUnique({ where: { id: rideId }, select: { status: true } });
-  // A Ride that was cancelled before completion never earned anything.
-  if (ride?.status !== 'COMPLETED') return;
+  // A Ride that ended without completing never earns anything.
+  if (!ride || ['CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED'].includes(ride.status)) return;
   await EarningService.applyRefund({
     rideId,
     refundId,
     amount,
-    currency: text(payload.currency) ?? EARNING_CURRENCY,
+    currency: text(payload.refundCurrency) ?? EARNING_CURRENCY,
   });
+};
+
+/** `fare.adjusted` from Part 16. The adjustment itself is re-read, so only an approved one counts. */
+const onFareAdjusted = async (payload: Record<string, unknown>): Promise<void> => {
+  const rideId = text(payload.rideId);
+  const adjustmentId = text(payload.adjustmentId);
+  if (rideId && adjustmentId) await EarningService.applyFareAdjustment(rideId, adjustmentId);
 };
 
 const onDriverAccountStatusChanged = async (payload: Record<string, unknown>): Promise<void> => {
@@ -44,5 +54,6 @@ const onDriverAccountStatusChanged = async (payload: Record<string, unknown>): P
 export const EarningIntegrationService = {
   onRideCompleted,
   onRefundSucceeded,
+  onFareAdjusted,
   onDriverAccountStatusChanged,
 };

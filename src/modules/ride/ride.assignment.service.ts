@@ -7,6 +7,7 @@ import { AppError, NotFoundError } from '../../utils/errors';
 import { isAdminRole } from '../../utils/roles';
 import type { RideTransitionActor } from './ride.lifecycle.service';
 import { transitionRide } from './ride.lifecycle.service';
+import { assertRidePrepaid } from './ride.prepayment';
 import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents, rideEventKey } from './ride.events';
 import { RideMetrics, logRide } from './ride.observability';
@@ -311,6 +312,8 @@ export const assignDriver = async (input: AssignDriverInput): Promise<AssignDriv
       ) {
         throw RideErrors.alreadyAssigned();
       }
+
+      await assertRidePrepaid(tx, ride.id);
 
       // Serializes with a deactivation or suspension of this Driver (Part 4 addendum §4A.8).
       await lockDriverAccount(tx, existingProfile.id);

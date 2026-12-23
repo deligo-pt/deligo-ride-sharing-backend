@@ -129,6 +129,10 @@ Rules:
   audit insert fails the cancellation rolls back.
 - Notifies the customer, assigned Driver and Drivers who still had an offer.
 - The legacy `PATCH /api/v1/rides/:id/admin-cancel` is still accepted.
+- **Refunds:** a paid ride cancelled before the trip started is refunded in full automatically. Rides
+  with a `cancellationFeeReference` and terminated trips are not: refund them from the
+  [payment screen](../19-payment-management/README.md#6-admin-payment-apis). Reassigning an unpaid
+  ride answers `409 RIDE_PAYMENT_REQUIRED`.
 
 ## 4a. Terminate a ride in progress (two administrators)
 

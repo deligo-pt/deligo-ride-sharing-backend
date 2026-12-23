@@ -98,6 +98,9 @@ Errors:
 
 ## 5. Trip actions
 
+Only paid rides are offered. Start can still answer `409 RIDE_PAYMENT_REQUIRED` if the payment was
+refunded or its authorization expired: do not start the trip; refresh and contact support.
+
 Use the dedicated endpoints in this order:
 
 | Step | Endpoint | New status |

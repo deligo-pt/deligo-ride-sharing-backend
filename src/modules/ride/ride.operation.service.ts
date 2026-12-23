@@ -7,6 +7,7 @@ import { NotificationService, logNotificationFailure } from '../notification/not
 import { EligibilityService } from '../driver/eligibility.service';
 import { ReferralService } from '../referral/referral.service';
 import { ReceiptService } from './receipt.service';
+import { assertRidePrepaid } from './ride.prepayment';
 import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
 import { transitionRide, type RideTransitionActor } from './ride.lifecycle.service';
@@ -359,6 +360,7 @@ export const startRide = async (input: {
     // Part 13 §6.5: eligibility is read again at the last moment before the ride starts.
     ineligibility = await assignedRideIneligibility(tx, ride);
     if (ineligibility) return null;
+    await assertRidePrepaid(tx, ride.id);
     const transition = await transitionRide({
       tx,
       ride,

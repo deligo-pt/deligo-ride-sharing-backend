@@ -658,7 +658,6 @@ async function run(): Promise<void> {
         vehicleType: 'PickupTruck',
         vehicleCategory: 'ECONOMY',
         passengerCount: 1,
-        paymentMethod: 'CASH',
         quoteId: q.id,
       });
       expectStatus(created, 201);
@@ -679,7 +678,6 @@ async function run(): Promise<void> {
         dropoffAddress: 'Gare do Oriente',
         vehicleType: 'PickupTruck',
         passengerCount: 1,
-        paymentMethod: 'CASH',
         quoteId: q.id,
       });
       expectStatus(reuse, 409);
@@ -881,7 +879,6 @@ async function run(): Promise<void> {
         vehicleType: 'PickupTruck',
         vehicleCategory: 'ECONOMY',
         passengerCount: 1,
-        paymentMethod: 'CASH',
         quoteId: noStopsQuote.id,
         stops: [{ address: 'Stop A', ...stopA }],
       });

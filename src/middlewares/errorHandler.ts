@@ -23,6 +23,38 @@ const isErrorSource = (value: unknown): value is ErrorSource =>
   typeof (value as ErrorSource).path === 'string' &&
   typeof (value as ErrorSource).message === 'string';
 
+// Other `details` keys carry internal context and must never reach the client, so a
+// scalar value is only sent when its key is named here.
+const PUBLIC_DETAIL_KEYS = new Set([
+  'accountStatus',
+  'available',
+  'from',
+  'max',
+  'maximum',
+  'min',
+  'minimum',
+  'operatorIds',
+  'outcome',
+  'reason',
+  'remaining',
+  'status',
+  'to',
+]);
+
+const isScalar = (value: unknown): value is string | number | boolean =>
+  ['string', 'number', 'boolean'].includes(typeof value);
+
+const toPublicSources = (entries: Array<[string, unknown]>): ErrorSource[] | undefined => {
+  const sources = entries
+    .filter(([path]) => PUBLIC_DETAIL_KEYS.has(path))
+    .flatMap(([path, value]) =>
+      (Array.isArray(value) ? value : [value])
+        .filter(isScalar)
+        .map((item) => ({ path, message: String(item) })),
+    );
+  return sources.length > 0 ? sources : undefined;
+};
+
 function toErrorSources(details: unknown): ErrorSource[] | undefined {
   if (Array.isArray(details) && details.length > 0 && details.every(isErrorSource)) {
     return details;
@@ -38,6 +70,7 @@ function toErrorSources(details: unknown): ErrorSource[] | undefined {
         (messages as string[]).map((message) => ({ path, message })),
       );
     }
+    return toPublicSources(entries);
   }
 
   return undefined;

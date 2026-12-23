@@ -127,7 +127,9 @@ Error:
 Rules:
 
 - Branch on `statusCode` and `code`, not on `message`.
-- `errorSources` is always an array. A non-field error has one entry with `path: ""`.
+- `errorSources` is always an array. A non-field error has one entry with `path: ""`, unless the
+  server sends named values: then each entry has the name in `path` and the value, as a string, in
+  `message` (for example `{ "path": "available", "message": "12.50" }`).
 - Wrong OTP errors add `meta.attemptsRemaining`.
 - A development server adds `stack`. Never depend on it.
 
@@ -165,6 +167,9 @@ lists default to `50`; most other lists default to `20`.
 | `400` | `RBAC_OPERATOR_SCOPE_REQUIRED`, `RBAC_OPERATOR_SCOPE_CONFLICT` | Send one Operator id (`X-Operator-Id`). |
 | `404` | `NOT_FOUND` | Unknown id, someone else's resource, expired OTP/reset session, or unknown URL. |
 | `409` | `CONFLICT` | Duplicate, or the current state does not allow the action. Reload and show `message`. |
+| `422` | `RIDE_CASH_NOT_SUPPORTED` | The platform is prepaid only. Offer card or wallet. |
+| `409` | `RIDE_PAYMENT_REQUIRED` | The ride is not paid, so it cannot be assigned or started. |
+| `409` | `PAYMENT_RIDE_NOT_PAYABLE` | The ride ended without a trip. Do not retry the payment; book again. |
 | `409` | `REFERRAL_NOT_VOIDABLE`, `REFERRAL_CODE_TAKEN` | Referral program conflicts. See [16 — Referrals and wallet](16-referrals-and-wallet/README.md#6-errors-specific-to-this-folder). |
 | `413` | `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` | File or body over the limit. |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | Non-JSON body on an auth route. |
@@ -206,6 +211,7 @@ A `403` never means "refresh the token". Branch on `code`:
 | `AUTH_STEP_UP_REQUIRED` | Admin action needs step-up | Call `POST /auth/step-up`, retry once |
 | `AUTH_STEP_UP_INVALID` | The step-up token is expired, for another scope or another session | Get a new one, retry once |
 | `PAYMENT_ACCESS_DENIED` | A Driver, Operator or Fleet Manager requested a Payment outside their own Ride/Operator scope or without Fleet Manager permission | Hide/disable the payment summary; see [Payment Management](19-payment-management/README.md) |
+| `EARNING_POLICY_ADMIN_APPROVAL_REQUIRED` | An Operator owner activated or deactivated an earning policy while the platform pays Drivers | Hide activate/deactivate; an Admin does it. See [Driver earnings](21-driver-earnings-and-payouts/README.md#earning-policies) |
 | `FORBIDDEN` | Sign-in or refresh by a suspended, deactivated or deleted account, and other business refusals | Show `message`. After a refused refresh, sign out |
 
 Modules also return their own `403` codes, such as `DRIVER_ACCOUNT_SUSPENDED`, `CUSTOMER_NOT_ACTIVE`

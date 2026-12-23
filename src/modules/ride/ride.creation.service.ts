@@ -12,7 +12,6 @@ import { NotificationService, logNotificationFailure } from '../notification/not
 import { PromotionService } from '../promotion/promotion.service';
 import { PricingService } from './pricing.service';
 import { PricingQuoteService } from '../pricing/pricing.quote.service';
-import { startDispatchForRide } from '../dispatch/dispatch.orchestrator.service';
 import type { FareBreakdown } from './pricing.interface';
 import type { CreateRideDto } from './ride.validation';
 import {
@@ -23,8 +22,8 @@ import {
 import { generateRideReference } from './ride.reference';
 import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
-import { recordRideCreated, transitionRide } from './ride.lifecycle.service';
-import { RideMetrics, logRide } from './ride.observability';
+import { recordRideCreated } from './ride.lifecycle.service';
+import { logRide } from './ride.observability';
 import { CustomerValidationService } from '../customer/customer.validation-service';
 
 export interface CreateRideResult {
@@ -191,9 +190,11 @@ const assertPaymentReady = async (
   estimatedFare: number,
   rideConfig: RideRuntimeConfig,
 ): Promise<void> => {
-  const method = dto.paymentMethod ?? (dto.paymentMethodReference ? 'CARD' : 'CASH');
+  const method = dto.paymentMethod ?? 'CARD';
 
-  if (method === 'CARD' && !dto.paymentMethodReference) {
+  // Prepaid-only platform.
+  if (method === 'CASH') throw RideErrors.cashNotSupported();
+  if (dto.paymentMethod === 'CARD' && !dto.paymentMethodReference) {
     throw RideErrors.paymentMethodRequired();
   }
   if (rideConfig.requirePaymentMethod && !dto.paymentMethod && !dto.paymentMethodReference) {
@@ -587,7 +588,7 @@ export const createRide = async (
           rideType: dto.rideType ?? 'STANDARD',
           passengerCount: dto.passengerCount,
           customerInstructions: dto.customerInstructions,
-          paymentMethod: dto.paymentMethod ?? (dto.paymentMethodReference ? 'CARD' : 'CASH'),
+          paymentMethod: dto.paymentMethod ?? 'CARD',
           paymentMethodReference: dto.paymentMethodReference,
           estimatedFare: estimate.grandTotal,
           estimatedDistance,
@@ -632,20 +633,8 @@ export const createRide = async (
         { passengerCount: dto.passengerCount, scheduled: isScheduled },
       );
 
-      let ride = created;
-      if (!isScheduled) {
-        const started = await transitionRide({
-          tx,
-          ride: created,
-          action: 'START_SEARCH',
-          actor: { id: null, role: 'SYSTEM' },
-          source: 'SYSTEM',
-          reason: 'Ride created; driver search started',
-          metadata: { vehicleType: dto.vehicleType, passengerCount: dto.passengerCount },
-          correlationId: options.correlationId,
-        });
-        ride = started.ride;
-      }
+      // Prepaid-only: the Driver search starts when the payment is confirmed (ride.prepayment).
+      const ride = created;
 
       await enqueueRideEvent(tx, {
         rideId: created.id,
@@ -660,19 +649,6 @@ export const createRide = async (
           scheduledAt: scheduledAt?.toISOString() ?? null,
         },
       });
-
-      if (!isScheduled) {
-        await enqueueRideEvent(tx, {
-          rideId: created.id,
-          eventType: 'RIDE_SEARCH_STARTED',
-          payload: {
-            rideId: created.id,
-            rideReference: created.rideReference,
-            vehicleType: dto.vehicleType,
-            pickup: { lat: dto.pickupLat, lng: dto.pickupLng },
-          },
-        });
-      }
 
       if (idempotencyKey) {
         await tx.rideIdempotencyRecord.create({
@@ -738,35 +714,12 @@ export const createRide = async (
     return { ride, dispatchedDriverIds: [], scheduled: true, replayed: false };
   }
 
-  let dispatchedDriverIds: string[] = [];
-  try {
-    // Durable Part 14 dispatch start: the Ride is already committed in SEARCHING and the
-    // RIDE_SEARCH_STARTED outbox row is committed with it. If this call crashes, the dispatch
-    // recovery worker consumes the outbox event/scan and starts/resumes the search idempotently.
-    const started = await startDispatchForRide(ride.id, {
-      correlationId: options.correlationId ?? null,
-    });
-    dispatchedDriverIds = started.offeredDriverUserIds;
-  } catch (err) {
-    // The ride is already committed and SEARCHING. A dispatch outage must not turn a successful
-    // booking into a 500; durable recovery will resume/expire the dispatch session.
-    RideMetrics.increment('dispatchIntegrationFailures');
-    logRide('error', {
-      operation: 'dispatch',
-      rideId: ride.id,
-      rideReference: ride.rideReference,
-      correlationId: options.correlationId,
-      code: 'DISPATCH_INTEGRATION_FAILED',
-      metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
-    });
-  }
-
   void NotificationService.dispatch(
     {
       userId: customerUserId,
       type: 'RIDE_UPDATE',
       title: 'Ride requested',
-      message: 'We are looking for an available driver near your pickup location.',
+      message: 'Complete the payment and we will look for a driver.',
       data: { rideId: ride.id, status: ride.status },
     },
     ['IN_APP', 'WEBSOCKET', 'PUSH'],
@@ -784,8 +737,7 @@ export const createRide = async (
     previousStatus: null,
     newStatus: ride.status,
     durationMs: Date.now() - startedAt,
-    metadata: { dispatchedDrivers: dispatchedDriverIds.length },
   });
 
-  return { ride, dispatchedDriverIds, scheduled: false, replayed: false };
+  return { ride, dispatchedDriverIds: [], scheduled: false, replayed: false };
 };

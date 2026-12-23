@@ -8,6 +8,10 @@ import { EarningIntegrationService } from '../src/modules/earning/earning.integr
 import { EarningMaintenanceService } from '../src/modules/earning/earning.maintenance.service';
 import { EarningReconciliationService } from '../src/modules/earning/earning.reconciliation.service';
 import { EarningService } from '../src/modules/earning/earning.service';
+import { registerDomainEventSubscribers } from '../src/modules/events/subscribers';
+import { relayOutboxEvents } from '../src/modules/events/outbox.relay';
+import { publishRefundDomainEvent } from '../src/modules/payment/payment.events';
+import { PricingAdjustmentService } from '../src/modules/pricing/pricing.adjustment.service';
 import {
   RUN,
   addFare,
@@ -26,6 +30,7 @@ import {
   makeOperator,
   makeRide,
   policyBody,
+  refundRide,
   runSuite,
   seedPolicy,
   test,
@@ -423,14 +428,20 @@ runSuite('Part 19 earnings test', async () => {
       ),
       201,
     );
-    expectStatus(
-      await call('POST', `/operator/earning-policies/${policy.id}/deactivate`, operatorA.token),
-      200,
-    );
-    expectStatus(
-      await call('POST', `/operator/earning-policies/${policy.id}/activate`, operatorA.token),
-      409,
-    );
+    const byOperator = (action: 'activate' | 'deactivate') =>
+      call('POST', `/operator/earning-policies/${policy.id}/${action}`, operatorA.token);
+    // While the platform pays, only an administrator puts a policy in or out of force.
+    expectStatus(await byOperator('activate'), 403, 'EARNING_POLICY_ADMIN_APPROVAL_REQUIRED');
+    expectStatus(await byOperator('deactivate'), 403, 'EARNING_POLICY_ADMIN_APPROVAL_REQUIRED');
+    for (const action of ['activate', 'deactivate']) {
+      expectStatus(
+        await call('POST', `/admin/earning-policies/${policy.id}/${action}`, maker.token),
+        200,
+      );
+    }
+    flags.payoutResponsibility = 'OPERATOR';
+    expectStatus(await byOperator('activate'), 409);
+    flags.payoutResponsibility = 'PLATFORM';
     expectStatus(await call('GET', '/operator/earning-policies', viewer.token), 403);
     flags.operatorPolicyManagementEnabled = false;
     expectStatus(
@@ -486,12 +497,7 @@ runSuite('Part 19 earnings test', async () => {
       },
     });
     assert.equal(await EarningService.makeAvailable(earning.id), false);
-    await EarningIntegrationService.onRefundSucceeded({
-      rideId,
-      refundId: `${RUN}-pending`,
-      amount: '25.00',
-      currency: 'EUR',
-    });
+    await refundRide(rideId, `${RUN}-pending`, '25.00');
     assert.equal((await reload(earning.id)).earningStatus, 'PENDING');
     assert.equal(await EarningService.makeAvailable(earning.id), true);
     const available = await reload(earning.id);
@@ -655,12 +661,7 @@ runSuite('Part 19 earnings test', async () => {
   await test('partial refunds reduce the earning in proportion, once each, and a full refund reverses it', async () => {
     const earning = await availableEarning(driverA.driverId, operatorA.operatorId, 80);
     const refund = (refundId: string, amount: string) =>
-      EarningIntegrationService.onRefundSucceeded({
-        rideId: earning.rideId,
-        refundId: `${RUN}-${refundId}`,
-        amount,
-        currency: 'EUR',
-      });
+      refundRide(earning.rideId, `${RUN}-${refundId}`, amount);
     await Promise.all([refund('r1', '25.00'), refund('r1', '25.00')]);
     await refund('r1', '25.00');
     let current = await reload(earning.id);
@@ -675,12 +676,9 @@ runSuite('Part 19 earnings test', async () => {
   await test('a refund is only flagged while the rule is off, and one that came first is applied later', async () => {
     const earning = await availableEarning(driverA.driverId, operatorA.operatorId, 80);
     flags.refundAdjustmentEnabled = false;
-    await EarningIntegrationService.onRefundSucceeded({
-      rideId: earning.rideId,
-      refundId: `${RUN}-off`,
-      amount: '10.00',
-    });
+    await refundRide(earning.rideId, `${RUN}-off`, '10.00');
     assert.equal((await reload(earning.id)).adjustmentAmount.toFixed(2), '0.00');
+    assert.equal((await reload(earning.id)).earningStatus, 'ON_HOLD', 'it cannot be paid out');
     const subjectId = `${earning.rideId}:${RUN}-off`;
     assert.equal(
       await prisma.driverFinanceReconciliationRecord.count({
@@ -691,14 +689,59 @@ runSuite('Part 19 earnings test', async () => {
     flags.refundAdjustmentEnabled = true;
 
     const early = await makeRide({ ...forA, withFare: false });
-    await EarningIntegrationService.onRefundSucceeded({
-      rideId: early,
-      refundId: `${RUN}-early`,
-      amount: '50.00',
-    });
+    await refundRide(early, `${RUN}-early`, '50.00');
     await addFare(early, forA);
     await EarningService.generateForRide(early);
     assert.equal((await earningOf(early))?.adjustmentAmount.toFixed(2), '-40.00');
+  });
+
+  await test('a cash Ride never becomes a Driver payable', async () => {
+    const rideId = await makeRide(forA);
+    await prisma.ride.update({ where: { id: rideId }, data: { paymentMethod: 'CASH' } });
+    assert.equal(await EarningService.generateForRide(rideId), null);
+    await EarningMaintenanceService.recoverMissingEarnings();
+    assert.equal(await earningOf(rideId), null);
+  });
+
+  await test('fare adjustments and refunds arrive as events, and the same money is taken once', async () => {
+    registerDomainEventSubscribers();
+    const earning = await availableEarning(driverA.driverId, operatorA.operatorId, 80);
+    const adjust = async (amount: number): Promise<void> => {
+      await PricingAdjustmentService.createAdjustment(
+        { role: 'ADMIN', userId: maker.user.id },
+        earning.rideId,
+        { adjustmentType: 'MANUAL_CORRECTION', adjustmentAmount: amount, reason: REASON },
+      );
+      await relayOutboxEvents(1000);
+    };
+    const refund = async (refundId: string, amount: number): Promise<void> => {
+      const payment = await prisma.payment.findUniqueOrThrow({
+        where: { rideId: earning.rideId },
+      });
+      const row = await prisma.paymentRefund.create({
+        data: {
+          paymentId: payment.id,
+          provider: payment.provider,
+          amount,
+          currency: 'EUR',
+          status: 'SUCCEEDED',
+          idempotencyKey: `${RUN}-${refundId}`,
+        },
+      });
+      await publishRefundDomainEvent(prisma, payment, row, 'payment.refund.succeeded');
+      await relayOutboxEvents(1000);
+    };
+    const adjusted = async () => (await reload(earning.id)).adjustmentAmount.toFixed(2);
+
+    await adjust(-25);
+    assert.equal(await adjusted(), '-20.00');
+    await refund('pays-adjustment', 25);
+    assert.equal(await adjusted(), '-20.00', 'the refund only pays the lowered fare out');
+    await refund('goodwill', 15);
+    assert.equal(await adjusted(), '-32.00');
+    await adjust(25);
+    assert.equal(await adjusted(), '-32.00', 'the fare is back, the refunds are not');
+    assert.equal((await reload(earning.id)).earningStatus, 'ADJUSTED');
   });
 
   // ------------------------------------------------------------------- responsibility, ledger

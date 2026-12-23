@@ -33,6 +33,7 @@ import {
   overrideRideConfig,
   resetSettingOverrides,
 } from './helpers/setting-overrides';
+import { payForRide, recordPayment } from './helpers/prepay';
 
 const PICKUP = { lat: 38.7742, lng: -9.1342 };
 const DROPOFF = { lat: 38.7678, lng: -9.099 };
@@ -164,6 +165,7 @@ const mkRide = async (status: RideStatus, driver?: Driver) => {
       estimatedFare: 12,
     },
   });
+  await recordPayment(ride.id);
   return { ...ride, customer };
 };
 
@@ -615,10 +617,10 @@ async function main(): Promise<void> {
         vehicleType: 'Sedan',
         passengerCount: 1,
         estimatedFare: quote.grandTotal,
-        paymentMethod: 'CASH',
       });
       expectStatus(created, 201);
       const rideId = created.body.data.ride.id as string;
+      await payForRide(rideId);
       assert.equal((await firstOffer).rideId, rideId);
 
       // From here on, only the worker process can produce the next offer and the restore.

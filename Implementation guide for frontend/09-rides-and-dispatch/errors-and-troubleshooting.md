@@ -25,6 +25,9 @@
 | `409` | `INVALID_RIDE_STATUS` / `INVALID_RIDE_TRANSITION` | Operation not valid now | Refresh and recalc actions |
 | `409` | `RIDE_OPERATION_CONFLICT` | Concurrent change | Refresh, retry idempotently |
 | `409` | `PAYMENT_NOT_READY` | Wallet balance/currency | Top up or change method |
+| `422` | `RIDE_CASH_NOT_SUPPORTED` | `paymentMethod: "CASH"` | Remove the cash option |
+| `409` | `RIDE_PAYMENT_REQUIRED` | Assigning or starting a ride whose payment is missing, expired or refunded | Driver: do not start, refresh. Admin: ask the customer to pay |
+| `409` | `PAYMENT_RIDE_NOT_PAYABLE` | Paying a cancelled, expired or no-driver ride | Refresh the ride; book again |
 | `422` | `VALIDATION_ERROR` | Coordinates/count/reason | Map fields |
 | `429` | `RATE_LIMIT_EXCEEDED` | Ride request limit | Wait |
 | `503` | `RIDE_SERVICE_UNAVAILABLE` | Pricing/routing dependency down | Retry |
@@ -96,7 +99,8 @@ Direct arrival from `DRIVER_ASSIGNED` is accepted. Do not skip start.
   (`202`, then a second administrator approves).
 - Completed -> `409 RIDE_ALREADY_COMPLETED`; a bad stage -> `403 RIDE_CANCELLATION_NOT_ALLOWED`.
 - Duplicate cancellation returns the original cancelled ride; do not overwrite the shown reason.
-- Promo is released; the assignment is closed; outstanding offers are withdrawn; refund processing is separate.
+- Promo is released; the assignment is closed; outstanding offers are withdrawn. A paid ride is
+  [refunded automatically](customer-app-booking-and-fares.md#refunds) if the trip had not started.
 - Customer/Driver responses omit `cancelledById` and `cancellationNote`; Admin responses keep them.
 - Admin cancellation and its audit row are atomic: an audit failure rolls the cancellation back.
 

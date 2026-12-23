@@ -3,10 +3,13 @@ import {
   type DriverEarning,
   type DriverEarningAdjustment,
   type DriverEarningAdjustmentType,
+  type DriverPayout,
 } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { config } from '../../config';
-import { minDecimal, multiply, roundMoney, toDecimal, toFixedMoney } from '../../utils/money';
+import { ZERO, minDecimal, multiply, roundMoney, toDecimal, toFixedMoney } from '../../utils/money';
+import { UNSENT_PAYOUT_STATUSES } from '../payout/payout.constant';
+import { notifyRejected, reject as rejectPayout } from '../payout/payout.service';
 import { calculateEarning } from './earning.calculator';
 import {
   CONFIRMED_PAYMENT_STATUSES,
@@ -32,6 +35,8 @@ import {
   settledStatus,
   type FinanceActor,
 } from './earning.state';
+
+const REFUND_HOLD_REASON = 'REFUND_REVIEW_REQUIRED';
 
 const isUniqueViolation = (err: unknown): boolean => (err as { code?: string }).code === 'P2002';
 
@@ -67,6 +72,11 @@ const createForRide = async (
     include: { rideFare: true, payment: { select: { paymentReference: true } } },
   });
   if (!ride || ride.status !== 'COMPLETED' || !ride.completedAt) return null;
+  // Prepaid-only: the platform never received this money, so it must not owe the Driver for it.
+  if (ride.paymentMethod === 'CASH') {
+    console.warn(`[driver-earnings] cash Ride ${ride.id} skipped: cash is not supported`);
+    return null;
+  }
   if (!ride.driverProfileId) {
     throw new EarningGenerationError('DRIVER_MISSING', 'The completed Ride has no Driver.');
   }
@@ -204,7 +214,7 @@ const generateForRide = async (rideId: string): Promise<DriverEarning | null> =>
     'New earning',
     `You earned €${toFixedMoney(earning.netEarningAmount)} for ride ${earning.rideReference}.`,
   );
-  await applyWaitingRefunds(rideId);
+  await applyWaitingChanges(rideId);
   return earning;
 };
 
@@ -217,6 +227,8 @@ const confirmResponsibility = async (earningId: string): Promise<boolean> =>
     const { payoutResponsibility } = config.driverEarnings;
     if (earning.payoutResponsibility !== 'UNCONFIRMED' || payoutResponsibility === 'UNCONFIRMED')
       return false;
+    const cash = await tx.ride.count({ where: { id: earning.rideId, paymentMethod: 'CASH' } });
+    if (cash > 0) return false;
     const confirmed: DriverEarning = { ...earning, payoutResponsibility };
     await changeEarning(tx, earning, {
       action: 'RESPONSIBILITY_CONFIRMED',
@@ -251,12 +263,20 @@ const availabilityWhere = (): Prisma.DriverEarningWhereInput => ({
   rideCompletedAt: {
     lte: new Date(Date.now() - config.driverEarnings.availabilityDelayHours * 3_600_000),
   },
+  AND: [{ ride: { OR: [{ paymentMethod: null }, { paymentMethod: { not: 'CASH' } }] } }],
   ...(config.driverEarnings.requirePaymentConfirmation && {
     OR: [
       { ride: { payment: { status: { in: CONFIRMED_PAYMENT_STATUSES } } } },
       {
         ride: { payment: { status: 'PARTIALLY_REFUNDED' } },
-        adjustments: { some: { sourceType: 'REFUND', status: 'APPLIED' } },
+        adjustments: {
+          some: { sourceType: { in: ['REFUND', 'FARE_ADJUSTMENT'] }, status: 'APPLIED' },
+        },
+      },
+      // Or two administrators released it after reviewing the refund.
+      {
+        ride: { payment: { status: 'PARTIALLY_REFUNDED' } },
+        history: { some: { action: 'RELEASED' } },
       },
     ],
   }),
@@ -359,6 +379,16 @@ const releaseInTx = async (
     reason,
     data: { heldFromStatus: null, holdReason: null, systemHold: false },
   });
+  if (earning.holdReason === REFUND_HOLD_REASON) {
+    await tx.driverFinanceReconciliationRecord.updateMany({
+      where: {
+        check: 'REFUND_REVIEW_REQUIRED',
+        subjectId: { startsWith: `${earning.rideId}:` },
+        status: { not: 'RESOLVED' },
+      },
+      data: { status: 'RESOLVED', resolvedAt: new Date() },
+    });
+  }
   if (PAYABLE_EARNING_STATUSES.includes(released.earningStatus)) {
     await publishEarningEvent(tx, EARNING_EVENT_NAMES.AVAILABLE, released, actor, {
       releasedFromHold: true,
@@ -515,9 +545,155 @@ const flagRefund = async (refund: RefundImpact): Promise<void> => {
   }
 };
 
+/** A refund nobody has judged yet keeps the earning out of payouts until a person releases it. */
+const holdForRefund = async (rideId: string): Promise<boolean> => {
+  const seen = await prisma.driverEarning.findUnique({ where: { rideId }, select: { id: true } });
+  if (!seen) return false;
+  const { held, rejected } = await prisma.$transaction(async (tx) => {
+    let earning = await lockEarning(tx, seen.id);
+    const rejected: DriverPayout[] = [];
+    if (earning.earningStatus === 'ON_HOLD') return { held: null, rejected };
+    // A payout that was not sent yet gives the money back; one already sent cannot be stopped.
+    const payouts = await tx.driverPayout.findMany({
+      where: {
+        payoutStatus: { in: [...UNSENT_PAYOUT_STATUSES] },
+        allocations: { some: { earningId: earning.id, status: 'ACTIVE' } },
+      },
+    });
+    for (const payout of payouts) {
+      rejected.push(await rejectPayout(tx, payout, SYSTEM_ACTOR, REFUND_HOLD_REASON));
+    }
+    earning = await tx.driverEarning.findUniqueOrThrow({ where: { id: earning.id } });
+    const holdable =
+      HOLDABLE_EARNING_STATUSES.includes(earning.earningStatus) &&
+      earning.reservedAmount.isZero() &&
+      !(
+        PAYABLE_EARNING_STATUSES.includes(earning.earningStatus) &&
+        !outstandingOf(earning).isPositive()
+      );
+    const held = holdable
+      ? await holdInTx(tx, earning, SYSTEM_ACTOR, REFUND_HOLD_REASON, false)
+      : null;
+    return { held, rejected };
+  });
+  rejected.forEach(notifyRejected);
+  if (held) notifyHeld(held);
+  return held !== null;
+};
+
+/** Holds what could not be held when its refund arrived, for example during a transfer. */
+const holdRefundedEarnings = async (): Promise<number> => {
+  const waiting = await prisma.driverFinanceReconciliationRecord.findMany({
+    where: { check: 'REFUND_REVIEW_REQUIRED', status: { not: 'RESOLVED' } },
+    orderBy: { firstSeenAt: 'asc' },
+    select: { subjectId: true },
+  });
+  let held = 0;
+  for (const rideId of new Set(waiting.map((record) => record.subjectId.split(':')[0]))) {
+    if (await holdForRefund(rideId)) held += 1;
+  }
+  return held;
+};
+
+/** What caused a change to the fare the Driver's share is taken from. */
+type FareChange =
+  | { sourceType: 'REFUND'; sourceReference: string; sourceAmount: Prisma.Decimal }
+  | { sourceType: 'FARE_ADJUSTMENT'; sourceReference: string };
+
 /**
- * The refunded share of the Customer's fare is taken from the earning; refunds that together cover
- * the whole fare reverse it. Applied only when the business enabled it (§28.2 Q12).
+ * Brings the earning in line with the approved fare adjustments and the successful refunds, in
+ * proportion to the fare. It works towards a target, so repeats and late events change nothing. A
+ * refund that follows a lowered fare pays that reduction out, so only the larger of the two counts.
+ */
+const syncFare = async (tx: TransactionClient, earningId: string, change: FareChange) => {
+  const earning = await lockEarning(tx, earningId);
+  const done = await tx.driverEarningAdjustment.count({
+    where: {
+      earningId,
+      sourceType: change.sourceType,
+      sourceReference: change.sourceReference,
+    },
+  });
+  if (done > 0 || earning.earningStatus === 'REVERSED') return null;
+
+  const fare = await tx.rideFare.findUniqueOrThrow({
+    where: { id: earning.finalFareReference },
+    select: { id: true, finalPayableAmount: true },
+  });
+  const original = fare.finalPayableAmount;
+  if (!original.isPositive() || original.isZero()) return null;
+  const latest = await tx.fareAdjustment.findFirst({
+    where: { rideFareId: fare.id, approvalStatus: 'APPROVED' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { adjustedAmount: true },
+  });
+  const adjusted = latest?.adjustedAmount ?? original;
+
+  const applied = await tx.driverEarningAdjustment.findMany({
+    where: { earningId, sourceType: { in: ['REFUND', 'FARE_ADJUSTMENT'] }, status: 'APPLIED' },
+    select: { amount: true, sourceType: true, sourceAmount: true },
+  });
+  let refunded: Prisma.Decimal;
+  if (config.driverEarnings.refundAdjustmentEnabled) {
+    const { _sum } = await tx.paymentRefund.aggregate({
+      where: {
+        status: 'SUCCEEDED',
+        currency: EARNING_CURRENCY,
+        payment: { rideId: earning.rideId },
+      },
+      _sum: { amount: true },
+    });
+    refunded = toDecimal(_sum.amount);
+  } else {
+    refunded = applied.reduce((sum, row) => sum.plus(toDecimal(row.sourceAmount)), ZERO);
+  }
+  const retained = refunded.isZero()
+    ? adjusted
+    : adjusted.lessThanOrEqualTo(original)
+      ? minDecimal(adjusted, original.minus(refunded))
+      : adjusted.minus(refunded);
+
+  const full = !retained.isPositive() || retained.isZero();
+  const target = roundMoney(
+    multiply(earning.netEarningAmount, retained.minus(original)).div(original),
+  );
+  const current = applied.reduce((sum, row) => sum.plus(row.amount), ZERO);
+  const floor = payableOf(earning).negated();
+  let amount = full ? floor : target.minus(current);
+  if (amount.lessThan(floor)) amount = floor;
+  if (amount.isZero()) return null;
+
+  const refund = change.sourceType === 'REFUND';
+  const type: DriverEarningAdjustmentType = full
+    ? 'REVERSAL'
+    : refund
+      ? 'REFUND_ADJUSTMENT'
+      : amount.isNegative()
+        ? 'CORRECTION_DEBIT'
+        : 'CORRECTION_CREDIT';
+  const adjustment = await tx.driverEarningAdjustment.create({
+    data: {
+      adjustmentReference: financeReference(EARNING_ADJUSTMENT_REFERENCE_PREFIX),
+      driverId: earning.driverId,
+      earningId,
+      adjustmentType: type,
+      amount,
+      currency: earning.currency,
+      reason: refund
+        ? full
+          ? 'CUSTOMER_REFUND_FULL'
+          : 'CUSTOMER_REFUND_PARTIAL'
+        : 'FARE_ADJUSTED',
+      ...change,
+      idempotencyKey: `${refund ? 'refund' : 'fare'}:${change.sourceReference}:${earningId}`,
+    },
+  });
+  return applyAdjustment(tx, earning, adjustment, SYSTEM_ACTOR);
+};
+
+/**
+ * A successful refund is taken from the earning when the business enabled that (§28.2 Q12);
+ * otherwise the earning is held for review. Refunds that cover the whole fare reverse it.
  */
 const applyRefund = async (refund: RefundImpact): Promise<boolean> => {
   const earning = await prisma.driverEarning.findUnique({
@@ -530,59 +706,32 @@ const applyRefund = async (refund: RefundImpact): Promise<boolean> => {
     refund.currency !== EARNING_CURRENCY
   ) {
     await flagRefund(refund);
+    if (earning) await holdForRefund(refund.rideId);
     return false;
   }
   const updated = await prisma.$transaction(async (tx) => {
-    const locked = await lockEarning(tx, earning.id);
-    const earlier = await tx.driverEarningAdjustment.findMany({
-      where: { earningId: earning.id, sourceType: 'REFUND' },
-      select: { sourceReference: true, sourceAmount: true },
+    const result = await syncFare(tx, earning.id, {
+      sourceType: 'REFUND',
+      sourceReference: refund.refundId,
+      sourceAmount: refund.amount,
     });
-    const done = earlier.some((row) => row.sourceReference === refund.refundId);
-    if (!done && locked.earningStatus !== 'REVERSED' && payableOf(locked).isPositive()) {
-      const fare = await tx.rideFare.findUniqueOrThrow({
-        where: { id: locked.finalFareReference },
-        select: { finalPayableAmount: true },
-      });
-      const refunded = earlier.reduce(
-        (sum, row) => sum.plus(toDecimal(row.sourceAmount)),
-        refund.amount,
-      );
-      const full = refunded.greaterThanOrEqualTo(fare.finalPayableAmount);
-      const reduction = full
-        ? payableOf(locked)
-        : minDecimal(
-            roundMoney(
-              multiply(locked.netEarningAmount, refund.amount).div(fare.finalPayableAmount),
-            ),
-            payableOf(locked),
-          );
-      if (reduction.isPositive() && !reduction.isZero()) {
-        const adjustment = await tx.driverEarningAdjustment.create({
-          data: {
-            adjustmentReference: financeReference(EARNING_ADJUSTMENT_REFERENCE_PREFIX),
-            driverId: locked.driverId,
-            earningId: locked.id,
-            adjustmentType: (full
-              ? 'REVERSAL'
-              : 'REFUND_ADJUSTMENT') satisfies DriverEarningAdjustmentType,
-            amount: reduction.negated(),
-            currency: locked.currency,
-            reason: full ? 'CUSTOMER_REFUND_FULL' : 'CUSTOMER_REFUND_PARTIAL',
-            sourceType: 'REFUND',
-            sourceReference: refund.refundId,
-            sourceAmount: refund.amount,
-            idempotencyKey: `refund:${refund.refundId}:${locked.id}`,
-          },
-        });
-        const result = await applyAdjustment(tx, locked, adjustment, SYSTEM_ACTOR);
-        await resolveRefundFlag(tx, refund);
-        return result;
-      }
-    }
     await resolveRefundFlag(tx, refund);
-    return null;
+    return result;
   });
+  if (updated) notifyAdjusted(updated);
+  return updated !== null;
+};
+
+/** `fare.adjusted`. Without an earning yet there is nothing to do: generation applies it. */
+const applyFareAdjustment = async (rideId: string, adjustmentId: string): Promise<boolean> => {
+  const earning = await prisma.driverEarning.findUnique({
+    where: { rideId },
+    select: { id: true },
+  });
+  if (!earning) return false;
+  const updated = await prisma.$transaction((tx) =>
+    syncFare(tx, earning.id, { sourceType: 'FARE_ADJUSTMENT', sourceReference: adjustmentId }),
+  );
   if (updated) notifyAdjusted(updated);
   return updated !== null;
 };
@@ -598,9 +747,14 @@ const resolveRefundFlag = async (tx: TransactionClient, refund: RefundImpact): P
   });
 };
 
-/** Refunds that arrived before the earning existed. */
-const applyWaitingRefunds = async (rideId: string): Promise<void> => {
-  if (!config.driverEarnings.refundAdjustmentEnabled) return;
+/** Fare adjustments and refunds that arrived before the earning existed. */
+const applyWaitingChanges = async (rideId: string): Promise<void> => {
+  const adjustment = await prisma.fareAdjustment.findFirst({
+    where: { rideId, approvalStatus: 'APPROVED' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true },
+  });
+  if (adjustment) await applyFareAdjustment(rideId, adjustment.id);
   const waiting = await prisma.driverFinanceReconciliationRecord.findMany({
     where: {
       check: 'REFUND_REVIEW_REQUIRED',
@@ -648,4 +802,6 @@ export const EarningService = {
   applyAdjustment,
   notifyAdjusted,
   applyRefund,
+  applyFareAdjustment,
+  holdRefundedEarnings,
 };

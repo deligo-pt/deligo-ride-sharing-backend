@@ -39,6 +39,7 @@ import { RideService } from '../src/modules/ride/ride.service';
 import { processScheduledRide, type ScheduledRideDeps } from '../src/queues/ride.processor';
 import { rideQueue } from '../src/queues/ride.queue';
 import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
+import { recordPayment } from './helpers/prepay';
 
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
@@ -249,12 +250,12 @@ const makeCustomer = async () => {
   return { userId: user.id, profileId: profile.id };
 };
 
-const makeRide = (
+const makeRide = async (
   customerProfileId: string,
   status: RideStatus,
   extra: { driverProfileId?: string; vehicleType?: VehicleType; scheduledAt?: Date } = {},
-) =>
-  prisma.ride.create({
+) => {
+  const ride = await prisma.ride.create({
     data: {
       rideReference: `RIDE-TEST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       customerId: customerProfileId,
@@ -287,6 +288,9 @@ const makeRide = (
       }),
     },
   });
+  await recordPayment(ride.id);
+  return ride;
+};
 
 const codes = async (
   userId: string,
@@ -1604,14 +1608,11 @@ async function run(): Promise<void> {
     select: { id: true },
   });
   const profileIds = profiles.map((p) => p.id);
-  await prisma.ride.deleteMany({
-    where: {
-      OR: [
-        { customerProfile: { userId: { in: userIds } } },
-        { driverProfileId: { in: profileIds } },
-      ],
-    },
-  });
+  const ownRides = {
+    OR: [{ customerProfile: { userId: { in: userIds } } }, { driverProfileId: { in: profileIds } }],
+  };
+  await prisma.payment.deleteMany({ where: { ride: { is: ownRides } } });
+  await prisma.ride.deleteMany({ where: ownRides });
   await prisma.driverOperatorAssociation.deleteMany({
     where: { driverProfileId: { in: profileIds } },
   });

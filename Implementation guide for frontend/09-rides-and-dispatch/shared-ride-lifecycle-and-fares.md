@@ -28,7 +28,7 @@ Legacy/support values:
 
 | Status | Meaning | Typical next action |
 |---|---|---|
-| `REQUESTED` | Request stored, search not started yet. | Wait (system moves it). |
+| `REQUESTED` | Booked, waiting for payment. No Driver sees it. | Customer pays or cancels. |
 | `SEARCHING` | Dispatch is looking for a Driver. | Wait or cancel. |
 | `DRIVER_ASSIGNED` | A Driver is assigned. | Driver approaches; customer sees Driver/vehicle. |
 | `DRIVER_ARRIVING` | Driver is travelling to pickup. | Wait. |
@@ -120,12 +120,16 @@ and <= 1,000 km, duration > 0 and <= 1,440 minutes, and neither may exceed
 Currency is `EUR` unless the ride says otherwise. `finalFare` may be serialized as a decimal string;
 parse with a decimal library or `Number()` for display only.
 
-## 6. Payment decoupling
+## 6. Payment
 
-`COMPLETED` does not mean paid. Payment status (`PENDING`, `PROCESSING`, `SUCCEEDED`, `FAILED`,
-`REQUIRES_ACTION`) comes from Part 17. A payment failure never moves the ride back to an active
-status. Poll the payment endpoint or listen for the notification; do not infer payment from
-`ride.status`.
+The platform is **prepaid only**. A ride moves from `REQUESTED` to `SEARCHING` only once its payment
+is `AUTHORIZED` or `SUCCEEDED`, and a Driver cannot be assigned or start an unpaid ride
+(`409 RIDE_PAYMENT_REQUIRED`).
+
+`COMPLETED` still does not mean the payment is settled: an authorized card is captured after
+completion. Poll the payment endpoint or listen for the notification; do not infer payment from
+`ride.status`. Refunds of rides that never ran are
+[automatic](customer-app-booking-and-fares.md#refunds).
 
 ## 7. Time line for the client
 

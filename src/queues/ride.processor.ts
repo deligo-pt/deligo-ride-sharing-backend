@@ -10,6 +10,7 @@ import { addBusyRetryJob, type ScheduledRideJobData } from './ride.queue';
 import { transitionRide } from '../modules/ride/ride.lifecycle.service';
 import { enqueueRideEvent } from '../modules/ride/ride.events';
 import { RideMetrics } from '../modules/ride/ride.observability';
+import { isRidePrepaid } from '../modules/ride/ride.prepayment';
 import { startDispatchForRide } from '../modules/dispatch/dispatch.orchestrator.service';
 
 export interface ScheduledRideJob {
@@ -19,6 +20,7 @@ export interface ScheduledRideJob {
 
 export type ScheduledRideOutcome =
   | 'DISPATCHED'
+  | 'AWAITING_PAYMENT'
   | 'REDISPATCHED'
   | 'SKIPPED_NOT_FOUND'
   | 'SKIPPED_NOT_SCHEDULED'
@@ -41,13 +43,13 @@ const EXPIRY_TEXT: Record<ScheduledRideExpiryReason, { reason: string; message: 
   DISPATCH_WINDOW_PASSED: {
     reason: 'SCHEDULED_DISPATCH_EXPIRED: the pickup time passed before a driver search could start',
     message:
-      'We could not start looking for a driver in time, so your scheduled ride was cancelled. You were not charged.',
+      'We could not start looking for a driver in time, so your scheduled ride was cancelled.',
   },
   CUSTOMER_BUSY_RETRIES_EXHAUSTED: {
     reason:
       'SCHEDULED_DISPATCH_EXPIRED: another ride of the customer was still open at pickup time',
     message:
-      'Your scheduled ride could not start because you still had another ride open, so it was cancelled. You were not charged.',
+      'Your scheduled ride could not start because you still had another ride open, so it was cancelled.',
   },
 };
 
@@ -111,11 +113,14 @@ const expireScheduledRide = async (
     updatedBy: 'SYSTEM',
     reason: EXPIRY_TEXT[why].reason,
   });
+  const paid = await isRidePrepaid(prisma, ride.id);
   void NotificationService.dispatch({
     userId: ride.customerUserId,
     type: 'RIDE_CANCELLED',
     title: 'Scheduled ride cancelled',
-    message: EXPIRY_TEXT[why].message,
+    message: `${EXPIRY_TEXT[why].message} ${
+      paid ? 'Your payment is being refunded.' : 'You were not charged.'
+    }`,
     data: { rideId: ride.id },
   }).catch(logNotificationFailure('scheduled-ride-expired'));
   return 'EXPIRED';
@@ -155,7 +160,12 @@ export async function processScheduledRide(
   }
 
   if (ride.status !== 'SCHEDULED') {
-    if (job.attemptsMade > 0 && ride.status === 'REQUESTED' && ride.driverProfileId === null) {
+    if (
+      job.attemptsMade > 0 &&
+      ride.status === 'REQUESTED' &&
+      ride.driverProfileId === null &&
+      (await isRidePrepaid(prisma, rideId))
+    ) {
       await prisma.$transaction(async (tx) => {
         const current = await tx.ride.findUnique({
           where: { id: rideId },
@@ -219,6 +229,8 @@ export async function processScheduledRide(
           idempotent: true,
         });
         if (!activated.changed) return false;
+        // Unpaid: it waits in REQUESTED, and the payment or the unpaid sweep moves it on.
+        if (!(await isRidePrepaid(tx, rideId))) return true;
 
         const searching = await transitionRide({
           tx,

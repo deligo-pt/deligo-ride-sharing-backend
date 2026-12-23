@@ -46,14 +46,26 @@ min/max), 409 `WALLET_IDEMPOTENCY_CONFLICT` (same key, different amount), 409
 
 `POST /wallet/payments` with `Idempotency-Key` and `{ "rideId": "…" }` for a full payment, or
 `{ "rideId": "…", "walletAmount": "10.00" }` for a split payment (the remainder is a normal Part 17
-payment that the customer completes as usual). The amount owed always comes from the ride's final fare.
+payment that the customer completes as usual).
+
+**Prepaid only:** call this right after booking, while the ride is `REQUESTED` (or `SCHEDULED`); the
+amount is the ride's estimated fare. A full wallet payment starts the Driver search at once; a split
+one starts it when the card part is confirmed. An unpaid ride is cancelled after the payment window.
 
 - 201 on success, 200 with `Idempotent-Replay: true` on a repeat.
 - A split payment holds the wallet part (`reservedBalance`); it is used when the card part succeeds and
   released if it is cancelled or expires. `availableBalance` already excludes reserved funds.
 - Errors: 409 `WALLET_INSUFFICIENT_BALANCE`, 409 `WALLET_NOT_ACTIVE`, 409
   `WALLET_PAYMENT_ALREADY_EXISTS`, 404 `WALLET_PAYMENT_RIDE_NOT_FOUND`, 400
-  `WALLET_PAYMENT_AMOUNT_INVALID` (final fare not ready), 403 `WALLET_PAYMENT_DISABLED`.
+  `WALLET_PAYMENT_AMOUNT_INVALID` (the ride has ended, or is not waiting for payment and has no final
+  fare), 403 `WALLET_PAYMENT_DISABLED`.
+- A split payment's card part can answer 409 `PAYMENT_RIDE_NOT_PAYABLE`.
+
+### Refunds to the wallet
+
+When a paid ride ends before the trip starts (cancelled, expired, no Driver), the wallet part comes
+back automatically: a `REFUND` transaction if it was debited, a `RELEASE` if it was only reserved.
+A card part goes back to the card. Refresh `GET /wallet` and the history after such a ride.
 
 ## 4. Transaction object
 
@@ -78,5 +90,5 @@ used: 409 `WALLET_STATUS_UNCHANGED`, `WALLET_STATUS_TRANSITION_INVALID`, `WALLET
 
 - Do not compute or cache balances; always display what the API returns.
 - Do not call a webhook, the ledger, or refund-to-wallet endpoints from a client: refunds to the
-  wallet arrive from the backend (Part 21).
+  wallet arrive from the backend.
 - Do not retry a top-up or payment with a new `Idempotency-Key` after a timeout; reuse the original.

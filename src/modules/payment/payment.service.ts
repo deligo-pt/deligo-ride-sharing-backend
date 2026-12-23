@@ -389,6 +389,14 @@ const resolveSavedMethodForUsage = async (
   return method;
 };
 
+/** Money taken for a Ride that will never happen would only have to be refunded. */
+const assertRideStillPayable = async (db: TransactionClient, rideId: string): Promise<void> => {
+  const ended = await db.ride.count({
+    where: { id: rideId, status: { in: ['CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED'] } },
+  });
+  if (ended > 0) throw PaymentErrors.rideNotPayable();
+};
+
 const assertSupportedCurrency = (currency: string): void => {
   if (!config.payment.supportedCurrencies.includes(currency.toUpperCase())) {
     throw PaymentErrors.currencyUnsupported(currency);
@@ -1155,6 +1163,7 @@ export const createPayment = async (
       if (fare.customerId !== customerId) throw PaymentErrors.rideNotFound();
       assertSupportedCurrency(fare.currency);
       if (fare.amount.lessThanOrEqualTo(0)) throw PaymentErrors.fareNotAvailable();
+      await assertRideStillPayable(tx, dto.rideId);
       const maxAmount = new Prisma.Decimal(config.payment.maxAmount);
       if (fare.amount.greaterThan(maxAmount)) throw PaymentErrors.amountInvalid();
 
@@ -1465,6 +1474,8 @@ export const retryPayment = async (
     },
   });
   if (!payment || payment.customerId !== customerId) throw PaymentErrors.paymentNotFound();
+
+  if (payment.rideId) await assertRideStillPayable(prisma, payment.rideId);
 
   const hasNewMethod = Boolean(dto.paymentMethodId);
   validateRetryEligibility(payment, hasNewMethod);

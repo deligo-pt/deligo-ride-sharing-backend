@@ -71,9 +71,19 @@ const pay = async (
     throw WalletErrors.paymentRideNotFound();
   });
   if (fare.customerId !== customer.id) throw WalletErrors.paymentRideNotFound();
-  if (fare.source !== 'FINAL') {
+  // Prepaid-only: a booked Ride is paid from its estimate, a completed one from its final fare.
+  const awaitingPayment =
+    fare.source !== 'FINAL' &&
+    (await prisma.ride.count({
+      where: { id: input.rideId, status: { in: ['REQUESTED', 'SCHEDULED'] } },
+    })) > 0;
+  if (fare.source !== 'FINAL' && !awaitingPayment) {
     throw WalletErrors.paymentAmountInvalid('The final fare is not available yet.');
   }
+  const ended = await prisma.ride.count({
+    where: { id: input.rideId, status: { in: ['CANCELLED', 'NO_DRIVER_FOUND', 'EXPIRED'] } },
+  });
+  if (ended > 0) throw WalletErrors.paymentAmountInvalid('This ride has ended without a trip.');
   if (fare.currency !== WALLET_CURRENCY) throw WalletErrors.currencyMismatch();
   if (fare.amount.lessThanOrEqualTo(0)) throw WalletErrors.paymentAmountInvalid('The fare must be positive.');
 

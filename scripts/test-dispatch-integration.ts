@@ -59,6 +59,7 @@ import {
   driverAvailabilityKey,
   redis,
 } from '../src/utils/redis';
+import { payForRide } from './helpers/prepay';
 
 const RUN = crypto.randomBytes(4).toString('hex');
 const FUTURE = new Date(Date.now() + 365 * 86_400_000);
@@ -362,14 +363,11 @@ const cleanup = async (): Promise<void> => {
   });
   const assignmentIds = assignments.map((assignment) => assignment.id);
 
-  await prisma.ride.deleteMany({
-    where: {
-      OR: [
-        { driverProfileId: { in: profileIds } },
-        { customerProfile: { userId: { in: userIds } } },
-      ],
-    },
-  });
+  const ownRides = {
+    OR: [{ driverProfileId: { in: profileIds } }, { customerProfile: { userId: { in: userIds } } }],
+  };
+  await prisma.payment.deleteMany({ where: { ride: { is: ownRides } } });
+  await prisma.ride.deleteMany({ where: ownRides });
   await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.driverEligibilityOverride.deleteMany({
     where: { driverProfileId: { in: profileIds } },
@@ -459,10 +457,8 @@ async function main(): Promise<void> {
 
       await seedEstimate(customer.userId, 'Sedan', 10);
       const result = await requestRide(customer.userId, 10);
-      assert.ok(
-        result.dispatchedDriverIds.includes(driver.userId),
-        'the eligible Driver receives the ride request',
-      );
+      assert.deepEqual(result.dispatchedDriverIds, [], 'an unpaid ride reaches no Driver');
+      await payForRide(result.ride.id);
       assert.equal(
         await prisma.rideOffer.count({ where: { driverProfileId: driver.profileId } }),
         1,
@@ -600,10 +596,17 @@ async function main(): Promise<void> {
       const customer = await makeCustomer();
       await seedEstimate(customer.userId, 'Sedan', 10);
       const result = await requestRide(customer.userId, 10);
+      await payForRide(result.ride.id);
 
-      assert.ok(result.dispatchedDriverIds.includes(eligible.userId));
+      const offeredTo = (
+        await prisma.rideOffer.findMany({
+          where: { rideId: result.ride.id },
+          select: { driverProfileId: true },
+        })
+      ).map((offer) => offer.driverProfileId);
+      assert.ok(offeredTo.includes(eligible.profileId));
       assert.ok(
-        !result.dispatchedDriverIds.includes(ineligible.userId),
+        !offeredTo.includes(ineligible.profileId),
         'the ineligible Driver is never offered the ride',
       );
       assert.equal(

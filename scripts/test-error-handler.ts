@@ -22,6 +22,8 @@ import http from 'node:http';
 import { createApp } from '../src/app';
 import prisma from '../src/config/db';
 import { redis } from '../src/utils/redis';
+import { errorHandler } from '../src/middlewares/errorHandler';
+import { AppError } from '../src/utils/errors';
 
 let baseUrl = '';
 let passed = 0;
@@ -80,6 +82,27 @@ const expectError = (r: Result, status: number, code: string, message: string): 
   assert.equal(r.body.message, message);
   assert.equal('stack' in r.body, false, 'the response must not carry a stack');
   assert.equal(r.text.includes(MARKER), false, 'the response must not repeat the request body');
+};
+
+// Runs the handler alone and returns the errorSources it would send for these details.
+const sourcesFor = (details: unknown): unknown => {
+  let body: { errorSources?: unknown } = {};
+  const res = {
+    headersSent: false,
+    setHeader: () => res,
+    status: () => res,
+    json: (payload: typeof body) => {
+      body = payload;
+      return res;
+    },
+  };
+  errorHandler(
+    new AppError('Refused', 409, 'REFUSED', details),
+    { method: 'GET', originalUrl: '/test', headers: {} } as never,
+    res as never,
+    () => undefined,
+  );
+  return body.errorSources;
 };
 
 const errorLogCount = (): Promise<number> => prisma.errorLog.count();
@@ -178,6 +201,24 @@ async function run(): Promise<void> {
       const r = await send('GET', '/profile/me', {});
       assert.equal(r.status, 401, r.text.slice(0, 200));
       assert.equal(r.body.code, 'UNAUTHORIZED');
+    });
+
+    console.log('\nError details');
+
+    await test('named scalar details reach the client', async () => {
+      assert.deepEqual(sourcesFor({ available: '12.50', status: 'APPROVED' }), [
+        { path: 'available', message: '12.50' },
+        { path: 'status', message: 'APPROVED' },
+      ]);
+      assert.deepEqual(sourcesFor({ operatorIds: [null, MARKER] }), [
+        { path: 'operatorIds', message: MARKER },
+      ]);
+    });
+
+    await test('internal details are not sent', async () => {
+      assert.deepEqual(sourcesFor({ providerCode: MARKER, sessionId: MARKER, distanceKm: 3 }), [
+        { path: '', message: 'Refused' },
+      ]);
     });
   } finally {
     await clearRateLimits();

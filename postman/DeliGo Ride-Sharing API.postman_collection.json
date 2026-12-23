@@ -21906,14 +21906,27 @@
                   "pm.test('ride created', function () {",
                   "  pm.response.to.have.status(201);",
                   "  const ride = pm.response.json().data.ride;",
-                  "  pm.expect(ride.status).to.eql('SEARCHING');",
+                  "  pm.expect(ride.status).to.eql('REQUESTED');",
                   "  pm.expect(ride.rideReference).to.match(/^RIDE-\\d{8}-[A-F0-9]{8}$/);",
                   "  pm.environment.set('part13RideId', ride.id);",
                   "  pm.environment.set('part13RideReference', ride.rideReference);",
                   "});",
                   "pm.test('idempotency replay header is absent on the first call', function () {",
                   "  pm.expect(pm.response.headers.get('Idempotent-Replay')).to.be.undefined;",
-                  "});"
+                  "});",
+                  "// Prepaid-only: the driver search starts once the Ride is paid.",
+                  "if (pm.response.code === 201) {",
+                  "  pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/payments'),",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pm.environment.get('part13CustomerToken') },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ rideId: pm.response.json().data.ride.id, method: 'CARD', paymentType: 'IMMEDIATE' }) },",
+                  "  }, (err, res) => {",
+                  "    pm.test('Ride is prepaid', () => { pm.expect(err).to.eql(null); pm.expect(res.code, res.text()).to.eql(201); pm.expect(res.json().data.payment.status).to.eql('SUCCEEDED'); });",
+                  "    // Give the outbox relay time to start the driver search.",
+                  "    setTimeout(() => {}, 4000);",
+                  "  });",
+                  "}"
                 ]
               }
             }
@@ -23467,7 +23480,20 @@
                   "pm.test('admin reassignment ride created', function () {",
                   "  pm.response.to.have.status(201);",
                   "  pm.environment.set('part13AdminRideId', pm.response.json().data.ride.id);",
-                  "});"
+                  "});",
+                  "// Prepaid-only: the driver search starts once the Ride is paid.",
+                  "if (pm.response.code === 201) {",
+                  "  pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/payments'),",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pm.environment.get('part13CustomerToken') },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ rideId: pm.response.json().data.ride.id, method: 'CARD', paymentType: 'IMMEDIATE' }) },",
+                  "  }, (err, res) => {",
+                  "    pm.test('Ride is prepaid', () => { pm.expect(err).to.eql(null); pm.expect(res.code, res.text()).to.eql(201); pm.expect(res.json().data.payment.status).to.eql('SUCCEEDED'); });",
+                  "    // Give the outbox relay time to start the driver search.",
+                  "    setTimeout(() => {}, 4000);",
+                  "  });",
+                  "}"
                 ]
               }
             }
@@ -23798,7 +23824,20 @@
                   "pm.test('exceptional ride created', function () {",
                   "  pm.response.to.have.status(201);",
                   "  pm.environment.set('part13ExceptionalRideId', pm.response.json().data.ride.id);",
-                  "});"
+                  "});",
+                  "// Prepaid-only: the driver search starts once the Ride is paid.",
+                  "if (pm.response.code === 201) {",
+                  "  pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/payments'),",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pm.environment.get('part13CustomerToken') },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ rideId: pm.response.json().data.ride.id, method: 'CARD', paymentType: 'IMMEDIATE' }) },",
+                  "  }, (err, res) => {",
+                  "    pm.test('Ride is prepaid', () => { pm.expect(err).to.eql(null); pm.expect(res.code, res.text()).to.eql(201); pm.expect(res.json().data.payment.status).to.eql('SUCCEEDED'); });",
+                  "    // Give the outbox relay time to start the driver search.",
+                  "    setTimeout(() => {}, 4000);",
+                  "  });",
+                  "}"
                 ]
               }
             }
@@ -24194,7 +24233,20 @@
                   "pm.test('driver-cancel ride created', function () {",
                   "  pm.response.to.have.status(201);",
                   "  pm.environment.set('part13DriverCancelRideId', pm.response.json().data.ride.id);",
-                  "});"
+                  "});",
+                  "// Prepaid-only: the driver search starts once the Ride is paid.",
+                  "if (pm.response.code === 201) {",
+                  "  pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/payments'),",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pm.environment.get('part13CustomerToken') },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ rideId: pm.response.json().data.ride.id, method: 'CARD', paymentType: 'IMMEDIATE' }) },",
+                  "  }, (err, res) => {",
+                  "    pm.test('Ride is prepaid', () => { pm.expect(err).to.eql(null); pm.expect(res.code, res.text()).to.eql(201); pm.expect(res.json().data.payment.status).to.eql('SUCCEEDED'); });",
+                  "    // Give the outbox relay time to start the driver search.",
+                  "    setTimeout(() => {}, 4000);",
+                  "  });",
+                  "}"
                 ]
               }
             }
@@ -24597,7 +24649,20 @@
                   "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
                   "pm.test('Status code is 201', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(201); });",
                   "if (pm.response.code === 201) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(201); }); }",
-                  "pm.test('Ride created in SEARCHING', () => { pm.expect(json.data.ride.status).to.eql('SEARCHING'); pm.environment.set('part14RideId', json.data.ride.id); });"
+                  "pm.test('Ride created awaiting payment', () => { pm.expect(json.data.ride.status).to.eql('REQUESTED'); pm.environment.set('part14RideId', json.data.ride.id); });",
+                  "// Prepaid-only: the driver search starts once the Ride is paid.",
+                  "if (pm.response.code === 201) {",
+                  "  pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/payments'),",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pm.environment.get('part14CustomerToken') },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ rideId: pm.response.json().data.ride.id, method: 'CARD', paymentType: 'IMMEDIATE' }) },",
+                  "  }, (err, res) => {",
+                  "    pm.test('Ride is prepaid', () => { pm.expect(err).to.eql(null); pm.expect(res.code, res.text()).to.eql(201); pm.expect(res.json().data.payment.status).to.eql('SUCCEEDED'); });",
+                  "    // Give the outbox relay time to start the driver search.",
+                  "    setTimeout(() => {}, 4000);",
+                  "  });",
+                  "}"
                 ]
               }
             }
@@ -24613,7 +24678,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"pickup\": {\n    \"address\": \"Porto\",\n    \"lat\": 41.1579,\n    \"lng\": -8.6291\n  },\n  \"destination\": {\n    \"address\": \"Porto Campanhã\",\n    \"lat\": 41.148,\n    \"lng\": -8.585\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"paymentMethod\": \"CASH\",\n  \"idempotencyKey\": \"part14-{{runId}}-accept-ride\"\n}",
+              "raw": "{\n  \"pickup\": {\n    \"address\": \"Porto\",\n    \"lat\": 41.1579,\n    \"lng\": -8.6291\n  },\n  \"destination\": {\n    \"address\": \"Porto Campanhã\",\n    \"lat\": 41.148,\n    \"lng\": -8.585\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"idempotencyKey\": \"part14-{{runId}}-accept-ride\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -25422,7 +25487,20 @@
                   "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
                   "pm.test('Status code is 201', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(201); });",
                   "if (pm.response.code === 201) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(201); }); }",
-                  "pm.test('Reject-scenario ride created', () => { pm.environment.set('part14RejectRideId', json.data.ride.id); pm.expect(json.data.ride.status).to.eql('SEARCHING'); });"
+                  "pm.test('Reject-scenario ride created', () => { pm.environment.set('part14RejectRideId', json.data.ride.id); pm.expect(json.data.ride.status).to.eql('REQUESTED'); });",
+                  "// Prepaid-only: the driver search starts once the Ride is paid.",
+                  "if (pm.response.code === 201) {",
+                  "  pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/payments'),",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pm.environment.get('part14CustomerToken') },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ rideId: pm.response.json().data.ride.id, method: 'CARD', paymentType: 'IMMEDIATE' }) },",
+                  "  }, (err, res) => {",
+                  "    pm.test('Ride is prepaid', () => { pm.expect(err).to.eql(null); pm.expect(res.code, res.text()).to.eql(201); pm.expect(res.json().data.payment.status).to.eql('SUCCEEDED'); });",
+                  "    // Give the outbox relay time to start the driver search.",
+                  "    setTimeout(() => {}, 4000);",
+                  "  });",
+                  "}"
                 ]
               }
             }
@@ -25438,7 +25516,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"pickup\": {\n    \"address\": \"Porto\",\n    \"lat\": 41.1579,\n    \"lng\": -8.6291\n  },\n  \"destination\": {\n    \"address\": \"Porto Campanhã\",\n    \"lat\": 41.148,\n    \"lng\": -8.585\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"paymentMethod\": \"CASH\",\n  \"idempotencyKey\": \"part14-{{runId}}-reject-ride\"\n}",
+              "raw": "{\n  \"pickup\": {\n    \"address\": \"Porto\",\n    \"lat\": 41.1579,\n    \"lng\": -8.6291\n  },\n  \"destination\": {\n    \"address\": \"Porto Campanhã\",\n    \"lat\": 41.148,\n    \"lng\": -8.585\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"idempotencyKey\": \"part14-{{runId}}-reject-ride\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -25761,7 +25839,20 @@
                   "const serverSaid = json && json.message ? ' Server said: ' + json.message + (json.code ? ' [' + json.code + ']' : '') : '';",
                   "pm.test('Status code is 201', () => { pm.expect(pm.response.code, 'Unexpected status.' + serverSaid).to.eql(201); });",
                   "if (pm.response.code === 201) { pm.test('Standard success envelope', () => { pm.expect(json.success).to.eql(true); pm.expect(json.statusCode).to.eql(201); }); }",
-                  "pm.test('Stop/retry Ride created', () => { pm.environment.set('part14StopRideId', json.data.ride.id); pm.expect(json.data.ride.status).to.eql('SEARCHING'); });"
+                  "pm.test('Stop/retry Ride created', () => { pm.environment.set('part14StopRideId', json.data.ride.id); pm.expect(json.data.ride.status).to.eql('REQUESTED'); });",
+                  "// Prepaid-only: the driver search starts once the Ride is paid.",
+                  "if (pm.response.code === 201) {",
+                  "  pm.sendRequest({",
+                  "    url: pm.variables.replaceIn('{{baseUrl}}/payments'),",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pm.environment.get('part14CustomerToken') },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ rideId: pm.response.json().data.ride.id, method: 'CARD', paymentType: 'IMMEDIATE' }) },",
+                  "  }, (err, res) => {",
+                  "    pm.test('Ride is prepaid', () => { pm.expect(err).to.eql(null); pm.expect(res.code, res.text()).to.eql(201); pm.expect(res.json().data.payment.status).to.eql('SUCCEEDED'); });",
+                  "    // Give the outbox relay time to start the driver search.",
+                  "    setTimeout(() => {}, 4000);",
+                  "  });",
+                  "}"
                 ]
               }
             }
@@ -25777,7 +25868,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"pickup\": {\n    \"address\": \"Porto\",\n    \"lat\": 41.1579,\n    \"lng\": -8.6291\n  },\n  \"destination\": {\n    \"address\": \"Porto Campanhã\",\n    \"lat\": 41.148,\n    \"lng\": -8.585\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"paymentMethod\": \"CASH\",\n  \"idempotencyKey\": \"part14-{{runId}}-stop-ride\"\n}",
+              "raw": "{\n  \"pickup\": {\n    \"address\": \"Porto\",\n    \"lat\": 41.1579,\n    \"lng\": -8.6291\n  },\n  \"destination\": {\n    \"address\": \"Porto Campanhã\",\n    \"lat\": 41.148,\n    \"lng\": -8.585\n  },\n  \"vehicleType\": \"Sedan\",\n  \"passengerCount\": 1,\n  \"idempotencyKey\": \"part14-{{runId}}-stop-ride\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -31513,7 +31604,7 @@
           ]
         },
         {
-          "name": "22 - Operator activates an earning policy",
+          "name": "22 - Operator cannot activate a policy in PLATFORM mode",
           "request": {
             "method": "POST",
             "header": [],
@@ -31539,7 +31630,7 @@
                 }
               ]
             },
-            "description": "Makes a DRAFT the active version from its start date and supersedes the previous one. Never retroactive."
+            "description": "With `DRIVER_PAYOUT_RESPONSIBILITY=PLATFORM` an Operator drafts a policy and an Admin activates it. In OPERATOR mode this request returns 200."
           },
           "response": [],
           "event": [
@@ -31549,15 +31640,15 @@
                 "type": "text/javascript",
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Active', () => { pm.expect(json.data.policy.status).to.eql('ACTIVE'); });"
+                  "pm.test('Status code is 403', () => { pm.expect(pm.response.code).to.eql(403); });",
+                  "pm.test('Admin approval is required', () => { pm.expect(json && json.code).to.eql('EARNING_POLICY_ADMIN_APPROVAL_REQUIRED'); });"
                 ]
               }
             }
           ]
         },
         {
-          "name": "23 - Operator deactivates an earning policy",
+          "name": "23 - Operator cannot deactivate a policy in PLATFORM mode",
           "request": {
             "method": "POST",
             "header": [],
@@ -31583,7 +31674,7 @@
                 }
               ]
             },
-            "description": "Ends the policy. Earlier Rides keep the version they completed under."
+            "description": "With `DRIVER_PAYOUT_RESPONSIBILITY=PLATFORM` an Operator drafts a policy and an Admin activates it. In OPERATOR mode this request returns 200."
           },
           "response": [],
           "event": [
@@ -31593,8 +31684,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "let json = null; try { json = pm.response.json(); } catch (e) {}",
-                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
-                  "pm.test('Inactive', () => { pm.expect(json.data.policy.status).to.eql('INACTIVE'); });"
+                  "pm.test('Status code is 403', () => { pm.expect(pm.response.code).to.eql(403); });",
+                  "pm.test('Admin approval is required', () => { pm.expect(json && json.code).to.eql('EARNING_POLICY_ADMIN_APPROVAL_REQUIRED'); });"
                 ]
               }
             }
@@ -39656,7 +39747,7 @@
                 "description": "Role: CUSTOMER.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"pickupAddress\": \"Aeroporto de Lisboa\",\n  \"pickupLat\": 38.7742,\n  \"pickupLng\": -9.1342,\n  \"dropoffAddress\": \"Gare do Oriente\",\n  \"dropoffLat\": 38.7678,\n  \"dropoffLng\": -9.099,\n  \"vehicleType\": \"Sedan\",\n  \"vehicleCategory\": \"COMFORT\",\n  \"passengerCount\": 1,\n  \"paymentMethod\": \"CASH\",\n  \"idempotencyKey\": \"coverage-{{runId}}\"\n}",
+                  "raw": "{\n  \"pickupAddress\": \"Aeroporto de Lisboa\",\n  \"pickupLat\": 38.7742,\n  \"pickupLng\": -9.1342,\n  \"dropoffAddress\": \"Gare do Oriente\",\n  \"dropoffLat\": 38.7678,\n  \"dropoffLng\": -9.099,\n  \"vehicleType\": \"Sedan\",\n  \"vehicleCategory\": \"COMFORT\",\n  \"passengerCount\": 1,\n  \"idempotencyKey\": \"coverage-{{runId}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -40358,7 +40449,7 @@
               ]
             },
             {
-              "name": "PATCH /users/fcm-token",
+              "name": "PATCH /users/fid",
               "request": {
                 "method": "PATCH",
                 "header": [
@@ -40369,13 +40460,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{baseUrl}}/users/fcm-token",
+                  "raw": "{{baseUrl}}/users/fid",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "users",
-                    "fcm-token"
+                    "fid"
                   ]
                 },
                 "auth": {
@@ -40391,7 +40482,7 @@
                 "description": "Role: any signed-in user.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"fcmToken\": \"example-device-token\"\n}",
+                  "raw": "{\n  \"fid\": \"example-installation-id\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -42027,7 +42118,7 @@
                 "description": "Role: any signed-in user.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"clearFcmToken\": false\n}",
+                  "raw": "{\n  \"clearFid\": false\n}",
                   "options": {
                     "raw": {
                       "language": "json"

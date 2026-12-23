@@ -109,6 +109,9 @@ the next ride. Customers do not call it.
 - A duplicate `SCHEDULED` ride for the same profile/time is skipped.
 - A profile with no next occurrence inside the date window is skipped.
 - The created ride is `SCHEDULED` and gets the normal scheduled-dispatch job.
+- **Each occurrence must be paid** like any other ride; nothing is charged automatically. Prompt the
+  customer to [pay](customer-app-booking-and-fares.md#pay-for-the-ride) when the ride appears, or it
+  is cancelled shortly after its search would have started.
 - If end date has passed, no new ride is created.
 
 ## 6. UI rules

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, type AssociationContractType, type DriverEarningPolicy } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
+import { config } from '../../config';
 import { buildPaginationMeta } from '../../types/api.types';
 import type { TMeta } from '../../utils/sendResponse';
 import { AdminAuditService } from '../admin/admin-audit.service';
@@ -181,8 +182,16 @@ const createVersion = async (
   });
 };
 
+/** What the platform pays is its own decision, unless the Operator is the one who pays. */
+const assertMayPutInForce = (actor: PolicyActor): void => {
+  if (actor.role === 'TVDE_OPERATOR' && config.driverEarnings.payoutResponsibility !== 'OPERATOR') {
+    throw EarningErrors.policyAdminApprovalRequired();
+  }
+};
+
 const activate = async (actor: PolicyActor, policyId: string): Promise<DriverEarningPolicy> =>
   prisma.$transaction(async (tx) => {
+    assertMayPutInForce(actor);
     const { policyKey } = await find(actor, policyId, tx);
     await lockPolicy(tx, policyKey);
     const policy = await find(actor, policyId, tx);
@@ -220,6 +229,7 @@ const activate = async (actor: PolicyActor, policyId: string): Promise<DriverEar
 
 const deactivate = async (actor: PolicyActor, policyId: string): Promise<DriverEarningPolicy> =>
   prisma.$transaction(async (tx) => {
+    assertMayPutInForce(actor);
     const { policyKey } = await find(actor, policyId, tx);
     await lockPolicy(tx, policyKey);
     const policy = await find(actor, policyId, tx);

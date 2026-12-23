@@ -21,6 +21,7 @@ import { redis } from '../src/utils/redis';
 import { createApp } from '../src/app';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
 import { currentAdminCode, giveAdminMfa } from './helpers/admin-mfa';
+import { startLocalOutboxRelay } from './helpers/local-outbox-relay';
 
 const ROOT = path.resolve(__dirname, '..');
 const COLLECTION = path.join('postman', 'DeliGo Ride-Sharing API.postman_collection.json');
@@ -158,6 +159,8 @@ const cleanupCustomer = async (email: string): Promise<void> => {
       for (const offer of offers) {
         await redis.del(`dispatch:offer:${offer.id}`).catch(() => undefined);
       }
+      await prisma.paymentRefund.deleteMany({ where: { payment: { rideId: { in: rideIds } } } });
+      await prisma.payment.deleteMany({ where: { rideId: { in: rideIds } } });
       await prisma.ride.deleteMany({ where: { id: { in: rideIds } } });
     }
   }
@@ -168,6 +171,7 @@ const cleanupCustomer = async (email: string): Promise<void> => {
 
 async function main(): Promise<number> {
   const server = http.createServer(createApp());
+  const stopOutboxRelay = startLocalOutboxRelay();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
@@ -242,6 +246,7 @@ async function main(): Promise<number> {
     if (fixtures) await fixtures.cleanup().catch(() => undefined);
     await prisma.notification.deleteMany({ where: { title: 'New ride request' } }).catch(() => undefined);
     fs.rmSync(TEMP_DIR, { recursive: true, force: true });
+    stopOutboxRelay();
     server.close();
     await prisma.$disconnect();
     redis.disconnect();

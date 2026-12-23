@@ -214,6 +214,7 @@ const evaluateRecurringProfiles = async (): Promise<{
             estimatedDuration,
             status: 'SCHEDULED',
             scheduledAt: nextAt,
+            paymentMethod: 'CARD',
           },
         });
 

@@ -96,6 +96,10 @@ coordinates.
 
 ## 2. Create a ride
 
+> **Prepaid only (breaking change).** Cash is not accepted, and a ride is not offered to any Driver
+> until it is paid. Booking is now two steps: **create the ride, then pay for it.**
+
+
 ### `POST /api/v1/rides`
 
 Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
@@ -125,7 +129,8 @@ Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
 | `vehicleType` or `vehicleCategory` | Yes | Enum; category defaults to a representative type |
 | `passengerCount` | No | `1..8` and within the category capacity (default 1) |
 | `customerInstructions` | No | Max 1000 chars |
-| `paymentMethod`, `paymentMethodReference` | No | Required by the wallet/payment policy when configured |
+| `paymentMethod` | No | `CARD` (default) or `WALLET`. `CASH` is `422 RIDE_CASH_NOT_SUPPORTED` |
+| `paymentMethodReference` | No | Required when `paymentMethod: "CARD"` is sent explicitly and the server requires a method |
 | `estimatedFare` | No | If sent, must match the latest cached estimate |
 | `promoCode` | No | Must match the estimate's promo |
 | `stops` | No | Max 5 |
@@ -134,8 +139,8 @@ Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
 
 Coordinates must be in range and pickup/destination must differ by at least 50 m.
 
-Immediate rides move `REQUESTED -> SEARCHING`. `data` holds `ride`, `scheduled` and
-`dispatchedDriverIds`.
+An immediate ride is created in `REQUESTED` and stays there until it is paid. `data` holds `ride`,
+`scheduled` and `dispatchedDriverIds` (now always empty).
 
 `201`, immediate ride:
 
@@ -148,7 +153,7 @@ Immediate rides move `REQUESTED -> SEARCHING`. `data` holds `ride`, `scheduled` 
     "ride": {
       "id": "r1...",
       "rideReference": "RIDE-20261210-AB12CD34",
-      "status": "SEARCHING",
+      "status": "REQUESTED",
       "pickupAddress": "Rua Augusta 1, Lisboa",
       "dropoffAddress": "Av. da Liberdade 10, Lisboa",
       "vehicleType": "Sedan",
@@ -159,7 +164,7 @@ Immediate rides move `REQUESTED -> SEARCHING`. `data` holds `ride`, `scheduled` 
       "requestedAt": "2026-12-10T09:00:00.000Z"
     },
     "scheduled": false,
-    "dispatchedDriverIds": ["u9..."]
+    "dispatchedDriverIds": []
   }
 }
 ```
@@ -169,12 +174,45 @@ A replay of the same key + payload returns the same ride and adds the response *
 is decided before a new quote is resolved, so it still works after the fare-estimate cache expires.
 
 Scheduled ride: `scheduled: true`, `ride.status: "SCHEDULED"`, `dispatchedDriverIds: []`, and the
-message names the pickup time. Driver search begins 30 minutes before pickup.
+message names the pickup time. Driver search begins 30 minutes before pickup, if the ride is paid.
 
-`dispatchedDriverIds` only contains Drivers who passed the final live eligibility check at send time.
-It can be empty even when Drivers appear nearby: no eligible Driver was found. That is a normal
-"looking for a driver" state for the customer, not an error. A candidate who becomes ineligible after
-discovery is skipped and dispatch continues.
+### Pay for the ride
+
+Right after `201`, pay the estimated fare, then wait for the status to change.
+
+| Method | Call |
+|---|---|
+| Card | [`POST /api/v1/payments`](../19-payment-management/README.md#2-customer-payment-creation) with the `rideId` and an `Idempotency-Key` |
+| Wallet (full or split) | [`POST /api/v1/wallet/payments`](../20-wallet-and-transaction-management/README.md#3-pay-a-ride-from-the-wallet) with the `rideId` |
+
+- The search starts when the payment is `AUTHORIZED` or `SUCCEEDED`, normally within a few seconds.
+  Then `ride.status` is `SEARCHING` and a "Payment received" notification is sent. Do not rely on a
+  socket event alone: re-read `GET /rides/:id`.
+- While the payment is `REQUIRES_ACTION` or `PROCESSING`, keep the ride on a "Confirming payment"
+  screen and finish the provider step.
+- A ride left unpaid for the payment window (server setting, 5 minutes by default) is cancelled with
+  a `cancellationReason` starting `PAYMENT_NOT_RECEIVED`. A payment still in progress holds it open.
+- A wallet ride that is not paid through `POST /wallet/payments` is cancelled the same way; choosing
+  `paymentMethod: "WALLET"` at booking does not debit the wallet by itself.
+- An unpaid ride counts as the customer's active ride: offer "Pay now" or "Cancel", not a new booking.
+- **Scheduled rides** can be paid any time while `SCHEDULED`. If still unpaid when the search would
+  start, the ride moves to `REQUESTED` and the payment window starts then.
+
+### Refunds
+
+A paid ride that is `CANCELLED`, `EXPIRED` or `NO_DRIVER_FOUND` before the trip started is refunded
+**in full, automatically**, the way it was paid. The app calls nothing.
+
+| Paid with | What the customer sees |
+|---|---|
+| Card, collected | Payment goes `REFUND_PENDING` then `REFUNDED` |
+| Card, only authorized | Payment becomes `CANCELLED`; nothing was charged |
+| Wallet | A `REFUND` wallet transaction; payment `REFUNDED` |
+| Split | Wallet part returned or released to the wallet, card part to the card |
+
+Show "Refund started" and read the payment for its status; bank timing depends on the provider. A
+ride with a `cancellationFeeReference`, or one whose trip had started, is **not** refunded
+automatically: say that support will review it.
 
 Errors:
 
@@ -183,6 +221,7 @@ Errors:
 - `400 ESTIMATED_FARE_MISMATCH` if the fare/promo/surcharges do not match the latest estimate.
 - `400 INVALID_DESTINATION` for identical/too-close points; `422` for invalid coordinates or capacity.
 - `400 RIDE_SERVICE_AREA_UNAVAILABLE` / `PAYMENT_METHOD_REQUIRED`, `409 PAYMENT_NOT_READY`.
+- `422 RIDE_CASH_NOT_SUPPORTED` for `paymentMethod: "CASH"`.
 - `404 RIDE_NOT_FOUND` (or a customer-profile 404) when the profile is missing.
 - `429` if the ride rate limit is exceeded.
 

@@ -1,6 +1,7 @@
 import type { DispatchSession, DispatchSessionStatus, Prisma } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { loadDispatchConfig, type DispatchRuntimeConfig } from './dispatch.config';
+import { isRidePrepaid } from '../ride/ride.prepayment';
 import { DispatchErrors } from './dispatch.errors';
 import { RideErrors } from '../ride/ride.errors';
 import {
@@ -155,6 +156,9 @@ export const ensureDispatchSessionForRide = async (
   if (!ride || ride.isDeleted) throw new Error(`Ride ${input.rideId} not found`);
   if (ride.status !== 'SEARCHING') {
     throw DispatchErrors.notRetryable(`Ride is ${ride.status}; dispatch requires SEARCHING.`);
+  }
+  if (!(await isRidePrepaid(prisma, ride.id))) {
+    throw DispatchErrors.notRetryable('The Ride has no confirmed payment.');
   }
 
   const dispatchConfig = await loadDispatchConfig();

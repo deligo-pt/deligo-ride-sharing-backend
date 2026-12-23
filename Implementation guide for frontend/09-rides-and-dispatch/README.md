@@ -93,6 +93,9 @@ Legacy/support: `SCHEDULED` (future recurring ride), `ACCEPTED` (treat as `DRIVE
 
 ## 6. Important rules
 
+- **Prepaid only.** Cash is refused, and a new ride stays `REQUESTED` until
+  [it is paid](customer-app-booking-and-fares.md#pay-for-the-ride). Paid rides that never run are
+  refunded automatically.
 - Prefer `POST /api/v1/rides` and send an `Idempotency-Key`. Same key + same payload replays the
   ride even after the fare cache expires; same key + different payload is `409`.
 - `estimatedFare` is optional on creation. If supplied it must match the cached estimate; if omitted
@@ -106,7 +109,7 @@ Legacy/support: `SCHEDULED` (future recurring ride), `ACCEPTED` (treat as `DRIVE
   (`400 RIDE_FINAL_TELEMETRY_INVALID` on outliers).
 - Duplicate start is `409 RIDE_ALREADY_STARTED`; duplicate completion returns
   `alreadyCompleted: true`.
-- Completion and payment are separate: a `COMPLETED` ride may still have a pending payment.
+- A `COMPLETED` ride may still have a payment to capture; read the payment, not the ride status.
 - Customer/Driver/Operator/Fleet ride responses omit internal `cancelledById` and
   `cancellationNote`; Admin responses keep them. An Operator/Fleet response sets `piiMasked: true`;
   do not expect customer e-mail/phone or exact coordinates.

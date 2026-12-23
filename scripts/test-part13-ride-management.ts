@@ -26,6 +26,11 @@ import {
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { ConfigProvider } from '../src/modules/settings/config.provider';
 import { purgeWalletData } from './helpers/purge-wallet-ledger';
+import { payForRide, recordPayment } from './helpers/prepay';
+import { registerDomainEventSubscribers } from '../src/modules/events/subscribers';
+import { relayOutboxEvents } from '../src/modules/events/outbox.relay';
+import { publishPaymentDomainEvent } from '../src/modules/payment/payment.events';
+import { RidePrepaymentService } from '../src/modules/ride/ride.prepayment.service';
 
 /** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
 type User = Omit<UserRow, 'fid'>;
@@ -165,6 +170,11 @@ const call = async (
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = (await response.json()) as any;
+  // As a client does, pay right after booking: that starts the Driver search.
+  const booked = method === 'POST' && (path === '/rides' || path === '/rides/request');
+  if (booked && response.status === 201 && json.data.ride.status === 'REQUESTED') {
+    await payForRide(json.data.ride.id);
+  }
   return {
     status: response.status,
     body: json,
@@ -252,6 +262,7 @@ const makeDirectRide = async (
     },
   });
   rememberRide(ride.id);
+  await recordPayment(ride.id);
   return ride;
 };
 
@@ -495,7 +506,9 @@ const main = async (): Promise<void> => {
       const ride = res.body.data.ride;
       rememberRide(ride.id);
       assert.match(ride.rideReference, /^RIDE-\d{8}-[A-F0-9]{8}$/);
-      assert.equal(ride.status, 'SEARCHING');
+      assert.equal(ride.status, 'REQUESTED', 'it waits for the payment');
+      const paid = await prisma.ride.findUniqueOrThrow({ where: { id: ride.id } });
+      assert.equal(paid.status, 'SEARCHING');
       assert.equal(ride.passengerCount, 2);
       assert.equal(ride.currency, 'EUR');
       assert.ok(Number(ride.estimatedFare) > 0);
@@ -542,7 +555,7 @@ const main = async (): Promise<void> => {
       );
       expectStatus(res, 201);
       rememberRide(res.body.data.ride.id);
-      assert.equal(res.body.data.ride.status, 'SEARCHING');
+      assert.equal(res.body.data.ride.status, 'REQUESTED');
 
       await cleanupCustomer(customer.user.id);
     });
@@ -668,6 +681,48 @@ const main = async (): Promise<void> => {
         resetSettingOverrides();
       }
       await cleanupCustomer(funded.user.id);
+    });
+
+    await test('13B is prepaid-only: cash is refused and an unpaid ride reaches no Driver', async () => {
+      const customer = await makeCustomer();
+      const cash = await call(
+        'POST',
+        '/rides',
+        customer.token,
+        requestBody({ paymentMethod: 'CASH' }),
+      );
+      expectStatus(cash, 422);
+      expectCode(cash, 'RIDE_CASH_NOT_SUPPORTED');
+
+      const ride = await makeDirectRide(customer.profile.id, 'REQUESTED');
+      await prisma.payment.deleteMany({ where: { rideId: ride.id } });
+      const driver = await makeDriverFixture();
+      await assert.rejects(
+        assignDriver({
+          rideId: ride.id,
+          driverUserId: driver.driverUserId,
+          actor: { id: null, role: 'DISPATCH' },
+          source: 'DISPATCH',
+        }),
+        { code: 'RIDE_PAYMENT_REQUIRED' },
+      );
+      assert.equal(await RidePrepaymentService.startSearchForPaidRide(ride.id), false);
+      const statusOf = async (id: string) =>
+        (await prisma.ride.findUniqueOrThrow({ where: { id } })).status;
+      await RidePrepaymentService.settleAwaitingPayment();
+      assert.equal(await statusOf(ride.id), 'REQUESTED', 'still within the payment window');
+      await RidePrepaymentService.settleAwaitingPayment(new Date(Date.now() + 86_400_000));
+      assert.equal(await statusOf(ride.id), 'CANCELLED');
+
+      // The Part 17 event starts the search, through the real subscriber.
+      const next = await makeDirectRide(customer.profile.id, 'REQUESTED');
+      const payment = await prisma.payment.findUniqueOrThrow({ where: { rideId: next.id } });
+      registerDomainEventSubscribers();
+      await publishPaymentDomainEvent(prisma, payment, 'payment.succeeded');
+      await relayOutboxEvents(1000);
+      assert.equal(await statusOf(next.id), 'SEARCHING');
+
+      await cleanupCustomer(customer.user.id);
     });
 
     await test('13B replays an identical idempotent request and rejects key reuse', async () => {
@@ -1301,6 +1356,12 @@ const main = async (): Promise<void> => {
       assert.equal(arrived.body.data.ride.status, 'DRIVER_ARRIVED');
       assert.ok(arrived.body.data.ride.arrivedAt);
 
+      await prisma.payment.deleteMany({ where: { rideId } });
+      const unpaid = await call('POST', `/driver/rides/${rideId}/start`, driverToken);
+      expectStatus(unpaid, 409);
+      expectCode(unpaid, 'RIDE_PAYMENT_REQUIRED');
+      await recordPayment(rideId);
+
       const started = await call('POST', `/driver/rides/${rideId}/start`, driverToken, {
         lat: AIRPORT.lat,
         lng: AIRPORT.lng,
@@ -1369,8 +1430,8 @@ const main = async (): Promise<void> => {
       );
       assert.equal(
         await prisma.payment.count({ where: { rideId } }),
-        0,
-        'completion does not settle or write a payment row',
+        1,
+        'completion adds no payment row to the one paid at booking',
       );
       assert.equal(
         (await prisma.ride.findUniqueOrThrow({ where: { id: rideId } })).status,

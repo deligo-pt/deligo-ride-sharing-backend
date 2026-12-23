@@ -16,6 +16,7 @@ import { ReferralService } from '../src/modules/referral/referral.service';
 import { WalletService } from '../src/modules/wallet/wallet.service';
 import { RideService } from '../src/modules/ride/ride.service';
 import { purgeWalletData } from './helpers/purge-wallet-ledger';
+import { recordPayment } from './helpers/prepay';
 
 const RUN = crypto.randomBytes(3).toString('hex').toUpperCase();
 const EMAIL_PREFIX = `rw.${RUN.toLowerCase()}.`;
@@ -87,6 +88,7 @@ const mkRide = async (
       startedAt: new Date(),
     },
   });
+  await recordPayment(ride.id);
   return ride.id;
 };
 
@@ -1326,6 +1328,9 @@ async function cleanup(): Promise<void> {
   });
   await prisma.referral.deleteMany({
     where: { OR: [{ referrerId: { in: all } }, { refereeId: { in: all } }] },
+  });
+  await prisma.payment.deleteMany({
+    where: { ride: { is: { customerProfile: { userId: { in: all } } } } },
   });
   await prisma.ride.deleteMany({ where: { customerProfile: { userId: { in: all } } } });
   await prisma.user.updateMany({ where: { id: { in: all } }, data: { referrerId: null } });

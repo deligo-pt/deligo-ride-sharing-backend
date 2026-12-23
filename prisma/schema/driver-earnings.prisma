@@ -60,6 +60,7 @@ enum DriverEarningAdjustmentStatus {
 enum DriverEarningAdjustmentSource {
   ADMIN
   REFUND
+  FARE_ADJUSTMENT
 }
 
 enum DriverEarningIssueStatus {

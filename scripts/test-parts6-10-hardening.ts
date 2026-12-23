@@ -41,6 +41,7 @@ import {
   verifiedCompliance,
 } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { recordPayment } from './helpers/prepay';
 
 /** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
 type User = Omit<UserRow, 'fid'>;
@@ -318,6 +319,9 @@ const reasonCodes = async (userId: string): Promise<string[]> =>
 
 const cleanup = async (): Promise<void> => {
   const driver = { driverProfileId: { in: profileIds } };
+  await prisma.payment.deleteMany({
+    where: { ride: { is: { customerProfile: { userId: { in: userIds } } } } },
+  });
   await prisma.ride.deleteMany({ where: { customerProfile: { userId: { in: userIds } } } });
   await prisma.driverVehicleAssignmentHistory.deleteMany({
     where: { assignment: { is: { tvdeOperatorId: { in: operatorIds } } } },
@@ -1122,6 +1126,7 @@ async function run(): Promise<void> {
           status: 'REQUESTED',
         },
       });
+      await recordPayment(ride.id);
       await assert.rejects(RideService.acceptRide(driver.userId, ride.id), /not offered to you/);
       await DispatchEligibilityService.recordOffers(ride.id, [driver.userId]);
       const accepted = await RideService.acceptRide(driver.userId, ride.id);

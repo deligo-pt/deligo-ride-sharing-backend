@@ -16,6 +16,7 @@ import { EarningService } from './earning.service';
 export interface EarningMaintenanceResult {
   earningsRecovered: number;
   responsibilitiesConfirmed: number;
+  refundedEarningsHeld: number;
   earningsMadeAvailable: number;
   reservationsRecovered: number;
   payoutsSubmitted: number;
@@ -53,6 +54,7 @@ const recoverMissingEarnings = async (): Promise<number> => {
       LEFT JOIN "driver_earnings" e ON e."rideId" = r."id"
       LEFT JOIN "driver_earning_issues" i ON i."rideId" = r."id"
      WHERE r."status" = 'COMPLETED' AND r."completedAt" >= ${since} AND e."id" IS NULL
+       AND r."paymentMethod" IS DISTINCT FROM 'CASH'
        AND (i."id" IS NULL OR i."lastSeenAt" < ${retryBefore})
      ORDER BY i."lastSeenAt" ASC NULLS FIRST, r."completedAt" ASC
      LIMIT ${config.driverEarnings.batchSize}`);
@@ -112,6 +114,7 @@ const run = async (): Promise<EarningMaintenanceResult | null> =>
       const result: EarningMaintenanceResult = {
         earningsRecovered: await recoverMissingEarnings(),
         responsibilitiesConfirmed: await confirmResponsibilities(),
+        refundedEarningsHeld: await EarningService.holdRefundedEarnings(),
         earningsMadeAvailable: await processPending(),
         reservationsRecovered: await PayoutService.recoverStaleReservations(),
         payoutsSubmitted: await PayoutProcessingService.processApproved(),
