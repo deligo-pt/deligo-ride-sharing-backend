@@ -1,6 +1,6 @@
 # Handover: Driver Registration and Private Document Versioning
 
-For whoever deploys this and whoever builds the Driver–Operator Association next. API behaviour: [driver-app-registration.md](driver-app-registration.md) and [admin-panel-registration-review.md](admin-panel-registration-review.md).
+For whoever deploys this and whoever builds the Driver–Operator Association next. API behaviour: the [Driver registration guide](../Implementation%20guide%20for%20frontend/02-registration-and-approval/driver-app-registration-from-signup-to-approval.md) and the [Admin review guide](../Implementation%20guide%20for%20frontend/02-registration-and-approval/admin-and-super-admin-reviewing-registrations.md).
 
 ## Rollout checklist
 
@@ -20,37 +20,17 @@ If you roll the code back after drivers have submitted private documents, the ol
 
 ## Migrations
 
-25 in total, applied in folder-name order. Compared with `main` at handover, 21 to 25 are new.
+`prisma migrate deploy` applies everything in `prisma/migrations/` in folder-name order.
 
-| # | Migration |
-|---|---|
-| 1 | `20260604074548_init` |
-| 2 | `20260604075904_simplify_user_remove_refresh_tokens` |
-| 3 | `20261103174229_sync_missing_columns` |
-| 4 | `20261114091628_add_fields_on_db` |
-| 5 | `20261114091922_fix_fields_mismatch` |
-| 6 | `20261117010929_add_auth_accounts_sessions` |
-| 7 | `20261120122951_make_refferal_code_optional` |
-| 8 | `20261120143153_fix_referral_code_mismatch` |
-| 9 | `20261121095904_refactor_schema_accroding_to_business_logic` |
-| 10 | `20261122000000_add_ride_status_indexes` |
-| 11 | `20261122134421_add_fleet_manager_profile` |
-| 12 | `20261122150000_add_error_log` |
-| 13 | `20261123054911_add_document_expiry_dates` |
-| 14 | `20261124151900_add_previous_status_for_block_unblock` |
-| 15 | `20261129090000_add_ride_billing_columns` |
-| 16 | `20261129120000_add_session_revoked_reason` |
-| 17 | `20261129150000_add_user_country_code` |
-| 18 | `20261202120000_reconcile_tvde_schema` |
-| 19 | `20261202180000_driver_eligibility_and_ride_safety` |
-| 20 | `20261203090000_eligibility_hardening` |
-| 21 | `20261206090000_add_expiry_reminder_deliveries` |
-| 22 | `20261206150000_add_driver_registration_schema` |
-| 23 | `20261207090000_add_association_contracts_schema` |
-| 24 | `20261207120000_add_association_history_truncate_guards` |
-| 25 | `20261207150000_add_driver_document_versioning` |
+The separate migrations this feature was written with no longer exist: commit `b85e420` squashed the
+history into `20261215135915_init`, and `20261216090000_restore_db_invariants` re-creates the
+hand-written constraints and triggers that the squash dropped. `prisma migrate` does not detect if
+someone later drops those.
 
-Migrations 22 to 25 only add things. They include hand-written constraints and triggers that `prisma migrate` does not detect if someone drops them.
+> **Stop before step 4 if the database was migrated before the squash.** Its migration history does
+> not match this folder, and `init` cannot create tables that already exist. Run
+> `prisma migrate status`, then compare the real schema with the repository and agree a baselining
+> plan. Do not mark `init` as applied unless every table and column in it is already there.
 
 ## Document backfill (mandatory, before private uploads)
 
@@ -133,7 +113,6 @@ Not built here: invitation endpoints, the `OPERATOR_INVITED` flow and any associ
 
 **Decide on these**
 
-- `PATCH /profile/me` still changes an approved Driver's `firstName` and `lastName`. The identity lock covers `PUT /driver-registrations/me` only.
 - Locked identity values cannot be corrected through any API, and an approved Driver cannot be rejected. The older `POST /kyc/documents` route that used to reopen them is retired (`410 ENDPOINT_RETIRED`).
 - An approved Driver can change address without a new proof of address, and nobody is notified.
 - KYC approval and dispatch do not require a completed registration.

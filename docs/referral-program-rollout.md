@@ -15,17 +15,27 @@ recorded as referrals. Money only moves after step 8.
 
 ## 0. What is being applied
 
-Four migrations, in this order. Each runs in a transaction: if one fails, it changes nothing and the
-ones before it stay applied.
+> **Check this first.** This checklist was written for four referral migrations
+> (`20261210180000` to `20261210210000`) that **no longer exist**. Commit `b85e420` squashed them,
+> with the rest of the history, into `20261215135915_init`. Run `prisma migrate status` against the
+> hosted database before anything else:
+>
+> - **Empty database:** `prisma migrate deploy` (step 3) builds everything.
+> - **Database already on the squashed history:** `migrate deploy` applies only what is pending.
+> - **Database migrated before the squash:** stop. `init` cannot create tables that already exist,
+>   and marking it as applied is only safe if every table and column in it is already there. There
+>   is no tested procedure for this case; agree a baselining plan first.
 
-| # | Migration | What it does | Can fail when |
-|---|---|---|---|
-| 1 | `20261210180000_wallet_ledger_hardening` | Ledger columns (`currency`, `balanceAfter`, `idempotencyKey`), `type` becomes an enum, ledger rows can no longer be deleted with their wallet, empty USD wallets become EUR, CHECKs: balance ≥ 0 and amount ≠ 0 | a ledger row has a `type` other than `REFERRAL_REWARD` / `ADJUSTMENT`, a wallet has a negative balance, or an entry has amount 0 |
-| 2 | `20261210190000_add_referral_model` | `referrals` and `referral_program_config` tables (config row inserted: **off, 0.00 / 0.00**), `wallet_transactions.referralId`, and the backfill: every user who already has a `referrerId` gets a `LEGACY_NO_REWARD` referral | a ledger row is `REFERRAL_REWARD` without a referral (none can exist) |
-| 3 | `20261210200000_referral_state_checks` | Lifecycle CHECKs on `referrals`; a ride may qualify one referral per side | a referral is QUALIFIED / REWARDED / VOIDED without its facts (none can exist) |
-| 4 | `20261210210000_referral_admin_and_custom_codes` | `users.customReferralCode` (unique, format CHECK) and the `referral_admin_events` history | never on real data |
+Where the referral objects are now:
 
-All four are additive. None deletes or rewrites user, ride or ledger data.
+| Migration | What it holds for referrals |
+|---|---|
+| `20261215135915_init` | `referrals`, `referral_program_config`, `referral_admin_events`, the wallet ledger columns, `users.customReferralCode` |
+| `20261216090000_restore_db_invariants` | The wallet, referral and custom-code CHECKs, and the config row (program off) |
+
+`migrate deploy` also applies every other pending migration, not only referral ones. The squashed
+migrations do **not** convert empty USD wallets to EUR or record `LEGACY_NO_REWARD` referrals for
+users who already have a `referrerId`. Run the two statements in 5.1 for that.
 
 ## 1. Before you start
 
@@ -81,7 +91,7 @@ Stop and ask for help if 2.2 returns anything other than 0.
 pnpm exec prisma migrate deploy
 ```
 
-Expected output lists the four migrations above and ends with `All migrations have been
+Expected output lists the pending migrations and ends with `All migrations have been
 successfully applied.` Then:
 
 ```bash
@@ -92,6 +102,8 @@ If a migration fails, the error names the constraint. Do not edit the migration 
 hurry: restore nothing, deploy nothing, and fix the offending rows first (step 2 tells you which).
 
 ## 4. Verify the schema and the backfill
+
+The `referrals` checks below (the second and third queries) match only after you have run 5.1.
 
 ```sql
 SELECT id, "isEnabled", "referrerRewardAmount", "refereeRewardAmount"
@@ -128,7 +140,8 @@ Deploy the **API and the worker** from this branch right after step 3.
 
 ### 5.1 Repair anything the old code created in the gap
 
-Run these once the new code is serving traffic. Both are safe to run more than once.
+Run these once the new code is serving traffic. Both are safe to run more than once. They are also
+the only backfill for data that existed before the migrations (step 0).
 
 ```sql
 -- New wallets created in USD by the old code (empty ones only):
@@ -266,14 +279,14 @@ Alert on the first two returning rows.
 | Rewards look wrong or abusive | Switch the program off (step 9). Investigate. Void unpaid referrals. |
 | One referral should not have been paid | Voiding does not take money back. A paid reward is a ledger entry; reverse it with a deliberate, recorded `ADJUSTMENT` entry (not a delete). |
 | Payouts failing | Check the worker logs for `[REFERRAL]`, Redis, and the wallet currency of the user (a non-EUR wallet is refused). Switch off if it persists. |
-| Need to undo the deployment | Redeploy the previous build **and switch the program off first**. The migrations are not reversed: the new tables and columns are unused by old code and harmless. Do not drop them. The old build will create USD wallets again: repeat 5.1 after any redeploy of it. |
+| Need to undo the deployment | Redeploy the previous build **and switch the program off first**. The migrations are not reversed. Do not drop the new tables or columns. Check that the previous build still runs against the newer schema before relying on this. The old build will create USD wallets again: repeat 5.1 after any redeploy of it. |
 | Last resort | Restore from the backup in step 1. Everything after the backup point is lost. |
 
 ## 12. Sign-off
 
 - [ ] Backup taken and restore point recorded
 - [ ] Pre-checks 2.1–2.5 reviewed
-- [ ] Four migrations applied, `migrate status` clean
+- [ ] Migrations applied, `migrate status` clean
 - [ ] Verification queries in step 4 match
 - [ ] API and worker deployed; `Referral sweep scheduled` seen in the logs
 - [ ] Repairs in 5.1 run

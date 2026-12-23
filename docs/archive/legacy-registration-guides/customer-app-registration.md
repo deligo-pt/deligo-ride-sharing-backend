@@ -4,7 +4,7 @@ A guide for Web and Mobile (React Native / Flutter) developers building the **cu
 
 - **Base URL (local):** `http://localhost:3000/api/v1`. All paths below start with `/api/v1`.
 - **Request body:** JSON with `Content-Type: application/json` (file upload is the exception).
-- Driver, operator and admin sign-in are in their own guides ([index](README.md)).
+- Driver, operator and admin sign-in are in their own guides ([index](../../README.md)).
 
 ---
 
@@ -816,7 +816,7 @@ They get a random code. **If real SMTP or BulkGate credentials are configured, a
 
 ### Seeded accounts
 
-Create them with `npm run seed:dev` on a local database (see the [README](../README.md)).
+Create them with `npm run seed:dev` on a local database (see the [README](../../../README.md)).
 
 | Contact                                       | What happens in the customer app                                    |
 | --------------------------------------------- | ------------------------------------------------------------------- |

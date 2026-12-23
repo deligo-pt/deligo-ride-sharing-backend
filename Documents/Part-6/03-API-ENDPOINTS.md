@@ -474,7 +474,7 @@ association activation possible after approval. Save the IMT licence **number** 
 - Requires an existing `imtLicenceNumber`.
 - `200` returns the flat `TvdeOperator` row.
 - Errors: `400` (no licence number / bad ordering), `404` (no Operator profile), `422` validation.
-- Full details: `docs/Frontend/Registration & Approval/MODULE-OPERATOR-ONBOARDING.md`.
+- Full details: [TVDE Operator panel: sign-up and onboarding](<../../Implementation guide for frontend/02-registration-and-approval/tvde-operator-panel-signup-and-onboarding.md>).
 
 Field-level rules are in [08 — Validation Rules](./08-VALIDATION.md). The Postman requests are in
 [09 — Postman Collection](./09-POSTMAN.md).

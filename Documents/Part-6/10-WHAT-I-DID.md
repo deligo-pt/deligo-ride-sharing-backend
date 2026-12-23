@@ -150,7 +150,8 @@ scripts.
 - Eligibility: `src/modules/driver/eligibility.service.ts`.
 - Operator licence dates: `src/modules/operator/`.
 - Tests: `scripts/test-driver-association.ts`, `scripts/run-part6-postman.ts`.
-- Documentation: this folder, plus the updated `docs/Frontend` pages.
+- Documentation: this folder, plus the updated frontend pages (then in
+  `docs/Frontend/`, since replaced by `Implementation guide for frontend/`).
 
 Everything is on my branch `Mesbah---Part-6-Driver-Operator-Association`. I did not merge or push
 anything to `dev`.

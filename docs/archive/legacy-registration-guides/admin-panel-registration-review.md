@@ -48,7 +48,7 @@ The `ADMIN` role alone grants nothing: each endpoint needs an `admin:*` permissi
 
 ### Step-up
 
-`POST /auth/step-up` `{ "scope": "SENSITIVE_DATA_ACCESS", "code": "482913" }` returns `{ "stepUpToken", "expiresIn": 300 }`. Send it as `X-Step-Up-Token`. It works for one scope, in this session, for 5 minutes. A protected call without it is `403 AUTH_STEP_UP_REQUIRED`; with a wrong or expired one, `403 AUTH_STEP_UP_INVALID`. Ask for the code, get a token and retry once. More detail: [admin authentication guide](<../Implementation guide for frontend/01-authentication-and-sessions/admin-authentication-and-invitations.md>).
+`POST /auth/step-up` `{ "scope": "SENSITIVE_DATA_ACCESS", "code": "482913" }` returns `{ "stepUpToken", "expiresIn": 300 }`. Send it as `X-Step-Up-Token`. It works for one scope, in this session, for 5 minutes. A protected call without it is `403 AUTH_STEP_UP_REQUIRED`; with a wrong or expired one, `403 AUTH_STEP_UP_INVALID`. Ask for the code, get a token and retry once. More detail: [admin authentication guide](<../../../Implementation guide for frontend/01-authentication-and-sessions/admin-authentication-and-invitations.md>).
 
 Recovery: `POST /auth/forgot-password` `{ email }`, then `POST /auth/reset-password` `{ resetSessionId, otp, password }`, both with `X-Auth-Portal: admin`. `resetSessionId` is in `data.result`.
 

@@ -92,9 +92,9 @@ Server errors (5xx) are also persisted, redacted and non-blocking, to the `error
 
 ## 🔐 Authentication
 
-> 📘 **Building a frontend or mobile app?** Start with the [registration and sign-in guides](docs/README.md), one per panel.
+> 📘 **Building a frontend or mobile app?** Start with the [registration and sign-in guides](<Implementation guide for frontend/02-registration-and-approval/README.md>).
 
-Sign-in is handled **by this service** (`src/modules/auth/`). It verifies one-time codes and social provider tokens, checks passwords (hashed with `bcrypt`), and issues its own JWTs. Endpoints and headers are in [docs/shared-auth-and-errors.md](docs/shared-auth-and-errors.md).
+Sign-in is handled **by this service** (`src/modules/auth/`). It verifies one-time codes and social provider tokens, checks passwords (hashed with `bcrypt`), and issues its own JWTs. Endpoints and headers are in [shared authentication and errors](<Implementation guide for frontend/shared-auth-and-errors.md>).
 
 | Who                   | How they sign in                                                                 |
 | :-------------------- | :------------------------------------------------------------------------------- |
