@@ -28,7 +28,7 @@ Lists take `page` and `limit` (at most 100).
 | POST | `/operator/driver-payouts/:payoutId/review` | `{ decision: APPROVE or REJECT, reason }`. Fleet Manager needs `PAYOUT_REVIEW` |
 | GET, POST | `/operator/earning-policies` | Owner only, behind a flag |
 | GET | `/operator/earning-policies/:policyId` | |
-| POST | `/operator/earning-policies/:policyId/versions`, `/activate`, `/deactivate` | |
+| POST | `/operator/earning-policies/:policyId/versions`, `/activate`, `/deactivate` | `/activate` and `/deactivate` need responsibility `OPERATOR`; otherwise 403 `EARNING_POLICY_ADMIN_APPROVAL_REQUIRED` |
 
 ## Administrator
 
@@ -72,7 +72,8 @@ included. With an Operator, every figure covers only that Operator.
 
 ## Events
 
-Consumed: `ride.completed`, `fare.final.calculated`, `refund.succeeded`, `driver.account.status.changed`.
+Consumed: `ride.completed`, `fare.final.calculated`, `fare.adjusted`, `payment.refund.succeeded` (the
+refunded sum is `refundAmount`; `amount` is the whole payment), `driver.account.status.changed`.
 
 Published: `earning.created`, `earning.available`, `earning.held`, `earning.reversed`,
 `earning.adjusted`, `payout.requested`, `payout.approved`, `payout.rejected`, `payout.succeeded`,

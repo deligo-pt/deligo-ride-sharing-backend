@@ -8,9 +8,9 @@ Validated in `src/config/env.ts`; available as `config.driverEarnings` and `conf
 | `DRIVER_EARNING_AVAILABILITY_ENABLED` | `false` | Lets pending earnings become available |
 | `DRIVER_EARNING_AVAILABILITY_DELAY_HOURS` | `0` | Wait after the Ride was completed |
 | `DRIVER_EARNING_REQUIRE_PAYMENT_CONFIRMATION` | `true` | The Customer payment must be captured first. A partly refunded payment counts once the refund was taken from the earning |
-| `DRIVER_EARNING_REFUND_ADJUSTMENT_ENABLED` | `false` | Reduce the earning in proportion to a refund |
+| `DRIVER_EARNING_REFUND_ADJUSTMENT_ENABLED` | `false` | Reduce the earning in proportion to a refund. When off, the refunded earning is held for review |
 | `DRIVER_EARNING_HOLD_ON_ACCOUNT_SUSPENSION` | `false` | Hold unpaid earnings while the Driver is suspended |
-| `OPERATOR_EARNING_POLICY_MANAGEMENT_ENABLED` | `false` | Operators manage policies for their own Drivers |
+| `OPERATOR_EARNING_POLICY_MANAGEMENT_ENABLED` | `false` | Operators manage policies for their own Drivers. Only with responsibility `OPERATOR` may they activate or deactivate one |
 | `DRIVER_PAYOUTS_ENABLED` | `false` | Allows payout requests |
 | `DRIVER_PAYOUT_PROVIDER` | `NONE` | `NONE` or `MOCK` (refused in production) |
 | `DRIVER_PAYOUT_WEBHOOK_SECRET` | - | Signature secret of the mock provider |

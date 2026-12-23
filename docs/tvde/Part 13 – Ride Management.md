@@ -14,6 +14,15 @@
 **ORM:** Prisma  
 **Backend:** Node.js, TypeScript, Express
 
+> **Implementation note (2026-12-23).** Where this specification differs, the code is as follows.
+>
+> - Prepaid-only: no cash. `CASH` is `422 RIDE_CASH_NOT_SUPPORTED`; the default is `CARD`.
+> - A ride stays `REQUESTED` until paid; search, assignment and start need a payment
+>   (`409 RIDE_PAYMENT_REQUIRED`). Unpaid rides are cancelled after the dispatch expiry time.
+> - A paid ride that ends without a trip is refunded in full automatically.
+>
+> Details: `Documents/Part-13/04-WORKFLOWS.md`.
+
 ---
 
 # 1\. Introduction

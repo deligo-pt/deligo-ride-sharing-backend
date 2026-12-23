@@ -10,6 +10,8 @@
 4. A cancelled or expired payment ends the top-up (`CANCELLED`/`FAILED`) and clears `pendingBalance`.
 
 ## Wallet payment
+A booked ride (`REQUESTED` or `SCHEDULED`) is paid upfront from its estimate; a completed ride from its
+final fare. An ended ride (`CANCELLED`, `NO_DRIVER_FOUND`, `EXPIRED`) cannot be paid.
 Full: debit and `Payment(provider=WALLET, SUCCEEDED)` in one transaction. Split: reserve the wallet part
 (`reservedBalance`), create a Part 17 payment for the remainder; capture consumes the reservation
 (`RIDE_PAYMENT`), cancellation or expiry releases it, and the sweep releases overdue reservations.
@@ -17,6 +19,10 @@ Full: debit and `Payment(provider=WALLET, SUCCEEDED)` in one transaction. Split:
 ## Refund to wallet
 Part 21 emits `refund.requested` with `destination=WALLET`. Part 18 credits the wallet once per
 `refundReference`, bounded by the original amount minus earlier refunds.
+
+A paid ride that ends without a trip is credited directly (no `refund.requested`, no approval):
+reference `RIDE-ENDED-{rideId}`. A reserved split part is released. See
+[Part 13 workflows §11.0](../Part-13/04-WORKFLOWS.md).
 
 ## Manual adjustment
 `POST /admin/wallets/:id/adjustments` creates a `WalletAdjustment` and a `WALLET_MANUAL_ADJUSTMENT`

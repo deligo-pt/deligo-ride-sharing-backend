@@ -135,6 +135,8 @@ flowchart TD
 12. **Ride Management (Part 13)** — the customer books, Dispatch assigns, the Driver arrives/starts/
     completes, and every actor cancels within stage rules. Every transition is guarded, audited and
     published through the ride outbox; completion and payment settlement stay separate.
+    Rides are prepaid-only: dispatch starts after payment, and a paid ride that ends without a trip is
+    refunded automatically.
 
 ---
 

@@ -21,7 +21,7 @@ retries, and idempotent providers.
 | Actor | Role |
 |---|---|
 | `SYSTEM` (worker) | Reconciles expiry candidates, enqueues and delivers reminders. |
-| All signed-in roles | Inbox: list/read notifications; register FCM token. |
+| All signed-in roles | Inbox: list/read notifications; register the Firebase Installation ID (FID). |
 | `ADMIN` / `SUPER_ADMIN` | Broadcast notifications, test SMS. |
 
 ## Step-by-Step Flow — Notifications
@@ -39,7 +39,7 @@ PATCH /notifications/read-all   → mark all read
 PATCH /notifications/:id/read   → mark one read
 POST /notifications/broadcast   → admin broadcast
 POST /notifications/test-sms    → admin test SMS
-PATCH /users/fcm-token          → register device token
+PATCH /users/fid                → register the FID
 ```
 
 ## Step-by-Step Flow — Expiry Reminders
@@ -67,7 +67,7 @@ the ledger (`attempts`, `nextAttemptAt`), not BullMQ, so they survive a Redis lo
 
 ## Side Effects / Hooks / Redis & Audit
 
-- Notification sends are best-effort and logged; dead FCM tokens are cleared from the user record.
+- Notification sends are best-effort and logged; dead FIDs are cleared from the user record.
 - Expiry reminder content is rendered EN/PT (drivers addressed directly; fleet managers/owners told
   about "a driver" without personal data); e-mail uses the shared EJS layout; provider calls carry
   idempotency keys.
@@ -76,7 +76,7 @@ the ledger (`attempts`, `nextAttemptAt`), not BullMQ, so they survive a Redis lo
 
 ## Failure & Edge-Case Handling
 
-- Missing push token / unverified email → SKIPPED with a specific code; invalid token → cleared.
+- Missing FID / unverified email → SKIPPED with a specific code; dead FID → cleared.
 - Transient provider failures are retryable; permanent ones are not retried.
 - A reminder is never sent outside the delivery window; a re-validated state change before send is
   honoured.
@@ -89,7 +89,7 @@ the ledger (`attempts`, `nextAttemptAt`), not BullMQ, so they survive a Redis lo
 | GET | `/api/v1/notifications/` | any |
 | PATCH | `/api/v1/notifications/read-all`, `/:id/read` | any |
 | POST | `/api/v1/notifications/broadcast`, `/notifications/test-sms` | ADMIN |
-| PATCH | `/api/v1/users/fcm-token` | any |
+| PATCH | `/api/v1/users/fid` | any |
 
 ### Background jobs
 

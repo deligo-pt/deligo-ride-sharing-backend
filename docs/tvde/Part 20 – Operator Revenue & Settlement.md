@@ -2234,7 +2234,7 @@ This module depends on:
 
 **Release (ADR-007).** Part 20 is P1 and Release 2. It consumes catalogue events and is not required for Release 1.
 
-**Events (ADR-004).** Part 20 consumes `ride.completed` (Part 13), `fare.final.calculated` (Part 16), `earning.created` (Part 19) and `refund.succeeded` (Part 21). It publishes `operator.revenue.recorded`, `operator.revenue.reversed`, `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded` and `operator.settlement.failed` (Platform Event Catalogue §5.9). The idempotency key `operator-revenue:{rideId}:{operatorId}:{agreementVersion}` is unchanged.
+**Events (ADR-004).** Part 20 consumes `ride.completed` (Part 13), `fare.final.calculated` (Part 16), `earning.created` (Part 19) and `refund.succeeded` (Part 21; not built yet, so only `payment.refund.succeeded` from Part 17 is published today). It publishes `operator.revenue.recorded`, `operator.revenue.reversed`, `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded` and `operator.settlement.failed` (Platform Event Catalogue §5.9). The idempotency key `operator-revenue:{rideId}:{operatorId}:{agreementVersion}` is unchanged.
 
 | Decision | Change in this document |
 | --- | --- |

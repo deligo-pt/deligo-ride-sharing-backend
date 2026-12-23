@@ -49,13 +49,16 @@ cached estimate; when omitted, the backend asks Part 16 for a fresh estimate.
   "statusCode": 201,
   "message": "Ride requested successfully",
   "data": {
-    "ride": { "id": "...", "rideReference": "RIDE-20261212-AB12CD34", "status": "SEARCHING" },
+    "ride": { "id": "...", "rideReference": "RIDE-20261212-AB12CD34", "status": "REQUESTED" },
     "scheduled": false,
-    "dispatchedDriverIds": ["..."],
+    "dispatchedDriverIds": [],
     "replayed": false
   }
 }
 ```
+
+`paymentMethod` is `CARD` (default) or `WALLET`; `CASH` is `422 RIDE_CASH_NOT_SUPPORTED`. No driver is
+searched until the ride is paid (see [04 §1.1](./04-WORKFLOWS.md)), so `dispatchedDriverIds` is empty.
 
 A replay returns `201` with the same ride and `Idempotent-Replay: true`. Replay is decided from the
 stored idempotency record **before** a quote is resolved, so it still works after the Redis estimate

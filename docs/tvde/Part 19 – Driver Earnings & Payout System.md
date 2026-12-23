@@ -8,6 +8,15 @@
 **Document Type:** Backend Functional & Technical Specification  
 **Status:** Specification — Pending Existing Codebase Audit and Business Decisions
 
+> **Implementation note (2026-12-23).** Where this specification differs, the code is as follows.
+>
+> - Part 19 consumes `payment.refund.succeeded` (using the refunded amount) and `fare.adjusted`.
+> - Cash rides get no earning.
+> - Operators activate or deactivate policies only when the Operator is responsible for paying the
+>   Driver; otherwise an administrator does.
+>
+> Details: `Documents/Part-19/`.
+
 ---
 
 # 1\. Introduction
@@ -2127,7 +2136,7 @@ This module depends on:
 
 **Release (ADR-007).** Part 19 is P1 and Release 2. It consumes catalogue events and is not required for Release 1. Part 21 and Part 17 work without it.
 
-**Events (ADR-004).** Part 19 consumes `ride.completed` (Part 13), `fare.final.calculated` (Part 16), `refund.succeeded` (Part 21) and `driver.account.status.changed` (Part 4). It publishes `earning.created`, `earning.available`, `earning.held`, `earning.reversed`, `earning.adjusted`, `payout.requested`, `payout.approved`, `payout.rejected`, `payout.succeeded` and `payout.failed` (Platform Event Catalogue §5.8).
+**Events (ADR-004).** Part 19 consumes `ride.completed` (Part 13), `fare.final.calculated` and `fare.adjusted` (Part 16), `payment.refund.succeeded` (Part 17) and `driver.account.status.changed` (Part 4). It publishes `earning.created`, `earning.available`, `earning.held`, `earning.reversed`, `earning.adjusted`, `payout.requested`, `payout.approved`, `payout.rejected`, `payout.succeeded` and `payout.failed` (Platform Event Catalogue §5.8).
 
 | Decision | Change in this document |
 | --- | --- |

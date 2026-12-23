@@ -13,7 +13,7 @@ flowchart TD
   E -->|cancelled / expired| I[CANCELLED or FAILED, pendingBalance cleared]
   E -->|failed, non-terminal| J[Ignored, payment may be retried]
 
-  K[Customer POST /wallet/payments rideId] --> L{walletAmount covers fare?}
+  K[Customer POST /wallet/payments rideId<br/>estimate when booked, final fare when completed] --> L{walletAmount covers fare?}
   L -->|Full| M[(Atomic debit + Payment provider=WALLET SUCCEEDED)]
   L -->|Split| N[(Reservation + Part 17 payment for remainder)]
   N --> O{External part}
@@ -28,6 +28,8 @@ flowchart TD
 
   Y[wallet-maintenance every 60s] --> Z[Expire reservations, recover top-ups and split payments, reconcile when due]
 ```
+
+A paid ride that ends without a trip is credited or released automatically (prepaid-only refunds).
 
 Statuses: `ACTIVE` all; `FROZEN` system credits, admin, release; `SUSPENDED` admin, release;
 `CLOSED` release only, terminal, needs zero balance/reserved/pending.

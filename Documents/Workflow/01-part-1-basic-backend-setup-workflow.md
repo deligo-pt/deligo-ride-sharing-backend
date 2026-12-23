@@ -112,7 +112,7 @@ and redacted. `src/utils/catchAsync.ts` wraps async handlers.
 | POST | `/api/v1/auth/driver/signup`, `resend-otp`, `verify-otp`, `login`, `forget-password`, `reset-password` | public |
 | POST | `/api/v1/auth/operator/*`, `/api/v1/auth/fleet-manager/*` | public |
 | POST | `/api/v1/auth/admin/login`, `create`, `set-password`, `resend-invite`, `forget-password`, `reset-password` | admin/public |
-| PATCH | `/api/v1/users/fcm-token` | any |
+| PATCH | `/api/v1/users/fid` | any |
 | GET/PATCH | `/api/v1/users/`, `/api/v1/users/:userId/status` | ADMIN |
 
 > See `src/routes/index.ts` for the full mount table.

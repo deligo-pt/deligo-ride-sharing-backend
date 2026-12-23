@@ -1283,7 +1283,7 @@ The following decisions must not be silently assumed during implementation.
 5. What is the platform revenue model?
 6. What are the settlement periods?
 7. Are Customer wallet top-ups supported?
-8. Are cash payments supported?
+8. Are cash payments supported? **Decided: no.** The platform is prepaid-only.
 9. Are promo discounts funded by the Platform, Operator, or both?
 10. What are the cancellation and no-show policies?
 11. What is the approved fare calculation formula?

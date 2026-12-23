@@ -11,19 +11,35 @@ authenticated CUSTOMER
   -> passengerCount 1..8 and <= vehicle capacity
   -> vehicleType/vehicleCategory supported
   -> service area available (when enforced)
-  -> payment conditions satisfied
+  -> payment method is CARD (default) or WALLET; CASH -> 422 RIDE_CASH_NOT_SUPPORTED
   -> quote resolved (cached estimate or fresh Part 16 estimate)
   -> promo validated and redeemed
   -> Ride(REQUESTED) + history(CREATE)
-  -> Ride(SEARCHING) + history(START_SEARCH)
-  -> RIDE_REQUESTED + RIDE_SEARCH_STARTED outbox events
+  -> RIDE_REQUESTED outbox event
+  -> 201 (the ride waits in REQUESTED until it is paid)
+
+payment secured
+  -> Ride(SEARCHING) + history(START_SEARCH) + RIDE_SEARCH_STARTED
   -> dispatch discovery + offers + notifications
-  -> 201
 ```
 
 Scheduled rides (`scheduledPickupAt` at least 30 minutes ahead) are created `SCHEDULED`, queued and
 dispatched by the existing scheduled-ride worker. They are documented as a pre-dispatch legacy
 state; the canonical lifecycle starts when the worker activates the ride.
+
+## 1.1 Prepaid-only
+
+- A ride is **paid** while its payment is `AUTHORIZED` (not expired), `CAPTURED`, `SUCCEEDED` or
+  `PARTIALLY_REFUNDED`.
+- The customer pays a booked ride from its estimate, by card (`POST /payments`) or wallet
+  (`POST /wallet/payments`).
+- `payment.authorized` / `payment.captured` / `payment.succeeded` start the search. `ride-maintenance`
+  does the same if an event was missed.
+- An unpaid ride cannot be searched, assigned or started (`409 RIDE_PAYMENT_REQUIRED`).
+- A ride still unpaid `RIDE_DISPATCH_EXPIRY_MINUTES` after `requestedAt` is `CANCELLED`
+  (`PAYMENT_NOT_RECEIVED`), unless its payment is `INITIATED`, `PROCESSING` or `REQUIRES_ACTION`.
+- A scheduled ride activates to `REQUESTED` and searches at once only if already paid. Recurring
+  rides are created with `CARD` and are not charged automatically.
 
 ## 2. Idempotent creation
 
@@ -179,6 +195,25 @@ Ride Management owns orchestration, authorization, status, reason/actor history 
 stop event. Cancellation & Refund / Payment own fee calculation, refund eligibility, reversal and
 financial adjustment records. Only `cancellationFeeReference` is stored on the ride.
 
+## 11.0 Automatic refunds
+
+A paid ride that ends `CANCELLED`, `NO_DRIVER_FOUND` or `EXPIRED` is returned in full
+(`ride.refund.service.ts`):
+
+| Payment | Action |
+|---|---|
+| Card collected | Provider refund |
+| Card authorized or unfinished | Voided |
+| Wallet | Wallet credit; payment becomes `REFUNDED` |
+| Split | Wallet part credited or released, card part refunded or voided |
+
+- Triggered by `ride.cancelled`, `ride.no_driver_found`, `ride.expired`, by a payment confirmed after
+  the ride ended, and by the `ride-maintenance` sweep (rides updated in the last 7 days).
+- Repeated calls refund once; money already credited to the wallet is not returned to the card again.
+- No maker-checker: the policy decides. Admin-initiated refunds still need two administrators.
+- Left to an administrator: a ride whose trip had started, one with a `cancellationFeeReference`, and
+  a refund that keeps failing at the provider. No cancellation fee policy exists yet.
+
 ## 11.1 Maintenance sweep and Part 14 ownership
 
 The minute-level `ride-maintenance` worker delegates stale `SEARCHING` finalization to Part 14's
@@ -203,7 +238,7 @@ concurrent accept/cancel simply makes one worker skip the ride.
 
 ## 11.2 Scheduled and safety states
 
-- Scheduled activation (`SCHEDULED → REQUESTED → SEARCHING`) hands off to durable Part 14 dispatch;
+- Scheduled activation (`SCHEDULED → REQUESTED`, then `SEARCHING` once paid) hands off to durable Part 14 dispatch;
   expiry (`SCHEDULED → CANCELLED`) goes through `RideLifecycleService` with `source: SCHEDULER`,
   writing `ACTIVATE` / `START_SEARCH` / `CANCEL` history and a
   cancellation outbox event.

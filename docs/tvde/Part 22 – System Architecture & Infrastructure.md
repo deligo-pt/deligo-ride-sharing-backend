@@ -494,7 +494,7 @@ Examples:
 - RideStarted (`ride.started`).
 - RideCompleted (`ride.completed`).
 - PaymentSucceeded (`payment.succeeded`).
-- RefundCompleted (`refund.succeeded`).
+- RefundCompleted (`payment.refund.succeeded` today; `refund.succeeded` once Part 21 exists).
 - DriverEarningCreated (`earning.created`).
 - OperatorSettlementCompleted (`operator.settlement.succeeded`).
 

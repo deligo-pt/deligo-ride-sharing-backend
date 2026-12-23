@@ -200,10 +200,11 @@ Retry/stop are audited (`DISPATCH_RETRIED`, `DISPATCH_STOPPED`). Driver/other ro
 
 ## 9. Durable start, events, outbox, recovery
 
+- Prepaid-only: Part 13 moves a Ride to `SEARCHING` only after payment; dispatch refuses an unpaid Ride.
 - Part 13 commits Ride `SEARCHING` + outbox rows (`RIDE_REQUESTED`, `RIDE_SEARCH_STARTED`). Part 14
   event consumer (`DomainEventInbox` dedupe) and `recoverUnstartedDispatchRides` start/resume a
   session idempotently after crashes.
-- Scheduled rides commit `REQUESTED -> SEARCHING` before handoff; no direct local discovery loop.
+- Scheduled rides commit `REQUESTED -> SEARCHING` (paid rides only) before handoff; no direct local discovery loop.
 - Part 13 outbox transport registered at server/worker bootstrap and invokes the idempotent Part 14
   consumer; Part 14 outbox publishes to Redis stream `deligo:dispatch-events`. Rows become
   `PUBLISHED` only after successful transport delivery; missing transport keeps retryable state;

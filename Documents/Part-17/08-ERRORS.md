@@ -14,6 +14,7 @@ Branch on HTTP status + `code`.
 | `PAYMENT_CURRENCY_MISMATCH` | 400 | Supplied currency differs from authoritative currency |
 | `PAYMENT_CURRENCY_UNSUPPORTED` | 400 | Currency not supported by payment configuration |
 | `PAYMENT_METHOD_UNSUPPORTED` | 422 | Payment method (e.g. cash/wallet flow) not enabled |
+| `PAYMENT_RIDE_NOT_PAYABLE` | 409 | The ride is `CANCELLED`, `NO_DRIVER_FOUND` or `EXPIRED` |
 | `PAYMENT_METHOD_INVALID` | 400 | Invalid provider reference/method details |
 | `PAYMENT_METHOD_NOT_FOUND` | 404 | Saved payment method missing or belongs to another Customer |
 | `PAYMENT_METHOD_INACTIVE` | 409 | Saved payment method is not active |

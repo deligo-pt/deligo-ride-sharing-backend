@@ -31,7 +31,7 @@ Detailed backend docs: [Part 13 README](../Part-13/README.md).
 ```mermaid
 stateDiagram-v2
     [*] --> REQUESTED
-    REQUESTED --> SEARCHING: start search
+    REQUESTED --> SEARCHING: payment secured
     SEARCHING --> DRIVER_ASSIGNED: assignment
     SEARCHING --> NO_DRIVER_FOUND
     SEARCHING --> EXPIRED
@@ -72,10 +72,11 @@ sequenceDiagram
     API->>P: quote (cached or fresh)
     P-->>API: estimate + zones + promo
     API->>DB: transaction (advisory lock, Ride, history, idempotency, outbox)
-    DB-->>API: REQUESTED -> SEARCHING
+    DB-->>API: REQUESTED
+    API-->>C: 201 ride (awaiting payment)
+    C->>API: pay (POST /payments or /wallet/payments)
+    API->>DB: payment secured: REQUESTED -> SEARCHING
     API->>D: durable Part 14 dispatch start (session + offers)
-    D-->>API: offered Driver ids
-    API-->>C: 201 ride + dispatchedDriverIds
 ```
 
 Key rules:
@@ -84,10 +85,13 @@ Key rules:
 - Pickup/destination must differ by at least 50 m.
 - Passenger count <= the category capacity.
 - Service area and payment readiness are configurable.
+- Prepaid-only: `CASH` is `422 RIDE_CASH_NOT_SUPPORTED` (default `CARD`). An unpaid ride stays
+  `REQUESTED`, cannot be assigned or started (`409 RIDE_PAYMENT_REQUIRED`), and is cancelled after
+  `RIDE_DISPATCH_EXPIRY_MINUTES` unless its payment is still in progress.
 - Replay is checked before quote resolution, so it works after the Redis estimate cache expires.
 - Same key + same payload replays; same key + another payload is `409 DUPLICATE_RIDE_REQUEST`.
 - A customer has at most one live ride (DB partial unique index).
-- The initial history is `CREATE` then `START_SEARCH`.
+- The initial history is `CREATE`; `START_SEARCH` follows the payment.
 
 ---
 
@@ -175,8 +179,14 @@ flowchart TD
 | Driver | `DRIVER_ASSIGNED`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED` |
 | Admin | Every non-terminal; `IN_PROGRESS` needs `exceptional` + approval reference |
 
-Fee calculation/refund processing belong to the Cancellation & Refund module; Part 13 stores only
-the reference and publishes the contract.
+Cancellation fees belong to the Cancellation & Refund module (not built); Part 13 stores only the
+reference.
+
+**Automatic refund.** A paid ride that ends `CANCELLED`, `NO_DRIVER_FOUND` or `EXPIRED` is returned in
+full: collected card refunded, authorized card voided, wallet money credited back, split payments
+handled part by part. A 7-day maintenance sweep retries. No maker-checker applies. Rides whose trip
+had started, or with a cancellation fee reference, are left to an administrator. Details:
+[Part 13 workflows §11.0](../Part-13/04-WORKFLOWS.md).
 
 ---
 
@@ -221,10 +231,11 @@ backoff, and exhausted `FAILED` rows are requeued after a cooldown.
   `NO_DRIVER_FOUND` (no offers) vs `EXPIRED` (offers existed) and calls Part 13's authorized
   `markNoDriverFound` / `markExpired`, which write history, outbox and customer notification through
   centralized services. There is no competing terminal decision.
+- The same job searches paid rides still in `REQUESTED`, cancels unpaid ones and retries refunds.
 - Cooled-down `FAILED` outbox events are requeued, then retryable `PENDING`/`FAILED` events are
   retried automatically with multi-worker claim leases.
-- Scheduled activation commits `SCHEDULED -> REQUESTED -> SEARCHING` and hands off to durable Part 14
-  dispatch start; scheduled expiry and SOS escalation go through the lifecycle service and write
+- Scheduled activation commits `SCHEDULED -> REQUESTED`, then `SEARCHING` once paid, and hands off to
+  durable Part 14 dispatch start; scheduled expiry and SOS escalation go through the lifecycle service and write
   `ACTIVATE` / `START_SEARCH` / `CANCEL` / `ESCALATE_EMERGENCY` history rows.
 - Part 14 maintenance (`dispatch-maintenance`) owns offer expiry, durable dispatch-start recovery,
   stuck-session recovery, eligibility-change reconciliation and dispatch outbox retry.

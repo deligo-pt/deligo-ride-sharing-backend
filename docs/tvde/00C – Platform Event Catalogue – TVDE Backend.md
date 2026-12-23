@@ -165,6 +165,9 @@ Part 24 (Admin) §6.2 listed the audit entry types `driver.account.suspended` an
 
 Notification trigger `REFUND_SUCCEEDED` maps to `refund.succeeded`.
 
+As of 2026-12-23 Part 21 is not built and none of these events is published. Consumers that need a
+confirmed refund (for example Part 19) use `payment.refund.succeeded`.
+
 ### 5.7 Wallet and ledger (publisher: Part 18)
 
 | Event | Trigger | Status |

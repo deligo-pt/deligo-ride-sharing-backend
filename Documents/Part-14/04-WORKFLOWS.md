@@ -2,6 +2,8 @@
 
 ## 1. Dispatch lifecycle
 
+0. Prepaid-only: a ride reaches `SEARCHING` only once its payment is authorized or captured.
+   Dispatch refuses an unpaid ride (`DISPATCH_NOT_RETRYABLE`).
 1. Part 13 commits the Ride in `SEARCHING` and writes durable `RIDE_REQUESTED` /
    `RIDE_SEARCH_STARTED` outbox rows. Scheduled ride activation now commits `SCHEDULED -> REQUESTED ->
    SEARCHING` before handing off.

@@ -40,6 +40,8 @@ All errors use the shared envelope. Branch on `code`, not `message`.
 | `RIDE_INVALID_PASSENGER_COUNT` | 400 | Vehicle capacity exceeded at assignment time. |
 | `RIDE_UNSUPPORTED_VEHICLE_CATEGORY` | 400 | Unsupported category/type. |
 | `RIDE_SERVICE_AREA_UNAVAILABLE` | 400 | Pickup or requested service area is not served. |
+| `RIDE_CASH_NOT_SUPPORTED` | 422 | A ride was requested with `paymentMethod: CASH`. |
+| `RIDE_PAYMENT_REQUIRED` | 409 | Assignment or start of a ride that is not paid. |
 | `PAYMENT_METHOD_REQUIRED` | 400 | Payment method/reference required but missing. |
 | `PAYMENT_NOT_READY` | 409 | Wallet balance/currency cannot cover the estimate. |
 | `RIDE_DRIVER_NOT_ASSIGNED` | 403 | Driver is not the ride's assigned Driver. |

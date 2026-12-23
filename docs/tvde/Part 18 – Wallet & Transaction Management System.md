@@ -8,6 +8,13 @@
 **Document Type:** Backend Functional & Technical Specification  
 **Status:** Specification — Pending Existing Codebase Audit and Business Decisions
 
+> **Implementation note (2026-12-23).** Where this specification differs, the code is as follows.
+>
+> - A booked ride can be paid from the wallet upfront, from its estimate.
+> - A paid ride that ends without a trip is credited back automatically.
+>
+> Details: `Documents/Part-18/04-WORKFLOWS.md`.
+
 ---
 
 # 1\. Introduction

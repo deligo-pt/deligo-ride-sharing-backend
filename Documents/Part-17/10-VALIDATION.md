@@ -9,7 +9,7 @@ as positive decimals with at most 2 decimal places; currency is a 3-letter upper
 |---|---|
 | `rideId` | Required UUID/string |
 | `paymentMethodId` | Optional string (saved method id) |
-| `method` | Optional `CASH`/`CARD`/`WALLET` (default `CARD`; unsupported flows controlled error) |
+| `method` | Optional `CASH`/`CARD`/`WALLET` (default `CARD`; `CASH` and `WALLET` are refused here: cash is not accepted, wallet payments use `/wallet/payments`) |
 | `paymentType` | Optional `IMMEDIATE`/`AUTHORIZATION`/`CAPTURE` (default `IMMEDIATE`) |
 | `amount` | Optional positive decimal (≤ configured max) — must equal authoritative Part 16 amount |
 | `currency` | Optional 3-letter uppercase — must equal authoritative currency |

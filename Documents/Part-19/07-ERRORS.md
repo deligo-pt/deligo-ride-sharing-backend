@@ -18,6 +18,7 @@ Branch on `code`, not on `message`.
 | 409 | `EARNING_POLICY_INVALID_TRANSITION` | A policy that is <status> cannot do that. |
 | 422 | `EARNING_POLICY_EFFECTIVE_DATE_INVALID` | A policy cannot take effect in the past: earlier Rides keep the policy they had. |
 | 403 | `EARNING_POLICY_MANAGEMENT_DISABLED` | Operator earning policies are not enabled. |
+| 403 | `EARNING_POLICY_ADMIN_APPROVAL_REQUIRED` | The platform pays this Driver, so an administrator has to activate or deactivate the policy. |
 | 422 | `EARNING_ADJUSTMENT_INVALID` | Says what is wrong |
 | 422 | `EARNING_POLICY_INVALID` | Says what is wrong |
 

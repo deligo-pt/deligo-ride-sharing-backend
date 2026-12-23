@@ -8,6 +8,15 @@
 **Document Type:** Backend Functional & Technical Specification  
 **Status:** Specification — Requires Existing Codebase Audit Before Implementation
 
+> **Implementation note (2026-12-23).** Where this specification differs, the code is as follows.
+>
+> - Rides are prepaid: the payment is taken (or authorized) before dispatch, from the estimate. Cash is
+>   not accepted.
+> - A paid ride that ends without a trip is refunded or voided automatically, without maker-checker.
+> - An ended ride accepts no payment (`409 PAYMENT_RIDE_NOT_PAYABLE`).
+>
+> Details: `Documents/Part-17/06-WORKFLOWS.md`.
+
 ---
 
 # 1\. Introduction

@@ -33,7 +33,7 @@ Each one has a setting; the default never assumes an answer.
 | Who legally pays the Driver (1-4) | `DRIVER_PAYOUT_RESPONSIBILITY` | `UNCONFIRMED`: nothing is posted or payable |
 | Earning formula, base, commission, per-Operator rates (5-9) | Earning policies (data) | None is seeded; a Ride without a policy gives a `POLICY_NOT_FOUND` issue |
 | Bonuses, tips, incentives, deductions (10-11) | Approved adjustments; `fixedDeduction` in a policy | None applied. Tips are always `0.00`: the fare has no tip component |
-| Refunds and chargebacks (12) | `DRIVER_EARNING_REFUND_ADJUSTMENT_ENABLED` | `false`: a refund is only flagged for review |
+| Refunds and chargebacks (12) | `DRIVER_EARNING_REFUND_ADJUSTMENT_ENABLED` | `false`: the earning is held for review |
 | When earnings become available (13-15) | `DRIVER_EARNING_AVAILABILITY_ENABLED`, `..._DELAY_HOURS`, `..._REQUIRE_PAYMENT_CONFIRMATION` | `false`, `0`, `true` |
 | Disputed Rides (16) | Manual hold | No automatic hold: there is no dispute module yet |
 | Driver changes Operator (17) | - | Earnings stay with the Operator of the Ride (as the spec requires) |
@@ -51,8 +51,9 @@ Payouts also stay off as a whole until `DRIVER_PAYOUTS_ENABLED=true`.
 
 ## Known gaps
 
-- `refund.succeeded` has no publisher yet: Part 21 will send it. Part 17 publishes
-  `payment.refund.succeeded` for its own refunds, which Part 19 does not read.
+- Part 19 reads Part 17's `payment.refund.succeeded`. Part 21 (refund eligibility and policy) is not
+  built.
+- The platform is prepaid-only, so a cash Ride never gets an earning.
 - No real payout provider is approved. A new one implements `PayoutGateway` and is added to
   `payout.gateway.registry.ts`.
 - When the responsibility is `OPERATOR`, earnings are recorded but not posted: Part 20 owns that money.

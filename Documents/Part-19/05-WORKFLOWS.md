@@ -19,7 +19,14 @@ Statuses: `PENDING` -> `AVAILABLE` -> `PARTIALLY_PAID` or `PAID`; also `ON_HOLD`
 
 A hold is immediate. A release and an adjustment need a second administrator. An adjustment never
 changes the original calculation and cannot take more than is still owed; `REVERSAL` cancels exactly
-what is left. A refund (when enabled) reduces the earning in proportion, once per refund reference.
+what is left.
+
+**Fare adjustments and refunds.** An approved `fare.adjusted`, or a `payment.refund.succeeded` when the
+refund flag is on, moves the earning towards its share of the fare the customer actually keeps paying,
+once per source reference. A refund that follows a lowered fare pays that reduction out, so it is not
+counted twice. Changes that arrive before the earning exists are applied when it is created. With the
+refund flag off, the earning is held (`REFUND_REVIEW_REQUIRED`) and unsent payouts that include it
+are rejected.
 Money already paid becomes a debt that the next payout in the same Operator context recovers.
 
 ## Payout

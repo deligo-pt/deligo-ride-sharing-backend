@@ -203,6 +203,11 @@ events. Every change writes a `PaymentStatusHistory` row.
 
 ## 8. Refunds (`admin:refund:initiate` / internal)
 
+**Automatic ride refunds** (paid ride ended without a trip) call `refundPayment` or `cancelPayment`
+directly as `SYSTEM`, with reason `RIDE_ENDED_WITHOUT_TRIP` and no approval. See
+[Part 13 workflows §11.0](../Part-13/04-WORKFLOWS.md). A ride that ended this way accepts no new
+payment (`409 PAYMENT_RIDE_NOT_PAYABLE`).
+
 **Admin refunds are maker-checker (`REFUND_APPROVAL`).** `POST /admin/payments/:id/refund` only
 asks: it validates the payment, fixes the amount (an omitted amount becomes the remaining balance at
 that moment) and creates an approval request (`202`). A second administrator with

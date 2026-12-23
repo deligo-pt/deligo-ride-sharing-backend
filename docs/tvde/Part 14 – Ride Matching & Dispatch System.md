@@ -6,6 +6,9 @@
 **Priority:** P0  
 **Status:** Proposed implementation specification; reconcile against repository before coding.
 
+> **Implementation note (2026-12-23).** The platform is prepaid-only: Part 14 dispatches a ride only once
+> its payment is authorized or captured.
+
 ## 1\. Objective
 
 Part 14 owns driver discovery, matching, dispatch sessions, offers, reservations, retries, and recovery. It finds an eligible available Driver for a Ride created by Part 13.

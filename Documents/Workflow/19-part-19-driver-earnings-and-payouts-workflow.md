@@ -28,10 +28,14 @@ flowchart TD
   Q -->|Override by two administrators with evidence| O
   Q -->|Override by two administrators with evidence| P
 
-  R[refund.succeeded] --> S{Refund rule on?}
+  R[payment.refund.succeeded] --> S{Refund rule on?}
   S -->|Yes| T[Proportional adjustment, or a debt when already paid]
-  S -->|No| U[REFUND_REVIEW_REQUIRED finding]
+  S -->|No| U[Earning held, REFUND_REVIEW_REQUIRED finding]
+  V[fare.adjusted] --> T
 ```
+
+Cash Rides get no earning (prepaid-only). Operators may activate or deactivate a policy only when the
+responsibility is `OPERATOR`.
 
 Every flag is off by default: the backend then only calculates and records earnings. Details:
 [Documents/Part-19](../Part-19/README.md).

@@ -1,14 +1,15 @@
 # 02 - Database Schema
 
 Migrations `20261222090000_part19_driver_earnings` and `20261222120000_part19_payout_destination_guard`
-(additive). Schema: `prisma/schema/driver-earnings.prisma`.
+(additive), and `20261223000000_part19_fare_adjustment_source`, which adds `FARE_ADJUSTMENT` to
+`DriverEarningAdjustmentSource`. Schema: `prisma/schema/driver-earnings.prisma`.
 
 | Model | Table | Purpose |
 |---|---|---|
 | `DriverEarningPolicy` | `driver_earning_policies` | One version of a policy. Unique `[policyKey, version]`. `DRAFT`, `ACTIVE`, `INACTIVE`, `SUPERSEDED` |
 | `DriverEarning` | `driver_earnings` | One per Ride (`rideId` unique): amounts, policy snapshot, calculation breakdown, status, Operator context |
 | `DriverEarningHistory` | `driver_earning_history` | Every change, with actor and reason |
-| `DriverEarningAdjustment` | `driver_earning_adjustments` | Signed amount, source (`ADMIN` or `REFUND`), approval |
+| `DriverEarningAdjustment` | `driver_earning_adjustments` | Signed amount, source (`ADMIN`, `REFUND` or `FARE_ADJUSTMENT`), approval |
 | `DriverEarningIssue` | `driver_earning_issues` | A completed Ride without an earning, and why |
 | `DriverPayoutDestination` (+ `History`) | `driver_payout_destinations` | Encrypted account, last four characters, fingerprint, verification |
 | `DriverPayout` (+ `History`) | `driver_payouts` | Request, status, masked destination snapshot |

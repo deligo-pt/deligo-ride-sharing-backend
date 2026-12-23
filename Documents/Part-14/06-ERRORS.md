@@ -16,7 +16,7 @@ All errors use the shared envelope; branch on `code`, not `message`.
 | `DRIVER_NOT_AVAILABLE` | 409 | Driver offline/busy/reserved |
 | `DRIVER_NOT_ELIGIBLE` | 403 | Centralized EligibilityService refused the Driver |
 | `DISPATCH_ACCESS_DENIED` | 403 | Resource-level access denied |
-| `DISPATCH_NOT_RETRYABLE` | 409 | Retry requested for non-SEARCHING Ride or non-retryable state |
+| `DISPATCH_NOT_RETRYABLE` | 409 | Retry requested for non-SEARCHING Ride or non-retryable state, or a Ride with no confirmed payment |
 | `DISPATCH_ALREADY_ACTIVE` | 409 | Ride already has an active dispatch session |
 | `DISPATCH_REDIS_UNAVAILABLE` | 503 | Redis discovery failed; fail-closed degraded mode |
 | `DISPATCH_SERVICE_UNAVAILABLE` | 503 | Dispatch dependency unavailable |

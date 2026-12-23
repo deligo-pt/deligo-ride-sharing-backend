@@ -138,6 +138,12 @@ flowchart TD
 `payment.cancelled`, `payment.refund.requested`, `payment.refund.succeeded`, `payment.refund.failed`,
 `payment.disputed`.
 
+## Prepaid-only rides
+
+- A booked ride is paid before dispatch; `payment.authorized`/`captured`/`succeeded` start the search.
+- A paid ride that ends without a trip is refunded or voided automatically, without maker-checker.
+- Payment for an ended ride is refused: `409 PAYMENT_RIDE_NOT_PAYABLE`.
+
 ## Boundaries
 
 - Ride lifecycle and status: Part 13 only.
