@@ -14,8 +14,8 @@ Events use ADR-004 `lowercase.dotted` names through `outbox_events`.
 
 | Document | Contents |
 |---|---|
-| [01 - Codebase Audit](./01-CODEBASE-AUDIT.md) | §26 audit report with PASS/PARTIAL/FAIL/NOT IMPLEMENTED/BLOCKED/N/A findings |
-| [02 - Implementation Plan](./02-IMPLEMENTATION-PLAN.md) | Finalized plan, recorded decisions and phase order |
+| [01 - Codebase Audit](../archive/Part-17/01-CODEBASE-AUDIT.md) | §26 audit report with PASS/PARTIAL/FAIL/NOT IMPLEMENTED/BLOCKED/N/A findings |
+| [02 - Implementation Plan](../archive/Part-17/02-IMPLEMENTATION-PLAN.md) | Finalized plan, recorded decisions and phase order |
 | [03 - Database Schema](./03-DATABASE-SCHEMA.md) | Prisma payment models/enums, constraints, migration |
 | [04 - Configuration & Seed](./04-CONFIGURATION-AND-SEED.md) | Payment env configuration and gateway capability configuration |
 | [05 - API Endpoints](./05-API-ENDPOINTS.md) | Customer, webhook and admin endpoints, internal operations |

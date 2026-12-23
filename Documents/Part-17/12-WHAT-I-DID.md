@@ -2,8 +2,8 @@
 
 ## Delivered
 
-- **Audit & plan:** `01-CODEBASE-AUDIT.md` (§26 report and Stripe addendum) and
-  `02-IMPLEMENTATION-PLAN.md` with the recorded decisions (provider adapter for Stripe + mocked /
+- **Audit & plan:** `../archive/Part-17/01-CODEBASE-AUDIT.md` (§26 report and Stripe addendum) and
+  `../archive/Part-17/02-IMPLEMENTATION-PLAN.md` with the recorded decisions (provider adapter for Stripe + mocked /
   capability-gated RedUniq, evolved Payment aggregate, Part 17 gateway-refund boundary, deliverables).
 - **Schema (`prisma/schema/payment.prisma` + migration):** evolved `Payment` (`Decimal(12,2)`,
   extended statuses, customer/ride/fare references, idempotency/provider refs) and added

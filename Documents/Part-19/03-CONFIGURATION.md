@@ -31,7 +31,7 @@ Validated in `src/config/env.ts`; available as `config.driverEarnings` and `conf
 
 ## Going live
 
-1. Record the approved decisions of [01](./01-AUDIT-AND-DECISIONS.md).
+1. Record the approved decisions of [01](../archive/Part-19/01-AUDIT-AND-DECISIONS.md).
 2. Create and activate at least one earning policy. Rides completed before its start date keep no policy.
 3. Set `DRIVER_PAYOUT_RESPONSIBILITY`. With `PLATFORM`, the job posts the payable of every earlier
    earning once.

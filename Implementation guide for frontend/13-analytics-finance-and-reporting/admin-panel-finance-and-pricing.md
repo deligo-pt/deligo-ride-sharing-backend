@@ -37,69 +37,39 @@ Query: `startDate?`, `endDate?` (ISO datetime).
 This differs from the dashboard's hard-coded 20% commission. Label the screens clearly or use one
 source.
 
-## 2. Pricing rules
+## 2. Pricing configurations
 
-### `GET /api/v1/pricing`
+Pricing is managed as **versioned configurations**, not one editable rule per vehicle type. The old
+`GET /api/v1/pricing` and `PATCH /api/v1/pricing/:vehicleType` routes do not exist. Request bodies,
+responses and error codes are in
+[18 — Fare calculation and pricing](../18-fare-calculation-and-pricing/README.md#4-admin-pricing-configuration).
 
-Admin only. Permission: `admin:pricing-config:view`.
+All routes are Admin only.
 
-`200`:
+| Method | Path | Permission | Step-up |
+|---|---|---|---|
+| POST | `/api/v1/admin/pricing/configs` | `admin:pricing-config:manage` | yes |
+| GET | `/api/v1/admin/pricing/configs` | `admin:pricing-config:view` | no |
+| GET | `/api/v1/admin/pricing/configs/:configId` | `admin:pricing-config:view` | no |
+| PATCH | `/api/v1/admin/pricing/configs/:configId` | `admin:pricing-config:manage` | yes |
+| POST | `/api/v1/admin/pricing/configs/:configId/activate` | `admin:pricing-config:approve` | yes |
+| POST | `/api/v1/admin/pricing/configs/:configId/deactivate` | `admin:pricing-config:manage` | yes |
+| GET | `/api/v1/admin/pricing/history` | `admin:pricing-config:view` | no |
+| GET | `/api/v1/admin/pricing/monitoring` | `admin:pricing-config:view` | no |
 
-```json
-{
-  "success": true,
-  "statusCode": 200,
-  "message": "Pricing rules retrieved successfully",
-  "data": [
-    {
-      "id": "pr1...",
-      "vehicleType": "Sedan",
-      "baseFare": 2.5,
-      "perKmRate": 1,
-      "perMinRate": 0.2,
-      "surgeMultiplier": 1,
-      "adminFeePercentage": 20,
-      "updatedAt": "2026-12-10T09:00:00.000Z"
-    }
-  ]
-}
-```
-
-Sorted by `vehicleType` ascending.
-
-### `PATCH /api/v1/pricing/:vehicleType`
-
-Permission `admin:pricing-config:manage`, and a step-up token with scope
-`GLOBAL_PRICING_CONFIG_CHANGE` in `X-Step-Up-Token`
+Step-up means an `X-Step-Up-Token` with scope `GLOBAL_PRICING_CONFIG_CHANGE`, required when the server enforces step-up
 ([step-up](../01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up)).
 
-`vehicleType` must be an exact enum value: `SUV`, `Sedan`, `Hatchback`, `Micro`, `Motorcycle`,
-`PickupTruck`.
-
-```json
-{
-  "baseFare": 2.75,
-  "perKmRate": 1.1,
-  "perMinRate": 0.22,
-  "surgeMultiplier": 1.2,
-  "adminFeePercentage": 18
-}
-```
-
-| Field | Rule |
-|---|---|
-| `baseFare` | ≥ 0 |
-| `perKmRate` | ≥ 0 |
-| `perMinRate` | ≥ 0 |
-| `surgeMultiplier` | 1–10 |
-| `adminFeePercentage` | 0–100 |
-
-All optional. `200` returns the updated rule. `404` if no rule for that vehicle type.
+- A new configuration is a `DRAFT`, and only a `DRAFT` can be edited.
+- Activation answers `202`: a second administrator has to approve it.
+- Fields are `vehicleCategory`, `pricePerKm`, `pricePerMinute` and so on. There is no
+  `adminFeePercentage`.
 
 ## 3. UI rules
 
 - Show currency consistently (wallets are in EUR).
-- Warn that `adminFeePercentage` changes future ledger calculations, not historical rides.
+- The ledger commission still reads the older per-vehicle `adminFeePercentage` rules. No API edits
+  them, and pricing configurations do not change them.
 - Do not use the analytics commission as the ledger commission; they are different calculations.
 - Round only for display; the server returns 2-decimal numbers.
 
@@ -109,6 +79,7 @@ All optional. `200` returns the updated rule. `404` if no rule for that vehicle 
 |---|---|---|
 | `403` | `RBAC_ROLE_FORBIDDEN` | Not an administrator |
 | `403` | `RBAC_PERMISSION_DENIED` | `ADMIN` without the permission above |
-| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | `PATCH` without a valid step-up token |
-| `404` | `NOT_FOUND` | Pricing rule missing |
-| `422` | `VALIDATION_ERROR` | Bad vehicle type/value |
+| `403` | `AUTH_STEP_UP_REQUIRED` / `AUTH_STEP_UP_INVALID` | Missing or invalid step-up token |
+| `404` | `PRICING_CONFIG_NOT_FOUND` | No such configuration |
+| `409` | `PRICING_CONFIG_NOT_EDITABLE` | Editing a configuration that is not a `DRAFT` |
+| `422` | `VALIDATION_ERROR` | Bad body or query |

@@ -1,8 +1,9 @@
 # Master End-to-End Architecture & System Workflow
 
-> **Source of truth:** this document is derived from the verified backend code on
-> `part-13-by-mesbah` (`src/`, `prisma/schema/`, `src/queues/`, `src/utils/redis.ts`). It describes
-> the platform as it is actually implemented, not as it is planned.
+> **Source of truth:** the backend code (`src/`, `prisma/schema/`, `src/queues/`). The parts table
+> in section 2 covers Parts 1 to 19 (Part 12 is deferred). The narrative in sections 1 and 3 to 7 and
+> 9 was written at Part 13 and has not been re-verified against Parts 14 to 19; use each part's
+> workflow file (section 8) for those.
 
 This is the index and end-to-end narrative for the DeliGo Ride-Sharing backend. Each implemented part
 has a dedicated workflow file; this document connects them into one lifecycle and is the entry point
@@ -77,6 +78,12 @@ session-aware (`src/middlewares/auth.ts`).
 | 10 | `src/modules/dispatch/` | `eligibility.prisma` (audit) | Eligibility → dispatch + Redis enforcement. |
 | 11 | `src/modules/expiry-reminder/`, `notification/`, `src/queues/` | `expiry-reminders.prisma`, `notifications.prisma` | Notifications + expiry monitoring. |
 | 13 | `src/modules/ride/` | `rides.prisma`, `audit.prisma` | Ride lifecycle, assignment, arrival/start, completion, cancellation, role APIs. |
+| 14 | `src/modules/dispatch/` | `dispatch.prisma` | Ride matching, offers, reservations, atomic assignment. |
+| 15 | `src/modules/location/` | `location.prisma` | Driver GPS ingestion, live tracking, geofence, history. |
+| 16 | `src/modules/pricing/` | `pricing.prisma` | Pricing configurations, fare quotes, final fare, adjustments. |
+| 17 | `src/modules/payment/` | `payment.prisma` | Payments, gateway adapters, webhooks, refunds, reconciliation. |
+| 18 | `src/modules/wallet/` | `wallet.prisma` | Customer wallet and the double-entry ledger. |
+| 19 | `src/modules/earning/`, `payout/` | `driver-earnings.prisma` | Driver earnings, payable balance and payouts. |
 
 ---
 

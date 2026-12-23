@@ -1,5 +1,8 @@
 # Manual Postman Testing Guide
 
+> **Scope:** this guide covers testing from before Part 13 unless a section says otherwise. For
+> Parts 13 to 19, see the Postman or testing file in each `Documents/Part-*` folder.
+
 Import the two files from the `postman/` folder:
 
 - `DeliGo Ride-Sharing API.postman_collection.json` (collection name: **DeliGo Ride-Sharing API**)

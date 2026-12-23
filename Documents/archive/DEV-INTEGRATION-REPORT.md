@@ -238,7 +238,7 @@ operator onboarding licence rule described above.
 | 6 | Driver-registration Newman Save failed on empty `profilePicture` / locked `driver.ready` | Temp env avatar URL; pending Driver for registration |
 | 7 | Driver-eligibility test had no pricing rules in the throwaway DB | Seeded the throwaway database |
 
-Full details: `Documents/Postman-Testing/FAILED-TESTS-AND-RESOLUTIONS.md`.
+Full details: `Documents/archive/Postman-Testing/FAILED-TESTS-AND-RESOLUTIONS.md`.
 
 ---
 
@@ -266,7 +266,7 @@ Full details: `Documents/Postman-Testing/FAILED-TESTS-AND-RESOLUTIONS.md`.
 | Newman driver registration subset | ✅ 3 requests / 11 assertions / 0 failed |
 | Newman full backend smoke (public + all roles + read-only panels + boundaries) | ✅ 59 requests / 241 assertions / 0 failed |
 
-Detailed counts and commands: `Documents/Postman-Testing/TEST-EXECUTION-SUMMARY.md`.
+Detailed counts and commands: `Documents/archive/Postman-Testing/TEST-EXECUTION-SUMMARY.md`.
 Reports: `Documents/Postman-Testing/*.html` and `*.json`.
 
 ### 8.1 Full end-to-end regression (2026-12-09)

@@ -2,7 +2,7 @@
 
 ## 1. JSON endpoints
 
-`/analytics/dashboard`, `/analytics/trends`, `/finances/ledger`, `/pricing` use the normal envelope:
+`/analytics/dashboard`, `/analytics/trends`, `/finances/ledger`, `/admin/pricing/*` use the normal envelope:
 
 ```json
 { "success": true, "statusCode": 200, "message": "...", "data": {} }
@@ -51,7 +51,7 @@ periods client-side with zero.
 - Dashboard returns zeros.
 - Trends returns `[]`.
 - Ledger returns zeros.
-- Pricing returns `[]` if no rules; updates then `404`.
+- Pricing configuration lists return `data.configs: []` when there are none.
 
 ## 8. Admin only
 

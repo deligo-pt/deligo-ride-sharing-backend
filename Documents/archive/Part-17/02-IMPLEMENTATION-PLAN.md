@@ -15,7 +15,7 @@ Finalized plan mapped to the Part 17 specification (§1–§32) and the recorded
 
 | Spec | Deliverable |
 |---|---|
-| §1 Objectives / existing infrastructure audit | `Documents/Part-17/01-CODEBASE-AUDIT.md`; reuse Part 16/13 events/outbox, existing `Payment`, Part 18 wallet untouched. |
+| §1 Objectives / existing infrastructure audit | `Documents/archive/Part-17/01-CODEBASE-AUDIT.md`; reuse Part 16/13 events/outbox, existing `Payment`, Part 18 wallet untouched. |
 | §2 Boundaries | `payment.service.ts` never mutates `Ride.status`; fare comes from Part 16 only; wallet balances untouched. |
 | §3 Roles | `protect()` / ownership resolvers / operator scope / admin permissions on every route. |
 | §4 Architecture | `src/modules/payment/` with Service, Gateway adapter, Method service, Webhook handler, Refund service, Reconciliation service, Event publisher. |

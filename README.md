@@ -174,6 +174,16 @@ Part 13 owns the ride lifecycle: idempotent creation (`POST /rides` + `Idempoten
 
 Part 14 owns Ride Matching & Dispatch: Redis GEO discovery and freshness/eligibility/vehicle/category/capacity/service-area filtering, deterministic radius-first ranking, durable DispatchSession/DispatchAttempt/History/Outbox models, time-limited persistent RideOffer lifecycle and reservations, authenticated Driver Socket.IO `driver_offer` delivery (with durable REST fallback), Driver offer/availability APIs, Part 13 atomic assignment integration, authorized reassignment/cancellation sync, durable dispatch-start recovery, maintenance workers, Admin session/attempt/retry/stop APIs (strictly active `SEARCHING` retry only), and reliable outbox event delivery. See `Documents/Part-14/`, `Documents/Workflow/14-part-14-ride-matching-dispatch-workflow.md`, `Implementation guide for frontend/09-rides-and-dispatch/14-part-14-matching-and-dispatch.md`, `npm run test:part14` and `npm run test:postman:part14`.
 
+Parts 15 to 19 are documented here:
+
+| Part | Backend | Workflow | Frontend guide |
+|:--|:--|:--|:--|
+| 15. Real-time location tracking | [Part-15](Documents/Part-15/README.md) | [workflow](Documents/Workflow/15-part-15-real-time-location-tracking-workflow.md) | [guide](Implementation%20guide%20for%20frontend/17-real-time-location-tracking/README.md) |
+| 16. Fare calculation and pricing | [Part-16](Documents/Part-16/README.md) | [workflow](Documents/Workflow/16-part-16-fare-calculation-pricing-workflow.md) | [guide](Implementation%20guide%20for%20frontend/18-fare-calculation-and-pricing/README.md) |
+| 17. Payment management | [Part-17](Documents/Part-17/README.md) | [workflow](Documents/Workflow/17-part-17-payment-management-workflow.md) | [guide](Implementation%20guide%20for%20frontend/19-payment-management/README.md) |
+| 18. Wallet and transactions | [Part-18](Documents/Part-18/README.md) | [workflow](Documents/Workflow/18-part-18-wallet-and-transaction-management-workflow.md) | [guide](Implementation%20guide%20for%20frontend/20-wallet-and-transaction-management/README.md) |
+| 19. Driver earnings and payouts | [Part-19](Documents/Part-19/README.md) | [workflow](Documents/Workflow/19-part-19-driver-earnings-and-payouts-workflow.md) | [guide](Implementation%20guide%20for%20frontend/21-driver-earnings-and-payouts/README.md) |
+
 Active rides are limited by the database: partial unique indexes allow one `ACCEPTED`/`DRIVER_ARRIVED`/`IN_PROGRESS`/`EMERGENCY` ride per driver and one open ride (`REQUESTED` plus those) per customer. `SCHEDULED` rides do not count until dispatched. The scheduled-ride worker commits guarded `SCHEDULED -> REQUESTED -> SEARCHING` transitions before handing off to durable Part 14 dispatch, so a duplicate or retried job cannot reset a ride that has moved on.
 
 See `npm run test:driver-eligibility` and `npm run test:vehicle-eligibility` (strict by default; run either with `LOCAL_TEST_BYPASS_OPERATOR_RULES=true` for the lenient variant), `npm run test:eligibility-config` and, for the Part 9 management layer, `npm run test:driver-eligibility-management` / `npm run test:postman:part9`.

@@ -10,7 +10,7 @@ backend calculates and records earnings; it posts no payable, makes nothing avai
 
 | Document | Contents |
 |---|---|
-| [01 - Audit & Decisions](./01-AUDIT-AND-DECISIONS.md) | Architecture audit (§29), open decisions (§28), defaults and gaps |
+| [01 - Audit & Decisions](../archive/Part-19/01-AUDIT-AND-DECISIONS.md) | Architecture audit (§29), open decisions (§28), defaults and gaps |
 | [02 - Database Schema](./02-DATABASE-SCHEMA.md) | Models, constraints, triggers, migration |
 | [03 - Configuration](./03-CONFIGURATION.md) | Flags and settings |
 | [04 - API Endpoints](./04-API-ENDPOINTS.md) | Endpoints, validation, events |
