@@ -215,6 +215,7 @@ model Ride {
   @@index([vehicleId])
   @@index([status, scheduledAt])
   @@index([status, createdAt])
+  @@index([createdAt])
   @@index([customerId, createdAt])
   @@index([driverProfileId, completedAt])
   @@map("rides")

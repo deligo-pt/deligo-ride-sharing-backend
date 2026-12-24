@@ -197,6 +197,7 @@ model User {
   @@index([referrerId])
   @@index([createdById])
   @@index([status])
+  @@index([role, status])
   @@map("users")
 }
 
