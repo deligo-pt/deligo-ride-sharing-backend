@@ -17,7 +17,7 @@ Outside `/api/v1`, without sign-in or rate limit, never cached.
 | `job-queue` | No | No worker is connected (`NO_WORKERS`) |
 | `object-storage` | No | No answer, or `BUCKET_MISSING` |
 | `platform-settings` | No | `CRITICAL_SETTINGS_UNSET` |
-| `provider:<name>` | No | The last call did not reach it, or `CIRCUIT_OPEN` |
+| `provider:<name>` | No | The last call did not reach it, or its circuit is not closed. `detail` is always the state: `CIRCUIT_CLOSED`, `CIRCUIT_OPEN` or `CIRCUIT_HALF_OPEN` |
 
 `data.status` is `ready`, `degraded` or `unavailable`. `/health/ready` lists the critical dependencies and
 the settings only, and is 503 from the moment a shutdown starts. Results are shared for 3 seconds. A

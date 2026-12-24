@@ -14,7 +14,7 @@ replaces the running version is a script that whoever sets up the hosting provid
 - [ ] Protect `main`: a review and a green CI run before a merge.
 - [ ] Load balancer: `/health/ready` for routing, `/health/live` for restarts. WebSocket upgrade on, idle
       timeout below 65 seconds or `HTTP_KEEP_ALIVE_TIMEOUT_MS` above it.
-- [ ] Container grace period of at least `SHUTDOWN_DRAIN_SECONDS` + `SHUTDOWN_TIMEOUT_SECONDS`.
+- [ ] Container grace period longer than `SHUTDOWN_TIMEOUT_SECONDS`, which includes the drain time.
 
 ## Before every release
 
@@ -40,7 +40,8 @@ migration.
 
 ## Roll back
 
-A failed run calls `<adapter> rollback`. By hand: start the image of the previous commit.
+A run that fails during or after the deployment calls `<adapter> rollback`. One that fails before it, for example in
+a migration, leaves the running version alone. By hand: start the image of the previous commit.
 
 **The database is not rolled back.** Prisma has no down migrations, and some changes cannot be undone.
 

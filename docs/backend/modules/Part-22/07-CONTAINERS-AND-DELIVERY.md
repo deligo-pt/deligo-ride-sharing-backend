@@ -35,9 +35,10 @@ Recurring jobs need no scheduler container: BullMQ keeps the schedules in Redis.
 ## Reverse proxy
 
 `infra/nginx/nginx.conf` covers §21: redirect to HTTPS, TLS 1.2 and 1.3, WebSocket upgrade, timeouts, 20
-requests per second and 50 connections per address, and a retry on another instance when one fails or
-answers 503. Add one `server` line per API instance. Put `fullchain.pem` and `privkey.pem` in
-`TLS_CERT_DIR`.
+requests per second and 50 connections per address, and a retry on another instance when one refuses the
+connection or does not answer in time. A `POST` is never sent twice. A 503 of the API is passed on, because it can
+mean a missing provider and says nothing about the instance. Add one `server` line per API instance. Put
+`fullchain.pem` and `privkey.pem` in `TLS_CERT_DIR`.
 
 Clients behind one shared address share its limits. The API trusts exactly one proxy
 (`trust proxy = 1`); a second one in front, such as a CDN, needs a change there.

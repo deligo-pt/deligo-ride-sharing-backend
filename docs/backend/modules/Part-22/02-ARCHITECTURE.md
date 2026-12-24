@@ -20,7 +20,7 @@ under the advisory lock `deligo:startup`, so instances may start together.
 | `providers/` | `callProvider`, circuit breaker |
 | `queue/` | `createWorker`, dead letter |
 | `storage/` | `FileStorageProvider` and its S3 implementation |
-| `lifecycle.ts`, `startup-lock.ts` | Shutdown, startup lock |
+| `lifecycle.ts`, `startup-lock.ts`, `in-time.ts` | Shutdown, startup lock, time limit of checks |
 
 ## Rules
 

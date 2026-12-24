@@ -12,8 +12,8 @@ Validated in `src/config/env.ts` when a process starts. A wrong value is named a
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `65000` | Must be longer than the idle timeout of the load balancer |
 | `HTTP_MAX_CONNECTIONS` | `0` | Limit per API instance; `0` is none |
 | `SHUTDOWN_DRAIN_SECONDS` | `5` in production, else `0` | Time to be taken out of the load balancer before closing |
-| `SHUTDOWN_TIMEOUT_SECONDS` | `30` | After this the process ends by force |
-| `DATABASE_POOL_MAX` | `10` | Connections per process |
+| `SHUTDOWN_TIMEOUT_SECONDS` | `30` | After this the process ends by force. Includes the drain time and must be longer; at least 10 |
+| `DATABASE_POOL_MAX` | `10` | Connections per process; at least 2 |
 | `DATABASE_CONNECTION_TIMEOUT_MS` | `10000` | Wait for a free connection |
 | `DATABASE_SLOW_QUERY_MS` | `500` | Slower queries are logged without their values; `0` is off |
 | `INTERNAL_PORT` | `0` | Port of `/metrics` and the health routes; `0` is off |

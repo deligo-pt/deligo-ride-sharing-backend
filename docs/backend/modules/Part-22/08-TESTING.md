@@ -15,7 +15,7 @@ npm run openapi:verify
 | Suite | Covers |
 |---|---|
 | `test:part22:architecture` (19) | Dependency direction, cycles, adapters, correlation, redaction, traces, circuit breaker |
-| `test:part22:infrastructure` (28) | Migrations, rollback, constraints, concurrency, indexes; expiry, GEO, stale members; retries, concurrency, time limit, dead letter; health, logs, metrics; sockets on two instances; outage of Redis and PostgreSQL; drain, restart, worker |
+| `test:part22:infrastructure` (29) | Migrations, rollback, constraints, concurrency, indexes; expiry, GEO, stale members; retries, concurrency, time limit, dead letter; health, logs, metrics; sockets on two instances; outage of Redis and PostgreSQL; drain, restart, worker |
 | `test:part22:deployment` (11) | Image contents, configuration, Compose, migration, health and stop of the container, backup, restore, recovery |
 
 The infrastructure suite starts the real API and worker as processes and cuts their connections with a

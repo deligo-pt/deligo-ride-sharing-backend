@@ -17,6 +17,7 @@ any log store.
 | `db.slow_query` | A query took longer than `DATABASE_SLOW_QUERY_MS`. The statement without its values |
 | `provider.outage`, `provider.circuit` | A provider failed; its circuit changed |
 | `job.failed`, `job.dead_letter_failed`, `job.dead_letter_retried` | A job gave up; follow-up |
+| `metrics.collect_failed` | A source of a metric did not answer |
 | `process.started`, `process.shutdown_*` | Deployment events, with the release |
 | `trace.span` | Tracing is on |
 
@@ -41,7 +42,8 @@ that it can stay private.
 | Provider availability | `provider_available{provider}`, `provider_requests_total{provider,operation,outcome}`, `provider_request_duration_seconds` |
 | CPU and memory | `process_cpu_seconds_total`, `process_resident_memory_bytes`, `nodejs_*` |
 
-A label holds names and codes, never an id.
+A label holds names and codes, never an id. A source that does not answer within 2 seconds has no value in that
+answer, so an old one never hides an outage. A job that ran out of time counts as `timed_out` and as `failed`.
 
 ## Traces
 

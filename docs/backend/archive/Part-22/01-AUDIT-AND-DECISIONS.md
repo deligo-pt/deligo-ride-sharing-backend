@@ -59,6 +59,7 @@ already had one.
 | Job execution tables, `/admin/jobs`, scheduler registry | 33 |
 | Provider registry, credentials, limits per provider, `/admin/integrations/health` | 34 |
 | Retention and deletion of personal data, expired sessions | 27 |
+| Sending a failed e-mail, SMS or push message again (reminders already do) | 28 |
 
 ## Known gaps
 

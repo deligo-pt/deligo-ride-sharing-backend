@@ -30,6 +30,8 @@ npm run jobs:dead-letter -- retry <entry id>   # run the original job again
 In the container, which has no `ts-node`: `node dist/dead-letter.js` and
 `node dist/dead-letter.js retry <entry id>`.
 
+A job that was run again is marked `REQUEUED`. If it fails once more, its entry is `PENDING` again.
+
 A failed job itself is kept for up to 7 days; after that it cannot be run again. A recurring job is
 reported but not parked: its next run does the work. Failed outbox events are requeued by the relay.
 
@@ -65,5 +67,5 @@ On `SIGTERM` or `SIGINT`:
 3. Workers finish their jobs.
 4. Redis and PostgreSQL are closed. Exit code 0.
 
-After `SHUTDOWN_TIMEOUT_SECONDS` the process ends by force with exit code 1. Give the container a longer
+`SHUTDOWN_TIMEOUT_SECONDS` after the signal the process ends by force with exit code 1. Give the container a longer
 grace period (Compose: 40 seconds). An unfinished job is picked up by another worker.
