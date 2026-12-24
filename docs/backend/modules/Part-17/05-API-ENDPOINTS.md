@@ -1,5 +1,12 @@
 # Part 17 — API Endpoints
 
+> **Superseded (native mobile flow):** the backend no longer creates Stripe Checkout Sessions and no
+> longer reads `PAYMENT_RETURN_URL`/`PAYMENT_CANCEL_URL`. `POST /payments` creates a PaymentIntent
+> that the app confirms with the Stripe SDK; each Customer has one Stripe customer
+> (`customer_profiles.stripeCustomerId`). The text below about Checkout applies only to payments
+> created before the change, whose sessions are still retrieved, expired and matched by webhooks.
+> Current flow: [frontend guide](../../../frontend/19-payment-management/README.md#1a-native-stripe-integration).
+
 Base path: `/api/v1`. Responses use the `ApiResponse` envelope (`success`, `statusCode`, `message`,
 `meta?`, `data?`). All errors branch on HTTP status + `code`.
 

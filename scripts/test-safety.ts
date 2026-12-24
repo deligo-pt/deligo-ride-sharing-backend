@@ -275,6 +275,7 @@ const INTEGRATION = new Set([
   'test-part15-location',
   'test-part16-pricing',
   'test-part17-payments',
+  'test-part17-stripe-native',
   'test-part18-wallet',
   'test-part19-earnings',
   'test-part19-payouts',

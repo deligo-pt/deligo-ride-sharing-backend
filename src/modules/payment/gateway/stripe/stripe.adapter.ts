@@ -7,6 +7,7 @@ import {
   mapProviderStatus,
   type GatewayCancelRequest,
   type GatewayCaptureRequest,
+  type GatewayClientSecret,
   type GatewayDeactivateMethodRequest,
   type GatewayDeactivateMethodResult,
   type GatewayError,
@@ -32,6 +33,11 @@ import {
 type StripeClient = ReturnType<typeof Stripe>;
 
 const PROVIDER = 'STRIPE';
+/** Cards only, and never a method that would need a browser redirect (so no `return_url`). */
+const CARD_ONLY = {
+  allowed_payment_method_types: ['card' as const],
+  automatic_payment_methods: { enabled: true, allow_redirects: 'never' as const },
+};
 const TIMEOUT_MS = 20_000;
 const ZERO_DECIMAL_CURRENCIES = new Set([
   'BIF',
@@ -88,16 +94,6 @@ const fromMinorUnits = (amount: number, currency: string): string => {
   if (!Number.isFinite(amount)) return '0.00';
   if (minorUnitFactor(currency) === 1) return String(Math.trunc(amount));
   return (amount / 100).toFixed(2);
-};
-
-const appendQuery = (base: string, params: Record<string, string>): string => {
-  try {
-    const url = new URL(base);
-    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-    return url.toString();
-  } catch {
-    return base;
-  }
 };
 
 const expandableId = (value: unknown): string | null => {
@@ -168,24 +164,40 @@ const mapIntentStatus = (
     case 'processing':
       return 'PROCESSING';
     case 'canceled':
-      return 'CANCELLED';
+      // `abandoned` is only used by expireIntent: the payment session ran out.
+      return intent.cancellation_reason === 'abandoned' ? 'EXPIRED' : 'CANCELLED';
     case 'requires_payment_method':
-      return 'FAILED';
+      // Waiting for the app to supply a card. A rejected server-side confirmation is FAILED
+      // instead; see mapIntentResult.
+      return 'REQUIRES_ACTION';
     default:
       return 'PROCESSING';
   }
 };
 
+type IntentError = {
+  code?: string | null;
+  decline_code?: string | null;
+  message?: string | null;
+} | null | undefined;
+
+const lastFailureOf = (value: unknown): { code: string; message: string } | null => {
+  const error = value as IntentError;
+  if (!error) return null;
+  return {
+    code: (error.code ?? 'PAYMENT_FAILED').toUpperCase(),
+    message: error.message ?? 'The payment method was rejected.',
+  };
+};
+
 const mapIntentResult = (
   intent: Stripe.PaymentIntent,
-  options: { capture?: boolean } = {},
+  options: { capture?: boolean; serverConfirmed?: boolean } = {},
 ): GatewayPaymentResult => {
   const currency = normalizeCurrency(intent.currency);
-  const status = mapIntentStatus(intent, options);
-  const lastError = intent.last_payment_error as
-    | { code?: string | null; decline_code?: string | null; message?: string | null }
-    | null
-    | undefined;
+  const declined = Boolean(options.serverConfirmed) && intent.status === 'requires_payment_method';
+  const status = declined ? 'FAILED' : mapIntentStatus(intent, options);
+  const lastError = intent.last_payment_error as IntentError;
   const redirectUrl = intent.next_action?.redirect_to_url?.url ?? null;
   const amountMinor =
     status === 'CAPTURED' || status === 'SUCCEEDED'
@@ -204,7 +216,9 @@ const mapIntentResult = (
     requiredAction:
       intent.status === 'requires_action'
         ? (intent.next_action?.type ?? 'AUTHENTICATE')
-        : null,
+        : status === 'REQUIRES_ACTION'
+          ? 'CONFIRM_PAYMENT'
+          : null,
     authorizedAmount:
       intent.amount_capturable > 0
         ? fromMinorUnits(intent.amount_capturable, currency)
@@ -214,7 +228,7 @@ const mapIntentResult = (
     amount: fromMinorUnits(amountMinor, currency),
     currency,
   };
-  if (intent.status === 'requires_payment_method') {
+  if (declined) {
     result.metadata = {
       failureCode: (lastError?.code ?? 'PAYMENT_FAILED').toUpperCase(),
       failureMessage: lastError?.message ?? 'The payment method was rejected.',
@@ -277,10 +291,12 @@ const mapStripeError = (error: unknown, operation: string): GatewayError => {
       ? record.message
       : 'Stripe request failed.';
   const providerCode = rawCode ?? rawDecline;
+  const intentId = expandableId(record.payment_intent) ?? expandableId(raw.payment_intent);
 
   const build = (code: string, finalMessage: string, retryable: boolean): GatewayError => {
     const result: GatewayError = { code, message: finalMessage, retryable, operation };
     if (providerCode) result.providerCode = providerCode;
+    if (intentId) result.providerIntentId = intentId;
     return result;
   };
 
@@ -358,26 +374,39 @@ const stripeEventToGatewayEvent = (event: Stripe.Event): GatewayWebhookEvent => 
         status: readString(object, 'status'),
       };
     }
-    case 'payment_intent.payment_failed':
+    case 'payment_intent.payment_failed': {
+      const failure = lastFailureOf(object.last_payment_error);
       return {
         ...base,
         eventType: 'payment.failed',
+        awaitingClient: readString(object, 'status') === 'requires_payment_method',
+        failureCode: failure?.code ?? null,
+        failureMessage: failure?.message ?? null,
         paymentReference: metadataString(metadata, 'paymentReference'),
         providerTransactionId: readString(object, 'id'),
         amount: amountFromMinor(readNumber(object, 'amount')),
         currency: currency || null,
         status: readString(object, 'status'),
       };
-    case 'payment_intent.canceled':
+    }
+    case 'payment_intent.canceled': {
+      const reason = readString(object, 'cancellation_reason');
       return {
         ...base,
-        eventType: 'payment.cancelled',
+        // `duplicate`: we replaced the intent. `abandoned`: its payment session ran out.
+        eventType:
+          reason === 'duplicate'
+            ? 'payment.superseded'
+            : reason === 'abandoned'
+              ? 'payment.expired'
+              : 'payment.cancelled',
         paymentReference: metadataString(metadata, 'paymentReference'),
         providerTransactionId: readString(object, 'id'),
         amount: amountFromMinor(readNumber(object, 'amount')),
         currency: currency || null,
         status: readString(object, 'status'),
       };
+    }
     case 'payment_intent.processing':
       return {
         ...base,
@@ -585,29 +614,62 @@ export class StripeAdapter implements PaymentGateway {
     return null;
   }
 
-  private async ensureCustomerForMethod(
+  private async createStripeCustomer(
     client: StripeClient,
-    providerMethodId: string,
     customerId: string,
+    idempotencyKey: string,
   ): Promise<string> {
-    const method = await client.paymentMethods.retrieve(providerMethodId);
-    const existing = expandableId(method.customer);
-    if (existing) return existing;
     const customer = await client.customers.create(
       {
         metadata: { deligoCustomerId: customerId },
         description: `Deligo customer ${customerId}`.slice(0, 500),
       },
-      { idempotencyKey: `stripe-customer:${providerMethodId}`.slice(0, 255) },
-    );
-    await client.paymentMethods.attach(
-      providerMethodId,
-      { customer: customer.id },
-      { idempotencyKey: `stripe-attach:${providerMethodId}`.slice(0, 255) },
+      { idempotencyKey: idempotencyKey.slice(0, 255) },
     );
     return customer.id;
   }
 
+  /**
+   * The customer a saved card must be charged under. A card saved before the single-customer
+   * change stays with the customer it was attached to: Stripe does not let it move.
+   */
+  private async ensureCustomerForMethod(
+    client: StripeClient,
+    providerMethodId: string,
+    customerId: string,
+    providerCustomerId: string | null,
+  ): Promise<string> {
+    const method = await client.paymentMethods.retrieve(providerMethodId);
+    const existing = expandableId(method.customer);
+    if (existing) return existing;
+    const target =
+      providerCustomerId ??
+      (await this.createStripeCustomer(client, customerId, `stripe-customer:${providerMethodId}`));
+    await client.paymentMethods.attach(
+      providerMethodId,
+      { customer: target },
+      { idempotencyKey: `stripe-attach:${providerMethodId}`.slice(0, 255) },
+    );
+    return target;
+  }
+
+  /** The intent a retry can carry on with, so that one Ride never has two payable intents. */
+  private async reusableIntent(
+    client: StripeClient,
+    input: GatewayPaymentRequest,
+    captureMethod: 'automatic' | 'manual',
+  ): Promise<Stripe.PaymentIntent | null> {
+    if (!input.providerIntentId?.startsWith('pi_')) return null;
+    const intent = await client.paymentIntents.retrieve(input.providerIntentId);
+    if (intent.status === 'canceled' || intent.capture_method !== captureMethod) return null;
+    return intent;
+  }
+
+  /**
+   * Without a saved card the intent is left for the app to confirm (PaymentSheet or
+   * confirmPayment). With one it is confirmed here, and 3-D Secure is finished by the SDK
+   * (`use_stripe_sdk`), never by a browser redirect.
+   */
   private async createIntent(
     client: StripeClient,
     input: GatewayPaymentRequest,
@@ -621,95 +683,181 @@ export class StripeAdapter implements PaymentGateway {
         operation: captureMethod === 'manual' ? 'authorizePayment' : 'createPayment',
       });
     }
+    const existing = await this.reusableIntent(client, input, captureMethod);
+    // Already paid or being paid: report it, do not charge again.
+    if (existing && ['succeeded', 'requires_capture', 'processing'].includes(existing.status)) {
+      return gatewayOk(mapIntentResult(existing));
+    }
+    const providerMethodId = input.providerMethodId;
+    if (!providerMethodId) {
+      if (existing) return gatewayOk(mapIntentResult(existing));
+      const created = await client.paymentIntents.create(
+        {
+          amount: minor,
+          currency: currency.toLowerCase(),
+          ...(input.providerCustomerId ? { customer: input.providerCustomerId } : {}),
+          ...CARD_ONLY,
+          capture_method: captureMethod,
+          metadata: this.metadataFor(input),
+          description: `Deligo ride payment ${input.paymentReference}`.slice(0, 500),
+        },
+        { idempotencyKey: input.idempotencyKey },
+      );
+      return gatewayOk(mapIntentResult(created));
+    }
+
     const customer = await this.ensureCustomerForMethod(
       client,
-      input.providerMethodId as string,
+      providerMethodId,
       input.customerId,
+      input.providerCustomerId ?? null,
     );
+    if (existing) {
+      const owner = expandableId(existing.customer);
+      if (!owner || owner === customer) {
+        await client.paymentIntents.update(
+          existing.id,
+          { payment_method: providerMethodId, ...(owner ? {} : { customer }) },
+          { idempotencyKey: `${input.idempotencyKey}:update`.slice(0, 255) },
+        );
+        const confirmed = await client.paymentIntents.confirm(
+          existing.id,
+          { use_stripe_sdk: true },
+          { idempotencyKey: `${input.idempotencyKey}:confirm`.slice(0, 255) },
+        );
+        return gatewayOk(mapIntentResult(confirmed, { serverConfirmed: true }));
+      }
+      // Stripe cannot move an intent to another customer: close it before making the next one.
+      await client.paymentIntents.cancel(
+        existing.id,
+        { cancellation_reason: 'duplicate' },
+        { idempotencyKey: `${input.idempotencyKey}:replace`.slice(0, 255) },
+      );
+    }
     const intent = await client.paymentIntents.create(
       {
         amount: minor,
         currency: currency.toLowerCase(),
         customer,
-        payment_method: input.providerMethodId as string,
+        payment_method: providerMethodId,
+        ...CARD_ONLY,
         confirm: true,
+        use_stripe_sdk: true,
         capture_method: captureMethod,
         metadata: this.metadataFor(input),
         description: `Deligo ride payment ${input.paymentReference}`.slice(0, 500),
-        return_url: appendQuery(config.payment.checkoutReturnUrl, {
-          paymentReference: input.paymentReference,
-        }),
       },
       { idempotencyKey: input.idempotencyKey },
     );
-    return gatewayOk(mapIntentResult(intent));
+    return gatewayOk(mapIntentResult(intent, { serverConfirmed: true }));
   }
 
-  private async createCheckoutSession(
-    client: StripeClient,
-    input: GatewayPaymentRequest,
-    captureMethod: 'automatic' | 'manual',
-  ): Promise<GatewayResult<GatewayPaymentResult>> {
-    const operation = captureMethod === 'manual' ? 'authorizePayment' : 'createPayment';
-    const currency = normalizeCurrency(input.currency);
-    const minor = toMinorUnits(input.amount, currency);
-    if (minor === null) {
-      return gatewayErr('INVALID_AMOUNT', 'The payment amount is invalid.', {
-        retryable: false,
-        operation,
+  ensureCustomer(input: {
+    customerId: string;
+    providerCustomerId: string | null;
+  }): Promise<GatewayResult<{ providerCustomerId: string }>> {
+    return this.withClient('ensureCustomer', async (client) => {
+      const stored = input.providerCustomerId;
+      if (stored) {
+        try {
+          const customer = await client.customers.retrieve(stored);
+          if (!('deleted' in customer && customer.deleted)) {
+            return gatewayOk({ providerCustomerId: stored });
+          }
+        } catch (error) {
+          // Unknown to this Stripe account, for example after moving from test to live keys.
+          if (asRecord(error).code !== 'resource_missing') throw error;
+        }
+      }
+      const providerCustomerId = await this.createStripeCustomer(
+        client,
+        input.customerId,
+        `stripe-customer:${input.customerId}:${stored ?? 'first'}`,
+      );
+      return gatewayOk({ providerCustomerId });
+    });
+  }
+
+  attachPaymentMethod(input: {
+    providerMethodId: string;
+    providerCustomerId: string;
+  }): Promise<GatewayResult<{ attached: boolean }>> {
+    return this.withClient('attachPaymentMethod', async (client) => {
+      await client.paymentMethods.attach(input.providerMethodId, {
+        customer: input.providerCustomerId,
       });
-    }
-    const metadata = this.metadataFor(input);
-    const expiresAtSeconds =
-      Math.floor(Date.now() / 1_000) +
-      Math.min(86_400, Math.max(30, config.payment.sessionTtlMinutes) * 60 + 60);
-    const session = await client.checkout.sessions.create(
-      {
-        mode: 'payment',
-        customer_creation: 'if_required',
-        client_reference_id: input.paymentReference,
-        line_items: [
-          {
-            quantity: 1,
-            price_data: {
-              currency: currency.toLowerCase(),
-              unit_amount: minor,
-              product_data: {
-                name: `Deligo ride payment ${input.paymentReference}`.slice(0, 120),
-              },
-            },
-          },
-        ],
-        success_url: appendQuery(config.payment.checkoutReturnUrl, {
-          paymentReference: input.paymentReference,
-        }),
-        cancel_url: appendQuery(config.payment.checkoutCancelUrl, {
-          paymentReference: input.paymentReference,
-        }),
-        metadata,
-        payment_intent_data: {
-          capture_method: captureMethod,
-          metadata,
-          description: `Deligo ride payment ${input.paymentReference}`.slice(0, 500),
-        },
-        expires_at: expiresAtSeconds,
-      },
-      { idempotencyKey: input.idempotencyKey },
-    );
-    return gatewayOk({
-      providerStatus: session.status ?? 'open',
-      status: session.status === 'expired' ? 'EXPIRED' : 'REQUIRES_ACTION',
-      providerTransactionId: null,
-      providerSessionId: session.id,
-      providerIntentId: expandableId(session.payment_intent),
-      hostedPaymentUrl: session.url ?? null,
-      expiresAt:
-        typeof session.expires_at === 'number'
-          ? new Date(session.expires_at * 1_000).toISOString()
-          : new Date(expiresAtSeconds * 1_000).toISOString(),
-      requiredAction: 'REDIRECT',
-      amount: input.amount,
-      currency,
+      return gatewayOk({ attached: true });
+    });
+  }
+
+  createSetupIntent(input: {
+    providerCustomerId: string;
+  }): Promise<GatewayResult<{ setupIntentId: string; clientSecret: string }>> {
+    return this.withClient('createSetupIntent', async (client) => {
+      const intent = await client.setupIntents.create({
+        customer: input.providerCustomerId,
+        ...CARD_ONLY,
+        usage: 'off_session',
+      });
+      if (!intent.client_secret) {
+        return gatewayErr('INVALID_RESPONSE', 'Stripe returned no client secret.', {
+          retryable: false,
+          operation: 'createSetupIntent',
+        });
+      }
+      return gatewayOk({ setupIntentId: intent.id, clientSecret: intent.client_secret });
+    });
+  }
+
+  createEphemeralKey(input: {
+    providerCustomerId: string;
+    apiVersion?: string | null;
+  }): Promise<GatewayResult<{ secret: string }>> {
+    return this.withClient('createEphemeralKey', async (client) => {
+      const key = await client.ephemeralKeys.create(
+        { customer: input.providerCustomerId },
+        // The key must match the API version of the app's SDK, not of this server.
+        { apiVersion: input.apiVersion || Stripe.API_VERSION },
+      );
+      if (!key.secret) {
+        return gatewayErr('INVALID_RESPONSE', 'Stripe returned no ephemeral key.', {
+          retryable: false,
+          operation: 'createEphemeralKey',
+        });
+      }
+      return gatewayOk({ secret: key.secret });
+    });
+  }
+
+  retrieveClientSecret(intentId: string): Promise<GatewayResult<GatewayClientSecret>> {
+    return this.withClient('retrieveClientSecret', async (client) => {
+      const intent = await client.paymentIntents.retrieve(intentId);
+      if (!intent.client_secret) {
+        return gatewayErr('INVALID_RESPONSE', 'Stripe returned no client secret.', {
+          retryable: false,
+          operation: 'retrieveClientSecret',
+        });
+      }
+      return gatewayOk({
+        intentId: intent.id,
+        clientSecret: intent.client_secret,
+        providerCustomerId: expandableId(intent.customer),
+        actionable: ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(
+          intent.status,
+        ),
+      });
+    });
+  }
+
+  expireIntent(intentId: string): Promise<GatewayResult<{ expired: boolean }>> {
+    return this.withClient('expireIntent', async (client) => {
+      try {
+        await client.paymentIntents.cancel(intentId, { cancellation_reason: 'abandoned' });
+      } catch (error) {
+        const intent = await client.paymentIntents.retrieve(intentId);
+        if (intent.status !== 'canceled') throw error;
+      }
+      return gatewayOk({ expired: true });
     });
   }
 
@@ -729,15 +877,13 @@ export class StripeAdapter implements PaymentGateway {
 
   createPayment(input: GatewayPaymentRequest): Promise<GatewayResult<GatewayPaymentResult>> {
     return this.withClient('createPayment', async (client) => {
-      if (input.providerMethodId) return this.createIntent(client, input, 'automatic');
-      return this.createCheckoutSession(client, input, 'automatic');
+      return this.createIntent(client, input, 'automatic');
     });
   }
 
   authorizePayment(input: GatewayPaymentRequest): Promise<GatewayResult<GatewayPaymentResult>> {
     return this.withClient('authorizePayment', async (client) => {
-      if (input.providerMethodId) return this.createIntent(client, input, 'manual');
-      return this.createCheckoutSession(client, input, 'manual');
+      return this.createIntent(client, input, 'manual');
     });
   }
 
@@ -908,6 +1054,10 @@ export class StripeAdapter implements PaymentGateway {
     ]);
     const currency = normalizeCurrency(intent.currency);
     const status = mapIntentStatus(intent);
+    const lastFailure =
+      intent.status === 'requires_payment_method'
+        ? lastFailureOf(intent.last_payment_error)
+        : null;
     const refunds: GatewayRefundSnapshot[] = refundList.data.map((refund) => {
       const refundCurrency = normalizeCurrency(refund.currency) || currency;
       return {
@@ -947,6 +1097,7 @@ export class StripeAdapter implements PaymentGateway {
       capturedAmount:
         intent.amount_received > 0 ? fromMinorUnits(intent.amount_received, currency) : null,
       currency,
+      lastFailure,
       refunds,
       transactions,
     });
@@ -1100,6 +1251,7 @@ export class StripeAdapter implements PaymentGateway {
         expiryMonth: method.card.exp_month ?? null,
         expiryYear: method.card.exp_year ?? null,
         status: 'ACTIVE',
+        providerCustomerId: expandableId(method.customer),
       });
     });
   }

@@ -69,7 +69,7 @@ const startSearchForPaidRide = async (rideId: string): Promise<boolean> => {
     {
       userId: started.customerProfile.userId,
       type: 'RIDE_UPDATE',
-      title: 'Payment received',
+      title: Number(started.estimatedFare) === 0 ? 'Ride confirmed' : 'Payment received',
       message: 'We are looking for an available driver near your pickup location.',
       data: { rideId, status: 'SEARCHING' },
     },

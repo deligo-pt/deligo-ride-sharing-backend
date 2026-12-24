@@ -5,6 +5,7 @@ import { PaymentErrors } from './payment.errors';
 import { PAYMENT_LEGACY_METHOD_BY_TYPE } from './payment.constant';
 import { getPaymentGateway } from './gateway/payment.gateway.registry';
 import { presentSavedMethod } from './payment.service';
+import { ensureProviderCustomer } from './provider-customer.service';
 import type { PaymentActor, PaymentSavedMethodView } from './payment.interface';
 import type { CreatePaymentMethodDto } from './payment.validation';
 
@@ -61,6 +62,30 @@ const registerPaymentMethod = async (
   }
   if (verification.data.status && verification.data.status.toUpperCase() !== 'ACTIVE') {
     throw PaymentErrors.methodInactive();
+  }
+
+  if (gateway.attachPaymentMethod) {
+    const known = await prisma.paymentMethod.findUnique({
+      where: {
+        provider_providerMethodId: { provider, providerMethodId: dto.providerMethodId },
+      },
+    });
+    if (known && known.customerId !== customerId) throw PaymentErrors.methodAlreadyRegistered();
+    const customer = await ensureProviderCustomer(customerId, gateway);
+    if (!customer.ok || !customer.data) throw PaymentErrors.providerUnavailable();
+    const owner = verification.data.providerCustomerId;
+    if (!owner) {
+      const attached = await gateway.attachPaymentMethod({
+        providerMethodId: dto.providerMethodId,
+        providerCustomerId: customer.data,
+      });
+      if (!attached.ok) {
+        throw PaymentErrors.methodInvalid('The payment method could not be saved.');
+      }
+    } else if (owner !== customer.data && !known) {
+      // Saved under someone else's provider customer.
+      throw PaymentErrors.methodInvalid('The payment method belongs to another customer.');
+    }
   }
 
   const result = await prisma.$transaction(async (tx) => {

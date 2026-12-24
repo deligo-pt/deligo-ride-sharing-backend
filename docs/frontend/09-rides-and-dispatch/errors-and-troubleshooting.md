@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `400` | `INVALID_PICKUP_LOCATION` / `INVALID_DESTINATION` | Bad or identical/too-close points | Fix on the map |
 | `400` | `ESTIMATED_FARE_MISMATCH` | Quote/promo/surcharges changed | Request a new estimate |
-| `400` | `PAYMENT_METHOD_REQUIRED` | Payment policy requires a method | Open payment selector |
+| `400` | `PAYMENT_METHOD_REQUIRED` | Policy requires a method and neither `paymentMethod` nor `paymentMethodReference` was sent | Send `paymentMethod: "CARD"` |
 | `400` | `RIDE_SERVICE_AREA_UNAVAILABLE` | Pickup/service area not served | Explain and disable booking |
 | `400` | `RIDE_FINAL_TELEMETRY_INVALID` | Final distance/duration/tolls/waiting is negative, over the cap, or an unreasonable estimate deviation | Re-measure; do not retry the same values |
 | `400` | `RIDE_ARRIVAL_LOCATION_REQUIRED` | Arrival has no submitted and no last recorded location | Send `lat`/`lng` or update location first |

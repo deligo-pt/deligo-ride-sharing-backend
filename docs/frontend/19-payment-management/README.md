@@ -13,11 +13,17 @@ authoritative final fare); the frontend never calculates or modifies it. The bac
 (`PAYMENT_DEFAULT_PROVIDER=MOCK`); the frontend only ever uses the Stripe **publishable** key with
 the Stripe SDK. Never send raw card number/CVV/PAN fields to these APIs.
 
+**Native only:** cards are confirmed in the app with the Stripe SDK (PaymentSheet or
+`confirmPayment`), including 3-D Secure. The backend does not create hosted Checkout pages and
+needs no return or cancel web page.
+
 ## 1. What each portal calls
 
 | Portal | HTTP | Purpose |
 |---|---|---|
-| Customer app | `POST /payments` | Create or initiate the single payment for a Ride |
+| Customer app | `GET /payments/config` | Provider and Stripe publishable key |
+| Customer app | `POST /payments` | Create or resume the single payment for a Ride; returns `paymentSheet` |
+| Customer app | `POST /payment-methods/setup-intent` | Save a card natively without charging it |
 | Customer app | `GET /payments` | Payment history (`page`, `limit`, `status`, `rideId`, `from`, `to`) |
 | Customer app | `GET /payments/:paymentId` | Payment details with attempts, transactions and refunds |
 | Customer app | `GET /payments/:paymentId/status` | Poll current payment status |
@@ -36,108 +42,156 @@ the Stripe SDK. Never send raw card number/CVV/PAN fields to these APIs.
 | Admin panel | `GET /admin/payments/discrepancies` | Unresolved discrepancies (`admin:payment-reconciliation:view`) |
 | Driver app / Operator / Fleet Manager | `GET /payments/:paymentId` or `/status` | Scoped read-only payment summary for their own Ride/Operator |
 
-## 1a. Stripe integration (provider setup and client flows)
+## 1a. Native Stripe integration
 
-The backend uses Stripe PaymentIntents, Checkout Sessions, saved PaymentMethods, Refunds and
-signed webhooks. Frontend apps only need the Stripe **publishable key** (for example
-`pk_test_...` while testing, `pk_live_...` in production) in their own environment/config. The
-backend secret key (`sk_...`/`rk_...`) and webhook signing secret (`whsec_...`) stay on the server
-and must never be placed in frontend code, mobile bundles or committed files.
+Examples use `@stripe/stripe-react-native`; the iOS and Android SDKs have the same operations. Ship
+only the SDK: the secret key and webhook secret never leave the server.
 
-### Recommended flow A — saved PaymentMethod (immediate or authorization)
+### Step 0: configure the SDK
 
-1. Collect card details with the Stripe SDK (Stripe.js Elements or mobile SDK) using the publishable
-   key and create a PaymentMethod (`pm_...`). Do not send card details to this backend.
-2. Register the provider reference with the backend:
-   ```http
-   POST /api/v1/payment-methods
-   Authorization: Bearer <customerToken>
-   Content-Type: application/json
+`GET /api/v1/payments/config` (Customer token):
 
-   {
-     "providerMethodId": "pm_...",
-     "type": "CARD",
-     "brand": "VISA",
-     "lastFourDigits": "4242",
-     "expiryMonth": 12,
-     "expiryYear": 2030,
-     "isDefault": true
-   }
-   ```
-   The backend validates the `pm_...` with Stripe and returns the local saved method `id` (never
-   `providerMethodId`). Store only that local `id` in the app.
-3. Create the payment using the saved local method:
+```json
+{
+  "data": {
+    "provider": "STRIPE",
+    "publishableKey": "pk_test_...",
+    "supportedCurrencies": ["EUR"],
+    "nativeSheetSupported": true
+  }
+}
+```
+
+Call `initStripe({ publishableKey })`. Every `paymentSheet` object also carries `publishableKey`.
+
+### Flow A: PaymentSheet (recommended)
+
+1. Create the Ride (`POST /rides`, no `paymentMethodReference` needed). If `data.paymentRequired`
+   is `false` the Ride is free: skip payment, it is already searching.
+2. Create the payment:
    ```http
    POST /api/v1/payments
    Authorization: Bearer <customerToken>
    Idempotency-Key: <stable-key>
-   Content-Type: application/json
 
+   { "rideId": "ride-id", "paymentType": "IMMEDIATE", "stripeVersion": "<SDK API version>" }
+   ```
+   `stripeVersion` is optional. It is the Stripe API version your SDK expects for ephemeral keys
+   (for example `2025-01-27.acacia`); without it the server uses its own.
+3. `201` (or `200` on a repeat):
+   ```json
    {
-     "rideId": "ride-id",
-     "paymentMethodId": "local-saved-method-id",
-     "paymentType": "IMMEDIATE"
+     "data": {
+       "replayed": false,
+       "payment": { "id": "payment-id", "status": "REQUIRES_ACTION", "...": "..." },
+       "paymentSheet": {
+         "paymentIntentId": "pi_...",
+         "clientSecret": "pi_..._secret_...",
+         "customerId": "cus_...",
+         "ephemeralKey": "ek_test_...",
+         "publishableKey": "pk_test_..."
+       }
+     }
    }
    ```
-   - `IMMEDIATE`: backend confirms a Stripe PaymentIntent with automatic capture. Test card
-     `4242 4242 4242 4242` returns `payment.status = "SUCCEEDED"`.
-   - `AUTHORIZATION`: backend confirms with manual capture and returns `AUTHORIZED`; capture happens
-     automatically after the Ride completes using the authoritative Part 16 final fare.
-   - A card requiring 3-D Secure or redirect can return `REQUIRES_ACTION` with
-     `payment.session.hostedPaymentUrl` and `requiredAction`; redirect/open that URL, then call
-     `POST /api/v1/payments/:paymentId/confirm` after returning and poll `/status` until
-     `SUCCEEDED`/`AUTHORIZED`/`FAILED`.
-   - A declined card is recorded on the returned payment (`201`) with `payment.status = "FAILED"`,
-     sanitized `failureCode` (for example `CARD_DECLINED`) and `failureMessage`. Use
-     `POST /api/v1/payments/:paymentId/retry` with a new `paymentMethodId` (or another saved method).
-   - The backend attaches the Stripe PaymentMethod to a Stripe Customer on first payment use so the
-     same saved method can be reused for later payments/authorization; no extra client step is
-     needed. Removing a saved method via `DELETE /payment-methods/:methodId` detaches it at Stripe
-     and marks the local record `REMOVED`.
-
-### Flow B — hosted Stripe Checkout (no saved method)
-
-1. Call `POST /api/v1/payments` with only the Ride (and optional currency/amount matching the Part 16
-   authoritative values):
-   ```json
-   { "rideId": "ride-id" }
+   `paymentSheet.customerId` is the Stripe customer; `payment.customerId` is the DeliGo profile id.
+4. Present the sheet:
+   ```ts
+   await initPaymentSheet({
+     merchantDisplayName: 'DeliGo',
+     paymentIntentClientSecret: paymentSheet.clientSecret,
+     customerId: paymentSheet.customerId,
+     customerEphemeralKeySecret: paymentSheet.ephemeralKey,
+   });
+   const { error } = await presentPaymentSheet();
    ```
-   With provider Stripe and no saved method, the response is `201` with
-   `payment.status = "REQUIRES_ACTION"`, `payment.session.hostedPaymentUrl` (Stripe Checkout URL),
-   `payment.session.providerSessionId` (`cs_...`), `payment.session.expiresAt` and
-   `requiredAction = "REDIRECT"`.
-2. Open `hostedPaymentUrl` in a browser/webview. After paying, Stripe redirects to the backend's
-   `PAYMENT_RETURN_URL` (or `PAYMENT_CANCEL_URL`) with `paymentReference` appended as a query
-   parameter. The app must NOT treat returning to a success URL as payment success.
-3. Call `POST /api/v1/payments/:paymentId/confirm` (body `{}`) and/or poll
-   `GET /api/v1/payments/:paymentId/status` until `SUCCEEDED`, `AUTHORIZED`, `PROCESSING`,
-   `FAILED` or `EXPIRED`. Signed Stripe webhooks update the backend authoritatively; if the hosted
-   session expires, the payment becomes `EXPIRED` and the customer can retry with a new method.
-4. For `AUTHORIZATION`, the hosted Checkout authorization is reflected as `AUTHORIZED` via Stripe
-   `payment_intent.amount_capturable_updated`; capture is backend-driven after Ride completion.
+   The sheet lists the Customer's saved cards, accepts a new one and runs 3-D Secure itself.
+5. Whatever the sheet returns, call `POST /api/v1/payments/:paymentId/confirm` with `{}`. It asks
+   Stripe for the real state; the SDK result alone is not proof of payment.
+6. Poll `GET /api/v1/rides/:id` until `SEARCHING`.
+
+### Flow B: your own card form with `confirmPayment`
+
+Same steps 1 to 3, then
+`confirmPayment(paymentSheet.clientSecret, { paymentMethodType: 'Card' })` with a `CardField`,
+then steps 5 and 6.
+
+### Flow C: pay with a card the app already lists
+
+Send `paymentMethodId` (from `GET /payment-methods`) in `POST /payments`. The server confirms it:
+
+| `payment.status` | What the app does |
+|---|---|
+| `SUCCEEDED` / `AUTHORIZED` | Done; `paymentSheet` is `null` |
+| `REQUIRES_ACTION` | `await handleNextAction(paymentSheet.clientSecret)` (3-D Secure in-app), then `/confirm` |
+| `FAILED` | Show the failure; `POST /:paymentId/retry` with another `paymentMethodId` |
+
+### Declines, dismissals and 3-D Secure
+
+- A decline **inside** the sheet or `confirmPayment` leaves the payment `REQUIRES_ACTION`, with
+  `failureCode`/`failureMessage` set. The sheet shows the error and the Customer can try another
+  card. Do not create anything new.
+- If the Customer closes the sheet, call `POST /payments` (or `/retry` with `{}`) again for the same
+  Ride: it returns the same intent and `clientSecret`.
+- To switch to a listed card while `REQUIRES_ACTION`: `/retry` with that `paymentMethodId`.
+- A card declined by the server (flow C) makes the payment `FAILED`. `/retry` with another card.
+- A session lasts 30 minutes by default. After that the payment is `EXPIRED` and its intent is
+  closed; `/retry` opens a new one.
+- `paymentSheet` is `null` whenever there is nothing to confirm, or Stripe could not be reached.
+  If `status` is still `REQUIRES_ACTION`, repeat the request.
+- Treat `clientSecret` and `ephemeralKey` as secrets: keep them in memory, never log or store them.
+  `GET` endpoints do not return them.
+
+### Saving a card without paying
+
+1. `POST /api/v1/payment-methods/setup-intent` with `{ "stripeVersion": "<SDK API version>" }`:
+   ```json
+   {
+     "data": {
+       "setupIntentId": "seti_...",
+       "clientSecret": "seti_..._secret_...",
+       "customerId": "cus_...",
+       "ephemeralKey": "ek_test_...",
+       "publishableKey": "pk_test_..."
+     }
+   }
+   ```
+2. `initPaymentSheet({ merchantDisplayName, setupIntentClientSecret: clientSecret, customerId,
+   customerEphemeralKeySecret: ephemeralKey })`, then `presentPaymentSheet()`.
+3. `const { setupIntent } = await retrieveSetupIntent(clientSecret)`.
+4. `POST /api/v1/payment-methods` with `{ "providerMethodId": setupIntent.paymentMethodId,
+   "isDefault": true }`. Keep only the returned local `id`.
+
+Each user has one Stripe customer, so cards saved this way appear in later PaymentSheets.
+
+Two differences between the sheet and `GET /payment-methods` to design for:
+
+- A card saved through the sheet's own "save" checkbox is in the sheet but not in our list until the
+  app registers it as in step 4.
+- Remove cards with `DELETE /payment-methods/:methodId`. A card removed inside the sheet stays in our
+  list and fails when used.
+
+Cards saved before this change belong to older per-card Stripe customers. They still work through
+`paymentMethodId`, but do not appear in PaymentSheet.
+
+### Free rides
+
+A promotion covering the whole fare gives `paymentRequired: false` on `POST /rides`. The search
+starts at once. `POST /payments` answers `409 PAYMENT_NOT_REQUIRED`.
 
 ### Test-mode checklist
 
-- Backend `.env`: `PAYMENT_DEFAULT_PROVIDER=STRIPE`, test `STRIPE_SECRET_KEY=sk_test_...`, test
-  `STRIPE_WEBHOOK_SECRET=whsec_...`, `PAYMENT_RETURN_URL` and `PAYMENT_CANCEL_URL` pointing at your
-  local frontend payment return/cancel pages. Frontend env: test publishable key `pk_test_...`.
-- Stripe Dashboard → Developers → API keys: copy test publishable/secret keys.
-- Stripe Dashboard → Developers → Webhooks: endpoint URL must be
-  `https://<this-backend>/api/v1/webhooks/payments/stripe` with events including
+- Backend `.env`: `PAYMENT_DEFAULT_PROVIDER=STRIPE`, `STRIPE_SECRET_KEY=sk_test_...`,
+  `STRIPE_PUBLISHABLE_KEY=pk_test_...`, `STRIPE_WEBHOOK_SECRET=whsec_...`.
+- Webhook endpoint `https://<backend>/api/v1/webhooks/payments/stripe` with events
   `payment_intent.succeeded`, `payment_intent.amount_capturable_updated`,
   `payment_intent.payment_failed`, `payment_intent.canceled`, `payment_intent.processing`,
   `payment_intent.requires_action`, `charge.refunded`, `refund.created`, `refund.updated`,
-  `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`. Copy its test signing secret
-  into backend `STRIPE_WEBHOOK_SECRET`. For local delivery use Stripe CLI:
+  `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`. Locally:
   `stripe listen --forward-to http://localhost:<PORT>/api/v1/webhooks/payments/stripe`.
-- Test cards (test mode only; any future expiry, any CVC, any postal code):
-  - Success: `4242 4242 4242 4242`
-  - 3-D Secure/authentication: `4000 0025 0000 3155`
-  - Generic decline: `4000 0000 0000 0002`
-  - Insufficient funds decline: `4000 0000 0000 9995`
-- The Part 17 Postman folder `17 - Part 17 Payment Management` with `part17Provider=STRIPE`
-  demonstrates the saved-method, manually signed webhook, admin refund and method-removal flow with
-  test keys; set `part17Provider=MOCK` for the offline mock mode.
+- Test cards (any future expiry, any CVC): success `4242 4242 4242 4242`; 3-D Secure
+  `4000 0025 0000 3155`; decline `4000 0000 0000 0002`; insufficient funds `4000 0000 0000 9995`.
+- `MOCK` mode returns `paymentSheet: null` and cannot exercise the SDK.
 
 ## 2. Customer payment creation
 
@@ -156,13 +210,16 @@ Headers: `Authorization: Bearer <customerToken>`, optional `Idempotency-Key: <ke
   "method": "CARD",
   "paymentType": "IMMEDIATE",
   "amount": 20.0,
-  "currency": "EUR"
+  "currency": "EUR",
+  "stripeVersion": "2025-01-27.acacia"
 }
 ```
 
 - `rideId` required; customer must own the Ride.
 - `paymentMethodId` optional saved method from `GET /payment-methods`; method must be active and
   owned by the Customer.
+- A Ride has one payment. A repeated call returns it (`200`, `replayed: true`) and **ignores a new
+  `paymentMethodId`**: use `/retry` to change card.
 - `paymentType`: `IMMEDIATE` (default; create + immediate collection) or `AUTHORIZATION`
   (authorize now, capture after the Ride completes). `CAPTURE` creation is rejected until an
   authorization exists.
@@ -180,11 +237,14 @@ Headers: `Authorization: Bearer <customerToken>`, optional `Idempotency-Key: <ke
   "message": "Payment created successfully",
   "data": {
     "replayed": false,
+    "paymentSheet": null,
     "payment": {
       "id": "payment-id",
       "paymentReference": "PAY-20261219-1A2B3C4D",
       "customerId": "customer-profile-id",
       "rideId": "ride-id",
+      "purpose": "RIDE",
+      "walletTransactionReference": null,
       "fareReference": "ride-fare-or-quote-id",
       "provider": "STRIPE",
       "amount": 20,
@@ -214,28 +274,28 @@ Possible statuses after creation/initiation:
 |---|---|
 | `SUCCEEDED` | Immediate payment completed |
 | `AUTHORIZED` | Pre-authorized; capture happens after Ride completion |
-| `REQUIRES_ACTION` | Customer must complete hosted authentication or Stripe Checkout; use `payment.session` |
+| `REQUIRES_ACTION` | The app must finish the intent: see section 1a |
 | `PROCESSING` | Gateway result uncertain/processing; poll/confirm, do **not** retry |
-| `FAILED` | Payment failed; show sanitized `failureCode`/`failureMessage` (for example `CARD_DECLINED`); retry only when eligible |
+| `FAILED` | Payment failed; show `failureCode`/`failureMessage`; retry with another card |
 
-`REQUIRES_ACTION` returns `payment.session`:
+`failureCode` is Stripe's error code in upper case (`CARD_DECLINED` also covers insufficient funds;
+`EXPIRED_CARD`, `INCORRECT_CVC`, `PROCESSING_ERROR`, ...) or a generic value such as
+`PROVIDER_FAILED`. Treat unknown codes as a decline.
+
+`payment.session` while `REQUIRES_ACTION`:
 
 ```json
 {
-  "hostedPaymentUrl": "https://checkout.stripe.com/c/pay/cs_test_...",
+  "hostedPaymentUrl": null,
   "expiresAt": "2026-12-19T10:45:00.000Z",
-  "requiredAction": "REDIRECT",
-  "providerSessionId": "cs_test_...",
+  "requiredAction": "CONFIRM_PAYMENT",
+  "providerSessionId": null,
   "canResume": true
 }
 ```
 
-Redirect/open `hostedPaymentUrl` while `canResume` is true. Stripe Checkout sessions use
-`requiredAction: "REDIRECT"`; 3-D Secure PaymentIntents can return a redirect action/URL as well.
-Never treat returning to a success page as payment success; call `POST /payments/:paymentId/confirm`
-(and/or poll `/status`) to read the verified state. For hosted Checkout, the return/cancel URLs are
-configured on the backend (`PAYMENT_RETURN_URL`/`PAYMENT_CANCEL_URL`) and include the
-`paymentReference` query parameter.
+`requiredAction` is `CONFIRM_PAYMENT` (supply a card) or `use_stripe_sdk` (authenticate the saved
+card). `hostedPaymentUrl` is only set on payments created before the native flow.
 
 ## 3. Customer payment reads, confirm and retry
 
@@ -251,8 +311,7 @@ are never returned. Another Customer's payment returns `404 PAYMENT_NOT_FOUND`.
 
 ### `GET /api/v1/payments/:paymentId/status`
 
-Returns `data.payment` with the current status/session. Poll this after returning from a hosted
-page or while `PROCESSING` (do not spam retries).
+Returns `data.payment` with the current status/session. Poll this while `PROCESSING` (do not spam retries).
 
 ### `POST /api/v1/payments/:paymentId/confirm`
 
@@ -264,8 +323,12 @@ An expired authentication session is never reused.
 
 ### `POST /api/v1/payments/:paymentId/retry`
 
-Body optional `{ "paymentMethodId": "new-method-id", "idempotencyKey": "..." }`; `Idempotency-Key`
-header also accepted. Creates a new attempt with a new idempotency key.
+Body optional `{ "paymentMethodId": "new-method-id", "idempotencyKey": "...", "stripeVersion": "..." }`;
+`Idempotency-Key` header also accepted. The response is `{ payment, replayed, paymentSheet }`. The
+same Stripe intent is reused where Stripe allows it, so one Ride never has two payable intents.
+
+- While `REQUIRES_ACTION`: with no `paymentMethodId` it just returns the sheet again; with one it
+  confirms that card on the same intent.
 
 - Allowed for `EXPIRED` or `FAILED` where the failure was classified retryable, or when a new
   `paymentMethodId` is supplied.
@@ -274,6 +337,8 @@ header also accepted. Creates a new attempt with a new idempotency key.
 - Response `200` `{ data: { payment, replayed } }`.
 
 ## 4. Saved payment methods
+
+To save a card natively use the SetupIntent flow in section 1a.
 
 ### `GET /api/v1/payment-methods` (200)
 
@@ -322,8 +387,8 @@ field (`422 VALIDATION_ERROR`). In local mock mode (never available in productio
 `SAVED_CARD`, `DIGITAL_WALLET`, `OTHER`. Raw card fields are forbidden
 (`400 PAYMENT_SENSITIVE_CARD_DATA_FORBIDDEN`). The provider reference is stored server-side only
 and never appears in any response or log. For Stripe the backend validates the card PaymentMethod
-with Stripe (`retrievePaymentMethod`) and attaches it to a Stripe Customer on first payment use so it
-can be reused. First active method becomes default automatically; setting `isDefault: true` unsets
+with Stripe and attaches it to the user's single Stripe customer. A card belonging to another
+customer is refused (`400 PAYMENT_METHOD_INVALID`). First active method becomes default automatically; setting `isDefault: true` unsets
 other defaults. Capability errors: `422 PAYMENT_CAPABILITY_UNSUPPORTED` when the provider does not
 support saved methods. Removing a Stripe method detaches the PaymentMethod at Stripe and marks it
 local `REMOVED`; history is preserved.
@@ -504,6 +569,7 @@ Returns `data.discrepancies` + `meta`: unresolved (`DISCREPANCY`/`ESCALATED`) re
   `PAYMENT_INVALID_TRANSITION` (409), `PAYMENT_NOT_RETRYABLE` (409), `PAYMENT_ALREADY_PAID` (409),
   `PAYMENT_AUTHORIZATION_REQUIRED`/`PAYMENT_AUTHORIZATION_EXPIRED` (409),
   `PAYMENT_RIDE_NOT_PAYABLE` (409, the Ride ended without a trip; do not offer retry),
+  `PAYMENT_NOT_REQUIRED` (409, the Ride is free),
   `PAYMENT_CAPTURE_EXCEEDS_AUTHORIZATION` (409), `PAYMENT_FARE_NOT_AVAILABLE` (409),
   `PAYMENT_SESSION_EXPIRED` (409), `PAYMENT_PROCESSING_UNCERTAIN` (409).
 - Gateway/capability: `PAYMENT_CAPABILITY_UNSUPPORTED` (422), `PAYMENT_GATEWAY_UNAVAILABLE` (503),
@@ -521,19 +587,14 @@ Complete tables: [docs/backend/modules/Part-17/08-ERRORS.md](../../backend/modul
 
 ## 9. Recommended UI flows
 
-1. **Book and pay:** create the Ride, then call `POST /payments` with its `rideId` and a stable
-   `Idempotency-Key` within the payment window. Show status from the response, then re-read the Ride
-   until it is `SEARCHING`.
-   - `SUCCEEDED`: show paid/receipt.
-   - `AUTHORIZED`: show pre-authorized; amount is captured after Ride completion by the backend.
-   - `REQUIRES_ACTION`: open `payment.session.hostedPaymentUrl`; on return call `confirm`; if
-     `session.canResume` is false and status is `EXPIRED`, offer retry with a saved/new method.
-   - `PROCESSING`: show "processing", poll `/status` or call `confirm`; never offer a second
-     payment/retry while processing.
-   - `FAILED`: show sanitized `failureMessage`/`failureCode`; offer "Try another method" using
-     `retry` with `paymentMethodId` when eligible.
-2. **Saved methods:** tokenize with provider SDK → `POST /payment-methods` → list with
-   `GET /payment-methods` → use `paymentMethodId` in `POST /payments` → remove with `DELETE`.
+1. **Book and pay:** create the Ride; if `paymentRequired`, call `POST /payments` with a stable
+   `Idempotency-Key` and follow section 1a. After an app restart, find the payment with
+   `GET /payments?rideId=` and call `POST /payments` again to get a fresh `paymentSheet`.
+   An unpaid Ride is cancelled after the payment window (5 minutes by default), but a payment in
+   `REQUIRES_ACTION` or `PROCESSING` holds it open until the session ends. If the Customer gives up,
+   cancel the Ride: that closes the intent.
+2. **Saved methods:** SetupIntent flow → `POST /payment-methods` → list with `GET /payment-methods`
+   → use `paymentMethodId` in `POST /payments` → remove with `DELETE`.
 3. **History/receipt:** `GET /payments` list with `status` filter; open details with
    `GET /payments/:paymentId`; show attempts/refunds from detail; never attempt to read provider
    tokens.
@@ -550,15 +611,10 @@ Complete tables: [docs/backend/modules/Part-17/08-ERRORS.md](../../backend/modul
 
 ## 10. Local testing notes
 
-- **Stripe test mode:** set `PAYMENT_DEFAULT_PROVIDER=STRIPE`, a test `STRIPE_SECRET_KEY` (`sk_test_...`),
-  a test `STRIPE_WEBHOOK_SECRET` (`whsec_...`), and local `PAYMENT_RETURN_URL`/`PAYMENT_CANCEL_URL`
-  in the backend `.env`; put the publishable key (`pk_test_...`) in the frontend environment. Use
-  Stripe test cards from section 1a and the Postman folder `17 - Part 17 Payment Management` with
-  `part17Provider=STRIPE`. For real webhook delivery locally use `stripe listen --forward-to
-  http://localhost:<PORT>/api/v1/webhooks/payments/stripe` with the Stripe CLI authenticated to the
-  same account as the test keys (or use the folder's request `09` locally signed webhook). Live keys
-  belong only in deployment secret storage; Stripe live mode also requires account/business
-  activation and a live webhook endpoint pointing to `/api/v1/webhooks/payments/stripe`.
+- **Stripe test mode:** see the checklist in section 1a. Real webhooks need `stripe listen` signed
+  into the same account as the test keys. Live mode needs live keys (both from the same mode, or the
+  production server refuses to start) and a live webhook endpoint. `npm run test:part17:native`
+  runs the native flow against an in-memory Stripe.
 - **Offline simulation (`MOCK`):** set `PAYMENT_DEFAULT_PROVIDER=MOCK` to simulate the gateway
   locally without any real provider credentials or transactions. The signed mock webhook header is
   `x-mock-signature` (HMAC-SHA256 hex over the raw body using the local mock secret); the Postman

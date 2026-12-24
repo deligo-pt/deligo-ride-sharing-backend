@@ -24,6 +24,8 @@ import { RideErrors } from './ride.errors';
 import { enqueueRideEvent, flushRideEvents } from './ride.events';
 import { recordRideCreated } from './ride.lifecycle.service';
 import { logRide } from './ride.observability';
+import { isFreeRide } from './ride.prepayment';
+import { RidePrepaymentService } from './ride.prepayment.service';
 import { CustomerValidationService } from '../customer/customer.validation-service';
 
 export interface CreateRideResult {
@@ -194,9 +196,6 @@ const assertPaymentReady = async (
 
   // Prepaid-only platform.
   if (method === 'CASH') throw RideErrors.cashNotSupported();
-  if (dto.paymentMethod === 'CARD' && !dto.paymentMethodReference) {
-    throw RideErrors.paymentMethodRequired();
-  }
   if (rideConfig.requirePaymentMethod && !dto.paymentMethod && !dto.paymentMethodReference) {
     throw RideErrors.paymentMethodRequired();
   }
@@ -714,18 +713,34 @@ export const createRide = async (
     return { ride, dispatchedDriverIds: [], scheduled: true, replayed: false };
   }
 
-  void NotificationService.dispatch(
-    {
-      userId: customerUserId,
-      type: 'RIDE_UPDATE',
-      title: 'Ride requested',
-      message: 'Complete the payment and we will look for a driver.',
-      data: { rideId: ride.id, status: ride.status },
-    },
-    ['IN_APP', 'WEBSOCKET', 'PUSH'],
-  ).catch(logNotificationFailure('ride-requested'));
+  // A free ride has no payment to wait for: the search starts now.
+  const free = await isFreeRide(prisma, ride.id);
+  if (!free) {
+    void NotificationService.dispatch(
+      {
+        userId: customerUserId,
+        type: 'RIDE_UPDATE',
+        title: 'Ride requested',
+        message: 'Complete the payment and we will look for a driver.',
+        data: { rideId: ride.id, status: ride.status },
+      },
+      ['IN_APP', 'WEBSOCKET', 'PUSH'],
+    ).catch(logNotificationFailure('ride-requested'));
+  }
 
   await flushRideEvents(ride.id);
+  if (free) {
+    try {
+      await RidePrepaymentService.startSearchForPaidRide(ride.id);
+    } catch (err) {
+      // The unpaid-ride sweep starts it: a free ride counts as paid there too.
+      logRide('error', {
+        operation: 'create:free-ride-search',
+        rideId: ride.id,
+        metadata: { message: err instanceof Error ? err.message.slice(0, 200) : 'unknown' },
+      });
+    }
+  }
 
   logRide('info', {
     operation: 'create',

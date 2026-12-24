@@ -95,6 +95,8 @@ export const PAYMENT_STATUS_TRANSITIONS: Record<PaymentStatus, readonly PaymentS
     'EXPIRED',
   ],
   REQUIRES_ACTION: [
+    // A retry with another card, on the same intent.
+    'INITIATED',
     'PROCESSING',
     'AUTHORIZED',
     'CAPTURED',

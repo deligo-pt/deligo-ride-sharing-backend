@@ -97,8 +97,6 @@ npm run test:part17             # full Part 17 regression suite with MOCK provid
    - `STRIPE_SECRET_KEY=sk_test_...`
    - `STRIPE_PUBLISHABLE_KEY=pk_test_...` (frontend config; optional for backend calls)
    - `STRIPE_WEBHOOK_SECRET=whsec_...` (must belong to the same Stripe account as the key)
-   - `PAYMENT_RETURN_URL=http://localhost:3000/payments/return`
-   - `PAYMENT_CANCEL_URL=http://localhost:3000/payments/cancel`
 2. Postman environment `DeliGo-TVDE-Local`:
    - `part17Provider=STRIPE`
    - `stripeSecretKey` = same test secret key (Current Value)

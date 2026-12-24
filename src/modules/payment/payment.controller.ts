@@ -3,6 +3,7 @@ import { sendResponse } from '../../utils/sendResponse';
 import { catchAsync } from '../../utils/catchAsync';
 import { PaymentService } from './payment.service';
 import { PaymentMethodService } from './payment-method.service';
+import { PaymentSheetService } from './payment-sheet.service';
 import type {
   CreatePaymentDto,
   CreatePaymentMethodDto,
@@ -34,11 +35,16 @@ const createPayment = catchAsync(async (req, res) => {
     actorFromRequest(req),
   );
   if (result.replayed) res.setHeader('Idempotent-Replay', 'true');
+  const paymentSheet = await PaymentSheetService.forPayment(
+    result.payment.id,
+    (req.body as CreatePaymentDto).stripeVersion,
+  );
+  res.setHeader('Cache-Control', 'no-store');
   sendResponse(res, {
     statusCode: result.replayed ? 200 : 201,
     success: true,
     message: result.replayed ? 'Payment already exists' : 'Payment created successfully',
-    data: { payment: result.payment, replayed: result.replayed },
+    data: { payment: result.payment, replayed: result.replayed, paymentSheet },
   });
 });
 
@@ -114,11 +120,16 @@ const retryPayment = catchAsync(async (req, res) => {
     actorFromRequest(req),
   );
   if (result.replayed) res.setHeader('Idempotent-Replay', 'true');
+  const paymentSheet = await PaymentSheetService.forPayment(
+    result.payment.id,
+    (req.body as RetryPaymentDto).stripeVersion,
+  );
+  res.setHeader('Cache-Control', 'no-store');
   sendResponse(res, {
     statusCode: 200,
     success: true,
     message: result.replayed ? 'Retry already processed' : 'Payment retry initiated',
-    data: { payment: result.payment, replayed: result.replayed },
+    data: { payment: result.payment, replayed: result.replayed, paymentSheet },
   });
 });
 
@@ -163,7 +174,32 @@ const removePaymentMethod = catchAsync(async (req, res) => {
   });
 });
 
+const getClientConfig = catchAsync((_req, res) => {
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Payment configuration retrieved successfully',
+    data: PaymentSheetService.clientConfig(),
+  });
+});
+
+const createSetupIntent = catchAsync(async (req, res) => {
+  const setup = await PaymentSheetService.forCardSetup(
+    req.user!.id,
+    (req.body as { stripeVersion?: string } | undefined)?.stripeVersion,
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  sendResponse(res, {
+    statusCode: 201,
+    success: true,
+    message: 'Card setup started',
+    data: setup,
+  });
+});
+
 export const PaymentController = {
+  getClientConfig,
+  createSetupIntent,
   createPayment,
   listMyPayments,
   getPayment,

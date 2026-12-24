@@ -23,9 +23,8 @@ const PRODUCTION_VARS: Record<string, string> = {
   // Production requires an explicit payment provider; these are throwaway values, never sent anywhere.
   PAYMENT_DEFAULT_PROVIDER: 'STRIPE',
   STRIPE_SECRET_KEY: `sk_test_${hex()}`,
+  STRIPE_PUBLISHABLE_KEY: `pk_test_${hex()}`,
   STRIPE_WEBHOOK_SECRET: `whsec_${hex()}`,
-  PAYMENT_RETURN_URL: 'https://app.example.test/payments/return',
-  PAYMENT_CANCEL_URL: 'https://app.example.test/payments/cancel',
 };
 
 interface Outcome {

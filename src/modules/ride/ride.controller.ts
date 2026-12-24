@@ -134,6 +134,10 @@ const idempotencyKeyFrom = (req: Request): string | undefined => {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 };
 
+/** False only when a promotion covered the whole fare. */
+const isPaymentRequired = (ride: { estimatedFare: unknown; promoDiscount?: unknown }): boolean =>
+  !(Number(ride.estimatedFare) === 0 && Number(ride.promoDiscount) > 0);
+
 const requestRide = catchAsync(async (req, res) => {
   const result = await RideService.requestRide(req.user!.id, req.body as RequestRideDto, {
     idempotencyKey: idempotencyKeyFrom(req),
@@ -151,6 +155,7 @@ const requestRide = catchAsync(async (req, res) => {
         scheduled: true,
         message: `Ride scheduled for ${result.ride.scheduledAt?.toISOString()}. Driver search will begin 30 minutes before pickup.`,
         dispatchedDriverIds: [],
+        paymentRequired: isPaymentRequired(result.ride),
       },
     });
     return;
@@ -164,6 +169,7 @@ const requestRide = catchAsync(async (req, res) => {
       ride: result.ride,
       scheduled: false,
       dispatchedDriverIds: result.dispatchedDriverIds,
+      paymentRequired: isPaymentRequired(result.ride),
     },
   });
 });

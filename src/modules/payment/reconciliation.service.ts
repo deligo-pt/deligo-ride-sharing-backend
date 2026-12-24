@@ -17,7 +17,12 @@ import {
   lockPaymentRow,
   recordPaymentHistory,
 } from './payment.state';
-import { deriveRefundStatus, isPaymentStatus, resolveAuthoritativeRideFare } from './payment.util';
+import {
+  deriveRefundStatus,
+  isPaymentStatus,
+  resolveAuthoritativeRideFare,
+  safeMessage,
+} from './payment.util';
 import type { GatewayError, GatewayPaymentSnapshot } from './gateway/payment.gateway';
 import { getPaymentGateway } from './gateway/payment.gateway.registry';
 
@@ -230,9 +235,16 @@ const transitionKeepingRelations = async (
 const applySnapshotToLockedPayment = async (
   tx: TransactionClient,
   payment: PaymentWithRelations,
-  snapshot: GatewayPaymentSnapshot,
+  providerSnapshot: GatewayPaymentSnapshot,
   options: SnapshotApplyOptions,
 ): Promise<SnapshotApplyOutcome> => {
+  // A rejected card leaves the intent waiting for another one. That matches a Payment already
+  // closed as FAILED or EXPIRED; only an explicit retry reopens it.
+  const snapshot =
+    providerSnapshot.status === 'REQUIRES_ACTION' &&
+    (payment.status === 'FAILED' || payment.status === 'EXPIRED')
+      ? { ...providerSnapshot, status: payment.status }
+      : providerSnapshot;
   const originalStatus = payment.status;
   let currentPayment: PaymentWithRelations = payment;
   let statusChanged = false;
@@ -491,6 +503,10 @@ const applySnapshotToLockedPayment = async (
   if (!currentPayment.transactionRef && snapshot.providerTransactionId) {
     update.transactionRef = snapshot.providerTransactionId;
     transactionRefUpdated = true;
+  }
+  if (snapshot.status === 'REQUIRES_ACTION' && snapshot.lastFailure) {
+    update.failureCode = snapshot.lastFailure.code;
+    update.failureMessage = safeMessage(snapshot.lastFailure.message);
   }
   if (!currentPayment.providerSessionId && snapshot.providerSessionId) {
     update.providerSessionId = snapshot.providerSessionId;

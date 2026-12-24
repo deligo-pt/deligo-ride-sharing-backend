@@ -328,7 +328,7 @@ sign in -> invite other administrators
 
 | Guide | Contents |
 |---|---|
-| [Payment Management](19-payment-management/README.md) | Payment creation/initiation, Stripe saved PaymentMethod and hosted Checkout flows, publishable/test-key setup, hosted sessions and confirm/resume, retry eligibility, saved tokenized methods, Driver/Operator/Fleet scoped summaries, Admin search/detail/history, authorized gateway refunds, reconciliation/discrepancies, statuses and error codes |
+| [Payment Management](19-payment-management/README.md) | Payment creation/initiation, native Stripe PaymentSheet/SetupIntent flow with in-app 3-D Secure, publishable/test-key setup, confirm/resume, retry eligibility, saved tokenized methods, Driver/Operator/Fleet scoped summaries, Admin search/detail/history, authorized gateway refunds, reconciliation/discrepancies, statuses and error codes |
 
 ### 20 - Wallet & Transaction Management (Part 18)
 

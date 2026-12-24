@@ -303,6 +303,8 @@ model CustomerProfile {
   profileCompletedAt    DateTime?
   anonymizedAt          DateTime?
   version               Int                  @default(0)
+  /// Part 17: the one Stripe Customer all of this Customer's cards and intents belong to.
+  stripeCustomerId      String?              @unique
 
   addresses         CustomerAddress[]
   preference        CustomerPreference?

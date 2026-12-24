@@ -30,8 +30,11 @@ a flag is off the endpoint returns 403 (`WALLET_TOP_UP_DISABLED`, `WALLET_PAYMEN
 on a network retry) and body `{ "amount": "40.00", "currency": "EUR", "paymentMethodId": "…" }`.
 
 - 201 `data.transaction` (`status: PENDING`, `transactionReference: WTX-…`) and `data.payment`
-  (the Part 17 payment, with `REQUIRES_ACTION` details when the provider needs a hosted step: follow the
-  Part 17 guide to confirm it).
+  (the Part 17 payment) and `data.paymentSheet` (present it with the Stripe SDK while the payment is
+  `REQUIRES_ACTION`, then confirm, as in the
+  [Part 17 guide](../19-payment-management/README.md#1a-native-stripe-integration); `null` otherwise).
+  Send `stripeVersion` in the body to get an ephemeral key for your SDK. `POST /wallet/payments`
+  returns `data.paymentSheet` the same way for the card part of a split payment.
 - 200 with header `Idempotent-Replay: true` when the same key and amount are sent again.
 - The wallet is credited **only** after the backend receives the confirmed capture. Never credit
   locally on a redirect or callback. Show the top-up as pending, then poll `GET /wallet` or

@@ -37,6 +37,8 @@ export interface GatewayPaymentRequest {
   method: string;
   paymentMethodType?: string | null;
   providerMethodId?: string | null;
+  /** The provider's customer record for this Customer (Stripe `cus_...`). */
+  providerCustomerId?: string | null;
   idempotencyKey: string;
   providerIntentId?: string | null;
   providerSessionId?: string | null;
@@ -118,6 +120,8 @@ export interface GatewayPaymentSnapshot {
   authorizedAmount?: string | null;
   capturedAmount?: string | null;
   currency?: string | null;
+  /** Why the last card was rejected, while the payment still waits for another one. */
+  lastFailure?: { code: string; message: string } | null;
   refunds?: GatewayRefundSnapshot[];
   transactions?: GatewayTransactionSnapshot[];
 }
@@ -147,6 +151,10 @@ export interface GatewayWebhookEvent {
   currency?: string | null;
   status?: string | null;
   occurredAt?: string | null;
+  /** A declined card on an intent the app can still confirm: not a failure of the payment. */
+  awaitingClient?: boolean;
+  failureCode?: string | null;
+  failureMessage?: string | null;
   payload: Record<string, unknown>;
 }
 
@@ -164,6 +172,8 @@ export interface GatewayPaymentMethodResult {
   expiryMonth?: number | null;
   expiryYear?: number | null;
   status?: string | null;
+  /** The provider customer the method is attached to, if any. */
+  providerCustomerId?: string | null;
 }
 
 export interface GatewayDeactivateMethodRequest {
@@ -181,6 +191,17 @@ export interface GatewayError {
   retryable: boolean;
   providerCode?: string;
   operation?: string;
+  /** The intent a rejected confirmation belongs to, so that a retry can reuse it. */
+  providerIntentId?: string;
+}
+
+/** What a mobile SDK needs to finish an intent. Fetched on demand, never stored. */
+export interface GatewayClientSecret {
+  intentId: string;
+  clientSecret: string;
+  providerCustomerId: string | null;
+  /** True while the app can still confirm or authenticate the intent. */
+  actionable: boolean;
 }
 
 export type GatewayResult<T> = { ok: true; data: T } | { ok: false; error: GatewayError };
@@ -211,6 +232,28 @@ export interface PaymentGateway {
     input: GatewayDeactivateMethodRequest,
   ): Promise<GatewayResult<GatewayDeactivateMethodResult>>;
   mapProviderStatus(providerStatus: string): PaymentStatus;
+
+  // Native mobile SDK support. A provider without it leaves these out.
+
+  /** Returns the given customer if the provider still has it, otherwise creates one. */
+  ensureCustomer?(input: {
+    customerId: string;
+    providerCustomerId: string | null;
+  }): Promise<GatewayResult<{ providerCustomerId: string }>>;
+  attachPaymentMethod?(input: {
+    providerMethodId: string;
+    providerCustomerId: string;
+  }): Promise<GatewayResult<{ attached: boolean }>>;
+  createSetupIntent?(input: {
+    providerCustomerId: string;
+  }): Promise<GatewayResult<{ setupIntentId: string; clientSecret: string }>>;
+  createEphemeralKey?(input: {
+    providerCustomerId: string;
+    apiVersion?: string | null;
+  }): Promise<GatewayResult<{ secret: string }>>;
+  retrieveClientSecret?(intentId: string): Promise<GatewayResult<GatewayClientSecret>>;
+  /** Closes an intent nobody may confirm any more (the session ran out). */
+  expireIntent?(intentId: string): Promise<GatewayResult<{ expired: boolean }>>;
 }
 
 export const gatewayOk = <T>(data: T): GatewayResult<T> => ({ ok: true, data });

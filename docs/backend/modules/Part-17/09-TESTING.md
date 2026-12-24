@@ -30,7 +30,8 @@ npm run test:part17
 ## Stripe adapter coverage (`npm run test:stripe`)
 
 `scripts/test-stripe.ts` covers: provider registry/capabilities and non-secret info; saved-method
-PaymentIntent confirmation with customer attach and reuse; hosted Checkout Session creation;
+PaymentIntent confirmation with customer attach and reuse; unconfirmed PaymentIntent creation for native confirmation (the full flow is covered by
+`npm run test:part17:native`);
 manual-capture authorization and capture; cancel through PaymentIntent cancel and Checkout Session
 expiry; full/partial refunds and refund status mapping; PaymentIntent/refund retrieval and
 reconciliation snapshots including open sessions; PaymentMethod tokenization/retrieval/detach and

@@ -10,6 +10,7 @@ import {
   WalletType,
 } from '@prisma/client';
 import { amountField, currencyField, idempotencyKeyField } from '../payment/payment.validation';
+import { stripeVersionField } from '../payment/payment.validation';
 
 const page = z.coerce.number().int().min(1).default(1);
 const limit = z.coerce.number().int().min(1).max(100).default(20);
@@ -45,6 +46,7 @@ const topUpBody = z
     amount: amountField,
     currency: currencyField.optional(),
     paymentMethodId: idField.optional(),
+    stripeVersion: stripeVersionField.optional(),
   })
   .strict();
 export type TopUpBody = z.infer<typeof topUpBody>;
@@ -54,6 +56,7 @@ const paymentBody = z
     rideId: idField,
     walletAmount: amountField.optional(),
     paymentMethodId: idField.optional(),
+    stripeVersion: stripeVersionField.optional(),
   })
   .strict();
 export type WalletPaymentBody = z.infer<typeof paymentBody>;

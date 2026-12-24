@@ -2,6 +2,7 @@ import prisma from '../../config/db';
 import { config } from '../../config';
 import { PAYMENT_EVENT_NAMES } from './payment.constant';
 import { applyPaymentTransition, lockPaymentRow } from './payment.state';
+import { closeClientIntent } from './client-intent';
 import { recordOpenDiscrepancy, reconcilePayment } from './reconciliation.service';
 import { processWebhookEventById } from './webhook.service';
 import { dispatchStoredRefund } from './refund.service';
@@ -290,6 +291,7 @@ const expirePaymentSession = async (
   now: Date,
   reasonCode: string,
 ): Promise<boolean> => {
+  if (!(await closeClientIntent(paymentId))) return false;
   return prisma.$transaction(async (tx) => {
     await lockPaymentRow(tx, paymentId);
     const payment = await tx.payment.findUnique({ where: { id: paymentId } });

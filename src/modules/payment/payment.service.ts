@@ -44,6 +44,8 @@ import {
   type PaymentWithRelations,
 } from './reconciliation.service';
 import { getPaymentGateway } from './gateway/payment.gateway.registry';
+import { ensureProviderCustomer } from './provider-customer.service';
+import { closeClientIntent } from './client-intent';
 import type {
   GatewayError,
   GatewayPaymentRequest,
@@ -52,6 +54,7 @@ import type {
 } from './gateway/payment.gateway';
 import { gatewayErr } from './gateway/payment.gateway';
 import { PaymentRefundService } from './refund.service';
+import { isFreeRide } from '../ride/ride.prepayment';
 import { PaymentWebhookService } from './webhook.service';
 import { PaymentMetrics, logPayment } from './payment.observability';
 import type {
@@ -118,9 +121,9 @@ const sessionFromAttempts = (
     );
   if (!latest) return null;
   const expired = latest.expiresAt ? latest.expiresAt.getTime() <= Date.now() : false;
+  // Resumed either at the hosted page or with the client secret of the same intent.
   const canResume =
     paymentStatus === 'REQUIRES_ACTION' &&
-    Boolean(latest.hostedPaymentUrl) &&
     !expired &&
     latest.status === 'REQUIRES_ACTION';
   return {
@@ -433,6 +436,20 @@ const upsertAttemptTransaction = async (
     data.metadata !== undefined && data.metadata !== null
       ? jsonValue(sanitizePaymentPayload(data.metadata))
       : undefined;
+  // One intent serves several operations (a retry, the capture of an authorization), but its
+  // reference is unique: the first transaction keeps it, later ones record it as the response.
+  const taken = data.providerReference
+    ? await tx.paymentTransaction.findFirst({
+        where: {
+          provider: attempt.provider,
+          providerReference: data.providerReference,
+          NOT: { idempotencyKey: attempt.idempotencyKey },
+        },
+        select: { id: true },
+      })
+    : null;
+  const providerReference = taken ? null : (data.providerReference ?? null);
+  const responseReference = data.responseReference ?? data.providerReference ?? null;
   await tx.paymentTransaction.upsert({
     where: { idempotencyKey: attempt.idempotencyKey },
     create: {
@@ -440,12 +457,12 @@ const upsertAttemptTransaction = async (
       paymentAttemptId: attempt.id,
       provider: attempt.provider,
       operationType: attempt.operationType,
-      providerReference: data.providerReference ?? null,
+      providerReference,
       amount: attempt.amount,
       currency: attempt.currency,
       status: data.status,
       requestReference: attempt.idempotencyKey,
-      responseReference: data.responseReference ?? null,
+      responseReference,
       idempotencyKey: attempt.idempotencyKey,
       failureCode: data.failureCode ?? null,
       metadata,
@@ -454,9 +471,9 @@ const upsertAttemptTransaction = async (
     update: {
       paymentAttemptId: attempt.id,
       operationType: attempt.operationType,
-      providerReference: data.providerReference ?? null,
+      providerReference,
       status: data.status,
-      responseReference: data.responseReference ?? null,
+      responseReference,
       failureCode: data.failureCode ?? null,
       metadata,
       completedAt: data.completedAt ?? null,
@@ -471,6 +488,13 @@ interface StartAttemptResult {
   replay: boolean;
   attemptId: string | null;
 }
+
+const isHostedSession = (
+  attempts: Array<{ hostedPaymentUrl: string | null; providerSessionId: string | null }>,
+): boolean => {
+  const latest = attempts[attempts.length - 1];
+  return Boolean(latest?.providerSessionId || latest?.hostedPaymentUrl);
+};
 
 const startAttempt = async (
   paymentId: string,
@@ -503,7 +527,14 @@ const startAttempt = async (
         throw PaymentErrors.processingUncertain();
       }
       if (payment.status === 'REQUIRES_ACTION') {
-        throw PaymentErrors.notRetryable('Resume the existing payment session instead.');
+        if (!options.paymentMethod || isHostedSession(payment.attempts)) {
+          throw PaymentErrors.notRetryable('Resume the existing payment session instead.');
+        }
+        // The same intent carries on with another card; the earlier attempt is over.
+        await tx.paymentAttempt.updateMany({
+          where: { paymentId: payment.id, status: 'REQUIRES_ACTION' },
+          data: { status: 'CANCELLED', completedAt: new Date() },
+        });
       }
       if (payment.status === 'AUTHORIZED') {
         throw PaymentErrors.notRetryable('The payment is authorized and cannot be retried.');
@@ -520,7 +551,7 @@ const startAttempt = async (
       if (payment.status === 'CANCELLED') {
         throw PaymentErrors.notRetryable('A cancelled payment cannot be retried.');
       }
-      if (!['FAILED', 'EXPIRED', 'PENDING'].includes(payment.status)) {
+      if (!['FAILED', 'EXPIRED', 'PENDING', 'REQUIRES_ACTION'].includes(payment.status)) {
         throw PaymentErrors.notRetryable();
       }
       if (payment.status === 'FAILED' && !options.paymentMethod) {
@@ -788,6 +819,13 @@ const finalizeAttemptResult = async (
         return;
       }
 
+      if (error.providerIntentId) {
+        // Kept so that a retry carries on with this intent instead of opening a second one.
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: { providerIntentId: error.providerIntentId },
+        });
+      }
       if (canTransitionPayment(payment.status, 'FAILED') || payment.status === 'FAILED') {
         await applyPaymentTransition(tx, payment, 'FAILED', {
           operationType: historyOperation,
@@ -978,6 +1016,15 @@ const executeAttempt = async (
     return;
   }
   const gateway = getPaymentGateway(attempt.provider);
+  let providerCustomerId: string | null = null;
+  if (attempt.operationType !== 'CAPTURE') {
+    const customer = await ensureProviderCustomer(payment.customerId, gateway);
+    if (!customer.ok) {
+      await finalizeAttemptResult(paymentId, attemptId, customer, actor);
+      return;
+    }
+    providerCustomerId = customer.data;
+  }
   const request: GatewayPaymentRequest = {
     paymentReference: payment.paymentReference,
     rideId: payment.rideId,
@@ -987,6 +1034,7 @@ const executeAttempt = async (
     method: payment.method,
     paymentMethodType: methodRecord?.type ?? null,
     providerMethodId: methodRecord?.providerMethodId ?? null,
+    providerCustomerId,
     idempotencyKey: attempt.idempotencyKey,
     providerIntentId: payment.providerIntentId,
     providerSessionId: payment.providerSessionId,
@@ -1159,6 +1207,7 @@ export const createPayment = async (
         }
       }
 
+      if (await isFreeRide(tx, dto.rideId, customerId)) throw PaymentErrors.notRequired();
       const fare = await resolveAuthoritativeRideFare(tx, dto.rideId);
       if (fare.customerId !== customerId) throw PaymentErrors.rideNotFound();
       assertSupportedCurrency(fare.currency);
@@ -1421,7 +1470,11 @@ export const createWalletTopUpPayment = async (
 const validateRetryEligibility = (
   payment: {
     status: PaymentStatus;
-    attempts: Array<{ failureRetryable: boolean | null }>;
+    attempts: Array<{
+      failureRetryable: boolean | null;
+      hostedPaymentUrl: string | null;
+      providerSessionId: string | null;
+    }>;
   },
   hasNewMethod: boolean,
 ): void => {
@@ -1429,7 +1482,10 @@ const validateRetryEligibility = (
     throw PaymentErrors.processingUncertain();
   }
   if (payment.status === 'REQUIRES_ACTION') {
-    throw PaymentErrors.notRetryable('Resume the existing payment session instead.');
+    if (!hasNewMethod || isHostedSession(payment.attempts)) {
+      throw PaymentErrors.notRetryable('Resume the existing payment session instead.');
+    }
+    return;
   }
   if (payment.status === 'AUTHORIZED') {
     throw PaymentErrors.notRetryable('The payment is authorized and cannot be retried.');
@@ -1478,6 +1534,14 @@ export const retryPayment = async (
   if (payment.rideId) await assertRideStillPayable(prisma, payment.rideId);
 
   const hasNewMethod = Boolean(dto.paymentMethodId);
+  // Nothing to start: the app gets the client secret of the open intent again.
+  if (
+    payment.status === 'REQUIRES_ACTION' &&
+    !hasNewMethod &&
+    !isHostedSession(payment.attempts)
+  ) {
+    return { payment: presentDetail(await loadPaymentDetail(paymentId)), replayed: true };
+  }
   validateRetryEligibility(payment, hasNewMethod);
 
   let chosenMethod: PaymentMethod | null = null;
@@ -1544,6 +1608,7 @@ const expireSession = async (
   actor: PaymentActor | undefined,
   reasonCode: string,
 ): Promise<void> => {
+  if (!(await closeClientIntent(paymentId))) return;
   await prisma.$transaction(async (tx) => {
     await lockPaymentRow(tx, paymentId);
     const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } });

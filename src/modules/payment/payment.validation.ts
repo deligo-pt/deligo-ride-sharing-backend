@@ -45,6 +45,14 @@ export const providerParamSchema = z.object({
     .regex(/^[a-z0-9_-]{1,40}$/, 'Invalid payment provider.'),
 });
 
+/** The Stripe API version of the app's mobile SDK, needed to issue an ephemeral key. */
+export const stripeVersionField = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}(\.[a-z_]+)?$/, 'Invalid Stripe API version.');
+
+export const setupIntentSchema = z.object({ stripeVersion: stripeVersionField.optional() }).strict();
+
 export const createPaymentSchema = z
   .object({
     rideId: z.string().trim().min(1, 'rideId is required.').max(64),
@@ -54,6 +62,7 @@ export const createPaymentSchema = z
     amount: amountField.optional(),
     currency: currencyField.optional(),
     idempotencyKey: idempotencyKeyField.optional(),
+    stripeVersion: stripeVersionField.optional(),
   })
   .strict();
 
@@ -65,6 +74,7 @@ export const retryPaymentSchema = z
   .object({
     paymentMethodId: z.string().trim().min(1).max(64).optional(),
     idempotencyKey: idempotencyKeyField.optional(),
+    stripeVersion: stripeVersionField.optional(),
   })
   .strict();
 

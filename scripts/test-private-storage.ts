@@ -221,9 +221,8 @@ async function main(): Promise<void> {
       // Production requires an explicit payment provider; these are throwaway values, never sent anywhere.
       PAYMENT_DEFAULT_PROVIDER: 'STRIPE',
       STRIPE_SECRET_KEY: 'sk_test_throwaway',
+      STRIPE_PUBLISHABLE_KEY: 'pk_test_throwaway',
       STRIPE_WEBHOOK_SECRET: 'whsec_throwaway',
-      PAYMENT_RETURN_URL: 'https://app.example.test/payments/return',
-      PAYMENT_CANCEL_URL: 'https://app.example.test/payments/cancel',
     };
     const secure = loadEnv({ ...production, RUSTFS_SIGNING_ENDPOINT: 'https://f.example.test' });
     assert.equal(secure.status, 0, secure.stderr);

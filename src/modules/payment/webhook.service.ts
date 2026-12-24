@@ -1,4 +1,9 @@
-import { Prisma, type PaymentRefundStatus, type PaymentStatus } from '@prisma/client';
+import {
+  Prisma,
+  type Payment,
+  type PaymentRefundStatus,
+  type PaymentStatus,
+} from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { config } from '../../config';
 import {
@@ -47,6 +52,9 @@ export interface NormalizedWebhookEvent {
   currency: string | null;
   status: string | null;
   occurredAt: string | null;
+  awaitingClient: boolean;
+  failureCode: string | null;
+  failureMessage: string | null;
 }
 
 const backoffMs = (attempt: number): number =>
@@ -64,6 +72,9 @@ const normalizeEvent = (event: GatewayWebhookEvent): NormalizedWebhookEvent => (
   currency: event.currency ? event.currency.toUpperCase() : null,
   status: event.status ?? null,
   occurredAt: event.occurredAt ?? null,
+  awaitingClient: event.awaitingClient === true,
+  failureCode: event.failureCode ?? null,
+  failureMessage: event.failureMessage ?? null,
 });
 
 const normalizeFromStored = (row: {
@@ -89,6 +100,9 @@ const normalizeFromStored = (row: {
     currency: str(payload.currency)?.toUpperCase() ?? null,
     status: str(payload.status),
     occurredAt: str(payload.occurredAt),
+    awaitingClient: payload.awaitingClient === true,
+    failureCode: str(payload.failureCode),
+    failureMessage: str(payload.failureMessage),
   };
 };
 
@@ -287,6 +301,39 @@ const resolveRefundForEvent = async (
   return fallback;
 };
 
+/**
+ * A card was declined on an intent the app still holds (PaymentSheet lets the Customer try
+ * another one). The Payment stays open: closing it would invite a second, parallel charge.
+ */
+const recordDeclinedCard = async (
+  tx: TransactionClient,
+  eventId: string,
+  payment: Payment,
+  event: NormalizedWebhookEvent,
+): Promise<PaymentWebhookAck> => {
+  // FAILED or later was decided elsewhere; INITIATED is a server-side confirmation in flight.
+  if (payment.status !== 'REQUIRES_ACTION' && payment.status !== 'PROCESSING') {
+    return markEventProcessed(tx, eventId, payment.id, 'SKIPPED');
+  }
+  const failure = {
+    failureCode: event.failureCode ?? 'PAYMENT_FAILED',
+    failureMessage: safeMessage(event.failureMessage ?? 'The payment method was rejected.'),
+  };
+  if (payment.status === 'PROCESSING') {
+    if (payment.authorizedAt) return markEventProcessed(tx, eventId, payment.id, 'SKIPPED');
+    await applyPaymentTransition(tx, payment, 'REQUIRES_ACTION', {
+      operationType: 'VERIFY_WEBHOOK',
+      actorType: 'PROVIDER',
+      reasonCode: failure.failureCode,
+      metadata: { webhookEventId: eventId, providerEventId: event.providerEventId },
+      update: failure,
+    });
+  } else {
+    await tx.payment.update({ where: { id: payment.id }, data: failure });
+  }
+  return markEventProcessed(tx, eventId, payment.id, 'PROCESSED');
+};
+
 const processPaymentEvent = async (
   eventRow: {
     id: string;
@@ -297,6 +344,10 @@ const processPaymentEvent = async (
   event: NormalizedWebhookEvent,
 ): Promise<PaymentWebhookAck> => {
   return prisma.$transaction(async (tx) => {
+    // We closed this intent ourselves to replace it: the Payment lives on under the new one.
+    if (event.eventType === 'payment.superseded') {
+      return markEventProcessed(tx, eventRow.id, eventRow.paymentId, 'SKIPPED');
+    }
     const mappedStatus = PAYMENT_EVENT_STATUS_MAP[event.eventType];
     let targetStatus: PaymentStatus | undefined = mappedStatus;
     if (!targetStatus && event.status) {
@@ -471,6 +522,16 @@ const processPaymentEvent = async (
     }
 
     const now = new Date();
+    if (event.awaitingClient) {
+      return recordDeclinedCard(tx, eventRow.id, payment, event);
+    }
+    // Only an explicit retry reopens a closed payment; a late "action needed" must not.
+    if (
+      targetStatus === 'REQUIRES_ACTION' &&
+      (payment.status === 'FAILED' || payment.status === 'EXPIRED')
+    ) {
+      return markEventProcessed(tx, eventRow.id, payment.id, 'SKIPPED');
+    }
     if (targetStatus === payment.status || isEquivalentPaidStatus(payment.status, targetStatus)) {
       const update: Prisma.PaymentUncheckedUpdateInput = {};
       if (!payment.transactionRef && event.providerTransactionId) {
@@ -960,6 +1021,9 @@ export const processWebhook = async (
       amount: event.amount,
       currency: event.currency,
       status: event.status,
+      awaitingClient: event.awaitingClient ?? false,
+      failureCode: event.failureCode ?? null,
+      failureMessage: event.failureMessage ?? null,
       occurredAt: event.occurredAt ?? parseDateOrNull(event.occurredAt)?.toISOString() ?? null,
     }),
   ) as Prisma.InputJsonObject;

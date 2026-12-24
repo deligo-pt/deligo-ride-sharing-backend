@@ -41,7 +41,7 @@ const folders = collection.item.filter((item) => item.name === FOLDER);
 assert.equal(folders.length, 1, `expected exactly one "${FOLDER}" folder, found ${folders.length}`);
 assert.ok(folders[0].description, 'Part 17 folder needs a description');
 const requests = (folders[0].item ?? []).filter((item) => item.request);
-assert.equal(requests.length, 18, `expected 18 Part 17 requests, found ${requests.length}`);
+assert.equal(requests.length, 20, `expected 20 Part 17 requests, found ${requests.length}`);
 
 const names = new Set<string>();
 for (const request of requests) {
@@ -66,6 +66,8 @@ assert.equal(
 
 const raw = requests.map((item) => `${item.request?.method ?? ''} ${item.request?.url?.raw ?? ''}`);
 for (const required of [
+  'GET {{baseUrl}}/payments/config',
+  'POST {{baseUrl}}/payment-methods/setup-intent',
   'GET {{baseUrl}}/payment-methods',
   'POST {{baseUrl}}/payment-methods',
   'POST {{baseUrl}}/payments',
@@ -124,5 +126,5 @@ assert.equal(
 );
 
 console.log(
-  'Part 17 Postman collection verified: one folder, 18 provider-aware requests, environment keys present, no duplicates',
+  'Part 17 Postman collection verified: one folder, 20 provider-aware requests, environment keys present, no duplicates',
 );

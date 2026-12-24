@@ -1,5 +1,12 @@
 # Part 17 — Workflows
 
+> **Superseded (native mobile flow):** the backend no longer creates Stripe Checkout Sessions and no
+> longer reads `PAYMENT_RETURN_URL`/`PAYMENT_CANCEL_URL`. `POST /payments` creates a PaymentIntent
+> that the app confirms with the Stripe SDK; each Customer has one Stripe customer
+> (`customer_profiles.stripeCustomerId`). The text below about Checkout applies only to payments
+> created before the change, whose sessions are still retrieved, expired and matched by webhooks.
+> Current flow: [frontend guide](../../../frontend/19-payment-management/README.md#1a-native-stripe-integration).
+
 See also [Workflow 17](../../workflows/17-part-17-payment-management-workflow.md).
 
 ## 1. Payment creation & initiation (`POST /payments`)

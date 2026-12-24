@@ -13,6 +13,7 @@ import {
   methodIdParamSchema,
   paymentIdParamSchema,
   retryPaymentSchema,
+  setupIntentSchema,
 } from './payment.validation';
 
 export const paymentRouter: Router = Router();
@@ -37,6 +38,9 @@ paymentRouter.get(
   validateRequest({ query: listPaymentsQuerySchema }),
   PaymentController.listMyPayments,
 );
+
+// Before '/:paymentId', which would otherwise read "config" as an id.
+paymentRouter.get('/config', authenticate, authorize('CUSTOMER'), PaymentController.getClientConfig);
 
 paymentRouter.get(
   '/:paymentId',
@@ -94,6 +98,16 @@ paymentMethodRouter.post(
   paymentRateLimiter,
   validateRequest({ body: createPaymentMethodSchema }),
   PaymentController.registerPaymentMethod,
+);
+
+paymentMethodRouter.post(
+  '/setup-intent',
+  authenticate,
+  authorize('CUSTOMER'),
+  requireCustomerFor('ADD_PAYMENT_METHOD'),
+  paymentRateLimiter,
+  validateRequest({ body: setupIntentSchema }),
+  PaymentController.createSetupIntent,
 );
 
 paymentMethodRouter.delete(

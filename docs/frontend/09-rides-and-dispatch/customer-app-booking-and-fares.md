@@ -114,7 +114,6 @@ Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
   "passengerCount": 2,
   "customerInstructions": "Please wait at the door.",
   "paymentMethod": "CARD",
-  "paymentMethodReference": "pm_123",
   "estimatedFare": 9.58,
   "promoCode": "WELCOME20",
   "stops": [],
@@ -130,7 +129,7 @@ Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
 | `passengerCount` | No | `1..8` and within the category capacity (default 1) |
 | `customerInstructions` | No | Max 1000 chars |
 | `paymentMethod` | No | `CARD` (default) or `WALLET`. `CASH` is `422 RIDE_CASH_NOT_SUPPORTED` |
-| `paymentMethodReference` | No | Required when `paymentMethod: "CARD"` is sent explicitly and the server requires a method |
+| `paymentMethodReference` | No | Not needed: the card is charged through `POST /payments` |
 | `estimatedFare` | No | If sent, must match the latest cached estimate |
 | `promoCode` | No | Must match the estimate's promo |
 | `stops` | No | Max 5 |
@@ -140,7 +139,8 @@ Canonical Part 13 endpoint. Send `Idempotency-Key` (8-128 chars). The legacy
 Coordinates must be in range and pickup/destination must differ by at least 50 m.
 
 An immediate ride is created in `REQUESTED` and stays there until it is paid. `data` holds `ride`,
-`scheduled` and `dispatchedDriverIds` (now always empty).
+`scheduled`, `dispatchedDriverIds` (now always empty) and `paymentRequired` (`false` only when a
+promotion covers the whole fare; the search then starts without a payment).
 
 `201`, immediate ride:
 
@@ -178,7 +178,9 @@ message names the pickup time. Driver search begins 30 minutes before pickup, if
 
 ### Pay for the ride
 
-Right after `201`, pay the estimated fare, then wait for the status to change.
+Right after `201` with `paymentRequired: true`, pay the estimated fare
+([native Stripe flow](../19-payment-management/README.md#1a-native-stripe-integration)), then wait
+for the status to change.
 
 | Method | Call |
 |---|---|

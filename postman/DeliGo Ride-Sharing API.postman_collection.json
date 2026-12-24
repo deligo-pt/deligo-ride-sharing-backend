@@ -28309,6 +28309,96 @@
       ],
       "item": [
         {
+          "name": "00a - Customer reads payment configuration",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payments/config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "config"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Publishable key and provider the mobile app configures its Stripe SDK with. The secret key is never returned."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('No secret key', () => { pm.expect(pm.response.text()).to.not.include('sk_test_'); pm.expect(pm.response.text()).to.not.include('sk_live_'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "00b - Customer starts a native card setup",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payment-methods/setup-intent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payment-methods",
+                "setup-intent"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part17CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "SetupIntent for saving a card with PaymentSheet. 201 with Stripe; 422 PAYMENT_CAPABILITY_UNSUPPORTED in MOCK mode.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 with Stripe, 422 with the mock provider', () => { pm.expect([201, 422]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "00 - Customer lists saved payment methods",
           "request": {
             "method": "GET",

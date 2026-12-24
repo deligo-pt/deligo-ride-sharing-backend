@@ -3,6 +3,7 @@ import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
 import type { PaymentActor } from '../payment/payment.interface';
 import { idempotencyKeyField } from '../payment/payment.validation';
+import { PaymentSheetService } from '../payment/payment-sheet.service';
 import { WALLET_IDEMPOTENCY_KEY_MAX_LENGTH } from './wallet.constant';
 import { WalletErrors } from './wallet.errors';
 import { WalletAdjustmentService, type AdjustmentActor } from './wallet.adjustment.service';
@@ -122,7 +123,14 @@ const topUp = catchAsync(async (req, res) => {
     statusCode: result.replayed ? 200 : 201,
     success: true,
     message: result.replayed ? 'Wallet top-up already initiated' : 'Wallet top-up initiated',
-    data: { transaction: result.transaction, payment: result.payment },
+    data: {
+      transaction: result.transaction,
+      payment: result.payment,
+      paymentSheet: await PaymentSheetService.forPayment(
+        result.payment.id,
+        (req.body as TopUpBody).stripeVersion,
+      ),
+    },
   });
 });
 
@@ -138,7 +146,16 @@ const pay = catchAsync(async (req, res) => {
     statusCode: result.replayed ? 200 : 201,
     success: true,
     message: result.replayed ? 'Wallet payment already processed' : 'Wallet payment processed',
-    data: { payment: result },
+    data: {
+      payment: result,
+      // Only a split payment has a card part for the app to confirm.
+      paymentSheet: result.payment
+        ? await PaymentSheetService.forPayment(
+            result.payment.id,
+            (req.body as WalletPaymentBody).stripeVersion,
+          )
+        : null,
+    },
   });
 });
 

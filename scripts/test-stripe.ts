@@ -296,7 +296,10 @@ async function run(): Promise<void> {
     assert.equal(params.confirm, true);
     assert.equal(params.capture_method, 'automatic');
     assert.equal(params.metadata.paymentReference, 'PAY-TEST-1');
-    assert.ok(String(params.return_url).includes('paymentReference=PAY-TEST-1'));
+    // 3-D Secure is finished inside the app, never by a redirect.
+    assert.equal(params.use_stripe_sdk, true);
+    assert.equal(params.return_url, undefined);
+    assert.equal(params.automatic_payment_methods.allow_redirects, 'never');
     assert.equal(options.idempotencyKey, baseRequest.idempotencyKey);
     assert.ok(state.calls.some((entry) => entry.method === 'customers.create'));
     assert.ok(state.calls.some((entry) => entry.method === 'paymentMethods.attach'));
@@ -317,25 +320,29 @@ async function run(): Promise<void> {
     );
   });
 
-  await test('payment without a saved method creates a hosted Checkout Session', async () => {
+  await test('payment without a saved method leaves an intent for the app to confirm', async () => {
     const { adapter, state } = createFakeStripe();
-    const result = await adapter.createPayment(baseRequest);
+    state.createIntentResult = intent({ status: 'requires_payment_method', amount_received: 0 });
+    const result = await adapter.createPayment({ ...baseRequest, providerCustomerId: 'cus_user_1' });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.data.status, 'REQUIRES_ACTION');
-    assert.equal(result.data.providerSessionId, 'cs_test_1');
-    assert.equal(result.data.hostedPaymentUrl, 'https://checkout.stripe.test/cs_test_1');
-    assert.equal(result.data.requiredAction, 'REDIRECT');
-    assert.ok(result.data.expiresAt);
-    const call = state.calls.find((entry) => entry.method === 'checkout.sessions.create');
+    assert.equal(result.data.requiredAction, 'CONFIRM_PAYMENT');
+    assert.equal(result.data.providerIntentId, 'pi_test_1');
+    assert.equal(result.data.hostedPaymentUrl, null);
+    const call = state.calls.find((entry) => entry.method === 'paymentIntents.create');
     assert.ok(call);
     const params = call.args[0] as Record<string, any>;
-    assert.equal(params.mode, 'payment');
-    assert.equal(params.line_items[0].price_data.unit_amount, 2363);
-    assert.equal(params.line_items[0].price_data.currency, 'eur');
-    assert.equal(params.payment_intent_data.capture_method, 'automatic');
-    assert.equal(params.metadata.paymentReference, 'PAY-TEST-1');
-    assert.equal((call.args[1] as Record<string, any>).idempotencyKey, baseRequest.idempotencyKey);
+    assert.equal(params.customer, 'cus_user_1');
+    assert.equal(params.confirm, undefined);
+    assert.deepEqual(params.allowed_payment_method_types, ['card']);
+    assert.ok(!state.calls.some((entry) => entry.method === 'checkout.sessions.create'));
+
+    // A retry with an open intent carries on with it.
+    state.retrieveIntentResult = state.createIntentResult;
+    const again = await adapter.createPayment({ ...baseRequest, providerIntentId: 'pi_test_1' });
+    assert.equal(again.ok && again.data.providerIntentId, 'pi_test_1');
+    assert.equal(state.calls.filter((c) => c.method === 'paymentIntents.create').length, 1);
   });
 
   await test('authorization uses manual capture and maps requires_capture to AUTHORIZED', async () => {

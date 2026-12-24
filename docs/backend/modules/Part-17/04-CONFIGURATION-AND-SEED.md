@@ -21,8 +21,6 @@ credentials are never stored in ordinary settings or audit metadata.
 | `PAYMENT_RECONCILIATION_BATCH_SIZE` | `100` | Batch size for reconciliation/recovery queries. |
 | `PAYMENT_MAINTENANCE_INTERVAL_SECONDS` | `60` | `payment-maintenance` BullMQ scheduler interval. |
 | `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | `300` | Timestamp tolerance for replay protection where the provider supplies a timestamp. |
-| `PAYMENT_RETURN_URL` | `http://localhost:3000/payments/return` | Browser return/success URL used for Stripe Checkout and redirect-based authentication; `paymentReference` is appended as a query parameter. Must be non-localhost HTTPS in production when Stripe is the default provider. |
-| `PAYMENT_CANCEL_URL` | `http://localhost:3000/payments/cancel` | Browser cancel URL for Stripe Checkout; `paymentReference` is appended as a query parameter. Must be non-localhost in production when Stripe is the default provider. |
 | `STRIPE_SECRET_KEY` | empty | Stripe secret key (`sk_test_...` / `sk_live_...`) or restricted key (`rk_test_...` / `rk_live_...`) used by the backend only. Required in production when `PAYMENT_DEFAULT_PROVIDER=STRIPE`. Never expose to clients or commit. |
 | `STRIPE_PUBLISHABLE_KEY` | empty | Stripe publishable key (`pk_test_...` / `pk_live_...`). This key is safe for the Customer frontend Stripe SDK; the backend validates its format but does not use it for server calls. |
 | `STRIPE_WEBHOOK_SECRET` | empty | Stripe webhook signing secret (`whsec_...`) used to verify the `stripe-signature` header against the raw request body. Required in production when `PAYMENT_DEFAULT_PROVIDER=STRIPE`. |
