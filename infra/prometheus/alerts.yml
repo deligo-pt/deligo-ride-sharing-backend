@@ -1,0 +1,85 @@
+# Limits without a business target are starting points. Adjust them once Part 22 §31, 17 to 21 are
+# decided. `runbook` names the procedure in docs/backend/runbooks/part-22-incident-response.md.
+groups:
+  - name: deligo
+    rules:
+      - alert: ServiceDown
+        expr: up{job="deligo"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: '{{ $labels.instance }} does not answer'
+          runbook: backend-deployment-failure
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(deligo_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(deligo_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 5% of the requests fail
+          runbook: backend-deployment-failure
+
+      - alert: DatabaseErrors
+        expr: sum(increase(deligo_db_errors_total[5m])) > 10
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: PostgreSQL reports errors
+          runbook: database-outage
+
+      - alert: SlowQueries
+        expr: sum(increase(deligo_db_slow_queries_total[10m])) > 20
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Many slow queries; look for db.slow_query in the logs
+          runbook: database-outage
+
+      - alert: RedisUnavailable
+        expr: absent(deligo_redis_memory_bytes)
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: No instance can read Redis
+          runbook: redis-outage
+
+      - alert: JobsFailing
+        expr: sum by (queue) (increase(deligo_jobs_total{outcome=~"failed|timed_out"}[15m])) > 5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Jobs of {{ $labels.queue }} keep failing'
+          runbook: queue-backlog
+
+      - alert: DeadLetterJobs
+        expr: increase(deligo_dead_letter_jobs_total[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: 'A job of {{ $labels.queue }} used up its retries (npm run jobs:dead-letter)'
+          runbook: queue-backlog
+
+      - alert: QueueBacklog
+        expr: max by (queue) (deligo_queue_jobs{state="waiting", queue!="dead-letter"}) > 500
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.queue }} grows faster than it is worked off'
+          runbook: queue-backlog
+
+      - alert: OutboxBacklog
+        expr: max(deligo_outbox_backlog) > 500
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Domain events are not delivered
+          runbook: queue-backlog
+
+      - alert: ProviderUnavailable
+        expr: min by (provider) (deligo_provider_available) == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.provider }} does not answer'
+          runbook: external-provider-outage

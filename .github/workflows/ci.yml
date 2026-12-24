@@ -1,0 +1,142 @@
+# Continuous integration (Part 22 §17.1). It starts by itself only when the repository variable
+# CI_ENABLED is "true", because the CI/CD platform is an open decision (Part 22 §31, 10). Until
+# then it can be started by hand.
+name: CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  PNPM_VERSION: 11
+  # Test values only. Every suite refuses a database that is not local and named throwaway*.
+  NODE_ENV: development
+  JWT_SECRET: ci-only-secret-0123456789-0123456789-abcdef
+  JWT_ACCESS_SECRET: ci-only-access-0123456789-0123456789-abcdef
+  JWT_REFRESH_SECRET: ci-only-refresh-0123456789-0123456789-abcdef
+  RUSTFS_ENDPOINT: http://localhost:9000
+  RUSTFS_ACCESS_KEY: ci-only
+  RUSTFS_SECRET_KEY: ci-only
+  RUSTFS_BUCKET: ci-only
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/throwaway_ci?schema=public
+  DIRECT_URL: postgresql://postgres:postgres@localhost:5432/throwaway_ci?schema=public
+  REDIS_URL: redis://localhost:6379/14
+
+jobs:
+  verify:
+    name: Types, lint, unit tests and build
+    if: github.event_name == 'workflow_dispatch' || vars.CI_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services: &services
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: throwaway_ci }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+    steps:
+      - &checkout
+        uses: actions/checkout@v5
+      - &pnpm
+        uses: pnpm/action-setup@v4
+        with: { version: '${{ env.PNPM_VERSION }}' }
+      - &node
+        uses: actions/setup-node@v5
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: pnpm }
+      - &install
+        name: Install dependencies
+        run: pnpm install --frozen-lockfile && pnpm exec prisma generate
+      - name: Type checking
+        run: npm run type-check && npm run type-check:scripts
+      - name: Linting
+        run: npm run lint
+        env: { NODE_OPTIONS: --max-old-space-size=8192 }
+      - name: Unit and architecture tests
+        run: npm run test:safe && npm run test:part22:architecture
+      - name: API contracts
+        run: npm run postman:verify:coverage && npm run openapi:verify
+      - name: Build verification
+        run: npm run build
+
+  integration:
+    name: Integration tests (${{ matrix.group }})
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services: *services
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: infrastructure
+            suites: part22:infrastructure error-handler
+          - group: identity
+            suites: driver-registration admin driver google social e2e auth-security auth-hardening
+          - group: rides
+            seed: true
+            suites: part13 part14
+          - group: location-and-pricing
+            suites: part15 part16
+          - group: payments
+            suites: part17 part18 part19
+          - group: settlements-and-refunds
+            suites: part20 part21
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - name: Apply migrations to an empty database
+        run: pnpm exec prisma migrate deploy
+      - name: Seed development data
+        if: matrix.seed
+        run: npm run seed:dev
+      - name: Run suites
+        run: |
+          for suite in ${{ matrix.suites }}; do
+            echo "::group::test:$suite"
+            npm run "test:$suite"
+            echo '::endgroup::'
+          done
+
+  security:
+    name: Security checks
+    if: github.event_name == 'workflow_dispatch' || vars.CI_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - name: Known vulnerabilities in dependencies
+        run: pnpm audit --prod --audit-level high
+
+  image:
+    name: Docker image
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - name: Build the production image
+        run: |
+          docker build --target runner --build-arg RELEASE_VERSION=${{ github.sha }} -t deligo-api:ci .
+          docker build -t deligo-backup:ci infra/backup
+      - name: Scan the image
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
+          anchore/grype:v0.92.0 deligo-api:ci --only-fixed --fail-on critical

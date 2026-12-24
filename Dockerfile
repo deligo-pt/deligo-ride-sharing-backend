@@ -64,6 +64,11 @@ FROM base AS runner
 
 ENV NODE_ENV=production
 
+# Ties the image and its logs to one commit: docker build --build-arg RELEASE_VERSION=<sha> .
+ARG RELEASE_VERSION=dev
+ENV RELEASE_VERSION=${RELEASE_VERSION}
+LABEL org.opencontainers.image.revision=${RELEASE_VERSION}
+
 WORKDIR /app
 
 USER node

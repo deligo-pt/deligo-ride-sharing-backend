@@ -1,0 +1,113 @@
+# Deployment (Part 22 §17.2). Started by hand only, and refused until the repository variable
+# CD_ENABLED is "true". Hosting is an open decision (Part 22 §31, 3), so the step that replaces the
+# running version is a script of the chosen host, named in the environment variable DEPLOY_ADAPTER:
+#   <adapter> deploy <image>    starts the image and returns when it has replaced the old one
+#   <adapter> rollback          returns to the version before it
+# Approval, secrets and history come from the GitHub environment. See
+# docs/backend/runbooks/part-22-deployment.md.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        required: true
+      backup:
+        description: Name of the verified database backup taken for this release
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.CD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      TARGET: ${{ inputs.environment }}
+      BACKUP: ${{ inputs.backup }}
+      DEPLOY_ADAPTER: ${{ vars.DEPLOY_ADAPTER }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+    steps:
+      - name: Validate release branch
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main | refs/heads/release/*) ;;
+            *) [ "$TARGET" = staging ] || { echo '::error::Production is released from main or release/*'; exit 1; } ;;
+          esac
+      - uses: actions/checkout@v5
+
+      - name: Run deployment checks
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          [ -n "$DATABASE_URL" ] || { echo '::error::DATABASE_URL is not set for this environment'; exit 1; }
+          [ -n "$PUBLIC_URL" ] || { echo '::error::PUBLIC_URL is not set for this environment'; exit 1; }
+          [ -n "$DEPLOY_ADAPTER" ] && [ -x "$DEPLOY_ADAPTER" ] || {
+            echo '::error::DEPLOY_ADAPTER does not name an executable script: hosting is not decided yet'
+            exit 1
+          }
+
+      - name: Build production artifact
+        run: |
+          image=$(echo "$IMAGE:$GITHUB_SHA" | tr '[:upper:]' '[:lower:]')
+          echo "RELEASE_IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --target runner --build-arg RELEASE_VERSION="$GITHUB_SHA" -t "$image" .
+          docker build --target migration -t deligo-migration .
+          echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+          docker push "$image"
+
+      - name: Apply approved database migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          migrate() { docker run --rm -e DATABASE_URL -e DIRECT_URL deligo-migration pnpm --offline exec prisma migrate "$1"; }
+          migrate status || true
+          migrate deploy
+
+      - name: Deploy application
+        run: '"$DEPLOY_ADAPTER" deploy "$RELEASE_IMAGE"'
+
+      - name: Run health checks
+        run: curl --fail --silent --show-error --retry 20 --retry-delay 6 --retry-all-errors "$PUBLIC_URL/health/ready"
+
+      - name: Verify critical endpoints
+        run: |
+          expect() {
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' "$PUBLIC_URL$1")
+            [ "$status" = "$2" ] || { echo "::error::$1 answered $status instead of $2"; exit 1; }
+          }
+          expect /health/live 200
+          # These need a signed-in user: 401 proves that routing and authentication work.
+          expect /api/v1/rides 401
+          expect /api/v1/payments 401
+
+      - name: Monitor deployment
+        run: |
+          for _ in $(seq 1 20); do
+            curl --fail --silent --show-error --output /dev/null "$PUBLIC_URL/health/ready"
+            sleep 15
+          done
+
+      - name: Roll back the application
+        if: failure() && env.RELEASE_IMAGE != ''
+        run: |
+          # Migrations are not undone: every release must also work with the schema that follows it.
+          "$DEPLOY_ADAPTER" rollback
+
+      - name: Record the deployment
+        if: always()
+        run: echo "- ${{ job.status }}, $TARGET, commit $GITHUB_SHA, backup \`$BACKUP\`, by ${{ github.actor }}" >> "$GITHUB_STEP_SUMMARY"
