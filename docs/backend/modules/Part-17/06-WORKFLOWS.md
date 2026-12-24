@@ -210,9 +210,9 @@ events. Every change writes a `PaymentStatusHistory` row.
 
 ## 8. Refunds (`admin:refund:initiate` / internal)
 
-**Automatic ride refunds** (paid ride ended without a trip) call `refundPayment` or `cancelPayment`
-directly as `SYSTEM`, with reason `RIDE_ENDED_WITHOUT_TRIP` and no approval. See
-[Part 13 workflows §11.0](../Part-13/04-WORKFLOWS.md). A ride that ended this way accepts no new
+**Automatic ride refunds** (paid ride ended without a trip) come from Part 21 with a `refundId` and need
+no approval; an authorized payment is voided, or captured for the cancellation fee only. See
+[Part 21 workflows](../Part-21/05-WORKFLOWS.md). A ride that ended this way accepts no new
 payment (`409 PAYMENT_RIDE_NOT_PAYABLE`).
 
 **Admin refunds are maker-checker (`REFUND_APPROVAL`).** `POST /admin/payments/:id/refund` only
@@ -224,8 +224,9 @@ is rejected as stale), then, in its own transaction, runs steps 1-4 below (the a
 as a `PENDING` refund). Step 5, the provider call, runs right after that transaction commits,
 because an approval must not call an external service. If the process stops between the two, the
 payment maintenance job (`refund-dispatch`) sends any `PENDING` refund without a `providerRefundId`
-that is older than 5 minutes; the stored idempotency key makes the repeat safe. Part 21 and other
-internal callers use `refundPayment` directly (steps 1-5 in one call). One approval per payment may
+that is older than 5 minutes; the stored idempotency key makes the repeat safe. Part 21 reserves
+the amount in its own transaction and sends it after the commit; other internal callers use
+`refundPayment` (steps 1-5 in one call). One approval per payment may
 be open at a time.
 
 1. Validate original payment exists and is paid (`CAPTURED`/`SUCCEEDED`/`PARTIALLY_REFUNDED`/

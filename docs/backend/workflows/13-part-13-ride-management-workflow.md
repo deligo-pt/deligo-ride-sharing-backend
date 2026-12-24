@@ -179,13 +179,14 @@ flowchart TD
 | Driver | `DRIVER_ASSIGNED`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED` |
 | Admin | Every non-terminal; `IN_PROGRESS` needs `exceptional` + approval reference |
 
-Cancellation fees belong to the Cancellation & Refund module (not built); Part 13 stores only the
+Cancellation reasons, policies, fees and refunds belong to
+[Part 21](21-part-21-cancellation-and-refund-management-workflow.md); Part 13 stores only the fee
 reference.
 
-**Automatic refund.** A paid ride that ends `CANCELLED`, `NO_DRIVER_FOUND` or `EXPIRED` is returned in
-full: collected card refunded, authorized card voided, wallet money credited back, split payments
+**Automatic refund.** A paid ride that ends `CANCELLED`, `NO_DRIVER_FOUND` or `EXPIRED` is returned,
+without the cancellation fee if a policy set one: collected card refunded, authorized card voided, wallet money credited back, split payments
 handled part by part. A 7-day maintenance sweep retries. No maker-checker applies. Rides whose trip
-had started, or with a cancellation fee reference, are left to an administrator. Details:
+had started, or cancelled with an administrator's own fee reference, are left to an administrator. Details:
 [Part 13 workflows §11.0](../modules/Part-13/04-WORKFLOWS.md).
 
 ---
@@ -231,7 +232,7 @@ backoff, and exhausted `FAILED` rows are requeued after a cooldown.
   `NO_DRIVER_FOUND` (no offers) vs `EXPIRED` (offers existed) and calls Part 13's authorized
   `markNoDriverFound` / `markExpired`, which write history, outbox and customer notification through
   centralized services. There is no competing terminal decision.
-- The same job searches paid rides still in `REQUESTED`, cancels unpaid ones and retries refunds.
+- The same job searches paid rides still in `REQUESTED`, cancels unpaid ones. Part 21's job retries refunds.
 - Cooled-down `FAILED` outbox events are requeued, then retryable `PENDING`/`FAILED` events are
   retried automatically with multi-worker claim leases.
 - Scheduled activation commits `SCHEDULED -> REQUESTED`, then `SEARCHING` once paid, and hands off to

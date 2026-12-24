@@ -195,8 +195,12 @@ previous status. See [emergency rides](shared-ride-lifecycle-and-fares.md#9-emer
 ### `POST /api/v1/driver/rides/:rideId/cancel`
 
 ```json
-{ "reason": "Vehicle problem", "note": "Optional" }
+{ "reasonCode": "VEHICLE_ISSUE", "reason": "Optional text", "note": "Optional" }
 ```
+
+`reasonCode` or `reason` is required. The codes, the 202 answer of a cancellation that waits for
+approval, and reporting a customer who does not come are in
+[Cancellation & Refunds](../23-cancellation-and-refunds/README.md).
 
 Allowed from `DRIVER_ASSIGNED`, `DRIVER_ARRIVING` and `DRIVER_ARRIVED` (and legacy `ACCEPTED`). A
 trip already `IN_PROGRESS` is not driver-cancellable; it can end early only through an Admin

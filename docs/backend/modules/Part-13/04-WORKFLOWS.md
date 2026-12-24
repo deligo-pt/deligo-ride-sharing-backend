@@ -179,9 +179,10 @@ same ride and does not duplicate history, the event, a payment or earnings.
 | Driver | `DRIVER_ASSIGNED`, `DRIVER_ARRIVING`, `DRIVER_ARRIVED` | Not an active trip. |
 | Admin/Super Admin | every non-terminal stage | `IN_PROGRESS` requires `exceptional` + an approval reference; audited. |
 
-Processing: validate permission and stage -> transition `CANCELLED` with actor/reason/note/fee
-reference -> close the assignment -> release the promo -> Part 14 cancellation sync withdraws every
-`PENDING`/`SENT` offer and matching attempt and cancels active DispatchSessions -> resume the Driver
+Processing: check the reason and the Part 21 policy (202 when it needs an administrator) -> validate
+permission and stage -> transition `CANCELLED` with actor/reason/note/fee reference -> Part 21 record
+and fee in the same transaction -> close the assignment -> release the promo -> Part 14 cancellation
+sync withdraws every `PENDING`/`SENT` offer and matching attempt and cancels active DispatchSessions -> resume the Driver
 if still eligible -> `RIDE_CANCELLED` event with `refundRequested`, `stoppedDispatch`,
 `withdrawnOfferCount` and `withdrawnOfferDriverProfileIds`. For an Admin cancellation the `AuditLog`
 row is inserted in the **same transaction**, so an audit failure rolls the cancellation back. After
@@ -193,12 +194,13 @@ responses omit `cancelledById` and `cancellationNote`; those are Admin-only.
 
 Ride Management owns orchestration, authorization, status, reason/actor history and the dispatch
 stop event. Cancellation & Refund / Payment own fee calculation, refund eligibility, reversal and
-financial adjustment records. Only `cancellationFeeReference` is stored on the ride.
+financial adjustment records. Only `cancellationFeeReference` is stored on the ride. See
+[Part 21](../Part-21/05-WORKFLOWS.md).
 
 ## 11.0 Automatic refunds
 
-A paid ride that ends `CANCELLED`, `NO_DRIVER_FOUND` or `EXPIRED` is returned in full
-(`ride.refund.service.ts`):
+A paid ride that ends `CANCELLED`, `NO_DRIVER_FOUND` or `EXPIRED` is returned by Part 21
+(`EndedRideSettlementService`), without the cancellation fee if a policy set one:
 
 | Payment | Action |
 |---|---|
@@ -208,11 +210,11 @@ A paid ride that ends `CANCELLED`, `NO_DRIVER_FOUND` or `EXPIRED` is returned in
 | Split | Wallet part credited or released, card part refunded or voided |
 
 - Triggered by `ride.cancelled`, `ride.no_driver_found`, `ride.expired`, by a payment confirmed after
-  the ride ended, and by the `ride-maintenance` sweep (rides updated in the last 7 days).
+  the ride ended, and by the `cancellation-refund-maintenance` job (rides updated in the last 7 days).
 - Repeated calls refund once; money already credited to the wallet is not returned to the card again.
 - No maker-checker: the policy decides. Admin-initiated refunds still need two administrators.
-- Left to an administrator: a ride whose trip had started, one with a `cancellationFeeReference`, and
-  a refund that keeps failing at the provider. No cancellation fee policy exists yet.
+- Left to an administrator: a ride whose trip had started, one cancelled with a fee reference that an
+  administrator sent, and a refund that keeps failing at the provider.
 
 ## 11.1 Maintenance sweep and Part 14 ownership
 

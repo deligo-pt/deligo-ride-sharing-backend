@@ -348,6 +348,12 @@ sign in -> invite other administrators
 |---|---|
 | [Operator Revenue & Settlement](22-operator-revenue-and-settlement/README.md) | Operator balances, revenue per Ride, settlement accounts, settlement requests and statuses, statement and reports, Fleet Manager views, Admin agreements, configuration, holds, adjustments and approvals, feature flags and error codes |
 
+### 23 - Cancellation & Refunds (Part 21)
+
+| Guide | Contents |
+|---|---|
+| [Cancellation & Refunds](23-cancellation-and-refunds/README.md) | Cancellation reasons, fee preview, requests that wait for approval, refund requests and states, no-shows, disputes, Operator and Fleet Manager reports, Admin review, refunds and policies, error codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
@@ -580,21 +586,23 @@ docs/frontend/
 |   |-- deprecated-auth-aliases.md
 |   |-- legacy-fleet-onboarding.md
 |   `-- legacy-kyc-document-api.md
-`-- 16-referrals-and-wallet/
-    |-- README.md
-    |-- admin-panel-referral-program.md
-    `-- user-apps-referrals-and-wallet.md
-`-- 17-real-time-location-tracking/
-    `-- README.md
-`-- 18-fare-calculation-and-pricing/
-    `-- README.md
-`-- 19-payment-management/
-    `-- README.md
-`-- 20-wallet-and-transaction-management/
-    `-- README.md
-`-- 21-driver-earnings-and-payouts/
-    `-- README.md
-`-- 22-operator-revenue-and-settlement/
+|-- 16-referrals-and-wallet/
+|   |-- README.md
+|   |-- admin-panel-referral-program.md
+|   `-- user-apps-referrals-and-wallet.md
+|-- 17-real-time-location-tracking/
+|   `-- README.md
+|-- 18-fare-calculation-and-pricing/
+|   `-- README.md
+|-- 19-payment-management/
+|   `-- README.md
+|-- 20-wallet-and-transaction-management/
+|   `-- README.md
+|-- 21-driver-earnings-and-payouts/
+|   `-- README.md
+|-- 22-operator-revenue-and-settlement/
+|   `-- README.md
+`-- 23-cancellation-and-refunds/
     `-- README.md
 ```
 

@@ -29,6 +29,10 @@ refund flag off, the earning is held (`REFUND_REVIEW_REQUIRED`) and unsent payou
 are rejected.
 Money already paid becomes a debt that the next payout in the same Operator context recovers.
 
+**Cancellation fee.** When Part 21 shares a collected cancellation fee, the Driver gets an earning for the
+cancelled Ride, under the policy in force then. Without a policy nothing is created and Part 21 keeps the
+share for review.
+
 ## Payout
 
 1. **Request.** Under the Driver's lock: check flags, account, verified destination, limits and

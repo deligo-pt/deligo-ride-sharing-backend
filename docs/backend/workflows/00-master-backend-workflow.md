@@ -1,8 +1,8 @@
 # Master End-to-End Architecture & System Workflow
 
 > **Source of truth:** the backend code (`src/`, `prisma/schema/`, `src/queues/`). The parts table
-> in section 2 covers Parts 1 to 20 (Part 12 is deferred). The narrative in sections 1 and 3 to 7 and
-> 9 was written at Part 13 and has not been re-verified against Parts 14 to 20; use each part's
+> in section 2 covers Parts 1 to 21 (Part 12 is deferred). The narrative in sections 1 and 3 to 7 and
+> 9 was written at Part 13 and has not been re-verified against Parts 14 to 21; use each part's
 > workflow file (section 8) for those.
 
 This is the index and end-to-end narrative for the DeliGo Ride-Sharing backend. Each implemented part
@@ -85,6 +85,7 @@ session-aware (`src/middlewares/auth.ts`).
 | 18 | `src/modules/wallet/` | `wallet.prisma` | Customer wallet and the double-entry ledger. |
 | 19 | `src/modules/earning/`, `payout/` | `driver-earnings.prisma` | Driver earnings, payable balance and payouts. |
 | 20 | `src/modules/operator-finance/` | `operator-finance.prisma` | Operator agreements, revenue, payable and settlements. |
+| 21 | `src/modules/cancellation-refund/` | `cancellation-refund.prisma` | Cancellation policies, fees, no-shows, refunds and disputes. |
 
 ---
 
@@ -276,6 +277,7 @@ The eligibility engine is the hub. Every relevant upstream mutation calls back i
 | [18 - Wallet & Transaction Management](./18-part-18-wallet-and-transaction-management-workflow.md) | Wallet, top-up, wallet and split payment, double-entry ledger, adjustments, reconciliation. |
 | [19 - Driver Earnings & Payouts](./19-part-19-driver-earnings-and-payouts-workflow.md) | Earning policies, one earning per Ride, holds and adjustments, payout reservation, approval, transfer and reconciliation. |
 | [20 - Operator Revenue & Settlement](./20-part-20-operator-revenue-and-settlement-workflow.md) | Commercial agreements, one revenue per Ride, holds and adjustments, settlement reservation, approval, transfer and reconciliation. |
+| [21 - Cancellation & Refund Management](./21-part-21-cancellation-and-refund-management-workflow.md) | Reasons, policies and fees, automatic settlement, refund approval and recovery, no-shows, disputes. |
 
 ---
 

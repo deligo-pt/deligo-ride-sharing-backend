@@ -155,18 +155,19 @@ Part 24 (Admin) §6.2 listed the audit entry types `driver.account.suspended` an
 
 | Event | Trigger | Status |
 | --- | --- | --- |
-| `cancellation.recorded` | A `RideCancellation` is recorded after Part 13 confirms the transition | New |
-| `refund.requested` | A `Refund` is created in `PENDING` (Part 24 (Admin) §6.2 lists the audit entry type `refund.initiated`) | New |
-| `refund.approved` | An approval required by policy or Maker-Checker is granted | New |
-| `refund.succeeded` | Part 21 sets `SUCCEEDED` after `payment.refund.succeeded` or a wallet credit | New |
-| `refund.failed` | Part 21 sets `FAILED` after confirmation | New |
-| `refund.requires_review` | Part 21 sets `REQUIRES_REVIEW` (uncertain or unresolved provider result) | New |
-| `refund.cancelled` | An authorized process cancels the refund | New |
+| `cancellation.recorded` | A `RideCancellation` is recorded after Part 13 confirms the transition | Existing |
+| `refund.requested` | A `Refund` is created in `PENDING` (Part 24 (Admin) §6.2 lists the audit entry type `refund.initiated`) | Existing |
+| `refund.approved` | An approval required by policy or Maker-Checker is granted | Existing |
+| `refund.succeeded` | Part 21 sets `SUCCEEDED` after `payment.refund.succeeded` or a wallet credit | Existing |
+| `refund.failed` | Part 21 sets `FAILED` after confirmation | Existing |
+| `refund.requires_review` | Part 21 sets `REQUIRES_REVIEW` (uncertain or unresolved provider result) | Existing |
+| `refund.cancelled` | An authorized process cancels the refund | Existing |
 
 Notification trigger `REFUND_SUCCEEDED` maps to `refund.succeeded`.
 
-As of 2026-12-23 Part 21 is not built and none of these events is published. Consumers that need a
-confirmed refund (for example Part 19) use `payment.refund.succeeded`.
+Published since 2026-12-24. `refund.requested` carries no `destination`: Part 21 credits the wallet
+through Part 18 itself. Consumers that need confirmed money (Parts 19 and 20) use
+`payment.refund.succeeded`, which also covers refunds started in Part 17.
 
 ### 5.7 Wallet and ledger (publisher: Part 18)
 

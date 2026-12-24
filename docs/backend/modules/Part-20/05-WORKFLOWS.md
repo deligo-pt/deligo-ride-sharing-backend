@@ -31,6 +31,8 @@ one approved after its start date begins at the approval.
 - **Adjustment.** Always needs a second administrator. Money already settled becomes a negative
   balance that the next settlement recovers. `SETTLEMENT_REVERSAL` returns a completed settlement to
   the payable and leaves the settlement itself unchanged.
+- **Cancellation fee.** The Operator's share, sent by Part 21, is a `COMMERCIAL_CREDIT` without a second
+  administrator. Without an agreement nothing is created and Part 21 keeps the share for review.
 - A change to reserved money cancels the unsent settlement that holds it.
 
 ## Settlement
