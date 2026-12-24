@@ -174,7 +174,7 @@ Part 13 owns the ride lifecycle: idempotent creation (`POST /rides` + `Idempoten
 
 Part 14 owns Ride Matching & Dispatch: Redis GEO discovery and freshness/eligibility/vehicle/category/capacity/service-area filtering, deterministic radius-first ranking, durable DispatchSession/DispatchAttempt/History/Outbox models, time-limited persistent RideOffer lifecycle and reservations, authenticated Driver Socket.IO `driver_offer` delivery (with durable REST fallback), Driver offer/availability APIs, Part 13 atomic assignment integration, authorized reassignment/cancellation sync, durable dispatch-start recovery, maintenance workers, Admin session/attempt/retry/stop APIs (strictly active `SEARCHING` retry only), and reliable outbox event delivery. See `docs/backend/modules/Part-14/`, `docs/backend/workflows/14-part-14-ride-matching-dispatch-workflow.md`, `docs/frontend/09-rides-and-dispatch/14-part-14-matching-and-dispatch.md`, `npm run test:part14` and `npm run test:postman:part14`.
 
-Parts 15 to 21 are documented here:
+Parts 15 to 22 are documented here:
 
 | Part | Backend | Workflow | Frontend guide |
 |:--|:--|:--|:--|
@@ -185,6 +185,7 @@ Parts 15 to 21 are documented here:
 | 19. Driver earnings and payouts | [Part-19](docs/backend/modules/Part-19/README.md) | [workflow](docs/backend/workflows/19-part-19-driver-earnings-and-payouts-workflow.md) | [guide](docs/frontend/21-driver-earnings-and-payouts/README.md) |
 | 20. Operator revenue and settlement | [Part-20](docs/backend/modules/Part-20/README.md) | [workflow](docs/backend/workflows/20-part-20-operator-revenue-and-settlement-workflow.md) | [guide](docs/frontend/22-operator-revenue-and-settlement/README.md) |
 | 21. Cancellation and refunds | [Part-21](docs/backend/modules/Part-21/README.md) | [workflow](docs/backend/workflows/21-part-21-cancellation-and-refund-management-workflow.md) | [guide](docs/frontend/23-cancellation-and-refunds/README.md) |
+| 22. Architecture and infrastructure | [Part-22](docs/backend/modules/Part-22/README.md) | [workflow](docs/backend/workflows/22-part-22-system-architecture-and-infrastructure-workflow.md) | [shared reference](docs/frontend/shared-auth-and-errors.md) |
 
 Active rides are limited by the database: partial unique indexes allow one `ACCEPTED`/`DRIVER_ARRIVED`/`IN_PROGRESS`/`EMERGENCY` ride per driver and one open ride (`REQUESTED` plus those) per customer. `SCHEDULED` rides do not count until dispatched. The scheduled-ride worker commits guarded `SCHEDULED -> REQUESTED -> SEARCHING` transitions before handing off to durable Part 14 dispatch, so a duplicate or retried job cannot reset a ride that has moved on.
 
@@ -246,6 +247,8 @@ Customers sign in with a one-time code. When `NODE_ENV` is explicitly `developme
 `docker compose` runs with `NODE_ENV=production` unless your `.env` sets `NODE_ENV=development`. Production (also what an unset `NODE_ENV` means) additionally requires `SMTP_USER`, `SMTP_PASS`, both `BULKGATE_*` values and a non-localhost `ADMIN_FRONTEND_URL`.
 
 `docker compose` does not start until `JWT_SECRET`, `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` are set in your `.env` or shell. Generate a different value for each with `openssl rand -base64 48`.
+
+PostgreSQL, Redis and the RustFS console answer on this machine only; set `INFRA_BIND_ADDRESS` to change that. The profiles `proxy`, `monitoring` and `backup` add the reverse proxy, Prometheus and database backups, for example `docker compose --profile monitoring up -d`. See [Containers & Delivery](docs/backend/modules/Part-22/07-CONTAINERS-AND-DELIVERY.md).
 
 > ⚠️ The seeded passwords are public in this repository and include a Super Admin. Do not set `ALLOW_HOSTED_DB_SEED` in `.env`, and never seed a database that is reachable by real users.
 

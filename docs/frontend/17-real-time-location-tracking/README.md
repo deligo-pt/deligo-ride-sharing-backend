@@ -132,7 +132,8 @@ Server events:
 
 Handle reconnects: Socket.IO reconnect re-authenticates; after reconnect re-call
 `GET /driver/location/status`, resume with a fresh timestamp/sequence, and reconcile pending
-buffered updates chronologically (do not send stale updates as latest).
+buffered updates chronologically (do not send stale updates as latest). The server closes every socket
+when a new version is released, so this happens in normal operation too.
 
 ## 4. Customer live Ride tracking
 

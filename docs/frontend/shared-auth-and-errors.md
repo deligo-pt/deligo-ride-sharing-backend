@@ -8,7 +8,7 @@ Read this once. Every portal guide links here instead of repeating the same rule
 |---|---|
 | API base | `/api/v1` |
 | Local API | `http://localhost:3000/api/v1` |
-| Health check | `GET /health` (outside `/api/v1`) |
+| Health check | `GET /health/live`: the server runs. `GET /health/ready`: it can serve, else 503 `SERVICE_NOT_READY`. Both outside `/api/v1`, no sign-in |
 | API root | `GET /api/v1` |
 | Default port | `3000`, controlled by `PORT` |
 | Browser origins | Must exactly match an entry in the backend's `CORS_ORIGIN`. A blocked origin fails as a CORS/network error. |
@@ -38,12 +38,12 @@ All paths in this guide are written as full paths, for example `/api/v1/auth/log
 | `X-Step-Up-Token: <stepUpToken>` | Admin panel, sensitive actions | From `POST /api/v1/auth/step-up`. See [Admin step-up](01-authentication-and-sessions/admin-authentication-and-invitations.md#3-step-up-post-apiv1authstep-up). |
 | `X-Operator-Id: <operatorId>` | Fleet Managers of more than one Operator, on Operator routes | Names the Operator you are acting for. Get the ids from [`GET /fleet-manager/memberships`](05-operator-fleet-and-associations/fleet-manager-panel-rbac-and-associations.md#listing-your-operators). |
 | `Idempotency-Key: <unique value>` | Endpoints that document it | Repeating a request with the same key does not repeat the action. |
-| `X-Request-Id`, `X-Correlation-Id` | Optional | For tracing. Both are also returned on responses. |
+| `X-Request-Id`, `X-Correlation-Id` | Optional | For tracing: 8 to 128 letters, digits, `.`, `_`, `:` or `-`; anything else is replaced. Use a new request id per call and one correlation id per user action. Both are also returned on responses. |
 | `includeRefreshToken: true` | Native apps, body fallback | Used only when no platform header is present. Prefer the header. |
 
 These are the only cross-origin request headers the API allows: `Content-Type`, `Authorization`,
 `X-Client-Platform`, `X-Platform`, `X-Auth-Portal`, `X-Request-Id`, `X-Correlation-Id`,
-`X-Operator-Id`, `X-Step-Up-Token`, `Idempotency-Key`. Browser code can read the response headers
+`X-Operator-Id`, `X-Step-Up-Token`, `Idempotency-Key`, `traceparent`. Browser code can read the response headers
 `X-Request-Id`, `X-Correlation-Id` and `Idempotent-Replay`.
 
 ## 4. Portal and cookie matrix
@@ -120,7 +120,8 @@ Error:
   "code": "VALIDATION_ERROR",
   "errorSources": [
     { "path": "email", "message": "Invalid email address" }
-  ]
+  ],
+  "requestId": "5f0c1c7e-3a53-4f0e-9d0b-0b6a3f6f9a11"
 }
 ```
 
@@ -131,6 +132,8 @@ Rules:
   server sends named values: then each entry has the name in `path` and the value, as a string, in
   `message` (for example `{ "path": "available", "message": "12.50" }`).
 - Wrong OTP errors add `meta.attemptsRemaining`.
+- `requestId` equals the `X-Request-Id` header. Show it next to "Something went wrong" and send it with a
+  support request: it finds the entry in the server log.
 - A development server adds `stack`. Never depend on it.
 
 ## 7. Pagination
@@ -178,6 +181,8 @@ lists default to `50`; most other lists default to `20`.
 | `500` | `INTERNAL_SERVER_ERROR` | Generic server failure. Offer retry. |
 | `500` | `EMAIL_DELIVERY_FAILED` | Admin invitation email could not be delivered. |
 | `502` | `OTP_EMAIL_DELIVERY_FAILED`, `SMS_DELIVERY_FAILED` | The code could not be sent. Retry later. |
+| `503` | `PROVIDER_UNAVAILABLE` | An external service (for example Google sign-in) does not answer. Nothing was done. Offer another way or retry later. |
+| `503` | `SERVICE_NOT_READY` | Only from the health check: the server starts, stops or misses a dependency. |
 | `503` | `RATE_LIMIT_UNAVAILABLE` | Rate-limit storage unavailable. Retry later. |
 | `503` | `PRIVATE_STORAGE_UNAVAILABLE` | Private document storage is not configured or unavailable. |
 

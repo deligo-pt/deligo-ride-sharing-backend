@@ -437,8 +437,8 @@ This guide was cross-checked against every router registered in `src/routes/inde
 | Guide endpoints with no source route | **0** |
 
 The audit includes the six deprecated `/auth/fleet-manager/*` auth aliases and the six deprecated
-`/fleet/onboarding/*` Operator aliases. `GET /health` and `GET /api/v1` are discovery endpoints
-outside the module router and are documented in the shared reference.
+`/fleet/onboarding/*` Operator aliases. `GET /health`, `/health/live`, `/health/ready`,
+`/health/dependencies` and `GET /api/v1` are discovery endpoints outside the module router and are documented in the shared reference.
 
 Part 10 (eligibility and dispatch integration) adds **no** route and **no** new endpoint: it is
 enforcement inside the existing profile, ride and eligibility-audit routes. The audit above is
