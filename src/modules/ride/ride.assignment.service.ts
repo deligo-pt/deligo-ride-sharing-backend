@@ -1,5 +1,6 @@
 import type { Ride, UserRole } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
+import { CancellationRecorder } from '../cancellation-refund/cancellation.recorder';
 import { EligibilityService } from '../driver/eligibility.service';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { DriverNotEligibleError } from '../driver/eligibility.service';
@@ -874,6 +875,13 @@ export const markNoDriverFound = async (input: {
         reason: input.reason ?? null,
       },
     });
+    await CancellationRecorder.recordSystemInTx(tx, {
+      ride: result.ride,
+      previousStatus: ride.status,
+      reasonCode: 'NO_DRIVER_FOUND',
+      description: input.reason,
+      correlationId: input.correlationId,
+    });
     return result.ride;
   });
 
@@ -926,6 +934,13 @@ export const markExpired = async (input: {
       rideId: ride.id,
       eventType: 'RIDE_EXPIRED',
       payload: { rideId: ride.id, rideReference: ride.rideReference, reason: input.reason ?? null },
+    });
+    await CancellationRecorder.recordSystemInTx(tx, {
+      ride: result.ride,
+      previousStatus: ride.status,
+      reasonCode: 'REQUEST_EXPIRED',
+      description: input.reason,
+      correlationId: input.correlationId,
     });
     return result.ride;
   });

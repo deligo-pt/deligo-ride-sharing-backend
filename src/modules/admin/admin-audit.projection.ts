@@ -193,6 +193,34 @@ registerAuditProjection(
   ].map((path) => ({ path, masking: 'NONE' as const })),
 );
 
+registerAuditProjection('REFUND', [
+  { path: 'refundReference', masking: 'NONE' },
+  { path: 'refundStatus', masking: 'NONE' },
+  { path: 'approvalStatus', masking: 'NONE' },
+  { path: 'amount', masking: 'NONE' },
+]);
+
+registerAuditProjection('RIDE_CANCELLATION', [
+  { path: 'status', masking: 'NONE' },
+  { path: 'decision', masking: 'NONE' },
+  { path: 'cancellationReason', masking: 'NONE' },
+  { path: 'feeAmount', masking: 'NONE' },
+  { path: 'feeStatus', masking: 'NONE' },
+]);
+
+registerAuditProjection('CANCELLATION_POLICY', [
+  { path: 'policyKey', masking: 'NONE' },
+  { path: 'version', masking: 'NONE' },
+  { path: 'isActive', masking: 'NONE' },
+]);
+
+registerAuditProjection('RIDE_NO_SHOW', [{ path: 'status', masking: 'NONE' }]);
+
+registerAuditProjection('REFUND_DISPUTE', [
+  { path: 'status', masking: 'NONE' },
+  { path: 'reviewDecision', masking: 'NONE' },
+]);
+
 registerAuditProjection('RIDE', [
   { path: 'driverProfileId', masking: 'NONE' },
   { path: 'sessionStatus', masking: 'NONE' },

@@ -213,6 +213,24 @@ export const config = {
     stuckMinutes: env.OPERATOR_SETTLEMENT_STUCK_MINUTES,
   },
 
+  cancellationRefund: {
+    feesEnabled: env.CANCELLATION_FEES_ENABLED === true,
+    compensationEnabled: env.CANCELLATION_COMPENSATION_ENABLED === true,
+    autoApprovalMaxAmount: env.REFUND_AUTO_APPROVAL_MAX_AMOUNT,
+    superAdminMinAmount: env.REFUND_SUPER_ADMIN_MIN_AMOUNT,
+    completedRideRequestsEnabled: env.REFUND_COMPLETED_RIDE_REQUESTS_ENABLED === true,
+    refundToWalletEnabled: env.REFUND_TO_WALLET_ENABLED === true,
+    customerNoShowEnabled: env.NO_SHOW_CUSTOMER_ENABLED === true,
+    driverNoShowEnabled: env.NO_SHOW_DRIVER_ENABLED === true,
+    driverNoShowDetectionEnabled: env.NO_SHOW_DRIVER_DETECTION_ENABLED === true,
+    noShowDisputesEnabled: env.NO_SHOW_DISPUTES_ENABLED === true,
+    disputeDeadlineDays: env.REFUND_DISPUTE_DEADLINE_DAYS,
+    stuckMinutes: env.REFUND_STUCK_MINUTES,
+    lookbackDays: env.CANCELLATION_REFUND_LOOKBACK_DAYS,
+    maintenanceIntervalSeconds: env.CANCELLATION_REFUND_MAINTENANCE_INTERVAL_SECONDS,
+    batchSize: env.CANCELLATION_REFUND_BATCH_SIZE,
+  },
+
   pricing: {
     quoteExpiryMinutes: env.PRICING_QUOTE_EXPIRY_MINUTES,
     maxBillableDistanceKm: env.PRICING_MAX_BILLABLE_DISTANCE_KM,

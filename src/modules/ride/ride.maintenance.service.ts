@@ -1,7 +1,6 @@
 import { flushPendingRideEvents, requeueFailedRideEvents } from './ride.events';
 import { logRide } from './ride.observability';
 import { RidePrepaymentService } from './ride.prepayment.service';
-import { RideRefundService } from './ride.refund.service';
 import { releaseRidesOfIneligibleDrivers } from './ride.suspension.service';
 import { restoreResolvedEmergencies } from './ride.emergency.service';
 import { finalizeStaleDispatchSearches } from '../dispatch/dispatch.orchestrator.service';
@@ -20,7 +19,8 @@ import { finalizeStaleDispatchSearches } from '../dispatch/dispatch.orchestrator
  * 4. A ride not yet started is released from a Driver who is no longer eligible. Expiry by date
  *    raises no event of its own, so this is what catches it.
  * 5. A ride waiting for payment is searched once paid, or cancelled when it is left unpaid.
- * 6. A paid ride that ended without a trip is refunded, if its event did not manage it.
+ *
+ * A paid ride that ended without a trip is refunded by the Part 21 maintenance job.
  */
 
 export interface StaleSearchSweepResult {
@@ -36,7 +36,6 @@ export interface RideMaintenanceResult extends StaleSearchSweepResult {
   emergenciesRestored: number;
   ineligibleReleased: number;
   awaitingPaymentSettled: number;
-  endedRidesRefunded: number;
 }
 
 export const sweepStaleSearches = async (
@@ -71,9 +70,6 @@ export const runRideMaintenance = async (options: { now?: Date; limit?: number }
   const awaitingPaymentSettled = await attempt('awaiting_payment', () =>
     RidePrepaymentService.settleAwaitingPayment(options.now),
   );
-  const endedRidesRefunded = await attempt('ride_refund', () =>
-    RideRefundService.settleEndedRides(options.now),
-  );
   let outboxRideIdsRetried = 0;
   let outboxRequeued = 0;
   try {
@@ -93,6 +89,5 @@ export const runRideMaintenance = async (options: { now?: Date; limit?: number }
     emergenciesRestored,
     ineligibleReleased,
     awaitingPaymentSettled,
-    endedRidesRefunded,
   } satisfies RideMaintenanceResult;
 };

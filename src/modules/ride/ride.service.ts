@@ -272,11 +272,11 @@ const cancelRide = async (
       await reassignRideWithNewDispatch({
         rideId,
         actor: { id: userId, role: 'DRIVER' },
-        reason: `Driver cancellation: ${dto.reason}`,
+        reason: `Driver cancellation: ${dto.reason ?? dto.reasonCode}`,
       });
       // The cancelling Driver is no longer the assignee; return the safe public Ride projection
       // showing that the search restarted instead of a driver-only assigned-ride query (404).
-      return prisma.ride.findUniqueOrThrow({
+      const released = await prisma.ride.findUniqueOrThrow({
         where: { id: rideId },
         select: {
           id: true,
@@ -298,23 +298,25 @@ const cancelRide = async (
           updatedAt: true,
         },
       });
+      return { ride: released, pendingApproval: false };
     }
   }
 
-  await cancelRideCoordinated({
+  const { pendingApproval } = await cancelRideCoordinated({
     rideId,
     actor: { id: userId, role: user?.role ?? 'CUSTOMER' },
     actorType,
     reason: dto.reason,
+    reasonCode: dto.reasonCode,
     note: dto.note,
-    cancellationFeeReference: dto.cancellationFeeReference,
     ipAddress: request?.ipAddress,
     userAgent: request?.userAgent,
   });
 
   // Read the response back through the role projection instead of returning the raw Ride model:
   // the raw row contains the Admin cancellation note and actor id, which must stay Admin-only.
-  return getRide({ id: userId, role: user?.role ?? 'CUSTOMER' }, rideId);
+  const ride = await getRide({ id: userId, role: user?.role ?? 'CUSTOMER' }, rideId);
+  return { ride, pendingApproval };
 };
 
 const assertCanRaiseEmergency = async (
@@ -801,12 +803,13 @@ const cancelRideByAdmin = async (
     actor: { id: actor.id, role: actor.role as UserRole },
     actorType: 'ADMIN',
     reason: payload.reason,
+    reasonCode: payload.reasonCode,
     note: payload.note,
     cancellationFeeReference: payload.cancellationFeeReference,
     ipAddress: request?.ipAddress,
     userAgent: request?.userAgent,
   });
-  return result.ride;
+  return { ride: result.ride, pendingApproval: result.pendingApproval };
 };
 
 const reassignRideByAdmin = async (

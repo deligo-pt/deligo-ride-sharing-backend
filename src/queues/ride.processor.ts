@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type Ride } from '@prisma/client';
 import { loadScheduledRideConfig } from '../modules/ride/ride.config';
 import prisma from '../config/db';
 import {
@@ -11,6 +11,7 @@ import { transitionRide } from '../modules/ride/ride.lifecycle.service';
 import { enqueueRideEvent } from '../modules/ride/ride.events';
 import { RideMetrics } from '../modules/ride/ride.observability';
 import { isRidePrepaid } from '../modules/ride/ride.prepayment';
+import { CancellationRecorder } from '../modules/cancellation-refund/cancellation.recorder';
 import { startDispatchForRide } from '../modules/dispatch/dispatch.orchestrator.service';
 
 export interface ScheduledRideJob {
@@ -65,8 +66,9 @@ const expireScheduledRide = async (
     });
     if (!current || current.isDeleted || current.status !== 'SCHEDULED') return false;
 
+    let updated: Ride;
     try {
-      await transitionRide({
+      ({ ride: updated } = await transitionRide({
         tx,
         ride: current,
         action: 'CANCEL',
@@ -79,7 +81,7 @@ const expireScheduledRide = async (
           cancellationReason: EXPIRY_TEXT[why].reason,
           promoDiscount: 0,
         },
-      });
+      }));
     } catch {
       return false;
     }
@@ -98,6 +100,13 @@ const expireScheduledRide = async (
         refundRequested: true,
         stoppedDispatch: true,
       },
+    });
+    await CancellationRecorder.recordSystemInTx(tx, {
+      ride: updated,
+      previousStatus: 'SCHEDULED',
+      reasonCode: 'REQUEST_EXPIRED',
+      description: EXPIRY_TEXT[why].reason,
+      at: now,
     });
     return true;
   });

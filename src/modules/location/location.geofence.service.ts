@@ -19,6 +19,8 @@ export interface GeofenceVerificationResult {
 }
 
 export interface GeofenceVerificationDetail extends GeofenceVerificationResult {
+  /** False when only a point sent with the request was checked. That alone is not evidence. */
+  tracked: boolean;
   reason:
     | 'VERIFIED'
     | 'LOCATION_UNAVAILABLE'
@@ -95,6 +97,7 @@ export const LocationGeofenceService = {
         locationFresh: false,
         accuracyAccepted: false,
         verifiedAt,
+        tracked: false,
         reason: 'LOCATION_UNAVAILABLE',
       };
     }
@@ -138,6 +141,7 @@ export const LocationGeofenceService = {
       locationFresh,
       accuracyAccepted,
       verifiedAt,
+      tracked: stored !== null,
       reason,
     };
   },
@@ -151,8 +155,9 @@ export const LocationGeofenceService = {
     fallbackLocation?: { lat: number; lng: number; accuracy?: number } | null;
   }): Promise<GeofenceVerificationResult> {
     const detailed = await this.verifyPickupArrivalDetailed(input);
-    const { reason: _reason, ...result } = detailed;
+    const { reason: _reason, tracked: _tracked, ...result } = detailed;
     void _reason;
+    void _tracked;
     return result;
   },
 

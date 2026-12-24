@@ -218,6 +218,96 @@ const generateForRide = async (rideId: string): Promise<DriverEarning | null> =>
   return earning;
 };
 
+/**
+ * The Driver's share of a collected cancellation fee, authorised by Part 21. It is an earning of its
+ * own because the Ride never completed. Null when no earning policy covers the Driver.
+ */
+const createCompensation = async (instruction: {
+  driverId: string;
+  rideId: string;
+  amount: Prisma.Decimal;
+  currency: string;
+  reason: string;
+  reference: string;
+}): Promise<DriverEarning | null> => {
+  const { driverId, rideId, amount } = instruction;
+  const result = await prisma.$transaction(async (tx) => {
+    await lockDriverPayable(tx, driverId);
+    const existing = await tx.driverEarning.findUnique({ where: { rideId } });
+    if (existing) return { earning: existing, created: false };
+    const ride = await tx.ride.findUniqueOrThrow({
+      where: { id: rideId },
+      include: { payment: { select: { paymentReference: true } } },
+    });
+    if (ride.status !== 'CANCELLED' || !ride.cancelledAt || !ride.operatorId) return null;
+    if (instruction.currency !== EARNING_CURRENCY) return null;
+    const association = await tx.driverOperatorAssociation.findFirst({
+      where: {
+        driverProfileId: driverId,
+        tvdeOperatorId: ride.operatorId,
+        activatedAt: { lte: ride.cancelledAt },
+        OR: [{ terminatedAt: null }, { terminatedAt: { gte: ride.assignedAt ?? ride.createdAt } }],
+      },
+      orderBy: { activatedAt: 'desc' },
+      select: { contractType: true },
+    });
+    const policy =
+      association &&
+      (await EarningPolicyService.resolve(tx, {
+        operatorId: ride.operatorId,
+        rideType: ride.rideType,
+        contractType: association.contractType,
+        at: ride.cancelledAt,
+      }));
+    if (!policy) return null;
+    const earning = await tx.driverEarning.create({
+      data: {
+        earningReference: financeReference(EARNING_REFERENCE_PREFIX),
+        driverId,
+        operatorId: ride.operatorId,
+        rideId,
+        rideReference: ride.rideReference,
+        rideType: ride.rideType,
+        rideCompletedAt: ride.cancelledAt,
+        paymentReference: ride.payment?.paymentReference ?? null,
+        finalFareReference: instruction.reference,
+        grossEligibleAmount: amount,
+        platformCommission: ZERO,
+        deductions: ZERO,
+        netEarningAmount: amount,
+        currency: EARNING_CURRENCY,
+        payoutResponsibility: config.driverEarnings.payoutResponsibility,
+        earningPolicyId: policy.id,
+        earningPolicyVersion: policy.version,
+        earningPolicySnapshot: policySnapshot(policy),
+        calculationBreakdown: {
+          source: 'CANCELLATION_COMPENSATION',
+          reason: instruction.reason,
+          reference: instruction.reference,
+          amount: toFixedMoney(amount),
+        },
+        calculatedAt: new Date(),
+      },
+    });
+    const posted = await changeEarning(tx, earning, {
+      action: 'CREATED',
+      actor: SYSTEM_ACTOR,
+      reason: instruction.reason,
+      data: { ledgerTransactionId: await EarningLedger.postEarning(tx, earning) },
+    });
+    await publishEarningEvent(tx, EARNING_EVENT_NAMES.CREATED, posted, SYSTEM_ACTOR);
+    return { earning: posted, created: true };
+  });
+  if (result?.created) {
+    notify(
+      result.earning,
+      'Cancellation compensation',
+      `You receive €${toFixedMoney(amount)} for the cancelled ride ${result.earning.rideReference}.`,
+    );
+  }
+  return result?.earning ?? null;
+};
+
 // ---------------------------------------------------------------------------- availability (§7)
 
 /** Applies a payout responsibility confirmed after the earning was created, and posts it. */
@@ -273,6 +363,8 @@ const availabilityWhere = (): Prisma.DriverEarningWhereInput => ({
           some: { sourceType: { in: ['REFUND', 'FARE_ADJUSTMENT'] }, status: 'APPLIED' },
         },
       },
+      // A share of a cancellation fee exists only once the fee itself was collected.
+      { ride: { status: 'CANCELLED' } },
       // Or two administrators released it after reviewing the refund.
       {
         ride: { payment: { status: 'PARTIALLY_REFUNDED' } },
@@ -791,6 +883,7 @@ const hold = async (
 
 export const EarningService = {
   generateForRide,
+  createCompensation,
   confirmResponsibility,
   availabilityWhere,
   makeAvailable,

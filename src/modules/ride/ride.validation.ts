@@ -288,11 +288,26 @@ const UpdateRideStatusSchema = z.object({
 });
 export type UpdateRideStatusDto = z.infer<typeof UpdateRideStatusSchema>;
 
-const CancelRideSchema = z.object({
-  reason: z.string({ error: 'reason is required' }).min(1, 'reason cannot be empty').max(500),
-  note: z.string().max(1000).optional(),
-  cancellationFeeReference: z.string().max(200).optional(),
-});
+const cancellationReasonCode = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9_]{1,63}$/, 'reasonCode must be one of the available cancellation reasons');
+
+const reasonGiven: [
+  (body: { reason?: string; reasonCode?: string }) => boolean,
+  { message: string; path: string[] },
+] = [
+  (body) => body.reason !== undefined || body.reasonCode !== undefined,
+  { message: 'reason is required', path: ['reason'] },
+];
+
+const CancelRideSchema = z
+  .object({
+    /** A code from the public setting `cancellation.reasons.customer` or `.driver`. */
+    reasonCode: cancellationReasonCode.optional(),
+    reason: z.string().trim().min(1, 'reason cannot be empty').max(500).optional(),
+    note: z.string().max(1000).optional(),
+  })
+  .refine(...reasonGiven);
 export type CancelRideDto = z.infer<typeof CancelRideSchema>;
 
 const RecurringProfileSchema = z.object({
@@ -382,11 +397,15 @@ const CompleteRideBodySchema = z.object({
 export type CompleteRideDto = z.infer<typeof CompleteRideBodySchema>;
 export type DriverLocationDto = z.infer<typeof DriverLocationBodySchema>;
 
-const AdminCancelRideSchema = z.object({
-  reason: z.string().min(5).max(500),
-  note: z.string().max(1000).optional(),
-  cancellationFeeReference: z.string().max(200).optional(),
-});
+const AdminCancelRideSchema = z
+  .object({
+    /** A code from the setting `cancellation.reasons.admin`. */
+    reasonCode: cancellationReasonCode.optional(),
+    reason: z.string().trim().min(5).max(500).optional(),
+    note: z.string().max(1000).optional(),
+    cancellationFeeReference: z.string().max(200).optional(),
+  })
+  .refine(...reasonGiven);
 export type AdminCancelRideInput = z.infer<typeof AdminCancelRideSchema>;
 
 const TerminateRideSchema = z

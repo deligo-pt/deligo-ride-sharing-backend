@@ -5,21 +5,23 @@ import type {
   OperatorSettlementAdjustment,
   Prisma,
 } from '@prisma/client';
-import type { TransactionClient } from '../../config/db';
+import prisma, { type TransactionClient } from '../../config/db';
 import { toFixedMoney } from '../../utils/money';
 import { SYSTEM_ACTOR, financeReference, type FinanceActor } from '../earning/earning.state';
+import { OperatorAgreementService } from './agreement.service';
 import {
   OPERATOR_FINANCE_EVENTS,
   REFERENCE_PREFIX,
   SETTLEABLE_STATUSES,
   SUBJECT,
 } from './operator-finance.constant';
-import { OperatorFinanceErrors } from './operator-finance.errors';
+import { OperatorFinanceErrors, RevenueCalculationError } from './operator-finance.errors';
 import { OperatorLedger, isPayableRecognised } from './operator-finance.ledger';
 import { notifyFinanceAdmins, notifyOperatorFinance } from './operator-finance.notification';
 import {
   applyActiveHold,
   changeRevenue,
+  lockOperatorPayable,
   outstandingOf,
   payableOf,
   publishRevenueEvent,
@@ -165,6 +167,55 @@ const applyInstruction = async (
   return apply(tx, pending, SYSTEM_ACTOR);
 };
 
+/**
+ * The Operator's share of a collected cancellation fee, authorised by Part 21. Null when no
+ * commercial agreement covered the Ride.
+ */
+const applyCancellationShare = async (instruction: {
+  operatorId: string;
+  rideId: string;
+  amount: Prisma.Decimal;
+  currency: string;
+  reason: string;
+  reference: string;
+}): Promise<OperatorSettlementAdjustment | null> => {
+  const { operatorId, rideId, amount, currency, reason, reference } = instruction;
+  const idempotencyKey = `operator-${reference}`;
+  const applied = await prisma.$transaction(async (tx) => {
+    await lockOperatorPayable(tx, operatorId);
+    const existing = await tx.operatorSettlementAdjustment.findUnique({
+      where: { idempotencyKey },
+    });
+    if (existing) return { adjustment: existing, revenue: null, cancelled: [], repeated: true };
+    const ride = await tx.ride.findUniqueOrThrow({ where: { id: rideId } });
+    try {
+      await OperatorAgreementService.resolve(tx, {
+        operatorId,
+        rideType: ride.rideType,
+        at: ride.cancelledAt ?? ride.updatedAt,
+      });
+    } catch (err) {
+      if (err instanceof RevenueCalculationError) return null;
+      throw err;
+    }
+    const pending = await tx.operatorSettlementAdjustment.create({
+      data: {
+        adjustmentReference: financeReference(REFERENCE_PREFIX.ADJUSTMENT),
+        operatorId,
+        adjustmentType: 'COMMERCIAL_CREDIT',
+        amount,
+        currency,
+        reason,
+        reference: rideId,
+        idempotencyKey,
+      },
+    });
+    return { ...(await apply(tx, pending, SYSTEM_ACTOR)), repeated: false };
+  });
+  if (applied && !applied.repeated) notify(applied);
+  return applied?.adjustment ?? null;
+};
+
 const notify = ({ adjustment, revenue }: AppliedAdjustment): void => {
   const amount = toFixedMoney(adjustment.amount.abs());
   const reversed = revenue?.revenueStatus === 'REVERSED';
@@ -190,4 +241,9 @@ const notify = ({ adjustment, revenue }: AppliedAdjustment): void => {
   }
 };
 
-export const OperatorAdjustmentService = { apply, applyInstruction, notify };
+export const OperatorAdjustmentService = {
+  apply,
+  applyInstruction,
+  applyCancellationShare,
+  notify,
+};

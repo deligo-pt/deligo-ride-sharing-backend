@@ -171,12 +171,18 @@ const resolveArrivalLocation = (
   return point;
 };
 
+interface ArrivalCheck {
+  point: { lat: number; lng: number } | null;
+  /** Kept in the Ride history. `verified` is true only for a position Part 15 tracked itself. */
+  evidence: Prisma.InputJsonObject;
+}
+
 const verifyArrivalWithPart15 = async (
   ride: Ride,
   driverProfileId: string,
   point: { lat: number; lng: number } | null,
   rideConfig: RideRuntimeConfig,
-): Promise<{ lat: number; lng: number } | null> => {
+): Promise<ArrivalCheck> => {
   const verification = await LocationGeofenceService.verifyPickupArrivalDetailed({
     driverProfileId,
     pickupLatitude: ride.pickupLatitude,
@@ -193,12 +199,13 @@ const verifyArrivalWithPart15 = async (
     }
     if (verification.reason === 'LOCATION_UNAVAILABLE') {
       if (rideConfig.requireArrivalLocation) throw RideErrors.arrivalLocationRequired();
-      return null;
+      return { point: null, evidence: { verified: false } };
     }
     // Stale or inaccurate GPS: Part 15 cannot verify the arrival.
     throw RideErrors.arrivalLocationInvalid();
   }
-  return point;
+  const { tracked, distanceMeters, radiusMeters, verifiedAt } = verification;
+  return { point, evidence: { verified: tracked, distanceMeters, radiusMeters, verifiedAt } };
 };
 
 export const markDriverArriving = async (input: {
@@ -283,7 +290,7 @@ export const markDriverArrived = async (input: {
   // result; Part 13 alone decides the final status transition.
   const rideConfig = await loadRideConfig();
   const fallbackPoint = resolveArrivalLocation(ride, input.location);
-  const arrivalLocation = await verifyArrivalWithPart15(
+  const { point: arrivalLocation, evidence } = await verifyArrivalWithPart15(
     ride,
     ride.driverProfileId!,
     fallbackPoint,
@@ -298,9 +305,12 @@ export const markDriverArrived = async (input: {
       actor: { id: input.driverUserId, role: 'DRIVER' },
       source: 'DRIVER_APP',
       reason: 'Driver confirmed arrival at the pickup location',
-      metadata: arrivalLocation
-        ? { location: { lat: arrivalLocation.lat, lng: arrivalLocation.lng } }
-        : undefined,
+      metadata: {
+        ...(arrivalLocation && {
+          location: { lat: arrivalLocation.lat, lng: arrivalLocation.lng },
+        }),
+        arrivalVerification: evidence,
+      },
       correlationId: input.correlationId,
     });
 

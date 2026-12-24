@@ -1,4 +1,6 @@
 import prisma from '../../config/db';
+import type { InstructionHandler } from '../cancellation-refund/instruction.service';
+import { OperatorAdjustmentService } from './adjustment.service';
 import { OperatorRevenueService } from './revenue.service';
 
 /** Consumers of other modules' events. Each re-reads state, so a repeat or a late event is safe. */
@@ -43,7 +45,23 @@ const onRefundSucceeded = async (payload: Record<string, unknown>): Promise<void
   if (refund) await revalidate(refund.paymentId);
 };
 
+/** Part 21's instruction to share a collected cancellation fee. The agreement decides if it applies. */
+const onCancellationInstruction: InstructionHandler = async (instruction) => {
+  const adjustment = await OperatorAdjustmentService.applyCancellationShare({
+    operatorId: instruction.beneficiaryId,
+    rideId: instruction.rideId,
+    amount: instruction.amount,
+    currency: instruction.currency,
+    reason: instruction.reason,
+    reference: instruction.idempotencyKey,
+  });
+  return adjustment
+    ? { applied: true, reference: adjustment.id }
+    : { applied: false, reason: 'NO_COMMERCIAL_AGREEMENT' };
+};
+
 export const OperatorFinanceIntegrationService = {
+  onCancellationInstruction,
   onRideInformation,
   onPaymentChanged,
   onRefundSucceeded,

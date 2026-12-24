@@ -352,6 +352,31 @@ const envObject = z.object({
   OPERATOR_FINANCE_ESCALATE_AFTER_RUNS: z.coerce.number().int().min(1).max(100).default(3),
   OPERATOR_FINANCE_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(200),
 
+  // Part 21 — every open business or legal decision (§30) stays off by default.
+  CANCELLATION_FEES_ENABLED: boolOptIn,
+  CANCELLATION_COMPENSATION_ENABLED: boolOptIn,
+  /** Up to this amount a Customer's request needs no administrator. 0 means it always does. */
+  REFUND_AUTO_APPROVAL_MAX_AMOUNT: z.coerce.number().min(0).max(1_000_000).default(0),
+  /** From this amount on a SUPER_ADMIN must approve. 0 means never. */
+  REFUND_SUPER_ADMIN_MIN_AMOUNT: z.coerce.number().min(0).max(1_000_000).default(0),
+  REFUND_COMPLETED_RIDE_REQUESTS_ENABLED: boolOptIn,
+  REFUND_TO_WALLET_ENABLED: boolOptIn,
+  NO_SHOW_CUSTOMER_ENABLED: boolOptIn,
+  NO_SHOW_DRIVER_ENABLED: boolOptIn,
+  NO_SHOW_DRIVER_DETECTION_ENABLED: boolOptIn,
+  NO_SHOW_DISPUTES_ENABLED: boolOptIn,
+  /** Open disputes older than this are escalated. 0 means no deadline. */
+  REFUND_DISPUTE_DEADLINE_DAYS: z.coerce.number().int().min(0).max(365).default(0),
+  REFUND_STUCK_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+  CANCELLATION_REFUND_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  CANCELLATION_REFUND_MAINTENANCE_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(3600)
+    .default(60),
+  CANCELLATION_REFUND_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(100),
+
   LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
   LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
   LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
