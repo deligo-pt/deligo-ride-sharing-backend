@@ -10,7 +10,7 @@
 | `infra/backup` | Backup and restore |
 
 `--build-arg RELEASE_VERSION=<commit>` ties an image to a commit: it is in the image label and in the log.
-No image contains a secret, test or script.
+The application image has no secret, TypeScript source of the application, test or tool.
 
 ## Compose
 

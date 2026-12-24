@@ -43,7 +43,15 @@ const test = async (name: string, fn: () => Promise<void>): Promise<void> => {
 interface Result {
   status: number;
   text: string;
-  body: { success?: boolean; statusCode?: number; code?: string; message?: string; stack?: string };
+  requestId: string | null;
+  body: {
+    success?: boolean;
+    statusCode?: number;
+    code?: string;
+    message?: string;
+    requestId?: string;
+    stack?: string;
+  };
 }
 
 const clearRateLimits = async (): Promise<void> => {
@@ -66,7 +74,8 @@ const send = async (
   } catch {
     // the assertions below report a non-JSON answer
   }
-  return { status: response.status, text, body: parsed };
+  const requestId = response.headers.get('x-request-id');
+  return { status: response.status, text, requestId, body: parsed };
 };
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -80,6 +89,8 @@ const expectError = (r: Result, status: number, code: string, message: string): 
   assert.equal(r.body.statusCode, status);
   assert.equal(r.body.code, code);
   assert.equal(r.body.message, message);
+  assert.ok(r.requestId);
+  assert.equal(r.body.requestId, r.requestId, 'the body names the request');
   assert.equal('stack' in r.body, false, 'the response must not carry a stack');
   assert.equal(r.text.includes(MARKER), false, 'the response must not repeat the request body');
 };
@@ -125,6 +136,7 @@ async function run(): Promise<void> {
         message: 'Request body is not valid JSON',
         code: 'INVALID_JSON',
         errorSources: [{ path: '', message: 'Request body is not valid JSON' }],
+        requestId: r.requestId,
       });
     });
 

@@ -14,9 +14,9 @@ npm run openapi:verify
 
 | Suite | Covers |
 |---|---|
-| `test:part22:architecture` (@ARCH@) | Dependency direction, cycles, adapters, correlation, redaction, traces, circuit breaker |
-| `test:part22:infrastructure` (@INFRA@) | Migrations, rollback, constraints, concurrency, indexes; expiry, GEO, stale members; retries, concurrency, time limit, dead letter; health, logs, metrics; sockets on two instances; outage of Redis and PostgreSQL; drain, restart, worker |
-| `test:part22:deployment` (@DEPLOY@) | Image contents, configuration, Compose, migration, health and stop of the container, backup, restore, recovery |
+| `test:part22:architecture` (19) | Dependency direction, cycles, adapters, correlation, redaction, traces, circuit breaker |
+| `test:part22:infrastructure` (28) | Migrations, rollback, constraints, concurrency, indexes; expiry, GEO, stale members; retries, concurrency, time limit, dead letter; health, logs, metrics; sockets on two instances; outage of Redis and PostgreSQL; drain, restart, worker |
+| `test:part22:deployment` (11) | Image contents, configuration, Compose, migration, health and stop of the container, backup, restore, recovery |
 
 The infrastructure suite starts the real API and worker as processes and cuts their connections with a
 proxy, so no shared service is stopped. `test:part22` runs all three. `test:integration` leaves out the

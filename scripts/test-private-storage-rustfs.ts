@@ -12,7 +12,7 @@
  */
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
@@ -55,10 +55,16 @@ async function main(): Promise<void> {
   /* eslint-disable @typescript-eslint/no-require-imports */
   const storage =
     require('../src/utils/private-storage.util') as typeof import('../src/utils/private-storage.util');
-  const { rustfsClient } =
-    require('../src/utils/rustfs.util') as typeof import('../src/utils/rustfs.util');
   const { config } = require('../src/config') as typeof import('../src/config');
   /* eslint-enable @typescript-eslint/no-require-imports */
+
+  const { accessKey, secretKey, region } = config.rustfs;
+  const client = new S3Client({
+    endpoint,
+    region,
+    credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
+    forcePathStyle: true,
+  });
 
   console.log('🧪 Private bucket against a real RustFS\n');
 
@@ -67,7 +73,7 @@ async function main(): Promise<void> {
   const metadata = { 'uploaded-by': 'user-1', 'file-role': 'SINGLE' };
   const anonymous = (path: string, init?: RequestInit) => fetch(`${endpoint}/${path}`, init);
   const readBack = async (): Promise<Buffer> => {
-    const res = await rustfsClient.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const res = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     return Buffer.from(await res.Body!.transformToByteArray());
   };
 
@@ -85,7 +91,7 @@ async function main(): Promise<void> {
       metadata,
     });
     assert.deepEqual(await readBack(), body);
-    const head = await rustfsClient.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
     assert.equal(head.ContentType, 'application/pdf');
     assert.equal(head.ContentLength, body.length);
     assert.deepEqual(head.Metadata, metadata);

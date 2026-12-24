@@ -283,6 +283,8 @@ const INTEGRATION = new Set([
   'test-part20-settlements',
   'test-part21-cancellation',
   'test-part21-refunds',
+  'test-part22-architecture',
+  'test-part22-infrastructure',
   'test-ride-p0',
   'test-driver-vehicle-assignment',
   'test-error-handler',
@@ -325,7 +327,7 @@ const OPT_IN_URL = new Set([
   'test-private-storage-rustfs',
 ]);
 
-/** Not tests: operator tooling that is not part of any test command. */
+/** Not part of any test command: operator tooling, and the deployment tests, which need Docker. */
 const TOOLING = new Set([
   'backfill-dev-driver-licences',
   'backfill-driver-documents',
@@ -344,6 +346,9 @@ const TOOLING = new Set([
   'verify-part19-postman',
   'verify-part20-postman',
   'verify-part21-postman',
+  'verify-part22-postman',
+  'generate-openapi',
+  'test-part22-deployment',
 ]);
 
 /**
@@ -367,6 +372,8 @@ const LOCAL_DB_SUITES = new Set([
   'run-part19-postman',
   'run-part20-postman',
   'run-part21-postman',
+  'run-part22-postman',
+  'load-part22',
   'verify-postman-coverage',
   'run-full-postman',
 ]);
