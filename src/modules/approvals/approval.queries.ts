@@ -123,6 +123,7 @@ const policies = async () => {
   const expiryHours = await ConfigProvider.getNumber('admin.approval.expiry_hours');
   return listApprovalExecutors().map((executor) => ({
     actionType: executor.actionType,
+    subjectType: executor.subjectType ?? null,
     checkerRule: executor.checkerRule,
     makerPermission: executor.makerPermissionCode,
     stepUpScopes: executor.stepUpScopes,

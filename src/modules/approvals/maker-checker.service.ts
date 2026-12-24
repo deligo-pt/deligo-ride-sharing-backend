@@ -187,7 +187,7 @@ const close = async (
   });
   if (updated.count === 0) return false;
 
-  await approvalExecutor(request.actionType).onClosed?.(
+  await approvalExecutor(request.actionType, request.subjectType).onClosed?.(
     tx,
     request,
     closing.reason,
@@ -257,7 +257,7 @@ const submit = async (
   tx: TransactionClient,
   input: SubmitApprovalInput,
 ): Promise<SubmittedApproval> => {
-  const executor = approvalExecutor(input.actionType);
+  const executor = approvalExecutor(input.actionType, input.subjectType);
   const reason = assertValidAuditReason(input.reason);
   const payloadHash = approvalPayloadHash(input);
   const maker = input.requestedBy.userId;
@@ -412,7 +412,7 @@ const approve = async (
   const seen = await find(approvalId);
   assertOpen(seen);
   await assertMayDecide(seen, ctx.userId);
-  const executor = approvalExecutor(seen.actionType);
+  const executor = approvalExecutor(seen.actionType, seen.subjectType);
   const stepUp = await ctx.verifyStepUp(executor.stepUpScopes);
   const note = input.note ? assertValidAuditReason(input.note) : null;
 
@@ -540,7 +540,9 @@ const reject = async (
   const seen = await find(approvalId);
   assertOpen(seen);
   const role = await assertMayDecide(seen, ctx.userId);
-  const stepUp = await ctx.verifyStepUp(approvalExecutor(seen.actionType).stepUpScopes);
+  const stepUp = await ctx.verifyStepUp(
+    approvalExecutor(seen.actionType, seen.subjectType).stepUpScopes,
+  );
   const note = assertValidAuditReason(input.note);
   const won = await prisma.$transaction(async (tx) => {
     const request = await lock(tx, approvalId);

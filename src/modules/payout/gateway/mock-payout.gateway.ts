@@ -21,10 +21,6 @@ const webhookSchema = z.object({
   amount: z.string().nullish(),
 });
 
-const transfers = new Map<string, TransferResult>();
-const queued: MockPayoutOutcome[] = [];
-let sent = 0;
-
 const resultFor = (outcome: MockPayoutOutcome, amount: string): TransferResult => ({
   status: outcome === 'TIMEOUT' ? 'SUCCEEDED' : outcome === 'LOST' ? 'NOT_FOUND' : outcome,
   providerReference: `mock_tr_${randomUUID()}`,
@@ -35,55 +31,70 @@ const resultFor = (outcome: MockPayoutOutcome, amount: string): TransferResult =
   }),
 });
 
-export const mockPayoutGateway = {
-  provider: 'MOCK',
+/** Each user of the mock keeps its own transfers, signature header and secret. */
+export const createMockTransferGateway = (
+  signatureHeader: string,
+  secretOf: () => string | undefined,
+) => {
+  const transfers = new Map<string, TransferResult>();
+  const queued: MockPayoutOutcome[] = [];
+  let sent = 0;
 
-  async createTransfer(instruction: TransferInstruction): Promise<TransferResult> {
-    await Promise.resolve();
-    const known = transfers.get(instruction.idempotencyKey);
-    if (known && known.status !== 'FAILED') return known;
-    const outcome = queued.shift() ?? 'SUCCEEDED';
-    if (outcome === 'LOST') throw new Error('mock network timeout');
-    const result = resultFor(outcome, instruction.amount);
-    transfers.set(instruction.idempotencyKey, result);
-    if (result.status !== 'FAILED') sent += 1;
-    if (outcome === 'TIMEOUT') throw new Error('mock network timeout');
-    return result;
-  },
+  return {
+    provider: 'MOCK',
 
-  async getTransfer({ idempotencyKey }: { idempotencyKey: string }): Promise<TransferResult> {
-    await Promise.resolve();
-    return transfers.get(idempotencyKey) ?? { status: 'NOT_FOUND' };
-  },
+    async createTransfer(instruction: TransferInstruction): Promise<TransferResult> {
+      await Promise.resolve();
+      const known = transfers.get(instruction.idempotencyKey);
+      if (known && known.status !== 'FAILED') return known;
+      const outcome = queued.shift() ?? 'SUCCEEDED';
+      if (outcome === 'LOST') throw new Error('mock network timeout');
+      const result = resultFor(outcome, instruction.amount);
+      transfers.set(instruction.idempotencyKey, result);
+      if (result.status !== 'FAILED') sent += 1;
+      if (outcome === 'TIMEOUT') throw new Error('mock network timeout');
+      return result;
+    },
 
-  verifyWebhook(rawBody, headers) {
-    const { webhookSecret } = config.driverPayouts;
-    const header = headers[MOCK_PAYOUT_SIGNATURE_HEADER];
-    if (config.isProduction || !webhookSecret || typeof header !== 'string') return null;
-    const expected = createHmac('sha256', webhookSecret).update(rawBody).digest();
-    const received = Buffer.from(header, 'hex');
-    if (received.length !== expected.length || !timingSafeEqual(received, expected)) return null;
-    try {
-      const parsed = webhookSchema.safeParse(JSON.parse(rawBody.toString('utf8')));
-      return parsed.success ? parsed.data : null;
-    } catch {
-      return null;
-    }
-  },
+    async getTransfer({ idempotencyKey }: { idempotencyKey: string }): Promise<TransferResult> {
+      await Promise.resolve();
+      return transfers.get(idempotencyKey) ?? { status: 'NOT_FOUND' };
+    },
 
-  /** Test controls. */
-  queue: (...outcomes: MockPayoutOutcome[]): void => void queued.push(...outcomes),
-  settle: (idempotencyKey: string, outcome: 'SUCCEEDED' | 'FAILED'): void => {
-    transfers.set(idempotencyKey, {
-      ...transfers.get(idempotencyKey),
-      ...resultFor(outcome, ''),
-      amount: null,
-    });
-  },
-  sentCount: (): number => sent,
-  reset: (): void => {
-    transfers.clear();
-    queued.length = 0;
-    sent = 0;
-  },
-} satisfies PayoutGateway & Record<string, unknown>;
+    verifyWebhook(rawBody, headers) {
+      const webhookSecret = secretOf();
+      const header = headers[signatureHeader];
+      if (config.isProduction || !webhookSecret || typeof header !== 'string') return null;
+      const expected = createHmac('sha256', webhookSecret).update(rawBody).digest();
+      const received = Buffer.from(header, 'hex');
+      if (received.length !== expected.length || !timingSafeEqual(received, expected)) return null;
+      try {
+        const parsed = webhookSchema.safeParse(JSON.parse(rawBody.toString('utf8')));
+        return parsed.success ? parsed.data : null;
+      } catch {
+        return null;
+      }
+    },
+
+    /** Test controls. */
+    queue: (...outcomes: MockPayoutOutcome[]): void => void queued.push(...outcomes),
+    settle: (idempotencyKey: string, outcome: 'SUCCEEDED' | 'FAILED'): void => {
+      transfers.set(idempotencyKey, {
+        ...transfers.get(idempotencyKey),
+        ...resultFor(outcome, ''),
+        amount: null,
+      });
+    },
+    sentCount: (): number => sent,
+    reset: (): void => {
+      transfers.clear();
+      queued.length = 0;
+      sent = 0;
+    },
+  } satisfies PayoutGateway & Record<string, unknown>;
+};
+
+export const mockPayoutGateway = createMockTransferGateway(
+  MOCK_PAYOUT_SIGNATURE_HEADER,
+  () => config.driverPayouts.webhookSecret,
+);

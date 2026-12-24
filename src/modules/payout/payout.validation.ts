@@ -64,20 +64,21 @@ const isIban = (iban: string): boolean => {
 
 const compact = (value: string): string => value.replace(/\s+/g, '').toUpperCase();
 
-const destinationBody = z
-  .object({
-    accountHolderName: z.string().trim().min(2).max(140),
-    bankName: z.string().trim().min(2).max(140).optional(),
-    iban: z.string().max(64).transform(compact).refine(isIban, 'The IBAN is not valid.'),
-    bic: z
-      .string()
-      .max(20)
-      .transform(compact)
-      .refine((value) => /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(value), 'The BIC is not valid.')
-      .optional(),
-    currency: z.literal(EARNING_CURRENCY).optional(),
-  })
-  .strict();
+/** A bank account as a person enters it. Shared with Part 20. */
+export const bankAccountFields = {
+  accountHolderName: z.string().trim().min(2).max(140),
+  bankName: z.string().trim().min(2).max(140).optional(),
+  iban: z.string().max(64).transform(compact).refine(isIban, 'The IBAN is not valid.'),
+  bic: z
+    .string()
+    .max(20)
+    .transform(compact)
+    .refine((value) => /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(value), 'The BIC is not valid.')
+    .optional(),
+  currency: z.literal(EARNING_CURRENCY).optional(),
+};
+
+const destinationBody = z.object(bankAccountFields).strict();
 export type DestinationBody = z.infer<typeof destinationBody>;
 
 const destinationListQuery = z.object({

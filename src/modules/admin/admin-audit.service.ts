@@ -150,7 +150,7 @@ export const assertValidAuditReason = (reason: string | null | undefined): strin
 };
 
 /** Deep, key-sorted JSON so the same content always hashes the same, whatever the key order. */
-const canonicalize = (value: unknown): unknown => {
+export const canonicalize = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value instanceof Date) return value.toISOString();
   if (typeof value === 'bigint') return value.toString();

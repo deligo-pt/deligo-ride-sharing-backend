@@ -87,7 +87,7 @@ const adjustBody = z
   .strict();
 export type AdjustEarningBody = z.infer<typeof adjustBody>;
 
-const decimalField = (max: number, scale: number) =>
+export const decimalField = (max: number, scale: number) =>
   z
     .union([z.number(), z.string()])
     .transform((value) => String(value).trim())
