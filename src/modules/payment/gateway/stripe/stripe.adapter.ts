@@ -33,10 +33,9 @@ import {
 type StripeClient = ReturnType<typeof Stripe>;
 
 const PROVIDER = 'STRIPE';
-/** Cards only, and never a method that would need a browser redirect (so no `return_url`). */
+/** Cards only. Stripe rejects this parameter together with `automatic_payment_methods`. */
 const CARD_ONLY = {
   allowed_payment_method_types: ['card' as const],
-  automatic_payment_methods: { enabled: true, allow_redirects: 'never' as const },
 };
 const TIMEOUT_MS = 20_000;
 const ZERO_DECIMAL_CURRENCIES = new Set([

@@ -299,7 +299,8 @@ async function run(): Promise<void> {
     // 3-D Secure is finished inside the app, never by a redirect.
     assert.equal(params.use_stripe_sdk, true);
     assert.equal(params.return_url, undefined);
-    assert.equal(params.automatic_payment_methods.allow_redirects, 'never');
+    assert.equal(params.automatic_payment_methods, undefined);
+    assert.deepEqual(params.allowed_payment_method_types, ['card']);
     assert.equal(options.idempotencyKey, baseRequest.idempotencyKey);
     assert.ok(state.calls.some((entry) => entry.method === 'customers.create'));
     assert.ok(state.calls.some((entry) => entry.method === 'paymentMethods.attach'));

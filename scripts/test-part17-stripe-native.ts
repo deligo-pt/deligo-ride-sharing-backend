@@ -366,6 +366,7 @@ async function run(): Promise<void> {
   await new Promise<void>((resolve) => server.listen(0, resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
+  let pricingConfigId = '';
   try {
     const admin = await prisma.user.create({
       data: {
@@ -374,7 +375,7 @@ async function run(): Promise<void> {
         referralCode: `N${crypto.randomBytes(6).toString('hex')}`.toUpperCase(),
       },
     });
-    await prisma.pricingConfig.create({
+    const pricingConfig = await prisma.pricingConfig.create({
       data: {
         name: `native-${RUN}`,
         version: 1,
@@ -394,6 +395,7 @@ async function run(): Promise<void> {
         createdBy: admin.id,
       },
     });
+    pricingConfigId = pricingConfig.id;
 
     const alice = await makeCustomer();
 
@@ -665,6 +667,17 @@ async function run(): Promise<void> {
     console.log(`\n${passed} native Stripe checks passed`);
   } finally {
     setPaymentGatewayOverride(null);
+    // Only one ACTIVE config may exist per scope, so a leftover one breaks the next suite.
+    // Fares and quotes reference it with onDelete: Restrict and must go first.
+    if (pricingConfigId) {
+      try {
+        await prisma.rideFare.deleteMany({ where: { pricingConfigId } });
+        await prisma.fareQuote.deleteMany({ where: { pricingConfigId } });
+        await prisma.pricingConfig.deleteMany({ where: { id: pricingConfigId } });
+      } catch (cleanupError) {
+        console.warn('Native Stripe cleanup warning:', cleanupError);
+      }
+    }
     server.close();
     await prisma.$disconnect();
     redis.disconnect();
