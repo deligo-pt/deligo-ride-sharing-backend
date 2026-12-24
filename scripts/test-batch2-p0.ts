@@ -19,6 +19,7 @@ import { RideService } from '../src/modules/ride/ride.service';
 import { PricingService } from '../src/modules/ride/pricing.service';
 import type { FareBreakdown } from '../src/modules/ride/pricing.interface';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { payForRide } from './helpers/prepay';
 import { mkAdmin, mkDriver, mkOperator, mkUser, runner } from './helpers/kyc-fixtures';
 import {
   ALL_TYPES,
@@ -547,7 +548,7 @@ async function supplySection(): Promise<void> {
     );
   });
 
-  await test('goes online and is offered a ride', async () => {
+  await test('goes online and is offered a ride once it is paid', async () => {
     await ok('PATCH', '/profile/me', driver.token, { isAvailable: true });
     await LocationService.updateDriverLocation(
       asDriverId(driver.profileId),
@@ -596,7 +597,14 @@ async function supplySection(): Promise<void> {
       passengerCount: 1,
       estimatedFare: 10,
     });
-    assert.ok(result.dispatchedDriverIds.includes(driver.user.id), 'the Driver receives it');
+    assert.deepEqual(result.dispatchedDriverIds, [], 'an unpaid ride is offered to nobody');
+    await payForRide(result.ride.id);
+    assert.ok(
+      await prisma.rideOffer.findFirst({
+        where: { rideId: result.ride.id, driverProfileId: driver.profileId },
+      }),
+      'the Driver receives it',
+    );
   });
 }
 
