@@ -73,10 +73,10 @@ const REPORT_JSON = path.join(TEMP_DIR, 'full-newman.json');
 const RUN = crypto.randomBytes(4).toString('hex');
 
 /**
- * Parts 17 to 21 and the remaining endpoints need their own provider doubles, flags and accounts, so
+ * Parts 17 to 22 and the remaining endpoints need their own provider doubles, flags and accounts, so
  * they have their own runners. `npm run test:postman:all` runs this one and those.
  */
-const OWN_RUNNER = /^(17|18|19|20|21|99) - /;
+const OWN_RUNNER = /^(17|18|19|20|21|22|99) - /;
 const FOLDERS = (
   JSON.parse(fs.readFileSync(path.join(ROOT, COLLECTION), 'utf8')) as { item: { name: string }[] }
 ).item

@@ -38739,6 +38739,238 @@
       ]
     },
     {
+      "name": "22 - Part 22 System Architecture & Infrastructure",
+      "description": "Part 22: health endpoints and request correlation. No sign-in and no flag needed. Runs with `npm run test:postman:part22` (see docs/backend/modules/Part-22).",
+      "item": [
+        {
+          "name": "01 - Liveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverUrl}}/health/live",
+              "host": [
+                "{{serverUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Answers 200 while the process runs, whatever its dependencies do. For the restart decision of an orchestrator."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('The process is alive', () => { pm.expect(json.data.status).to.eql('ok'); pm.expect(json.data.uptime).to.be.a('number'); });",
+                  "pm.test('Is never cached', () => { pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverUrl}}/health/ready",
+              "host": [
+                "{{serverUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "200 when PostgreSQL and Redis answer, otherwise 503 `SERVICE_NOT_READY`. Also 503 while the instance shuts down. For the routing decision of a load balancer."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Checks both critical dependencies', () => { const critical = json.data.dependencies.filter((d) => d.critical); pm.expect(critical.map((d) => d.dependency)).to.eql(['postgresql', 'redis']); critical.forEach((d) => pm.expect(d.status).to.eql('UP')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Dependency health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{serverUrl}}/health/dependencies",
+              "host": [
+                "{{serverUrl}}"
+              ],
+              "path": [
+                "health",
+                "dependencies"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Every dependency with its status. An optional one that is down makes the report `degraded`, but the answer stays 200. External providers appear once they have been called; the report never calls them."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Separates critical from optional', () => { const names = json.data.dependencies.map((d) => d.dependency); pm.expect(names).to.include.members(['postgresql', 'redis', 'job-queue', 'object-storage', 'platform-settings']); json.data.dependencies.forEach((d) => pm.expect(d.critical).to.eql(['postgresql', 'redis'].includes(d.dependency))); });",
+                  "pm.test('An optional outage does not make it unavailable', () => { pm.expect(json.data.status).to.be.oneOf(['ready', 'degraded']); });",
+                  "pm.test('Reveals no address and no error text', () => { pm.expect(pm.response.text()).to.not.match(/localhost|:\\/\\/|ECONN|password/i); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Own request and correlation ids are kept",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Request-Id",
+                "value": "postman-part22-request"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "postman-part22-flow"
+              }
+            ],
+            "url": {
+              "raw": "{{serverUrl}}/health/live",
+              "host": [
+                "{{serverUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "A client may send its own ids (8 to 128 letters, digits, `.`, `_`, `:` or `-`). They come back in the headers and are used in the logs, jobs and events of the request."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('The ids come back', () => { pm.expect(pm.response.headers.get('X-Request-Id')).to.eql('postman-part22-request'); pm.expect(pm.response.headers.get('X-Correlation-Id')).to.eql('postman-part22-flow'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - An unsafe request id is replaced",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Request-Id",
+                "value": "bad id <script>"
+              }
+            ],
+            "url": {
+              "raw": "{{serverUrl}}/health/live",
+              "host": [
+                "{{serverUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "An id with other characters or another length is not used, so nothing can be written into the logs through it."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('A new id is given', () => { const id = pm.response.headers.get('X-Request-Id'); pm.expect(id).to.match(/^[0-9a-f-]{36}$/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - An error names its request id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/refunds",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "refunds"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Every error body has `requestId`, the same value as the `X-Request-Id` header. Support finds the log entry with it."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 401', () => { pm.expect(pm.response.code).to.eql(401); });",
+                  "pm.test('Body and header agree', () => { pm.expect(json.success).to.eql(false); pm.expect(json.requestId).to.be.a('string'); pm.expect(json.requestId).to.eql(pm.response.headers.get('X-Request-Id')); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "99 - Remaining API Endpoints",
       "description": "Every backend endpoint that no other folder calls, one request each, grouped by module. Sign in with folder 01 first; the requests use the role tokens it stores. They check that the endpoint exists and answers without a server error; use the numbered part folders for full flows. `coverageId` stands for any id. Sign-out and account deactivation are the last group.",
       "item": [

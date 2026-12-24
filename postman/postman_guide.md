@@ -135,7 +135,7 @@ The seed also creates pricing rules, Lisbon surcharge zones, the `WELCOME20` pro
 
 ## 4. Recommended manual run order
 
-The collection has eighteen top-level folders (787 requests):
+The collection has nineteen top-level folders (793 requests):
 
 | Folder | Requests | Purpose |
 |---|---:|---|
@@ -156,6 +156,7 @@ The collection has eighteen top-level folders (787 requests):
 | `19 - Part 19 Driver Earnings & Payouts` | 61 | Earning policies, earnings, payout accounts, payout requests, approvals by two administrators, webhook, Operator and Fleet Manager views |
 | `20 - Part 20 Operator Revenue & Settlement` | 52 | Agreements, revenue, holds, adjustments, settlement accounts and configuration, settlements, approvals by two administrators, webhook, Operator and Fleet Manager views |
 | `21 - Part 21 Cancellation & Refund Management` | 39 | Policies, cancellation with a fee, review by an administrator, no-shows, refund requests and approval by a second administrator, disputes, Operator and Fleet Manager reports |
+| `22 - Part 22 System Architecture & Infrastructure` | 6 | Health endpoints, request and correlation ids, error body. No sign-in, no fixtures |
 | `99 - Remaining API Endpoints` | 163 | Every other backend route, so each API can be tried by hand. Uses `coverageId` where no real record is needed, and then expects a 404 or a validation error |
 
 Run the folders in this order:
@@ -178,6 +179,7 @@ Run the folders in this order:
 19 - Part 19 Driver Earnings & Payouts
 20 - Part 20 Operator Revenue & Settlement
 21 - Part 21 Cancellation & Refund Management
+22 - Part 22 System Architecture & Infrastructure
 99 - Remaining API Endpoints
 ```
 
@@ -266,6 +268,7 @@ npm run test:postman:all         # every folder
 npm run test:postman:part19      # folder 19
 npm run test:postman:part20      # folder 20
 npm run test:postman:part21      # folder 21
+npm run test:postman:part22      # folder 22
 npm run test:postman:coverage    # folder 99
 npm run postman:verify:coverage  # compares the collection with the backend routes
 ```
