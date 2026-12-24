@@ -120,7 +120,8 @@ Leave `amount` out for everything. `reason`: `DUPLICATE_PAYMENT`, `INCORRECT_CHA
 tracked location, so keep location sharing on.
 
 **Customer:** `POST /rides/:rideId/driver-no-show` with `{ "outcome": "CANCEL" }` or
-`{ "outcome": "REASSIGN" }`. After `REASSIGN` show "Looking for another driver".
+`{ "outcome": "REASSIGN" }`. After `REASSIGN` show "Looking for another driver". The next driver can be
+reported in the same way, once their own waiting time is over.
 
 | Code | Action |
 |---|---|

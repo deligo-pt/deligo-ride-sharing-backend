@@ -89,7 +89,7 @@ A payload that needs both identities carries both fields.
 | `ride.driver.reassigned` | An authorized reassignment releases and replaces the Driver before pickup | New | Part 14, Notification, Part 15 |
 | `ride.driver.arrived` | Ride enters `DRIVER_ARRIVED` | Existing | Notification, Part 21 (no-show timers) |
 | `ride.started` | Ride enters `IN_PROGRESS` | Existing | Part 15, Part 17, Notification |
-| `ride.completed` | Ride enters `COMPLETED` | Existing | Part 16, Part 17, Part 19, Part 20, Rating, Reporting |
+| `ride.completed` | Ride enters `COMPLETED` | Existing | Part 16, Part 17, Part 19, Part 20, Part 21, Rating, Reporting |
 | `ride.cancelled` | Ride enters `CANCELLED`. Payload carries `actorType` and a `terminationType` (`NORMAL` or `EXCEPTIONAL`, ADR-015) | Existing | Part 14, Part 21, Part 17, Notification |
 | `ride.no_driver_found` | Ride enters `NO_DRIVER_FOUND` | New | Notification, Part 17 (release authorization) |
 | `ride.expired` | Ride enters `EXPIRED` | New | Notification, Part 17 (release authorization) |

@@ -5,8 +5,8 @@
 1. The reason is checked against the list of the person who cancels.
 2. The policy for actor, Ride status and Ride type is found: the most specific one in force, then the
    newest. It can refuse the cancellation, or ask for an administrator. Then a `PENDING_APPROVAL` record
-   is written, the answer is 202 and the Ride goes on. `REJECT` closes the request; a trip that starts
-   meanwhile closes it too.
+   is written, the answer is 202, the person and the reviewers are told, and the Ride goes on. `REJECT`
+   closes the request; a trip that starts or is completed meanwhile closes it too.
 3. Part 13 cancels the Ride. In the same transaction Part 21 writes the cancellation with its policy
    snapshot, the fee and `cancellation.recorded`. An approved request keeps the fee of the moment it was
    made.
@@ -80,8 +80,8 @@ so both ways together never exceed the payment.
   no-show fee.
 - **Driver.** The Customer reports it while the Driver is assigned or on the way and the waiting time
   since the assignment is over. `CANCEL` ends the Ride without a fee unless a policy says otherwise;
-  `REASSIGN` looks for another Driver. With detection on, the job records overdue Drivers but changes
-  nothing.
+  `REASSIGN` looks for another Driver, who can be reported too once the same time is over. With
+  detection on, the job records overdue Drivers but changes nothing.
 - **Review.** An administrator confirms or rejects once. Rejecting a Customer no-show asks for the fee,
   and for a payment the policy kept, to be paid back.
 

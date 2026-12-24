@@ -77,7 +77,7 @@ decided at `POST /admin/approvals/:id/approve`.
 
 | Direction | Events |
 |---|---|
-| Consumed | `ride.cancelled`, `ride.no_driver_found`, `ride.expired`, `ride.driver.arrived`, `payment.authorized`, `payment.captured`, `payment.succeeded`, `payment.refund.succeeded`, `payment.refund.failed`, `cancellation.recorded` |
+| Consumed | `ride.cancelled`, `ride.completed`, `ride.no_driver_found`, `ride.expired`, `ride.driver.arrived`, `payment.authorized`, `payment.captured`, `payment.succeeded`, `payment.refund.succeeded`, `payment.refund.failed`, `cancellation.recorded` |
 | Published | `cancellation.recorded`, `refund.requested`, `refund.approved`, `refund.succeeded`, `refund.failed`, `refund.requires_review`, `refund.cancelled` |
 
 `refund.requested` never carries `destination`: Part 21 calls Part 18 directly, so the wallet is credited

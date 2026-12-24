@@ -14,8 +14,8 @@ npm run postman:verify:coverage  # every route has a request, none is stale or r
 
 | Suite | Covers |
 |---|---|
-| `test:part21:cancellation` (31) | Reasons, every actor and Ride status, parallel requests, policies and versions, approval, fee types, authorization release, no-shows and their evidence, sharing the fee, disputes, access, privacy, notices, recovery, database guards |
-| `test:part21:refunds` (27) | Card, wallet and split refunds, partial and parallel requests, approval limits, provider success, failure, timeout and webhooks, reconciliation, fee sharing with Parts 19 and 20, dispute decisions, access |
+| `test:part21:cancellation` (32) | Reasons, every actor and Ride status, parallel requests, policies and versions, approval, fee types, authorization release, no-shows and their evidence, sharing the fee, disputes, access, privacy, notices, recovery, database guards |
+| `test:part21:refunds` (29) | Card, wallet and split refunds, partial and parallel requests, approval limits, provider success, failure, timeout and webhooks, reconciliation, fee sharing with Parts 19 and 20, dispute decisions, access |
 
 ## Postman
 
