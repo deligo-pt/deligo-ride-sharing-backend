@@ -191,10 +191,12 @@ Notification trigger `PAYOUT_SUCCEEDED` maps to `payout.succeeded`.
 
 ### 5.9 Operator revenue and settlement (publisher: Part 20)
 
+Published as of 2026-12-24 (`src/modules/operator-finance/`).
+
 | Event | Trigger | Status |
 | --- | --- | --- |
-| `operator.revenue.recorded`, `operator.revenue.reversed` | Revenue entry created or reversed | New |
-| `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded`, `operator.settlement.failed` | Settlement lifecycle | New (Part 24 (Admin) §6.2 lists the audit entry type `settlement.approved`) |
+| `operator.revenue.recorded`, `operator.revenue.reversed` | Revenue entry created or reversed | Implemented |
+| `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded`, `operator.settlement.failed` | Settlement lifecycle | Implemented (Part 24 (Admin) §6.2 lists the audit entry type `settlement.approved`) |
 
 Notification trigger `OPERATOR_SETTLEMENT_SUCCEEDED` maps to `operator.settlement.succeeded`.
 

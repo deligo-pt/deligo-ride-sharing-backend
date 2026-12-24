@@ -27,7 +27,7 @@ All Postman artefacts live in [`postman/`](../postman):
 
 | File | Use |
 |---|---|
-| `DeliGo Ride-Sharing API.postman_collection.json` (collection name **DeliGo Ride-Sharing API**) | The single source of truth. It has 16 top-level folders: Getting Started, Shared Authentication, Customer, Driver, TVDE Operator, Fleet Manager, Admin and Shared Resources, then one folder for each of Parts 13 to 19, and Remaining API Endpoints. Part 6, Part 7, Part 8 and Part 9 requests live inside the relevant panel. |
+| `DeliGo Ride-Sharing API.postman_collection.json` (collection name **DeliGo Ride-Sharing API**) | The single source of truth. It has 17 top-level folders: Getting Started, Shared Authentication, Customer, Driver, TVDE Operator, Fleet Manager, Admin and Shared Resources, then one folder for each of Parts 13 to 20, and Remaining API Endpoints. Part 6, Part 7, Part 8 and Part 9 requests live inside the relevant panel. |
 | `DeliGo-TVDE-Local.postman_environment.json` (environment name **DeliGo-TVDE-Local**) | Shared local environment with seeded credentials, `baseUrl`, all tokens, ids and fixed development OTP. Part 8 adds assignment ids and `part8*` variables; Part 9 adds eligibility fixture ids and `part9*` variables. |
 
 Each panel contains its own logins and role-specific tokens. For manual use, run the panel you are

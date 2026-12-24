@@ -244,6 +244,8 @@ Each change is recorded in the server's Operator audit log.
 | `EARNING_VIEW` | Read the earnings of the Operator's Drivers |
 | `PAYOUT_VIEW` | Read the payouts of the Operator's Drivers |
 | `PAYOUT_REVIEW` | Review a payout, when Operator review is enabled |
+| `OPERATOR_FINANCE_VIEW` | Read the Operator's revenue, balances and reports |
+| `OPERATOR_SETTLEMENT_VIEW` | Read the Operator's settlements |
 
 ## 5. Permission boundaries
 

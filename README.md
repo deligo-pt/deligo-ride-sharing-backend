@@ -174,7 +174,7 @@ Part 13 owns the ride lifecycle: idempotent creation (`POST /rides` + `Idempoten
 
 Part 14 owns Ride Matching & Dispatch: Redis GEO discovery and freshness/eligibility/vehicle/category/capacity/service-area filtering, deterministic radius-first ranking, durable DispatchSession/DispatchAttempt/History/Outbox models, time-limited persistent RideOffer lifecycle and reservations, authenticated Driver Socket.IO `driver_offer` delivery (with durable REST fallback), Driver offer/availability APIs, Part 13 atomic assignment integration, authorized reassignment/cancellation sync, durable dispatch-start recovery, maintenance workers, Admin session/attempt/retry/stop APIs (strictly active `SEARCHING` retry only), and reliable outbox event delivery. See `docs/backend/modules/Part-14/`, `docs/backend/workflows/14-part-14-ride-matching-dispatch-workflow.md`, `docs/frontend/09-rides-and-dispatch/14-part-14-matching-and-dispatch.md`, `npm run test:part14` and `npm run test:postman:part14`.
 
-Parts 15 to 19 are documented here:
+Parts 15 to 20 are documented here:
 
 | Part | Backend | Workflow | Frontend guide |
 |:--|:--|:--|:--|
@@ -183,6 +183,7 @@ Parts 15 to 19 are documented here:
 | 17. Payment management | [Part-17](docs/backend/modules/Part-17/README.md) | [workflow](docs/backend/workflows/17-part-17-payment-management-workflow.md) | [guide](docs/frontend/19-payment-management/README.md) |
 | 18. Wallet and transactions | [Part-18](docs/backend/modules/Part-18/README.md) | [workflow](docs/backend/workflows/18-part-18-wallet-and-transaction-management-workflow.md) | [guide](docs/frontend/20-wallet-and-transaction-management/README.md) |
 | 19. Driver earnings and payouts | [Part-19](docs/backend/modules/Part-19/README.md) | [workflow](docs/backend/workflows/19-part-19-driver-earnings-and-payouts-workflow.md) | [guide](docs/frontend/21-driver-earnings-and-payouts/README.md) |
+| 20. Operator revenue and settlement | [Part-20](docs/backend/modules/Part-20/README.md) | [workflow](docs/backend/workflows/20-part-20-operator-revenue-and-settlement-workflow.md) | [guide](docs/frontend/22-operator-revenue-and-settlement/README.md) |
 
 Active rides are limited by the database: partial unique indexes allow one `ACCEPTED`/`DRIVER_ARRIVED`/`IN_PROGRESS`/`EMERGENCY` ride per driver and one open ride (`REQUESTED` plus those) per customer. `SCHEDULED` rides do not count until dispatched. The scheduled-ride worker commits guarded `SCHEDULED -> REQUESTED -> SEARCHING` transitions before handing off to durable Part 14 dispatch, so a duplicate or retried job cannot reset a ride that has moved on.
 

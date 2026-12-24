@@ -342,6 +342,12 @@ sign in -> invite other administrators
 |---|---|
 | [Driver Earnings & Payouts](21-driver-earnings-and-payouts/README.md) | Driver balance, earnings and period totals, payout accounts, payout requests and statuses, Operator and Fleet Manager views, Admin holds, adjustments, approvals, policies and monitoring, feature flags and error codes |
 
+### 22 - Operator Revenue & Settlement (Part 20)
+
+| Guide | Contents |
+|---|---|
+| [Operator Revenue & Settlement](22-operator-revenue-and-settlement/README.md) | Operator balances, revenue per Ride, settlement accounts, settlement requests and statuses, statement and reports, Fleet Manager views, Admin agreements, configuration, holds, adjustments and approvals, feature flags and error codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
@@ -587,6 +593,8 @@ docs/frontend/
 `-- 20-wallet-and-transaction-management/
     `-- README.md
 `-- 21-driver-earnings-and-payouts/
+    `-- README.md
+`-- 22-operator-revenue-and-settlement/
     `-- README.md
 ```
 
