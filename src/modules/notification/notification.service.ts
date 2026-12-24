@@ -21,6 +21,7 @@ import {
   FCM_BATCH_SIZE,
 } from './notification.constant';
 import { config } from '../../config';
+import { callProvider } from '../../infrastructure/providers/provider.client';
 import { NotFoundError } from '../../utils/errors';
 import { redactContacts } from '../../utils/redact';
 import { isInvalidTokenError } from './notification.fcm-error';
@@ -108,6 +109,9 @@ const pushOverWebSocket = (opts: DispatchOptions, record: { id: string } | null)
   emitNotification(opts.userId, record?.id ?? '', opts);
 };
 
+const PUSH_TIMEOUT_MS = 15_000;
+const EMAIL_TIMEOUT_MS = 15_000;
+
 /** Delivery options for a push that is worthless after `expiresAt`, such as a ride offer. */
 const urgentDelivery = (expiresAt: Date) => ({
   android: { priority: 'high' as const, ttl: Math.max(0, expiresAt.getTime() - Date.now()) },
@@ -134,12 +138,16 @@ const sendPush = async (opts: DispatchOptions): Promise<void> => {
   }
 
   try {
-    await getMessaging(firebaseApp).send({
-      fid,
-      notification: { title: opts.title, body: opts.message },
-      data: serializePushData(opts.data),
-      ...(opts.urgentUntil && urgentDelivery(opts.urgentUntil)),
-    });
+    await callProvider(
+      { provider: 'FCM_PUSH', operation: 'send', timeoutMs: PUSH_TIMEOUT_MS },
+      () =>
+        getMessaging(firebaseApp).send({
+          fid,
+          notification: { title: opts.title, body: opts.message },
+          data: serializePushData(opts.data),
+          ...(opts.urgentUntil && urgentDelivery(opts.urgentUntil)),
+        }),
+    );
   } catch (err: unknown) {
     if (isInvalidTokenError(err)) {
       await prisma.user.updateMany({
@@ -172,8 +180,13 @@ const sendEmail = async (to: string, subject: string, html: string): Promise<voi
 
   try {
     const resend = new Resend(apiKey);
-    const { error } = await resend.emails.send({ from: fromAddr, to, subject, html });
-    if (error) throw new Error(error.message);
+    await callProvider(
+      { provider: 'RESEND_EMAIL', operation: 'send', timeoutMs: EMAIL_TIMEOUT_MS },
+      async () => {
+        const { error } = await resend.emails.send({ from: fromAddr, to, subject, html });
+        if (error) throw Object.assign(new Error(error.message), { status: error.statusCode });
+      },
+    );
   } catch (err) {
     console.error('[EMAIL] ❌ Failed to send:', redactContacts((err as Error).message));
   }
@@ -196,11 +209,15 @@ const pushToUsers = async (
   for (let i = 0; i < fids.length; i += FCM_BATCH_SIZE) {
     const batch = fids.slice(i, i + FCM_BATCH_SIZE);
     try {
-      const response = await getMessaging(firebaseApp).sendEachForMulticast({
-        fids: batch,
-        notification: { title: payload.title, body: payload.message },
-        data: serializePushData(payload.data),
-      });
+      const response = await callProvider(
+        { provider: 'FCM_PUSH', operation: 'multicast', timeoutMs: PUSH_TIMEOUT_MS },
+        () =>
+          getMessaging(firebaseApp).sendEachForMulticast({
+            fids: batch,
+            notification: { title: payload.title, body: payload.message },
+            data: serializePushData(payload.data),
+          }),
+      );
 
       result.push.sent += response.successCount;
       result.push.failed += response.failureCount;

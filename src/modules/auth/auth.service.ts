@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { Prisma, type SessionRevocationReason, type UserRole } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { config } from '../../config';
+import { callProvider } from '../../infrastructure/providers/provider.client';
 import { redis } from '../../utils/redis';
 import { sendEmail } from '../../utils/email.service';
 import { isDevTestRecipient } from '../../utils/devTestRecipient';
@@ -515,10 +516,14 @@ const verifyGoogleIdToken = async (idToken: string): Promise<GooglePayload> => {
       throw new UnauthorizedError('Google authentication audiences are not configured');
     }
 
-    const ticket = await googleAuthClient.verifyIdToken({
-      idToken,
-      audience: audiences.length === 1 ? audiences[0] : audiences,
-    });
+    const ticket = await callProvider(
+      { provider: 'GOOGLE', operation: 'verify-token', timeoutMs: EXTERNAL_API_TIMEOUT_MS },
+      () =>
+        googleAuthClient.verifyIdToken({
+          idToken,
+          audience: audiences.length === 1 ? audiences[0] : audiences,
+        }),
+    );
 
     const payload = ticket.getPayload();
     if (!payload || !payload.sub || !payload.email || payload.email_verified !== true) {
@@ -1636,9 +1641,9 @@ const facebookLogin = async (
 
   let debugRes: globalThis.Response;
   try {
-    debugRes = await fetch(debugUrl, {
-      signal: AbortSignal.timeout(EXTERNAL_API_TIMEOUT_MS),
-    });
+    debugRes = await callProvider({ provider: 'FACEBOOK', operation: 'debug-token' }, () =>
+      fetch(debugUrl, { signal: AbortSignal.timeout(EXTERNAL_API_TIMEOUT_MS) }),
+    );
   } catch (err: unknown) {
     throw new UnauthorizedError(
       `Failed to reach Facebook verification service: ${err instanceof Error ? err.message : 'Network error'}`,
@@ -1674,9 +1679,9 @@ const facebookLogin = async (
 
   let meRes: globalThis.Response;
   try {
-    meRes = await fetch(meUrl, {
-      signal: AbortSignal.timeout(EXTERNAL_API_TIMEOUT_MS),
-    });
+    meRes = await callProvider({ provider: 'FACEBOOK', operation: 'profile' }, () =>
+      fetch(meUrl, { signal: AbortSignal.timeout(EXTERNAL_API_TIMEOUT_MS) }),
+    );
   } catch (err: unknown) {
     throw new UnauthorizedError(
       `Failed to fetch Facebook user profile: ${err instanceof Error ? err.message : 'Network error'}`,
@@ -1739,10 +1744,12 @@ const appleLogin = async (
       throw new UnauthorizedError('Apple authentication audiences are not configured');
     }
 
-    const { payload } = await jwtVerify(input.idToken, APPLE_JWKS, {
-      issuer: 'https://appleid.apple.com',
-      audience: audiences.length === 1 ? audiences[0] : audiences,
-    });
+    const { payload } = await callProvider({ provider: 'APPLE', operation: 'verify-token' }, () =>
+      jwtVerify(input.idToken, APPLE_JWKS, {
+        issuer: 'https://appleid.apple.com',
+        audience: audiences.length === 1 ? audiences[0] : audiences,
+      }),
+    );
 
     if (!payload.sub) {
       throw new UnauthorizedError('Apple ID token is missing the "sub" claim');

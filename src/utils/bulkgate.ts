@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { config } from '../config';
+import { callProvider } from '../infrastructure/providers/provider.client';
 import { AppError } from './errors';
 import { isDevTestRecipient } from './devTestRecipient';
 
@@ -52,10 +53,12 @@ export async function sendBulkGateSms(phone: string, message: string): Promise<v
 
   let body: BulkGateResponse | undefined;
   try {
-    const response = await axios.post<BulkGateResponse>(BULKGATE_API_URL, payload, {
-      headers: { 'Content-Type': 'application/json' },
-      timeout: 10_000,
-    });
+    const response = await callProvider({ provider: 'BULKGATE_SMS', operation: 'send' }, () =>
+      axios.post<BulkGateResponse>(BULKGATE_API_URL, payload, {
+        headers: { 'Content-Type': 'application/json' },
+        timeout: 10_000,
+      }),
+    );
     body = response.data;
   } catch (err: unknown) {
     const status = axios.isAxiosError(err) ? (err.response?.status ?? 'no-response') : 'unknown';

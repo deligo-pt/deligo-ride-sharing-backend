@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import type { PaymentRefundStatus, PaymentStatus } from '@prisma/client';
 import { config } from '../../../../config';
+import { callProvider, isOutageError } from '../../../../infrastructure/providers/provider.client';
 import {
   gatewayErr,
   gatewayOk,
@@ -174,11 +175,14 @@ const mapIntentStatus = (
   }
 };
 
-type IntentError = {
-  code?: string | null;
-  decline_code?: string | null;
-  message?: string | null;
-} | null | undefined;
+type IntentError =
+  | {
+      code?: string | null;
+      decline_code?: string | null;
+      message?: string | null;
+    }
+  | null
+  | undefined;
 
 const lastFailureOf = (value: unknown): { code: string; message: string } | null => {
   const error = value as IntentError;
@@ -219,9 +223,7 @@ const mapIntentResult = (
           ? 'CONFIRM_PAYMENT'
           : null,
     authorizedAmount:
-      intent.amount_capturable > 0
-        ? fromMinorUnits(intent.amount_capturable, currency)
-        : null,
+      intent.amount_capturable > 0 ? fromMinorUnits(intent.amount_capturable, currency) : null,
     capturedAmount:
       intent.amount_received > 0 ? fromMinorUnits(intent.amount_received, currency) : null,
     amount: fromMinorUnits(amountMinor, currency),
@@ -267,6 +269,11 @@ const isNotAttachedError = (error: unknown): boolean => {
     message.includes('does not have a customer')
   );
 };
+
+const isStripeOutage = (error: unknown): boolean =>
+  ['StripeConnectionError', 'StripeTimeoutError', 'StripeAPIError'].includes(
+    String(asRecord(error).type),
+  ) || isOutageError(error);
 
 const mapStripeError = (error: unknown, operation: string): GatewayError => {
   const record = asRecord(error);
@@ -431,8 +438,7 @@ const stripeEventToGatewayEvent = (event: Stripe.Event): GatewayWebhookEvent => 
       const refundList = Array.isArray(refunds.data) ? refunds.data.map(asRecord) : [];
       const latest = refundList.length > 0 ? refundList[refundList.length - 1] : {};
       const latestMetadata = asRecord(latest.metadata);
-      const refundCurrency =
-        normalizeCurrency(readString(latest, 'currency')) || currency || null;
+      const refundCurrency = normalizeCurrency(readString(latest, 'currency')) || currency || null;
       const status = readString(latest, 'status') ?? 'succeeded';
       const amountMinor = readNumber(latest, 'amount') ?? readNumber(object, 'amount_refunded');
       return {
@@ -443,10 +449,7 @@ const stripeEventToGatewayEvent = (event: Stripe.Event): GatewayWebhookEvent => 
           metadataString(metadata, 'paymentReference'),
         providerTransactionId: expandableId(object.payment_intent) ?? readString(object, 'id'),
         providerRefundId: readString(latest, 'id'),
-        amount:
-          amountMinor !== null
-            ? fromMinorUnits(amountMinor, refundCurrency || 'EUR')
-            : null,
+        amount: amountMinor !== null ? fromMinorUnits(amountMinor, refundCurrency || 'EUR') : null,
         currency: refundCurrency,
         status,
       };
@@ -455,8 +458,7 @@ const stripeEventToGatewayEvent = (event: Stripe.Event): GatewayWebhookEvent => 
     case 'refund.updated':
     case 'refund.failed': {
       const status =
-        readString(object, 'status') ??
-        (event.type === 'refund.failed' ? 'failed' : 'pending');
+        readString(object, 'status') ?? (event.type === 'refund.failed' ? 'failed' : 'pending');
       const amount = readNumber(object, 'amount');
       return {
         ...base,
@@ -476,8 +478,7 @@ const stripeEventToGatewayEvent = (event: Stripe.Event): GatewayWebhookEvent => 
         ...base,
         eventType: 'payment.disputed',
         paymentReference: metadataString(metadata, 'paymentReference'),
-        providerTransactionId:
-          expandableId(object.payment_intent) ?? expandableId(object.charge),
+        providerTransactionId: expandableId(object.payment_intent) ?? expandableId(object.charge),
         amount: amount !== null ? fromMinorUnits(amount, currency || 'EUR') : null,
         currency: currency || null,
         status: readString(object, 'status'),
@@ -487,7 +488,8 @@ const stripeEventToGatewayEvent = (event: Stripe.Event): GatewayWebhookEvent => 
     case 'checkout.session.async_payment_succeeded': {
       const paymentStatus = readString(object, 'payment_status');
       const total = readNumber(object, 'amount_total');
-      const paid = paymentStatus === 'paid' || event.type === 'checkout.session.async_payment_succeeded';
+      const paid =
+        paymentStatus === 'paid' || event.type === 'checkout.session.async_payment_succeeded';
       return {
         ...base,
         eventType: paid ? 'payment.succeeded' : event.type,
@@ -504,8 +506,7 @@ const stripeEventToGatewayEvent = (event: Stripe.Event): GatewayWebhookEvent => 
       const total = readNumber(object, 'amount_total');
       return {
         ...base,
-        eventType:
-          event.type === 'checkout.session.expired' ? 'payment.expired' : 'payment.failed',
+        eventType: event.type === 'checkout.session.expired' ? 'payment.expired' : 'payment.failed',
         paymentReference: metadataString(metadata, 'paymentReference'),
         providerTransactionId: expandableId(object.payment_intent),
         providerSessionId: readString(object, 'id'),
@@ -570,7 +571,10 @@ export class StripeAdapter implements PaymentGateway {
       });
     }
     try {
-      return await run(client);
+      return await callProvider(
+        { provider: PROVIDER, operation, protect: false, isOutage: isStripeOutage },
+        () => run(client),
+      );
     } catch (error) {
       return { ok: false, error: mapStripeError(error, operation) };
     }
@@ -841,9 +845,11 @@ export class StripeAdapter implements PaymentGateway {
         intentId: intent.id,
         clientSecret: intent.client_secret,
         providerCustomerId: expandableId(intent.customer),
-        actionable: ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(
-          intent.status,
-        ),
+        actionable: [
+          'requires_payment_method',
+          'requires_confirmation',
+          'requires_action',
+        ].includes(intent.status),
       });
     });
   }
@@ -985,9 +991,7 @@ export class StripeAdapter implements PaymentGateway {
           amount: minor,
           metadata,
           ...(reason ? { reason } : {}),
-          ...(reference.startsWith('pi_')
-            ? { payment_intent: reference }
-            : { charge: reference }),
+          ...(reference.startsWith('pi_') ? { payment_intent: reference } : { charge: reference }),
         },
         { idempotencyKey: input.idempotencyKey },
       );
@@ -1054,9 +1058,7 @@ export class StripeAdapter implements PaymentGateway {
     const currency = normalizeCurrency(intent.currency);
     const status = mapIntentStatus(intent);
     const lastFailure =
-      intent.status === 'requires_payment_method'
-        ? lastFailureOf(intent.last_payment_error)
-        : null;
+      intent.status === 'requires_payment_method' ? lastFailureOf(intent.last_payment_error) : null;
     const refunds: GatewayRefundSnapshot[] = refundList.data.map((refund) => {
       const refundCurrency = normalizeCurrency(refund.currency) || currency;
       return {
@@ -1071,11 +1073,7 @@ export class StripeAdapter implements PaymentGateway {
       {
         providerReference: intent.id,
         operationType:
-          status === 'AUTHORIZED'
-            ? 'AUTHORIZE'
-            : status === 'CAPTURED'
-              ? 'CAPTURE'
-              : 'INITIATE',
+          status === 'AUTHORIZED' ? 'AUTHORIZE' : status === 'CAPTURED' ? 'CAPTURE' : 'INITIATE',
         status,
         providerStatus: intent.status,
         amount: fromMinorUnits(intent.amount, currency),
@@ -1090,9 +1088,7 @@ export class StripeAdapter implements PaymentGateway {
       providerIntentId: intent.id,
       amount: fromMinorUnits(intent.amount, currency),
       authorizedAmount:
-        intent.amount_capturable > 0
-          ? fromMinorUnits(intent.amount_capturable, currency)
-          : null,
+        intent.amount_capturable > 0 ? fromMinorUnits(intent.amount_capturable, currency) : null,
       capturedAmount:
         intent.amount_received > 0 ? fromMinorUnits(intent.amount_received, currency) : null,
       currency,
@@ -1108,9 +1104,7 @@ export class StripeAdapter implements PaymentGateway {
     );
   }
 
-  reconcilePayment(
-    input: GatewayRetrieveRequest,
-  ): Promise<GatewayResult<GatewayPaymentSnapshot>> {
+  reconcilePayment(input: GatewayRetrieveRequest): Promise<GatewayResult<GatewayPaymentSnapshot>> {
     return this.withClient('reconcilePayment', (client) =>
       this.retrieveSnapshot(client, input, 'reconcilePayment'),
     );
@@ -1197,10 +1191,14 @@ export class StripeAdapter implements PaymentGateway {
         { idempotencyKey: input.idempotencyKey },
       );
       if (method.type !== 'card' || !method.card) {
-        return gatewayErr('UNSUPPORTED_PAYMENT_METHOD', 'Only card payment methods are supported.', {
-          retryable: false,
-          operation: 'tokenizePaymentMethod',
-        });
+        return gatewayErr(
+          'UNSUPPORTED_PAYMENT_METHOD',
+          'Only card payment methods are supported.',
+          {
+            retryable: false,
+            operation: 'tokenizePaymentMethod',
+          },
+        );
       }
       return gatewayOk({
         providerMethodId: method.id,
@@ -1232,10 +1230,14 @@ export class StripeAdapter implements PaymentGateway {
       }
       const method = await client.paymentMethods.retrieve(input.providerMethodId);
       if (method.type !== 'card' || !method.card) {
-        return gatewayErr('UNSUPPORTED_PAYMENT_METHOD', 'Only card payment methods are supported.', {
-          retryable: false,
-          operation: 'retrievePaymentMethod',
-        });
+        return gatewayErr(
+          'UNSUPPORTED_PAYMENT_METHOD',
+          'Only card payment methods are supported.',
+          {
+            retryable: false,
+            operation: 'retrievePaymentMethod',
+          },
+        );
       }
       return gatewayOk({
         providerMethodId: method.id,
@@ -1272,7 +1274,10 @@ export class StripeAdapter implements PaymentGateway {
   }
 
   mapProviderStatus(providerStatus: string): PaymentStatus {
-    const normalized = providerStatus.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const normalized = providerStatus
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
     if (normalized === 'requires_payment_method') return 'PENDING';
     if (normalized === 'requires_confirmation' || normalized === 'requires_action') {
       return 'REQUIRES_ACTION';
