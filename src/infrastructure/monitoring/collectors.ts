@@ -4,6 +4,7 @@ import type { Server } from 'socket.io';
 import prisma from '../../config/db';
 import { PaymentMetrics } from '../../modules/payment/payment.observability';
 import redis from '../../utils/redis-client';
+import { inTime } from '../in-time';
 import { DEAD_LETTER_QUEUE_NAME } from '../queue/dead-letter.queue';
 import { observedQueues } from '../queue/worker.factory';
 import { log } from './logger';
@@ -20,17 +21,23 @@ const queueFor = (queueName: string): Queue => {
   return created;
 };
 
-/** A source that is down leaves its metric out of the answer; the rest is still reported. */
-const guarded = (metric: string, read: () => Promise<void>) => async (): Promise<void> => {
-  try {
-    await read();
-  } catch (err) {
-    log('warn', 'metrics.collect_failed', {
-      metric,
-      error: err instanceof Error ? err.name : 'unknown',
-    });
-  }
-};
+/**
+ * A source that is down leaves its metric out of the answer; the rest is still reported. The last
+ * value has to be removed for that: it would hide the outage, and `absent()` would never alert.
+ */
+const guarded = (metric: string, read: () => Promise<void>) =>
+  async function collect(this: Gauge<string>): Promise<void> {
+    try {
+      await inTime(read());
+    } catch (err) {
+      this.reset();
+      this.remove();
+      log('warn', 'metrics.collect_failed', {
+        metric,
+        error: err instanceof Error ? err.name : 'unknown',
+      });
+    }
+  };
 
 let registered = false;
 

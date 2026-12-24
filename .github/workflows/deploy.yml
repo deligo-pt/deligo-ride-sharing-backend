@@ -79,6 +79,7 @@ jobs:
           migrate deploy
 
       - name: Deploy application
+        id: deploy
         run: '"$DEPLOY_ADAPTER" deploy "$RELEASE_IMAGE"'
 
       - name: Run health checks
@@ -103,7 +104,8 @@ jobs:
           done
 
       - name: Roll back the application
-        if: failure() && env.RELEASE_IMAGE != ''
+        # Only once the adapter ran: before that the running version is still the good one.
+        if: failure() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
         run: |
           # Migrations are not undone: every release must also work with the schema that follows it.
           "$DEPLOY_ADAPTER" rollback

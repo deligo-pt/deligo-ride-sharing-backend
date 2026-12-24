@@ -46,7 +46,7 @@ export const dbErrors = new Counter({
 
 export const jobs = new Counter({
   name: 'deligo_jobs_total',
-  help: 'Background job runs by queue and outcome (completed, failed, timed_out)',
+  help: 'Background job runs by queue and outcome. A timed_out run is also counted as failed',
   labelNames: ['queue', 'outcome'] as const,
   registers,
 });

@@ -4,6 +4,7 @@ import prisma from '../../config/db';
 import { settingsReady } from '../../modules/settings/settings.startup';
 import { OUTBOX_RELAY_QUEUE_NAME } from '../../queues/outbox-relay.queue';
 import redis from '../../utils/redis-client';
+import { inTime } from '../in-time';
 import { isShuttingDown } from '../lifecycle';
 import { providerStatuses } from '../providers/provider.client';
 import { fileStorage } from '../storage/s3-file-storage.provider';
@@ -27,21 +28,8 @@ export interface HealthReport {
 
 type Check = () => Promise<Pick<DependencyHealth, 'status' | 'detail'>>;
 
-const CHECK_TIMEOUT_MS = 2_000;
 /** Probes and dashboards share a result, so asking often costs nothing. */
 const CACHE_MS = 3_000;
-
-const inTime = async <T>(work: Promise<T>): Promise<T> => {
-  let timer: NodeJS.Timeout | undefined;
-  const expired = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('timeout')), CHECK_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([work, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-};
 
 const run = async (
   dependency: string,

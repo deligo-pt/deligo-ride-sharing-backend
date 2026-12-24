@@ -143,6 +143,14 @@ const buildTests = async (): Promise<void> => {
     assert.notEqual(refused.status, 0);
     assert.match(refused.output, /JWT_ACCESS_SECRET/);
     assert.ok(!refused.output.includes(APP_ENVIRONMENT.JWT_SECRET), 'a secret was printed');
+    for (const [key, values] of [
+      ['SHUTDOWN_TIMEOUT_SECONDS', { SHUTDOWN_DRAIN_SECONDS: '30' }],
+      ['DATABASE_POOL_MAX', { DATABASE_POOL_MAX: '1' }],
+    ] as const) {
+      const impossible = startWith({ ...complete, ...values });
+      assert.notEqual(impossible.status, 0, key);
+      assert.ok(impossible.output.includes(key), key);
+    }
   });
 
   await test('environments are kept apart', () => {

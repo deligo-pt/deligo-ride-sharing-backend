@@ -25,8 +25,8 @@ export const config = {
   isDevelopment: env.NODE_ENV === 'development',
   isExplicitDevelopment,
   isTest: env.NODE_ENV === 'test',
-  /** LOCAL, DEVELOPMENT, TEST, STAGING or PRODUCTION (Part 22 §16). */
   release: env.RELEASE_VERSION,
+  /** LOCAL, DEVELOPMENT, TEST, STAGING or PRODUCTION (Part 22 §16). */
   appEnv: env.APP_ENV ?? DEFAULT_APP_ENV[env.NODE_ENV],
   port: env.PORT,
   sameSiteCookie: env.SAMESITE_COOKIE,

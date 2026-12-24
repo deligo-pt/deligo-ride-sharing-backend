@@ -53,6 +53,9 @@ export const createWorker = <Data = unknown, Result = unknown>(
   options: WorkerOptions,
 ): Worker<Data, Result> => {
   observed.add(queueName);
+  // A counter that first appears with its first failure shows no increase, so no alert would fire.
+  jobs.inc({ queue: queueName, outcome: 'failed' }, 0);
+  deadLetters.inc({ queue: queueName }, 0);
   const store = createDeadLetterStore({
     connection: options.connection,
     ...(options.prefix !== undefined && { prefix: options.prefix }),

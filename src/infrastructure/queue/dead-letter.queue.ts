@@ -47,21 +47,21 @@ export const createDeadLetterStore = (options: {
         correlationId?: string;
       };
       const originalJobId = job.id ?? 'unknown';
-      await queue.add(
-        job.name,
-        {
-          originalJobId,
-          queueName,
-          jobType: job.name,
-          payloadReference,
-          failureReason: redactContacts(err.message).slice(0, 300),
-          attemptsMade: job.attemptsMade,
-          failedAt: new Date().toISOString(),
-          correlationId,
-          recoveryStatus: 'PENDING',
-        },
-        { jobId: `${queueName}-${originalJobId}`.replace(/:/g, '-') },
-      );
+      const data: DeadLetterEntry = {
+        originalJobId,
+        queueName,
+        jobType: job.name,
+        payloadReference,
+        failureReason: redactContacts(err.message).slice(0, 300),
+        attemptsMade: job.attemptsMade,
+        failedAt: new Date().toISOString(),
+        correlationId,
+        recoveryStatus: 'PENDING',
+      };
+      const jobId = `${queueName}-${originalJobId}`.replace(/:/g, '-');
+      const entry = await queue.add(job.name, data, { jobId });
+      // An id that exists is not added again: a job that was run again and failed again has one.
+      await entry.updateData(data);
       await queue.clean(RETENTION_MS, CLEAN_BATCH, 'wait');
     },
     async close(): Promise<void> {

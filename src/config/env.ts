@@ -47,8 +47,9 @@ const envObject = z.object({
   HTTP_KEEP_ALIVE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(65_000),
   HTTP_MAX_CONNECTIONS: z.coerce.number().int().min(0).default(0),
   SHUTDOWN_DRAIN_SECONDS: z.coerce.number().int().min(0).max(120).optional(),
-  SHUTDOWN_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(300).default(30),
-  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
+  SHUTDOWN_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(300).default(30),
+  /** At least 2: the startup lock holds one connection while the startup data uses another. */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(200).default(10),
   DATABASE_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(0).max(120_000).default(10_000),
   DATABASE_SLOW_QUERY_MS: z.coerce.number().int().min(0).default(500),
   INTERNAL_PORT: z.coerce.number().int().min(0).max(65_535).default(0),
@@ -487,6 +488,14 @@ const envSchema = envObject.superRefine((data, ctx) => {
       code: 'custom',
       path: ['RUSTFS_PRIVATE_BUCKET'],
       message: 'RUSTFS_PRIVATE_BUCKET must differ from RUSTFS_BUCKET',
+    });
+  }
+
+  if (data.SHUTDOWN_TIMEOUT_SECONDS <= (data.SHUTDOWN_DRAIN_SECONDS ?? 0)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SHUTDOWN_TIMEOUT_SECONDS'],
+      message: 'SHUTDOWN_TIMEOUT_SECONDS includes SHUTDOWN_DRAIN_SECONDS and must be longer',
     });
   }
 

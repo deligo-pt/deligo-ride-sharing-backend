@@ -31,15 +31,22 @@ const list = async (): Promise<void> => {
 const retry = async (id: string): Promise<void> => {
   const entry = await deadLetter.getJob(id);
   if (!entry) throw new Error(`There is no dead-letter entry ${id}`);
-  const { queueName, originalJobId } = entry.data;
+  const { data } = entry;
+  const { queueName, originalJobId } = data;
   const queue = new Queue(queueName, { connection: bullmqConnection });
   try {
     const job = await queue.getJob(originalJobId);
     if (!job || !(await job.isFailed())) {
       throw new Error(`Job ${originalJobId} is no longer in the failed list of ${queueName}`);
     }
-    await job.retry();
-    await entry.updateData({ ...entry.data, recoveryStatus: 'REQUEUED' });
+    // Marked first: a job that fails again at once sets its entry back to PENDING.
+    await entry.updateData({ ...data, recoveryStatus: 'REQUEUED' });
+    try {
+      await job.retry();
+    } catch (err) {
+      await entry.updateData(data);
+      throw err;
+    }
     log('info', 'job.dead_letter_retried', { queue: queueName, jobId: originalJobId });
   } finally {
     await queue.close();

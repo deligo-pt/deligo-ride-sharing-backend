@@ -336,15 +336,31 @@ const jobTests = async (): Promise<void> => {
     assert.doesNotMatch(JSON.stringify(data), /ana@example|38\.7/);
     assert.equal(data.recoveryStatus, 'PENDING');
 
+    const runAgain = (): void => {
+      const cli = spawnSync(
+        process.execPath,
+        ['-r', 'ts-node/register/transpile-only', 'src/dead-letter.ts', 'retry', id],
+        { cwd: path.resolve(__dirname, '..'), env: process.env, encoding: 'utf8' },
+      );
+      assert.equal(cli.status, 0, cli.stderr);
+    };
+    runAgain();
+    await until('the entry to wait again after another failure', async () => {
+      const again = (await deadLetter.getJob(id))?.data;
+      return again?.recoveryStatus === 'PENDING' && again.failedAt > data.failedAt;
+    });
+
     broken = false;
-    const cli = spawnSync(
-      process.execPath,
-      ['-r', 'ts-node/register/transpile-only', 'src/dead-letter.ts', 'retry', id],
-      { cwd: path.resolve(__dirname, '..'), env: process.env, encoding: 'utf8' },
-    );
-    assert.equal(cli.status, 0, cli.stderr);
+    runAgain();
     await until('the retry to succeed', async () => (await job.getState()) === 'completed');
     assert.equal((await deadLetter.getJob(id))?.data.recoveryStatus, 'REQUEUED');
+  });
+
+  await test('failure counters exist before the first failure, so an alert sees it', async () => {
+    const { name } = setUp('counters', async () => undefined);
+    const metrics = await metricsRegistry.metrics();
+    assert.ok(metrics.includes(`deligo_dead_letter_jobs_total{queue="${name}"} 0`));
+    assert.ok(metrics.includes(`deligo_jobs_total{queue="${name}",outcome="failed"} 0`));
   });
 
   await test('a job that must not be repeated is given up on at once', async () => {
@@ -537,6 +553,12 @@ const serviceTests = async (): Promise<void> => {
   };
   const recovered = (): Promise<void> =>
     until('readiness to return', async () => (await first.health('ready')).status === 200);
+  /** The last value would hide the outage from Prometheus. */
+  const reported = async (metric: string, expected: boolean): Promise<void> =>
+    until(
+      `${metric} to be ${expected ? 'reported' : 'left out'}`,
+      async () => new RegExp(`^deligo_${metric}[ {]`, 'm').test(await first.metrics()) === expected,
+    );
 
   await test('without Redis the instance is not ready, records its refusals and recovers by itself', async () => {
     redisProxy.cut();
@@ -546,8 +568,10 @@ const serviceTests = async (): Promise<void> => {
       'x-request-id': `req-${RUN}-0002`,
     });
     assert.ok(res.status >= 500, `answered ${res.status}`);
+    await reported('redis_memory_bytes', false);
     redisProxy.restore();
     await recovered();
+    await reported('redis_memory_bytes', true);
     assert.equal(body.requestId, `req-${RUN}-0002`);
     assert.ok(await prisma.errorLog.findFirst({ where: { requestId: body.requestId } }));
   });
@@ -561,8 +585,10 @@ const serviceTests = async (): Promise<void> => {
     assert.ok(res.status >= 500, `answered ${res.status}`);
     // Outside production the answer also has a stack.
     assert.doesNotMatch(JSON.stringify({ ...body, stack: undefined }), /ECONN|prisma|postgres/i);
+    await reported('db_connections', false);
     databaseProxy.restore();
     await recovered();
+    await reported('db_connections', true);
     const after = await call(first, `/api/v1/rides/${rideId}`, {
       authorization: `Bearer ${customer.token}`,
     });

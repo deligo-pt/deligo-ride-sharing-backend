@@ -46,7 +46,7 @@ groups:
           runbook: redis-outage
 
       - alert: JobsFailing
-        expr: sum by (queue) (increase(deligo_jobs_total{outcome=~"failed|timed_out"}[15m])) > 5
+        expr: sum by (queue) (increase(deligo_jobs_total{outcome="failed"}[15m])) > 5
         for: 5m
         labels: { severity: warning }
         annotations:
