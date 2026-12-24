@@ -40,6 +40,7 @@ import { processScheduledRide, type ScheduledRideDeps } from '../src/queues/ride
 import { rideQueue } from '../src/queues/ride.queue';
 import { addQualifications, verifiedCompliance } from './helpers/compliance-fixtures';
 import { recordPayment } from './helpers/prepay';
+import { purgeCancellations } from './helpers/purge-cancellations';
 
 const RUN = crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Test@12345';
@@ -1612,6 +1613,11 @@ async function run(): Promise<void> {
     OR: [{ customerProfile: { userId: { in: userIds } } }, { driverProfileId: { in: profileIds } }],
   };
   await prisma.payment.deleteMany({ where: { ride: { is: ownRides } } });
+  const rides = await prisma.ride.findMany({ where: ownRides, select: { id: true } });
+  await purgeCancellations(
+    prisma,
+    rides.map((ride) => ride.id),
+  );
   await prisma.ride.deleteMany({ where: ownRides });
   await prisma.driverOperatorAssociation.deleteMany({
     where: { driverProfileId: { in: profileIds } },

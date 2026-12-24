@@ -18,6 +18,7 @@ import jwt from 'jsonwebtoken';
 import type { AddressInfo } from 'node:net';
 import type { User as UserRow, UserRole } from '@prisma/client';
 import { grantAdminPermissions } from './helpers/admin-permissions';
+import { purgeCancellations } from './helpers/purge-cancellations';
 
 /** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
 type User = Omit<UserRow, 'fid'>;
@@ -1018,12 +1019,12 @@ async function run(): Promise<void> {
     });
 
     await test('16D unverified tracking falls back to backend routing and never uses driver-submitted distance', async () => {
-      const startedAt = new Date(Date.now() - 10 * 60_000);
+      const completedAt = new Date();
       const ride = await createCompletedRide({
         customerProfileId: customerA.profile.id,
         driverProfileId: driver.profile.id,
-        startedAt,
-        completedAt: new Date(),
+        startedAt: new Date(completedAt.getTime() - 10 * 60_000),
+        completedAt,
         estimatedDistance: null,
         estimatedDuration: null,
       });
@@ -1465,6 +1466,7 @@ async function run(): Promise<void> {
         },
       })
       .catch(() => undefined);
+    await purgeCancellations(prisma, rideIds);
     await prisma.ride.deleteMany({ where: { id: { in: rideIds } } }).catch(() => undefined);
     await prisma.fareQuote
       .deleteMany({ where: { customerId: customerA.profile.id } })
