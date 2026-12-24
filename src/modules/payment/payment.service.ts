@@ -1679,9 +1679,16 @@ export interface CaptureOutcome {
   reasonCode?: string;
 }
 
+/**
+ * Captures the final fare. `cancellationFee` replaces it for a Ride that ended without a trip: Part 21
+ * decides that amount, and the rest of the authorization is released by the provider.
+ */
 export const capturePayment = async (
   paymentId: string,
-  options: { actor?: PaymentActor } = {},
+  options: {
+    actor?: PaymentActor;
+    cancellationFee?: { amount: Prisma.Decimal; currency: string; reference: string };
+  } = {},
 ): Promise<CaptureOutcome> => {
   const result = await prisma.$transaction(async (tx) => {
     await lockPaymentRow(tx, paymentId);
@@ -1727,7 +1734,9 @@ export const capturePayment = async (
     }
 
     if (!payment.rideId) throw PaymentErrors.notRetryable('Only a ride payment is captured later.');
-    const fare = await resolveAuthoritativeRideFare(tx, payment.rideId);
+    const fare = options.cancellationFee
+      ? { ...options.cancellationFee, fareReference: options.cancellationFee.reference }
+      : await resolveAuthoritativeRideFare(tx, payment.rideId);
     if (fare.currency !== payment.currency) {
       await recordOpenDiscrepancy(tx, {
         paymentId: payment.id,

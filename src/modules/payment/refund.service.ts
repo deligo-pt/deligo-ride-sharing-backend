@@ -562,7 +562,6 @@ export const dispatchRefund = async (
           actorId: instruction.actor?.userId ?? null,
           actorType: instruction.actor?.role ?? null,
           correlationId: instruction.correlationId ?? instruction.actor?.correlationId ?? null,
-          extra: { refundId: succeeded.refundId },
         },
       );
       PaymentMetrics.increment('refundsSucceeded');
@@ -667,6 +666,49 @@ export const refundPayment = async (instruction: RefundInstruction): Promise<Ref
   return { refund: toRefundView(finalized, false), replayed: false };
 };
 
+/**
+ * A wallet credit against a WALLET payment, recorded so that the payment status, Part 19 and Part 20
+ * see it like any other refund. No provider is involved, and Part 18 has already moved the money.
+ */
+export const recordWalletRefund = async (input: {
+  paymentId: string;
+  refundId: string;
+  walletTransactionId: string;
+  amount: Prisma.Decimal;
+  reasonCode: string;
+}): Promise<void> => {
+  await prisma.$transaction(async (tx) => {
+    await lockPaymentRow(tx, input.paymentId);
+    if (await tx.paymentRefund.findUnique({ where: { refundId: input.refundId } })) return;
+    const payment = await tx.payment.findUniqueOrThrow({ where: { id: input.paymentId } });
+    const refund = await tx.paymentRefund.create({
+      data: {
+        paymentId: payment.id,
+        provider: payment.provider,
+        providerRefundId: input.walletTransactionId,
+        refundId: input.refundId,
+        amount: input.amount,
+        currency: payment.currency,
+        status: 'SUCCEEDED',
+        reasonCode: input.reasonCode,
+        idempotencyKey: part21RefundIdempotencyKey(input.refundId),
+        completedAt: new Date(),
+      },
+    });
+    await deriveAfterRefund(tx, payment, 'REFUND_SUCCEEDED', {
+      refundId: refund.id,
+      walletTransactionId: input.walletTransactionId,
+    });
+    await publishRefundDomainEvent(
+      tx,
+      await tx.payment.findUniqueOrThrow({ where: { id: payment.id } }),
+      refund,
+      PAYMENT_EVENT_NAMES.REFUND_SUCCEEDED,
+      { actorType: 'SYSTEM' },
+    );
+  });
+};
+
 const findExistingRefundAfterLock = async (
   tx: TransactionClient,
   paymentId: string,
@@ -686,6 +728,7 @@ const findExistingRefundAfterLock = async (
 export const PaymentRefundService = {
   refundPayment,
   dispatchStoredRefund,
+  recordWalletRefund,
   presentRefund: (refund: PaymentRefund, replayed?: boolean): PaymentRefundView =>
     toRefundView(refund, replayed),
   refundableStatuses: REFUNDABLE_PAYMENT_STATUSES,
