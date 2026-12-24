@@ -188,6 +188,10 @@ model Ride {
   driverEarning DriverEarning? @relation("RideDriverEarning")
 
   operatorRevenue OperatorRevenue? @relation("RideOperatorRevenue")
+  cancellations   RideCancellation[]  @relation("RideCancellations")
+  refunds         Refund[]            @relation("RideRefunds")
+  noShows         RideNoShow[]        @relation("RideNoShows")
+  refundDisputes  RefundDispute[]     @relation("RideRefundDisputes")
   fareAdjustments FareAdjustment[]    @relation("RideFareAdjustments")
   waitingCharges  FareWaitingCharge[] @relation("RideFareWaitingCharges")
 

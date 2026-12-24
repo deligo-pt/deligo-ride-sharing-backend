@@ -329,6 +329,7 @@ model CustomerProfile {
   rideFares              RideFare[]              @relation("CustomerRideFares")
   payments               Payment[]               @relation("CustomerPayments")
   paymentMethods         PaymentMethod[]         @relation("CustomerPaymentMethods")
+  refunds                Refund[]                @relation("CustomerRefunds")
 
   @@index([accountStatus, createdAt])
   @@index([statusSource])

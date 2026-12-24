@@ -1,0 +1,474 @@
+// Part 21 — Cancellation & Refund Management. `customerId` is always CustomerProfile.id (ADR-001).
+
+enum CancellationSource {
+  CUSTOMER
+  DRIVER
+  ADMIN
+  SYSTEM
+}
+
+/// PENDING_APPROVAL waits for an administrator; the Ride itself is unchanged until COMPLETED.
+enum RideCancellationStatus {
+  PENDING_APPROVAL
+  COMPLETED
+  REJECTED
+}
+
+enum CancellationPolicyScenario {
+  CANCELLATION
+  CUSTOMER_NO_SHOW
+  DRIVER_NO_SHOW
+  EMERGENCY_TERMINATION
+}
+
+enum CancellationFeeType {
+  FIXED_AMOUNT
+  PERCENTAGE_OF_ESTIMATED_FARE
+  PERCENTAGE_OF_FINAL_FARE
+  TIME_BASED
+  DISTANCE_BASED
+  NO_FEE
+}
+
+enum CancellationFeePayer {
+  CUSTOMER
+  DRIVER
+}
+
+enum CancellationFeeStatus {
+  NOT_APPLICABLE
+  PENDING
+  COLLECTED
+  PARTIALLY_COLLECTED
+  OUTSTANDING
+  WAIVED
+  REQUIRES_REVIEW
+}
+
+enum RefundMethod {
+  PAYMENT_GATEWAY
+  WALLET
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  REQUIRES_REVIEW
+}
+
+/// Kept beside the status: an unapproved refund stays PENDING and is never executed.
+enum RefundApprovalStatus {
+  NOT_REQUIRED
+  AWAITING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+enum RideNoShowType {
+  CUSTOMER_NO_SHOW
+  DRIVER_NO_SHOW
+}
+
+enum RideNoShowStatus {
+  RECORDED
+  CONFIRMED
+  REJECTED
+}
+
+enum RefundDisputeType {
+  CANCELLATION_FEE
+  NO_SHOW_DECISION
+  CANCELLATION_ATTRIBUTION
+  EARNING_ADJUSTMENT
+  REVENUE_ADJUSTMENT
+  REFUND_AMOUNT
+  REFUND_NOT_RECEIVED
+  DUPLICATE_CHARGE_OR_REFUND
+}
+
+enum RefundDisputeStatus {
+  OPEN
+  RESOLVED
+}
+
+enum RefundDisputeDecision {
+  FEE_REVERSAL
+  ADDITIONAL_REFUND
+  REFUND_REJECTION
+  DRIVER_EARNING_ADJUSTMENT
+  OPERATOR_REVENUE_ADJUSTMENT
+  NO_CHANGE
+}
+
+enum CancellationAdjustmentTarget {
+  DRIVER_EARNING
+  OPERATOR_REVENUE
+}
+
+enum CancellationAdjustmentStatus {
+  PENDING
+  DELIVERED
+  REQUIRES_REVIEW
+}
+
+/// One version of a policy. The rules never change (database trigger): a change is a new version.
+model CancellationPolicy {
+  id          String  @id @default(uuid())
+  policyKey   String
+  version     Int     @default(1)
+  name        String
+  description String?
+
+  scenario               CancellationPolicyScenario @default(CANCELLATION)
+  applicableActor        CancellationSource
+  /// Empty means every status or every Ride type.
+  applicableRideStatuses RideStatus[]
+  applicableRideTypes    String[]
+  /// `{ afterWaitingPeriod?: boolean }`
+  conditions             Json                       @default("{}")
+
+  cancellationAllowed Boolean @default(true)
+  refundApplicable    Boolean @default(true)
+  requiresApproval    Boolean @default(false)
+
+  feeCalculationType   CancellationFeeType
+  /// An amount, a percentage, or a rate per minute or kilometre, depending on the type.
+  feeAmount            Decimal?             @db.Decimal(12, 4)
+  feePayer             CancellationFeePayer @default(CUSTOMER)
+  /// Percentages `{ driver, operator, platform }` that add up to 100. Null means undecided.
+  allocation           Json?
+  currency             String               @default("EUR")
+  waitingPeriodSeconds Int?
+
+  effectiveFrom  DateTime
+  effectiveUntil DateTime?
+  isActive       Boolean   @default(false)
+  createdBy      String
+  updatedBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  cancellations RideCancellation[]
+  fees          CancellationFee[]
+
+  @@unique([policyKey, version])
+  @@index([isActive, scenario, applicableActor, effectiveFrom])
+  @@map("cancellation_policies")
+}
+
+/// The business record of a cancellation. The Ride status and its history stay with Part 13.
+model RideCancellation {
+  id     String @id @default(uuid())
+  rideId String
+  ride   Ride   @relation("RideCancellations", fields: [rideId], references: [id], onDelete: Restrict)
+
+  initiatedByUserId       String?
+  initiatedByRole         String
+  cancellationSource      CancellationSource
+  /// The original classification. A correction is `correctedReason` plus a history row.
+  cancellationReason      String
+  correctedReason         String?
+  /// Written by the person who cancelled. Never shown to the other party.
+  cancellationDescription String?            @db.Text
+  /// Administrators only.
+  internalNote            String?            @db.Text
+
+  status                   RideCancellationStatus @default(COMPLETED)
+  rideStatusAtCancellation RideStatus
+  /// RideStatusHistory.id: the Part 13 transition that ended the Ride.
+  rideTransitionId         String?
+  approvalReference        String?
+  authorizedByUserId       String?
+
+  cancellationPolicyId String?
+  cancellationPolicy   CancellationPolicy? @relation(fields: [cancellationPolicyId], references: [id], onDelete: Restrict)
+  policyVersion        Int?
+  policySnapshot       Json?
+  refundApplicable     Boolean             @default(true)
+
+  cancellationFee Decimal               @default(0) @db.Decimal(12, 2)
+  feeCurrency     String                @default("EUR")
+  feeStatus       CancellationFeeStatus @default(NOT_APPLICABLE)
+
+  requestedAt  DateTime
+  authorizedAt DateTime?
+  cancelledAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  fee         CancellationFee?
+  noShow      RideNoShow?
+  history     CancellationHistory[]
+  disputes    RefundDispute[]
+  adjustments CancellationAdjustmentInstruction[]
+
+  @@index([rideId, createdAt])
+  @@index([status, createdAt])
+  @@index([cancellationSource, createdAt])
+  @@index([initiatedByUserId, createdAt])
+  @@map("ride_cancellations")
+}
+
+/// The calculation never changes (database trigger). `adjustedAmount` is what is due after approved
+/// reductions, `collectedAmount` what Part 17 or Part 18 really kept.
+model CancellationFee {
+  id             String             @id @default(uuid())
+  rideId         String
+  cancellationId String             @unique
+  cancellation   RideCancellation   @relation(fields: [cancellationId], references: [id], onDelete: Restrict)
+  policyId       String
+  policy         CancellationPolicy @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  policyVersion  Int
+
+  feeAmount            Decimal              @db.Decimal(12, 2)
+  adjustedAmount       Decimal              @db.Decimal(12, 2)
+  collectedAmount      Decimal              @default(0) @db.Decimal(12, 2)
+  currency             String               @default("EUR")
+  feePayer             CancellationFeePayer
+  calculationType      CancellationFeeType
+  calculationBreakdown Json
+  allocationSnapshot   Json
+
+  collectionStatus CancellationFeeStatus
+  paymentReference String?
+  /// `cancellation-fee:{rideId}`
+  idempotencyKey   String                @unique
+  calculatedAt     DateTime
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([rideId])
+  @@index([collectionStatus, createdAt])
+  @@map("cancellation_fees")
+}
+
+/// Append-only (database trigger).
+model CancellationHistory {
+  id             String            @id @default(uuid())
+  rideId         String
+  cancellationId String?
+  cancellation   RideCancellation? @relation(fields: [cancellationId], references: [id], onDelete: Restrict)
+  action         String
+  previousStatus String?
+  newStatus      String?
+  actorId        String?
+  actorRole      String
+  reason         String?
+  metadata       Json?
+  /// Set for facts that may be reported more than once, such as the start of the waiting period.
+  idempotencyKey String?           @unique
+  createdAt      DateTime          @default(now())
+
+  @@index([rideId, createdAt])
+  @@index([cancellationId, createdAt])
+  @@map("cancellation_history")
+}
+
+/// One refund to one source of the original payment. A request against a split payment has two.
+model Refund {
+  id               String          @id @default(uuid())
+  refundReference  String          @unique
+  /// Shared by the refunds of one request.
+  requestReference String
+  rideId           String
+  ride             Ride            @relation("RideRefunds", fields: [rideId], references: [id], onDelete: Restrict)
+  /// Null when the Ride was paid only from the wallet without a Part 17 payment.
+  paymentId        String?
+  payment          Payment?        @relation("PaymentRefundRequests", fields: [paymentId], references: [id], onDelete: Restrict)
+  customerId       String
+  customer         CustomerProfile @relation("CustomerRefunds", fields: [customerId], references: [id], onDelete: Restrict)
+  cancellationId   String?
+
+  refundAmount   Decimal              @db.Decimal(12, 2)
+  approvedAmount Decimal?             @db.Decimal(12, 2)
+  currency       String               @default("EUR")
+  refundMethod   RefundMethod
+  refundReason   String
+  description    String?              @db.Text
+  refundStatus   RefundStatus         @default(PENDING)
+  approvalStatus RefundApprovalStatus @default(NOT_REQUIRED)
+  version        Int                  @default(0)
+
+  originalPaymentReference    String
+  /// Part 18 RIDE_PAYMENT WalletTransaction.id this refund gives back, when the wallet paid.
+  originalWalletTransactionId String?
+  gatewayRefundReference      String?
+  walletTransactionId         String? @unique
+
+  /// Null when the system started it.
+  initiatedBy       String?
+  initiatedByRole   String
+  approvedBy        String?
+  approvedAt        DateTime?
+  approvalReason    String?
+  approvalRequestId String?
+  failureCode       String?
+  failureReason     String?
+
+  /// `refund:{source of the money}:{requestReference}`
+  idempotencyKey            String  @unique
+  eligibilitySnapshot       Json
+  refundCalculationSnapshot Json
+  /// The last status the Customer was told about, so a missed notice is sent once.
+  notifiedStatus            String?
+
+  requestedAt DateTime
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  attempts RefundAttempt[]
+  history  RefundHistory[]
+  disputes RefundDispute[]
+
+  @@index([customerId, createdAt])
+  @@index([rideId, createdAt])
+  @@index([paymentId])
+  @@index([requestReference])
+  @@index([refundStatus, updatedAt])
+  @@index([approvalStatus, createdAt])
+  @@map("refunds")
+}
+
+model RefundAttempt {
+  id       String @id @default(uuid())
+  refundId String
+  refund   Refund @relation(fields: [refundId], references: [id], onDelete: Restrict)
+
+  attemptNumber             Int
+  provider                  String
+  providerReference         String?
+  idempotencyKey            String  @unique
+  requestStatus             String
+  responseStatus            String?
+  failureCode               String?
+  failureReason             String?
+  sanitizedProviderResponse Json?
+
+  requestedAt  DateTime
+  respondedAt  DateTime?
+  reconciledAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([refundId, attemptNumber])
+  @@map("refund_attempts")
+}
+
+/// Append-only (database trigger).
+model RefundHistory {
+  id             String        @id @default(uuid())
+  refundId       String
+  refund         Refund        @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  action         String
+  previousStatus RefundStatus?
+  newStatus      RefundStatus
+  actorId        String?
+  actorRole      String
+  reason         String?
+  metadata       Json?
+  createdAt      DateTime      @default(now())
+
+  @@index([refundId, createdAt])
+  @@map("refund_history")
+}
+
+/// The report and its evidence never change (database trigger); a review only adds a decision.
+model RideNoShow {
+  id     String @id @default(uuid())
+  rideId String
+  ride   Ride   @relation("RideNoShows", fields: [rideId], references: [id], onDelete: Restrict)
+
+  cancellationId String?           @unique
+  cancellation   RideCancellation? @relation(fields: [cancellationId], references: [id], onDelete: Restrict)
+
+  /// User.id. Null when the platform detected it.
+  reportedBy       String?
+  /// CustomerProfile.id or DriverProfile.id, depending on the type.
+  reportedAgainst  String
+  noShowType       RideNoShowType
+  /// The minimum needed: verification result, distance, timestamps and contact attempts.
+  evidence         Json
+  waitingStartedAt DateTime?
+  waitingEndedAt   DateTime?
+
+  status       RideNoShowStatus @default(RECORDED)
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  reviewReason String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([rideId, noShowType, reportedAgainst])
+  @@index([status, createdAt])
+  @@index([reportedAgainst, createdAt])
+  @@map("ride_no_shows")
+}
+
+model RefundDispute {
+  id     String @id @default(uuid())
+  rideId String
+  ride   Ride   @relation("RideRefundDisputes", fields: [rideId], references: [id], onDelete: Restrict)
+
+  cancellationId String?
+  cancellation   RideCancellation? @relation(fields: [cancellationId], references: [id], onDelete: Restrict)
+  refundId       String?
+  refund         Refund?           @relation(fields: [refundId], references: [id], onDelete: Restrict)
+
+  submittedBy     String
+  submittedByRole String
+  disputeReason   RefundDisputeType
+  description     String            @db.Text
+  evidence        Json?
+
+  status              RefundDisputeStatus    @default(OPEN)
+  reviewedBy          String?
+  reviewDecision      RefundDisputeDecision?
+  /// Administrators only.
+  reviewReason        String?                @db.Text
+  /// What the decision led to: a refund, an approval request or a fee adjustment.
+  resolutionReference Json?
+  escalatedAt         DateTime?
+  resolvedAt          DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  @@index([status, createdAt])
+  @@index([submittedBy, createdAt])
+  @@index([rideId])
+  @@map("refund_disputes")
+}
+
+/// An authorised instruction to Part 19 or Part 20. The owning module validates and applies it.
+model CancellationAdjustmentInstruction {
+  id              String                       @id @default(uuid())
+  cancellationId  String
+  cancellation    RideCancellation             @relation(fields: [cancellationId], references: [id], onDelete: Restrict)
+  rideId          String
+  target          CancellationAdjustmentTarget
+  /// DriverProfile.id or TvdeOperator.id
+  beneficiaryId   String
+  reason          String
+  amount          Decimal                      @db.Decimal(12, 2)
+  currency        String                       @default("EUR")
+  /// `{policyId}:{version}`
+  policyReference String
+  /// `cancellation-adjustment:{cancellationId}:{target}`
+  idempotencyKey  String                       @unique
+
+  status          CancellationAdjustmentStatus @default(PENDING)
+  attempts        Int                          @default(0)
+  lastError       String?
+  /// The record the owning module created.
+  resultReference String?
+  deliveredAt     DateTime?
+  createdAt       DateTime                     @default(now())
+  updatedAt       DateTime                     @updatedAt
+
+  @@index([status, createdAt])
+  @@index([rideId])
+  @@map("cancellation_adjustment_instructions")
+}
