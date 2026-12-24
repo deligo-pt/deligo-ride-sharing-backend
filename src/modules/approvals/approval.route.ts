@@ -29,6 +29,9 @@ const CHECKER_CODES = [
   'admin:earning:release',
   'admin:payout:approve',
   'admin:payout:override',
+  'admin:settlement:approve',
+  'admin:operator-hold:release',
+  'admin:operator-agreement:approve',
 ];
 const checkerGuard = [
   authenticate,
@@ -129,6 +132,9 @@ router.post(
       'admin:earning:release',
       'admin:payout:approve',
       'admin:payout:override',
+      'admin:settlement:approve',
+      'admin:operator-hold:release',
+      'admin:operator-agreement:manage',
     ],
     { mode: 'ANY' },
   ),

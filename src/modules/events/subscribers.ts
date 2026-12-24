@@ -6,6 +6,8 @@ import { PricingFinalFareService } from '../pricing/pricing.final.service';
 import { PaymentService } from '../payment/payment.service';
 import { WalletIntegrationService } from '../wallet/wallet.integration.service';
 import { EarningIntegrationService } from '../earning/earning.integration.service';
+import { EARNING_EVENT_NAMES } from '../earning/earning.constant';
+import { OperatorFinanceIntegrationService } from '../operator-finance/operator-finance.integration.service';
 import { PAYMENT_EVENT_NAMES } from '../payment/payment.constant';
 import { PRICING_EVENT_NAMES } from '../pricing/pricing.constants';
 import { RidePrepaymentService } from '../ride/ride.prepayment.service';
@@ -135,6 +137,19 @@ const onDriverAccountStatusEarning = async (event: DomainEventEnvelope): Promise
   await EarningIntegrationService.onDriverAccountStatusChanged(payloadOf(event));
 };
 
+/** Part 20 consumes Ride completion, the final fare, Driver earnings and payment changes. */
+const onRideInformationOperator = async (event: DomainEventEnvelope): Promise<void> => {
+  await OperatorFinanceIntegrationService.onRideInformation(payloadOf(event), event.aggregateId);
+};
+
+const onPaymentChangedOperator = async (event: DomainEventEnvelope): Promise<void> => {
+  await OperatorFinanceIntegrationService.onPaymentChanged(payloadOf(event), event.aggregateId);
+};
+
+const onRefundSucceededOperator = async (event: DomainEventEnvelope): Promise<void> => {
+  await OperatorFinanceIntegrationService.onRefundSucceeded(payloadOf(event));
+};
+
 export const registerDomainEventSubscribers = (): void => {
   subscribeDomainEvent('driver.account.status.changed', onDriverAccountStatusChanged);
   subscribeDomainEvent('driver.eligibility.changed', onDriverEligibilityChanged);
@@ -178,4 +193,16 @@ export const registerDomainEventSubscribers = (): void => {
     subscribeDomainEvent(eventName, onRideRefundDue);
   }
   subscribeDomainEvent('driver.account.status.changed', onDriverAccountStatusEarning);
+  subscribeDomainEvent('ride.completed', onRideInformationOperator);
+  subscribeDomainEvent('fare.final.calculated', onRideInformationOperator);
+  subscribeDomainEvent(EARNING_EVENT_NAMES.CREATED, onRideInformationOperator);
+  for (const eventName of [
+    PAYMENT_EVENT_NAMES.CAPTURED,
+    PAYMENT_EVENT_NAMES.SUCCEEDED,
+    PAYMENT_EVENT_NAMES.REFUND_SUCCEEDED,
+    PAYMENT_EVENT_NAMES.DISPUTED,
+  ]) {
+    subscribeDomainEvent(eventName, onPaymentChangedOperator);
+  }
+  subscribeDomainEvent('refund.succeeded', onRefundSucceededOperator);
 };

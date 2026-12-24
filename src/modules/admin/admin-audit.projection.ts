@@ -178,6 +178,21 @@ registerAuditProjection('DRIVER_PAYOUT_DESTINATION', [
   { path: 'verificationStatus', masking: 'NONE' },
 ]);
 
+registerAuditProjection(
+  'OPERATOR_FINANCE',
+  [
+    'status',
+    'reference',
+    'version',
+    'amount',
+    'adjustmentType',
+    'holdType',
+    'settlementFrequency',
+    'automaticSettlement',
+    'approvalRequired',
+  ].map((path) => ({ path, masking: 'NONE' as const })),
+);
+
 registerAuditProjection('RIDE', [
   { path: 'driverProfileId', masking: 'NONE' },
   { path: 'sessionStatus', masking: 'NONE' },
