@@ -35,6 +35,28 @@ const upperEnum = <const T extends readonly [string, ...string[]]>(
 
 const envObject = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
+  /** Which deployment this is. NODE_ENV only says how the code runs. Derived from it when unset. */
+  APP_ENV: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : undefined),
+    z.enum(['LOCAL', 'DEVELOPMENT', 'TEST', 'STAGING', 'PRODUCTION']).optional(),
+  ),
+  RELEASE_VERSION: z.string().trim().max(100).default('dev'),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  LOG_FORMAT: z.enum(['json', 'pretty']).optional(),
+  HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(120_000),
+  HTTP_KEEP_ALIVE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(65_000),
+  HTTP_MAX_CONNECTIONS: z.coerce.number().int().min(0).default(0),
+  SHUTDOWN_DRAIN_SECONDS: z.coerce.number().int().min(0).max(120).optional(),
+  SHUTDOWN_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(300).default(30),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
+  DATABASE_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(0).max(120_000).default(10_000),
+  DATABASE_SLOW_QUERY_MS: z.coerce.number().int().min(0).default(500),
+  INTERNAL_PORT: z.coerce.number().int().min(0).max(65_535).default(0),
+  INTERNAL_HOST: z.string().trim().min(1).default('127.0.0.1'),
+  TRACING_ENABLED: boolOptIn,
+  JOB_TIMEOUT_SECONDS: z.coerce.number().int().min(0).max(86_400).default(600),
+  CIRCUIT_BREAKER_FAILURE_THRESHOLD: z.coerce.number().int().min(0).max(1_000).default(5),
+  CIRCUIT_BREAKER_OPEN_SECONDS: z.coerce.number().int().min(1).max(3_600).default(30),
   SAMESITE_COOKIE: z.enum(['lax', 'strict', 'none']).default('lax'),
   PORT: z.coerce.number().positive().default(3000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL must be set'),
@@ -468,6 +490,27 @@ const envSchema = envObject.superRefine((data, ctx) => {
     });
   }
 
+  if (data.APP_ENV === 'STAGING' || data.APP_ENV === 'PRODUCTION') {
+    if (data.NODE_ENV !== 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['APP_ENV'],
+        message: `APP_ENV=${data.APP_ENV} needs NODE_ENV=production`,
+      });
+    }
+  }
+  if (
+    data.APP_ENV &&
+    data.APP_ENV !== 'PRODUCTION' &&
+    /^[sr]k_live_/.test(data.STRIPE_SECRET_KEY ?? '')
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['STRIPE_SECRET_KEY'],
+      message: `A live Stripe key must not be used when APP_ENV=${data.APP_ENV}`,
+    });
+  }
+
   if (data.NODE_ENV !== 'production') return;
 
   const fail = (path: keyof typeof data, message: string): void => {
@@ -584,7 +627,10 @@ const envSchema = envObject.superRefine((data, ctx) => {
       data.STRIPE_SECRET_KEY &&
       data.STRIPE_PUBLISHABLE_KEY.split('_')[1] !== data.STRIPE_SECRET_KEY.split('_')[1]
     ) {
-      fail('STRIPE_PUBLISHABLE_KEY', 'STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY must both be test or both be live keys');
+      fail(
+        'STRIPE_PUBLISHABLE_KEY',
+        'STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY must both be test or both be live keys',
+      );
     }
   }
 

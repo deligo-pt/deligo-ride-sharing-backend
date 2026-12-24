@@ -13,18 +13,62 @@ function resolveAllowedOrigins(): string[] {
   return env.NODE_ENV === 'production' ? [] : DEV_FALLBACK_ORIGINS;
 }
 
+const DEFAULT_APP_ENV = {
+  development: 'LOCAL',
+  test: 'TEST',
+  production: 'PRODUCTION',
+} as const;
+
 export const config = {
   env: env.NODE_ENV,
   isProduction: env.NODE_ENV === 'production',
   isDevelopment: env.NODE_ENV === 'development',
   isExplicitDevelopment,
   isTest: env.NODE_ENV === 'test',
+  /** LOCAL, DEVELOPMENT, TEST, STAGING or PRODUCTION (Part 22 §16). */
+  release: env.RELEASE_VERSION,
+  appEnv: env.APP_ENV ?? DEFAULT_APP_ENV[env.NODE_ENV],
   port: env.PORT,
   sameSiteCookie: env.SAMESITE_COOKIE,
 
   database: {
     url: env.DATABASE_URL,
     logQueries: env.PRISMA_LOG_QUERIES === true,
+    poolMax: env.DATABASE_POOL_MAX,
+    connectionTimeoutMs: env.DATABASE_CONNECTION_TIMEOUT_MS,
+    slowQueryMs: env.DATABASE_SLOW_QUERY_MS,
+  },
+
+  http: {
+    requestTimeoutMs: env.HTTP_REQUEST_TIMEOUT_MS,
+    keepAliveTimeoutMs: env.HTTP_KEEP_ALIVE_TIMEOUT_MS,
+    maxConnections: env.HTTP_MAX_CONNECTIONS,
+  },
+
+  shutdown: {
+    drainSeconds: env.SHUTDOWN_DRAIN_SECONDS ?? (env.NODE_ENV === 'production' ? 5 : 0),
+    timeoutSeconds: env.SHUTDOWN_TIMEOUT_SECONDS,
+  },
+
+  logging: {
+    level: env.LOG_LEVEL,
+    format: env.LOG_FORMAT ?? (env.NODE_ENV === 'production' ? 'json' : 'pretty'),
+  },
+
+  /** Internal listener for metrics and health. Port 0 keeps it closed. */
+  internal: {
+    port: env.INTERNAL_PORT,
+    host: env.INTERNAL_HOST,
+  },
+
+  tracing: {
+    enabled: env.TRACING_ENABLED === true,
+  },
+
+  circuitBreaker: {
+    /** 0 turns every breaker off. */
+    failureThreshold: env.CIRCUIT_BREAKER_FAILURE_THRESHOLD,
+    openMs: env.CIRCUIT_BREAKER_OPEN_SECONDS * 1_000,
   },
 
   superAdmin: {
@@ -41,6 +85,7 @@ export const config = {
 
   worker: {
     embedded: env.ENABLE_WORKER,
+    jobTimeoutMs: env.JOB_TIMEOUT_SECONDS * 1_000,
   },
 
   expiryReminders: {

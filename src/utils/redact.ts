@@ -140,11 +140,15 @@ const STORAGE_KEY =
 const QUOTED_FIELD =
   /((?:storageKey|documentNumber|imtDriverRegistrationNumber)["']?\s*[:=]\s*)(["'])[^"']*\2/gi;
 
+/** Neither `package@1.2.3` nor `/@scope` in the path of a stack trace is an address. */
+const E_MAIL_OR_PHONE =
+  /[^\s@<>"'(),:;=]*[^\s@<>"'(),:;=\\/]@(?!\d+\.\d+\.\d+(?![\d.]))[^\s@<>"'(),:;=]+|\+\d{7,15}/g;
+
 export function redactContacts(text: string): string {
   return maskSignedUrls(text)
     .replace(STORAGE_KEY, REDACTED)
     .replace(QUOTED_FIELD, `$1$2${REDACTED}$2`)
-    .replace(/[^\s@<>"'(),:;=]+@[^\s@<>"'(),:;=]+|\+\d{7,15}/g, REDACTED);
+    .replace(E_MAIL_OR_PHONE, REDACTED);
 }
 
 export function redactUrl(url: string): string {

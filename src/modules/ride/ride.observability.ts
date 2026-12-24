@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { Request } from 'express';
+import { dispatchAssignment } from '../../infrastructure/monitoring/metrics';
 
 /**
  * Structured Ride observability (Part 13 §20).
@@ -110,6 +111,7 @@ export const RideMetrics = {
   /** Records the time from SEARCHING to the final assignment; the snapshot exposes the average. */
   observeAssignmentTime: (durationMs: number): void => {
     if (!Number.isFinite(durationMs) || durationMs < 0) return;
+    dispatchAssignment.observe(durationMs / 1_000);
     counters.assignmentDurationTotalMs += durationMs;
     counters.assignmentCount += 1;
   },

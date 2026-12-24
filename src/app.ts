@@ -11,11 +11,14 @@ import apiRouter from './routes';
 import { sendResponse } from './utils/sendResponse';
 import { generalRateLimiter } from './middlewares/rateLimiter';
 import { requestContext } from './middlewares/requestContext';
+import { healthRouter } from './infrastructure/health/health.route';
+import { httpObserver } from './infrastructure/monitoring/http.observer';
 
 export function createApp(): Application {
   const app = express();
 
   app.use(requestContext);
+  app.use(httpObserver);
 
   // ── Security Headers (helmet)
   app.use(cooikieParser());
@@ -43,6 +46,7 @@ export function createApp(): Application {
         'X-Operator-Id',
         'X-Step-Up-Token',
         'Idempotency-Key',
+        'traceparent',
       ],
       exposedHeaders: ['X-Request-Id', 'X-Correlation-Id', 'Idempotent-Replay'],
       credentials: true,
@@ -66,20 +70,8 @@ export function createApp(): Application {
   // ── Trust Proxy (required when behind nginx / load balancer) ──────────────
   app.set('trust proxy', 1);
 
-  // ── Health Check
-  app.get('/health', (_req: Request, res: Response) => {
-    sendResponse(res, {
-      statusCode: 200,
-      success: true,
-      message: 'Service is healthy',
-      data: {
-        status: 'ok',
-        environment: config.env,
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime(),
-      },
-    });
-  });
+  // ── Health Checks
+  app.use('/health', healthRouter);
 
   // ── API Routes
   const API_PREFIX = '/api/v1';

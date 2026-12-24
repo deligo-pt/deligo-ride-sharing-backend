@@ -1,23 +1,9 @@
 import { randomUUID } from 'crypto';
 import path from 'path';
-import {
-  CreateBucketCommand,
-  DeleteObjectCommand,
-  HeadBucketCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
 import { config } from '../config';
+import { fileStorage } from '../infrastructure/storage/s3-file-storage.provider';
 
-const { endpoint, region, accessKey, secretKey, bucket, publicUrl, allowedUrlHosts } =
-  config.rustfs;
-
-export const rustfsClient = new S3Client({
-  endpoint,
-  region,
-  credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
-  forcePathStyle: true,
-});
+const { endpoint, bucket, publicUrl, allowedUrlHosts } = config.rustfs;
 
 export interface UploadableFile {
   buffer: Buffer;
@@ -74,14 +60,7 @@ export const uploadToRustFS = async (
   const ext = path.extname(file.originalname).toLowerCase();
   const key = `${folder.replace(/^\/+|\/+$/g, '')}/${Date.now()}-${randomUUID()}${ext}`;
 
-  await rustfsClient.send(
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      Body: file.buffer,
-      ContentType: file.mimetype,
-    }),
-  );
+  await fileStorage.put({ bucket, key, body: file.buffer, contentType: file.mimetype });
 
   return { key, url: buildPublicUrl(key) };
 };
@@ -90,7 +69,7 @@ export const deleteFromRustFS = async (fileUrlOrKey: string): Promise<void> => {
   try {
     const key = extractKey(fileUrlOrKey);
     if (!key) return;
-    await rustfsClient.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    await fileStorage.delete(bucket, key);
   } catch (err) {
     console.warn(`⚠️  RustFS delete failed for "${fileUrlOrKey}":`, (err as Error).message);
   }
@@ -106,20 +85,17 @@ export const deleteFromRustFSInBackground = (
 
 export const ensureRustFSBucketExists = async (): Promise<void> => {
   try {
-    await rustfsClient.send(new HeadBucketCommand({ Bucket: bucket }));
-    console.info(`✅ RustFS bucket "${bucket}" is ready`);
-    return;
-  } catch (err) {
-    const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
-    const name = (err as Error).name;
-    if (status !== 404 && name !== 'NotFound' && name !== 'NoSuchBucket') {
-      console.error(`❌ RustFS unreachable at ${endpoint}:`, (err as Error).message);
+    if (await fileStorage.bucketExists(bucket)) {
+      console.info(`✅ RustFS bucket "${bucket}" is ready`);
       return;
     }
+  } catch (err) {
+    console.error(`❌ RustFS unreachable at ${endpoint}:`, (err as Error).message);
+    return;
   }
 
   try {
-    await rustfsClient.send(new CreateBucketCommand({ Bucket: bucket }));
+    await fileStorage.createBucket(bucket);
     console.info(`✅ RustFS bucket "${bucket}" created`);
   } catch (err) {
     console.error(`❌ Failed to create RustFS bucket "${bucket}":`, (err as Error).message);

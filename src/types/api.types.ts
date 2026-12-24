@@ -12,6 +12,8 @@ export interface ApiErrorResponse {
   message: string;
   code: string;
   errorSources: ErrorSource[];
+  /** Matches the `X-Request-Id` header and the server logs. */
+  requestId?: string;
   meta?: ErrorMeta;
   stack?: string;
 }
@@ -23,6 +25,7 @@ export interface PaginationQuery {
 
 export interface ErrorResponseOptions {
   errorSources?: ErrorSource[];
+  requestId?: string;
   meta?: ErrorMeta;
   stack?: string;
 }
@@ -33,13 +36,14 @@ export function errorResponse(
   code: string,
   options: ErrorResponseOptions = {},
 ): ApiErrorResponse {
-  const { errorSources, meta, stack } = options;
+  const { errorSources, requestId, meta, stack } = options;
   return {
     success: false,
     statusCode,
     message,
     code,
     errorSources: errorSources && errorSources.length > 0 ? errorSources : [{ path: '', message }],
+    ...(requestId !== undefined && { requestId }),
     ...(meta !== undefined && { meta }),
     ...(stack !== undefined && { stack }),
   };

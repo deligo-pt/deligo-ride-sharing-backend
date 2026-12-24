@@ -1,5 +1,8 @@
 import { Prisma, type OutboxEvent } from '@prisma/client';
 import prisma from '../../config/db';
+import { backgroundContext, runInContext } from '../../infrastructure/monitoring/execution-context';
+import { outboxEvents } from '../../infrastructure/monitoring/metrics';
+import { withSpan } from '../../infrastructure/monitoring/tracing';
 import { redis } from '../../utils/redis';
 
 /**
@@ -133,8 +136,12 @@ export const relayOutboxEvents = async (
   for (const row of rows) {
     try {
       const envelope = toEnvelope(row);
-      for (const subscriber of subscribers.get(row.eventName) ?? []) await subscriber(envelope);
-      await transport(envelope);
+      await runInContext(backgroundContext(row.correlationId ?? row.id), () =>
+        withSpan('event.consume', { eventName: row.eventName }, async () => {
+          for (const subscriber of subscribers.get(row.eventName) ?? []) await subscriber(envelope);
+          await transport(envelope);
+        }),
+      );
       await prisma.outboxEvent.update({
         where: { id: row.id },
         data: {
@@ -145,8 +152,10 @@ export const relayOutboxEvents = async (
         },
       });
       published += 1;
+      outboxEvents.inc({ result: 'published' });
     } catch (err) {
       failed += 1;
+      outboxEvents.inc({ result: 'failed' });
       await fail(row, err);
     }
   }
