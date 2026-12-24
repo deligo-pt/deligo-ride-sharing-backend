@@ -1,7 +1,7 @@
 import { Prisma, type OperatorChargebackStage, type OperatorRevenue } from '@prisma/client';
 import prisma, { type TransactionClient } from '../../config/db';
 import { config } from '../../config';
-import { ZERO, minDecimal, multiply, roundMoney, toDecimal } from '../../utils/money';
+import { ZERO, minDecimal, multiply, roundMoney, toDecimal, toFixedMoney } from '../../utils/money';
 import { SYSTEM_ACTOR } from '../earning/earning.state';
 import { OperatorAdjustmentService, type AppliedAdjustment } from './adjustment.service';
 import { OperatorHoldService } from './hold.service';
@@ -145,7 +145,8 @@ const syncRefunds = async (
         amount,
         reason: refunded.equals(fare) ? 'CUSTOMER_REFUND_FULL' : 'CUSTOMER_REFUND_PARTIAL',
         reference: latest.id,
-        idempotencyKey: `operator-refund:${revenue.id}:${latest.id}`,
+        // The refunded sum tells apart refunds that complete in another order than they were created.
+        idempotencyKey: `operator-refund:${revenue.id}:${latest.id}:${toFixedMoney(refunded)}`,
       }),
     );
   }
@@ -181,10 +182,17 @@ const applyFinalAllocation = async (
   allocated: Prisma.Decimal,
   after: AfterCommit[],
 ): Promise<void> => {
-  if (allocated.greaterThan(payableOf(revenue))) {
+  const idempotencyKey = `operator-chargeback:${disputeReference}`;
+  const earlier = await tx.operatorSettlementAdjustment.findUnique({ where: { idempotencyKey } });
+  if (earlier && !earlier.amount.negated().equals(allocated)) {
+    throw OperatorFinanceErrors.chargebackInvalid(
+      'This dispute was already allocated differently.',
+    );
+  }
+  if (!earlier && allocated.greaterThan(payableOf(revenue))) {
     throw OperatorFinanceErrors.chargebackInvalid('The allocation is larger than the revenue.');
   }
-  if (allocated.isPositive() && !allocated.isZero()) {
+  if (!earlier && allocated.isPositive() && !allocated.isZero()) {
     if (!config.operatorFinance.chargebackAdjustmentEnabled) return;
     pushApplied(
       after,
@@ -193,7 +201,7 @@ const applyFinalAllocation = async (
         amount: allocated.negated(),
         reason: 'CHARGEBACK_FINAL_ALLOCATION',
         reference: disputeReference,
-        idempotencyKey: `operator-chargeback:${disputeReference}`,
+        idempotencyKey,
       }),
     );
   }

@@ -841,6 +841,22 @@ runPart20Suite('Part 20 agreements and revenue test', async () => {
     assert.equal(await notified(fleet.user.id, 'Revenue reversed'), true);
   });
 
+  await test('refunds that complete in another order than they were requested are all counted', async () => {
+    const fleet = await makeFleet('refund-order');
+    const revenue = await availableRevenue(fleet, 80);
+    const { payment, row: first } = await refund(revenue.rideId, '25.00');
+    await prisma.paymentRefund.update({ where: { id: first.id }, data: { status: 'PENDING' } });
+    await refund(revenue.rideId, '50.00');
+    await OperatorImpactService.syncPayment(payment.id);
+    assert.equal(money((await reloadRevenue(revenue.id)).adjustments), '-40.00');
+    await prisma.paymentRefund.update({ where: { id: first.id }, data: { status: 'SUCCEEDED' } });
+    assert.deepEqual(await OperatorImpactService.pendingPayments(500), [payment.id]);
+    await OperatorImpactService.syncPayment(payment.id);
+    await OperatorImpactService.syncPayment(payment.id);
+    assert.equal(money((await reloadRevenue(revenue.id)).adjustments), '-60.00');
+    assert.deepEqual(await OperatorImpactService.pendingPayments(500), []);
+  });
+
   await test('without an approved rule a refund only holds the revenue for a decision', () =>
     withFlags(financeFlags, { refundAdjustmentEnabled: false }, async () => {
       const fleet = await makeFleet('refund-review');
@@ -924,6 +940,45 @@ runPart20Suite('Part 20 agreements and revenue test', async () => {
     assert.deepEqual(
       [free.revenueStatus, money(free.adjustments)],
       ['AVAILABLE_FOR_SETTLEMENT', '0.00'],
+    );
+  });
+
+  await test('a chargeback of the whole revenue can be repeated and is given back when it is reversed', async () => {
+    const fleet = await makeFleet('chargeback-full');
+    for (const available of [true, false]) {
+      const revenue = await (available ? availableRevenue(fleet, 80) : confirmedRevenue(fleet));
+      const before = await reloadRevenue(revenue.id);
+      const { paymentId } = before;
+      const amount = before.operatorRevenue;
+      const dispute = { disputeReference: `dp-full-${available}-${RUN}`, paymentId };
+      const allocate = (allocatedAmount: Prisma.Decimal) =>
+        OperatorImpactService.applyChargeback({
+          ...dispute,
+          stage: 'FINAL_ALLOCATION',
+          allocatedAmount,
+        });
+      await allocate(amount);
+      await allocate(amount);
+      await assert.rejects(allocate(amount.minus(1)), 'a decided allocation is not changed');
+      const charged = await reloadRevenue(revenue.id);
+      assert.deepEqual(
+        [charged.revenueStatus, charged.adjustments.negated().toFixed(2)],
+        ['REVERSED', amount.toFixed(2)],
+      );
+      await OperatorImpactService.applyChargeback({ ...dispute, stage: 'REVERSED' });
+      await OperatorImpactService.applyChargeback({ ...dispute, stage: 'REVERSED' });
+      const restored = await reloadRevenue(revenue.id);
+      assert.deepEqual(
+        [restored.revenueStatus, money(restored.adjustments)],
+        [available ? 'ADJUSTED' : 'CONFIRMED', '0.00'],
+      );
+    }
+    await OperatorFinanceReconciliationService.run();
+    assert.equal(
+      await prisma.operatorFinanceReconciliationRecord.count({
+        where: { operatorId: fleet.operatorId, status: { not: 'RESOLVED' } },
+      }),
+      0,
     );
   });
 

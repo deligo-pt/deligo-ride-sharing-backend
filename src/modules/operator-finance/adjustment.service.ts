@@ -18,6 +18,7 @@ import { OperatorFinanceErrors } from './operator-finance.errors';
 import { OperatorLedger, isPayableRecognised } from './operator-finance.ledger';
 import { notifyFinanceAdmins, notifyOperatorFinance } from './operator-finance.notification';
 import {
+  applyActiveHold,
   changeRevenue,
   outstandingOf,
   payableOf,
@@ -49,6 +50,10 @@ const statusAfter = (
   if (amount.isNegative() && payableOf(revenue).plus(amount).isZero()) {
     return { revenueStatus: 'REVERSED', heldFromStatus: null };
   }
+  if (status === 'REVERSED') {
+    if (revenue.availableAt) return { revenueStatus: 'ADJUSTED' };
+    return { revenueStatus: revenue.confirmedAt ? 'CONFIRMED' : 'PENDING' };
+  }
   if (settleable(status)) return { revenueStatus: 'ADJUSTED' };
   if (status === 'ON_HOLD' && settleable(heldFromStatus)) {
     return { revenueStatus: status, heldFromStatus: 'ADJUSTED' };
@@ -64,10 +69,12 @@ const applyToRevenue = async (
 ): Promise<{ revenue: OperatorRevenue; cancelled: OperatorSettlement[] }> => {
   const { amount } = adjustment;
   let revenue = seen;
-  if (revenue.revenueStatus === 'REVERSED' && amount.isNegative()) {
-    throw OperatorFinanceErrors.adjustmentInvalid('A reversed revenue cannot be reduced.');
-  }
-  if (revenue.revenueStatus === 'REVERSED' && revenue.settledAmount.isZero()) {
+  // Only a chargeback that is itself reversed brings a reversed revenue back.
+  const reinstated =
+    revenue.revenueStatus === 'REVERSED' &&
+    adjustment.adjustmentType === 'CHARGEBACK' &&
+    amount.isPositive();
+  if (revenue.revenueStatus === 'REVERSED' && !reinstated) {
     throw OperatorFinanceErrors.adjustmentInvalid('A reversed revenue cannot be adjusted.');
   }
   if (payableOf(revenue).plus(amount).isNegative()) {
@@ -94,7 +101,7 @@ const applyToRevenue = async (
   if (revenueStatus === 'REVERSED') {
     await publishRevenueEvent(tx, OPERATOR_FINANCE_EVENTS.REVENUE_REVERSED, updated, actor);
   }
-  return { revenue: updated, cancelled };
+  return { revenue: reinstated ? await applyActiveHold(tx, updated, actor) : updated, cancelled };
 };
 
 /** Expects the Operator's lock. Revenue, adjustment and ledger change together (§27.1). */

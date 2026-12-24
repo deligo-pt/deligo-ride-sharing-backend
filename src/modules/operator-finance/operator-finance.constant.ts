@@ -75,7 +75,8 @@ export const REVENUE_TRANSITIONS: Record<OperatorRevenueStatus, readonly Operato
     PARTIALLY_SETTLED: ['SETTLED', 'ON_HOLD', 'ADJUSTED', 'REVERSED'],
     SETTLED: ['ADJUSTED', 'REVERSED'],
     ADJUSTED: ['SETTLED', 'ON_HOLD', 'REVERSED'],
-    REVERSED: [],
+    /** Only when the chargeback that reversed it is reversed too. */
+    REVERSED: ['PENDING', 'CONFIRMED', 'ADJUSTED'],
   };
 
 /** Statuses whose outstanding amount may be settled. */
