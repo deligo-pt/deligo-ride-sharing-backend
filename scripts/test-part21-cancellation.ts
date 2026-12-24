@@ -2,6 +2,7 @@ import './helpers/isolated-redis-db';
 import './helpers/part21-env';
 import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { CancellationRefundIntegrationService as Integration } from '../src/modules/cancellation-refund/cancellation-refund.integration.service';
 import { CancellationRefundMaintenanceService as Maintenance } from '../src/modules/cancellation-refund/cancellation-refund.maintenance.service';
 import { CancellationRecorder } from '../src/modules/cancellation-refund/cancellation.recorder';
 import { calculateCancellationFee } from '../src/modules/cancellation-refund/fee.calculator';
@@ -342,7 +343,7 @@ runPart21Suite('Part 21 cancellation test', async () => {
 
   await test('a policy that needs approval holds the cancellation until an administrator decides', async () => {
     await withPolicy(superAdmin, { requiresApproval: true }, async () => {
-      const ask = async (): Promise<{ rideId: string; cancellationId: string; token: string }> => {
+      const ask = async (): Promise<{ rideId: string; cancellationId: string; userId: string }> => {
         const { rideId, rider } = await book({ status: 'DRIVER_ASSIGNED', by: null });
         const result = await cancelAs(rider, rideId);
         expectStatus(result, 202);
@@ -351,7 +352,7 @@ runPart21Suite('Part 21 cancellation test', async () => {
         assert.equal(await statusOf(rideId), 'DRIVER_ASSIGNED');
         const pending = await cancellationOf(rideId);
         assert.equal(pending.status, 'PENDING_APPROVAL');
-        return { rideId, cancellationId: pending.id, token: rider.token };
+        return { rideId, cancellationId: pending.id, userId: rider.user.id };
       };
       const review = (cancellationId: string, decision: string, token = maker.token) =>
         call('POST', `/admin/cancellations/${cancellationId}/review`, token, {
@@ -360,6 +361,15 @@ runPart21Suite('Part 21 cancellation test', async () => {
         });
 
       const approved = await ask();
+      const received = 'Cancellation request received';
+      assert.equal(await notified(approved.userId, received), true);
+      assert.equal(await notified(maker.user.id, received), true);
+      assert.equal(await notified(powerless.user.id, received), false);
+      assert.equal(
+        await prisma.notification.count({ where: { userId: approved.userId, title: received } }),
+        1,
+        'a repeated request is announced once',
+      );
       expectStatus(await review(approved.cancellationId, 'APPROVE', powerless.token), 403);
       expectStatus(await review(approved.cancellationId, 'APPROVE'), 200);
       assert.equal(await statusOf(approved.rideId), 'CANCELLED');
@@ -378,16 +388,27 @@ runPart21Suite('Part 21 cancellation test', async () => {
       expectStatus(await review(rejected.cancellationId, 'REJECT'), 200);
       assert.equal(await statusOf(rejected.rideId), 'DRIVER_ASSIGNED');
 
+      const requestStatus = async (id: string): Promise<string> =>
+        (await prisma.rideCancellation.findUniqueOrThrow({ where: { id } })).status;
       const overtaken = await ask();
       await prisma.ride.update({
         where: { id: overtaken.rideId },
         data: { status: 'IN_PROGRESS', startedAt: new Date() },
       });
       await CancellationRecorder.closeOvertaken(100);
-      const closed = await prisma.rideCancellation.findUniqueOrThrow({
-        where: { id: overtaken.cancellationId },
+      assert.equal(await requestStatus(overtaken.cancellationId), 'REJECTED');
+
+      const finished = await ask();
+      const waiting = await ask();
+      await prisma.ride.update({
+        where: { id: finished.rideId },
+        data: { status: 'COMPLETED', startedAt: new Date(), completedAt: new Date() },
       });
-      assert.equal(closed.status, 'REJECTED');
+      await Integration.onRideCompleted({ rideId: finished.rideId });
+      await Integration.onRideCompleted({ rideId: finished.rideId });
+      await Integration.onRideCompleted({ rideId: waiting.rideId });
+      assert.equal(await requestStatus(finished.cancellationId), 'REJECTED');
+      assert.equal(await requestStatus(waiting.cancellationId), 'PENDING_APPROVAL');
     });
   });
 
@@ -529,8 +550,12 @@ runPart21Suite('Part 21 cancellation test', async () => {
       superAdmin,
       { applicableActor: 'DRIVER', ...fixedFee('4.00', { feePayer: 'DRIVER' }) },
       async () => {
-        const { rideId, driver } = await book({ status: 'DRIVER_ASSIGNED' });
+        const { rideId, driver, rider } = await book({ status: 'DRIVER_ASSIGNED' });
         expectStatus(await cancelAs(driver!, rideId, { reasonCode: 'VEHICLE_ISSUE' }), 200);
+        const seen = await call('GET', `/rides/${rideId}/cancellation`, rider.token);
+        assert.equal(seen.body.data.cancellation.cancellationFee, null);
+        assert.equal(seen.body.data.refund.cancellationFee, '0.00');
+        assert.equal(seen.body.data.refund.maximumRefundableAmount, '20.00');
         await EndedRideSettlementService.settleEndedRide(rideId);
         assert.equal((await feeOf(rideId)).collectionStatus, 'REQUIRES_REVIEW');
         assert.deepEqual(await refundLines(rideId), ['SUCCEEDED 20.00 PAYMENT_GATEWAY']);
@@ -745,6 +770,49 @@ runPart21Suite('Part 21 cancellation test', async () => {
       });
     });
   });
+
+  await test('after a reassignment the next driver can be reported too', () =>
+    withPolicy(
+      superAdmin,
+      { scenario: 'DRIVER_NO_SHOW', applicableActor: 'CUSTOMER', waitingPeriodSeconds: 600 },
+      async () => {
+        const { rideId, rider } = await book({ status: 'DRIVER_ASSIGNED' });
+        const report = (outcome: string) =>
+          call('POST', `/rides/${rideId}/driver-no-show`, rider.token, { outcome });
+        const first = await report('REASSIGN');
+        expectStatus(first, 201);
+        expectStatus(await report('REASSIGN'), 200);
+
+        const next = await makeDriver('p21-next');
+        await prisma.outboxEvent.deleteMany({
+          where: { aggregateType: 'DRIVER', aggregateId: next.driverId },
+        });
+        await prisma.rideAssignment.create({
+          data: { rideId, driverProfileId: next.driverId, status: 'ACTIVE' },
+        });
+        const assign = (assignedAt: Date) =>
+          prisma.ride.update({
+            where: { id: rideId },
+            data: { status: 'DRIVER_ASSIGNED', driverProfileId: next.driverId, assignedAt },
+          });
+        await assign(seconds(60));
+        const repeated = await report('REASSIGN');
+        expectStatus(repeated, 200);
+        assert.equal(repeated.body.data.noShow.id, first.body.data.noShow.id);
+        assert.equal(await statusOf(rideId), 'DRIVER_ASSIGNED', 'a repeat takes no driver away');
+
+        await assign(seconds(1_200));
+        const second = await report('CANCEL');
+        expectStatus(second, 201);
+        assert.notEqual(second.body.data.noShow.id, first.body.data.noShow.id);
+        assert.equal(await statusOf(rideId), 'CANCELLED');
+        const reported = await prisma.rideNoShow.findUniqueOrThrow({
+          where: { id: second.body.data.noShow.id },
+        });
+        assert.equal(reported.reportedAgainst, next.driverId);
+        expectStatus(await report('CANCEL'), 200);
+      },
+    ));
 
   await test('a no-show decision can be disputed by the people involved', () =>
     withPolicy(superAdmin, noShowPolicy, async () => {

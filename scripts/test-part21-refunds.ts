@@ -264,6 +264,15 @@ runPart21Suite('Part 21 refunds test', async () => {
     assert.deepEqual(await refundLines(rideId), ['PENDING 20.00 PAYMENT_GATEWAY']);
   });
 
+  await test('a customer who asks several times at once opens one request', async () => {
+    const booking = await completed();
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => request(booking, { amount: '2.00' })),
+    );
+    assert.deepEqual(results.map((result) => result.status).sort(), [201, 409, 409, 409]);
+    assert.deepEqual(await refundLines(booking.rideId), ['PENDING 2.00 PAYMENT_GATEWAY']);
+  });
+
   await test('a rejected request releases its reservation', async () => {
     const booking = await completed();
     expectStatus(await request(booking), 201);
@@ -365,6 +374,19 @@ runPart21Suite('Part 21 refunds test', async () => {
       'SUCCEEDED 20.00 PAYMENT_GATEWAY',
     ]);
   });
+
+  await test('the job also tries again when a fee was kept', () =>
+    withPolicy(superAdmin, fixedFee('4.00'), async () => {
+      const { rideId } = await cancelled();
+      queue(providerFailure('CARD_ERROR', false));
+      assert.equal(await settle(rideId), 'MANUAL');
+      assert.equal((await cancellationOf(rideId)).fee!.collectionStatus, 'COLLECTED');
+      assert.ok((await Settlement.settleEndedRides()).includes(rideId));
+      const lines = ['FAILED 16.00 PAYMENT_GATEWAY', 'SUCCEEDED 16.00 PAYMENT_GATEWAY'];
+      assert.deepEqual(await refundLines(rideId), lines);
+      assert.ok(!(await Settlement.settleEndedRides()).includes(rideId));
+      assert.deepEqual(await refundLines(rideId), lines);
+    }));
 
   await test('a timeout after submission is never sent twice and stays reserved', async () => {
     const { rideId, rider } = await cancelled();
