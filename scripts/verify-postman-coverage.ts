@@ -42,7 +42,7 @@ prototype.route = function trackedRoute(routePath) {
   return created;
 };
 
-const REMAINING = '20 - Remaining API Endpoints';
+const REMAINING = '99 - Remaining API Endpoints';
 /** Requested on purpose, to prove that it answers 404. */
 const REMOVED = new Set(['POST /api/v1/vehicles']);
 

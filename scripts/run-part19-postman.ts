@@ -44,7 +44,7 @@ const POSTMAN = path.join(ROOT, 'postman');
 const COLLECTION = path.join(POSTMAN, 'DeliGo Ride-Sharing API.postman_collection.json');
 const ENVIRONMENT = path.join(POSTMAN, 'DeliGo-TVDE-Local.postman_environment.json');
 const COVERAGE = process.argv.includes('--coverage');
-const FOLDER = COVERAGE ? '20 - Remaining API Endpoints' : '19 - Part 19 Driver Earnings & Payouts';
+const FOLDER = COVERAGE ? '99 - Remaining API Endpoints' : '19 - Part 19 Driver Earnings & Payouts';
 
 const environment = JSON.parse(fs.readFileSync(ENVIRONMENT, 'utf8')) as {
   values: Array<{ key: string; value: string; type?: string; enabled?: boolean }>;

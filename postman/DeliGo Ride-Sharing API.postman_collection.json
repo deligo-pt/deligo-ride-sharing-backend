@@ -33799,7 +33799,2831 @@
       ]
     },
     {
-      "name": "20 - Remaining API Endpoints",
+      "name": "20 - Part 20 Operator Revenue & Settlement",
+      "description": "Part 20: Operator revenue, commercial agreements, holds, adjustments, settlement accounts and settlements. Run in order. Runs offline with the mock settlement provider via `npm run test:postman:part20`; every flag it needs is off by default (see docs/backend/modules/Part-20).",
+      "item": [
+        {
+          "name": "01 - Operator views the financial summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "summary"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Balances of the signed-in Operator, derived from its records and ledger postings: pending, confirmed, available, on hold, reserved, processing, settled, adjustments, reversed and outstanding."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Balances are decimal strings', () => { pm.expect(json.data.summary.availableForSettlement).to.match(/^-?\\d+\\.\\d{2}$/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Operator lists revenue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/revenue?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "revenue"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "One record per completed Ride. Filters: `from`, `to`, `driverId`, `rideId`, `rideReference`, `revenueStatus`, `agreementId`, `currency`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Has revenue', () => { pm.expect(json.data.revenue).to.not.be.empty; });",
+                  "pm.environment.set('part20RevenueId', json.data.revenue[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Operator views one revenue record",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/revenue/{{part20RevenueId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "revenue",
+                "{{part20RevenueId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The full calculation, the agreement terms that applied, adjustments, active holds and settlements."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Shows the calculation', () => { pm.expect(json.data.revenue.calculationBreakdown).to.be.an('object'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Operator views the financial report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/reports?period=week",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "period",
+                  "value": "week"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Statement, revenue by period (`day`, `week`, `month`, Lisbon calendar), Drivers, adjustments, holds and settlements. Not an accounting or VAT document."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Has a statement', () => { pm.expect(json.data.report.statement).to.have.property('closingBalance'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - Operator cannot open the admin finances",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operators/finance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operators",
+                "finance"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Administrator routes need an administrator with `admin:operator-finance:view`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 403', () => { pm.expect(pm.response.code).to.eql(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - Operator adds a settlement account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/destinations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "destinations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountHolderName\": \"Test Operator Lda\",\n  \"legalEntityName\": \"Test Operator Lda\",\n  \"bankName\": \"Banco de Teste\",\n  \"iban\": \"{{part20Iban}}\",\n  \"bic\": \"CGDIPTPL\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Stored encrypted, shown masked, and unusable until an administrator verifies it."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Never returned in full', () => { pm.expect(pm.response.text()).to.not.include(pm.environment.get('part20Iban')); });",
+                  "pm.environment.set('part20DestinationId', json.data.destination.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 - Operator lists settlement accounts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/destinations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "destinations"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Masked accounts and their verification status. Deactivated accounts are left out."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 - Admin verifies the settlement account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlement-destinations/{{part20DestinationId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlement-destinations",
+                "{{part20DestinationId}}",
+                "verify"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:settlement-destination:verify`. The first verified account becomes the default."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Verified', () => { pm.expect(json.data.destination.verificationStatus).to.eql('VERIFIED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 - Operator sets the default settlement account",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/destinations/{{part20DestinationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "destinations",
+                "{{part20DestinationId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isDefault\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Send one kind of change: `isDefault: true`, `verificationStatus: DEACTIVATED`, or new account details (which must be verified again)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Is the default', () => { pm.expect(json.data.destination.isDefault).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 - Admin configures the settlements of an Operator",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operators/{{part20OperatorId}}/finance/settlement-configuration",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operators",
+                "{{part20OperatorId}}",
+                "finance",
+                "settlement-configuration"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"settlementFrequency\": \"WEEKLY\",\n  \"settlementDay\": 1,\n  \"minimumSettlementAmount\": \"10.00\",\n  \"automaticSettlement\": false,\n  \"approvalRequired\": true,\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Schedule, minimum and approval. Applies from now or from `effectiveFrom`; settlements already created keep theirs. `settlementDay`: 1 to 7 for weekly schedules, 1 to 28 for monthly."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Weekly', () => { pm.expect(json.data.configuration.settlementFrequency).to.eql('WEEKLY'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 - Admin lists the finances of all Operators",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operators/finance?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operators",
+                "finance"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "One row per Operator with totals and the outstanding balance. `search` matches the name or the Operator reference."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 - Admin views the finances of one Operator",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operators/{{part20OperatorId}}/finance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operators",
+                "{{part20OperatorId}}",
+                "finance"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Summary, statement, configuration, agreements, masked accounts, holds, adjustments, settlements, revenue issues and reconciliation findings."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13 - Admin lists Operator revenue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-revenue?operatorId={{part20OperatorId}}&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-revenue"
+              ],
+              "query": [
+                {
+                  "key": "operatorId",
+                  "value": "{{part20OperatorId}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The same filters as the Operator list, plus `operatorId`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14 - Admin views one revenue record",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-revenue/{{part20RevenueId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-revenue",
+                "{{part20RevenueId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Adds the source snapshots, ledger references, payable transactions, disputes and full history."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "15 - Admin creates an agreement draft",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-agreements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-agreements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operatorId\": \"{{part20NewOperatorId}}\",\n  \"agreementName\": \"Standard agreement {{part20Run}}\",\n  \"agreementType\": \"COMMISSION_BASED\",\n  \"revenueModel\": \"ELIGIBLE_FARE\",\n  \"platformCommissionType\": \"PERCENTAGE\",\n  \"platformCommissionValue\": \"20\",\n  \"operatorShareType\": \"REMAINDER\",\n  \"eligibleFareComponents\": [\n    \"BASE_FARE\",\n    \"DISTANCE_FARE\",\n    \"TIME_FARE\"\n  ],\n  \"effectiveFrom\": \"2026-01-01T00:00:00.000Z\",\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "A draft has no effect. A start date in the past begins at activation: agreements are never retroactive."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Is a draft', () => { pm.expect(json.data.agreement.agreementStatus).to.eql('DRAFT'); });",
+                  "pm.environment.set('part20AgreementId', json.data.agreement.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "16 - Admin lists agreements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-agreements?operatorId={{part20NewOperatorId}}&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-agreements"
+              ],
+              "query": [
+                {
+                  "key": "operatorId",
+                  "value": "{{part20NewOperatorId}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Filters: `operatorId`, `agreementKey`, `status`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "17 - Admin views an agreement",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-agreements/{{part20AgreementId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-agreements",
+                "{{part20AgreementId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The terms, every version and the history."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "18 - Admin submits the agreement for approval",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-agreements/{{part20AgreementId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-agreements",
+                "{{part20AgreementId}}",
+                "submit"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs a second administrator while `OPERATOR_AGREEMENT_APPROVAL_REQUIRED` is on (the default)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 202', () => { pm.expect(pm.response.code).to.eql(202); });",
+                  "pm.environment.set('part20ApprovalId', json.data.approval.approvalId);",
+                  "pm.environment.set('part20ApprovalPayloadHash', json.data.approval.payloadHash);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "19 - Second admin approves the agreement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/approvals/{{part20ApprovalId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "approvals",
+                "{{part20ApprovalId}}",
+                "approve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedPayloadHash\": \"{{part20ApprovalPayloadHash}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20CheckerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:operator-agreement:approve`. The agreement is active from this moment."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "20 - Admin suspends the agreement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-agreements/{{part20AgreementId}}/suspend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-agreements",
+                "{{part20AgreementId}}",
+                "suspend"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "No new revenue is calculated and nothing is settled under a suspended agreement."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "21 - Admin activates the suspended agreement again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-agreements/{{part20AgreementId}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-agreements",
+                "{{part20AgreementId}}",
+                "activate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Only for a suspended agreement. A draft becomes active through `submit`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "22 - Admin adds an agreement version",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-agreements/{{part20AgreementId}}/versions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-agreements",
+                "{{part20AgreementId}}",
+                "versions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"agreementName\": \"Standard agreement {{part20Run}}\",\n  \"agreementType\": \"COMMISSION_BASED\",\n  \"revenueModel\": \"ELIGIBLE_FARE\",\n  \"platformCommissionType\": \"PERCENTAGE\",\n  \"platformCommissionValue\": \"18\",\n  \"operatorShareType\": \"REMAINDER\",\n  \"eligibleFareComponents\": [\n    \"BASE_FARE\",\n    \"DISTANCE_FARE\",\n    \"TIME_FARE\"\n  ],\n  \"effectiveFrom\": \"2026-01-01T00:00:00.000Z\",\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "New terms are always a new version. It replaces the current one when it is approved."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Version 2', () => { pm.expect(json.data.agreement.version).to.eql(2); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "23 - Admin terminates the agreement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-agreements/{{part20AgreementId}}/terminate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-agreements",
+                "{{part20AgreementId}}",
+                "terminate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Final. Revenue already recorded is unchanged."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "24 - Admin puts a revenue record on hold",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operators/{{part20OperatorId}}/finance/holds",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operators",
+                "{{part20OperatorId}}",
+                "finance",
+                "holds"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"holdType\": \"DISPUTE\",\n  \"operatorRevenueId\": \"{{part20RevenueId}}\",\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Without `operatorRevenueId` and `amount` the hold blocks every settlement of the Operator. A hold never changes what is owed."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.environment.set('part20HoldId', json.data.hold.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "25 - Admin asks to release the hold",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operators/{{part20OperatorId}}/finance/holds/{{part20HoldId}}/release",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operators",
+                "{{part20OperatorId}}",
+                "finance",
+                "holds",
+                "{{part20HoldId}}",
+                "release"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Ends only when a second administrator approves."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 202', () => { pm.expect(pm.response.code).to.eql(202); });",
+                  "pm.environment.set('part20ApprovalId', json.data.approval.approvalId);",
+                  "pm.environment.set('part20ApprovalPayloadHash', json.data.approval.payloadHash);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "26 - Second admin approves the release",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/approvals/{{part20ApprovalId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "approvals",
+                "{{part20ApprovalId}}",
+                "approve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedPayloadHash\": \"{{part20ApprovalPayloadHash}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20CheckerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:operator-hold:release`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "27 - Admin asks for a financial adjustment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part20-adjustment-{{part20Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operators/{{part20OperatorId}}/finance/adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operators",
+                "{{part20OperatorId}}",
+                "finance",
+                "adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"adjustmentType\": \"BONUS\",\n  \"amount\": \"5.00\",\n  \"operatorRevenueId\": \"{{part20RevenueId}}\",\n  \"reason\": \"Checked against the signed documents\",\n  \"description\": \"Quality bonus\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs an `Idempotency-Key`. The amount is always positive: the type decides the direction. Reversals take no amount."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 202', () => { pm.expect(pm.response.code).to.eql(202); });",
+                  "pm.environment.set('part20ApprovalId', json.data.approval.approvalId);",
+                  "pm.environment.set('part20ApprovalPayloadHash', json.data.approval.payloadHash);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "28 - Second admin approves the adjustment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/approvals/{{part20ApprovalId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "approvals",
+                "{{part20ApprovalId}}",
+                "approve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedPayloadHash\": \"{{part20ApprovalPayloadHash}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20CheckerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:financial-adjustment:approve`. Only now the payable changes."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "29 - Operator lists adjustments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/adjustments?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "adjustments"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Applied adjustments only. Filters: `adjustmentType`, `from`, `to`, `currency`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Shows the bonus', () => { pm.expect(json.data.adjustments[0].amount).to.eql('5.00'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "30 - Operator requests a settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part20-settlement-{{part20Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/settlements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "settlements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"20.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Reserves the amount at once. Without `amount` everything available is settled. Off unless `OPERATOR_SETTLEMENT_SELF_SERVICE_ENABLED` is on."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Waits for review', () => { pm.expect(json.data.settlement.settlementStatus).to.eql('PENDING_REVIEW'); });",
+                  "pm.environment.set('part20SettlementId', json.data.settlement.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "31 - Operator replays the same settlement request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part20-settlement-{{part20Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/settlements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "settlements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"20.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The same key returns the same settlement; nothing is reserved twice."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Same settlement', () => { pm.expect(json.data.settlement.id).to.eql(pm.environment.get('part20SettlementId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "32 - Operator lists settlements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/settlements?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "settlements"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Filters: `settlementStatus`, `settlementReference`, `from`, `to`, `currency`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "33 - Operator views one settlement",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/settlements/{{part20SettlementId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "settlements",
+                "{{part20SettlementId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Includes the frozen calculation, the masked account and the status history."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "34 - Operator cancels the settlement",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/settlements/{{part20SettlementId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "settlements",
+                "{{part20SettlementId}}",
+                "cancel"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Possible until it is sent. The reserved amount is available again."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Cancelled', () => { pm.expect(json.data.settlement.settlementStatus).to.eql('CANCELLED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "35 - Operator requests a settlement to be rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part20-rejected-{{part20Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/settlements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "settlements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"20.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "A new request needs a new `Idempotency-Key`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Waits for review', () => { pm.expect(json.data.settlement.settlementStatus).to.eql('PENDING_REVIEW'); });",
+                  "pm.environment.set('part20SettlementId', json.data.settlement.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "36 - Admin rejects the settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlements/{{part20SettlementId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlements",
+                "{{part20SettlementId}}",
+                "reject"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:settlement:reject`. The amount is available again."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Rejected', () => { pm.expect(json.data.settlement.settlementStatus).to.eql('REJECTED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "37 - Operator requests a settlement of everything",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part20-full-{{part20Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/settlements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "settlements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Covers the whole available payable, the adjustment included."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Waits for review', () => { pm.expect(json.data.settlement.settlementStatus).to.eql('PENDING_REVIEW'); });",
+                  "pm.environment.set('part20SettlementId', json.data.settlement.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "38 - Admin lists settlements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlements?settlementStatus=PENDING_REVIEW&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlements"
+              ],
+              "query": [
+                {
+                  "key": "settlementStatus",
+                  "value": "PENDING_REVIEW"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Filters of the Operator list, plus `operatorId`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "39 - Admin views one settlement",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlements/{{part20SettlementId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlements",
+                "{{part20SettlementId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Adds allocations, transfer attempts, provider reference, review reason and history."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "40 - Admin asks to approve the settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlements/{{part20SettlementId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlements",
+                "{{part20SettlementId}}",
+                "approve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Checks that nothing changed since the calculation, then waits for a second administrator."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 202', () => { pm.expect(pm.response.code).to.eql(202); });",
+                  "pm.environment.set('part20ApprovalId', json.data.approval.approvalId);",
+                  "pm.environment.set('part20ApprovalPayloadHash', json.data.approval.payloadHash);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "41 - Second admin approves the settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/approvals/{{part20ApprovalId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "approvals",
+                "{{part20ApprovalId}}",
+                "approve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedPayloadHash\": \"{{part20ApprovalPayloadHash}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20CheckerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:settlement:approve`. The approval is bound to the calculated amount and account."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42 - Admin sees the failed transfer after the job sent it",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlements/{{part20SettlementId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlements",
+                "{{part20SettlementId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The maintenance job sends approved settlements. The mock provider refuses the first transfer of this run, so the reservation is released."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Failed', () => { pm.expect(json.data.settlement.settlementStatus).to.eql('FAILED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43 - Admin retries the settlement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlements/{{part20SettlementId}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlements",
+                "{{part20SettlementId}}",
+                "retry"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Reserves the same amounts again and sends the same logical transfer. An uncertain transfer is sent again only when the provider confirms that it never arrived."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Succeeded', () => { pm.expect(json.data.settlement.settlementStatus).to.eql('SUCCEEDED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "44 - Fleet Manager views the financial summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/fleet/finance/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet",
+                "finance",
+                "summary"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20ManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `OPERATOR_FINANCE_VIEW` in the own Operator."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Everything is settled', () => { pm.expect(json.data.summary.outstandingBalance).to.eql('0.00'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "45 - Fleet Manager lists revenue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/fleet/finance/revenue?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet",
+                "finance",
+                "revenue"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20ManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `OPERATOR_FINANCE_VIEW`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "46 - Fleet Manager views the financial report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/fleet/finance/reports?period=month",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet",
+                "finance",
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "period",
+                  "value": "month"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20ManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `OPERATOR_FINANCE_VIEW`; settlement figures appear only with `OPERATOR_SETTLEMENT_VIEW`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "47 - Fleet Manager lists Driver earnings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/fleet/finance/driver-earnings?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet",
+                "finance",
+                "driver-earnings"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20ManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The Part 19 earnings of the own Operator. Needs `EARNING_VIEW`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "48 - Fleet Manager lists settlements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/fleet/finance/settlements?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet",
+                "finance",
+                "settlements"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20ManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `OPERATOR_SETTLEMENT_VIEW`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "49 - Settlement webhook without a signature is refused",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/operator-settlements/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "operator-settlements",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"unsigned\",\n  \"eventType\": \"transfer.paid\",\n  \"idempotencyKey\": \"OST-UNKNOWN\",\n  \"status\": \"SUCCEEDED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Only the provider can call this. Every event counts once."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 401', () => { pm.expect(pm.response.code).to.eql(401); });",
+                  "pm.test('Not verified', () => { pm.expect(json.code).to.eql('OPERATOR_SETTLEMENT_WEBHOOK_INVALID'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "50 - Admin suspends the settlement account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlement-destinations/{{part20DestinationId}}/suspend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlement-destinations",
+                "{{part20DestinationId}}",
+                "suspend"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "New settlements are refused until it is verified again."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "51 - Admin rejects the settlement account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/operator-settlement-destinations/{{part20DestinationId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "operator-settlement-destinations",
+                "{{part20DestinationId}}",
+                "reject"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked against the signed documents\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The Operator has to correct it."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "52 - Operator removes the settlement account",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/finance/destinations/{{part20DestinationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "finance",
+                "destinations",
+                "{{part20DestinationId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"verificationStatus\": \"DEACTIVATED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part20OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Deactivates it. Refused while a settlement in progress uses it."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('part20Run')) pm.environment.set('part20Run', String(Date.now()));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "99 - Remaining API Endpoints",
       "description": "Every backend endpoint that no other folder calls, one request each, grouped by module. Sign in with folder 01 first; the requests use the role tokens it stores. They check that the endpoint exists and answers without a server error; use the numbered part folders for full flows. `coverageId` stands for any id. Sign-out and account deactivation are the last group.",
       "item": [
         {

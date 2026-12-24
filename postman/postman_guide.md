@@ -135,7 +135,7 @@ The seed also creates pricing rules, Lisbon surcharge zones, the `WELCOME20` pro
 
 ## 4. Recommended manual run order
 
-The collection has sixteen top-level folders (694 requests):
+The collection has seventeen top-level folders (748 requests):
 
 | Folder | Requests | Purpose |
 |---|---:|---|
@@ -154,7 +154,8 @@ The collection has sixteen top-level folders (694 requests):
 | `17 - Part 17 Payment Management` | 20 | Single provider-aware flow (`part17Provider=STRIPE` or `MOCK`): payment configuration and card SetupIntent, saved method register, Stripe PaymentIntent or mock payment create, list/detail/status/confirm/retry, provider-signed webhook, saved method removal, Admin search/detail/history, refund requested by one admin and approved by a second admin (maker-checker), reconciliation/discrepancies |
 | `18 - Part 18 Wallet & Transaction Management` | 24 | Wallet, top-up, wallet and split payment, admin adjustments, ledger and reconciliation |
 | `19 - Part 19 Driver Earnings & Payouts` | 61 | Earning policies, earnings, payout accounts, payout requests, approvals by two administrators, webhook, Operator and Fleet Manager views |
-| `20 - Remaining API Endpoints` | 163 | Every other backend route, so each API can be tried by hand. Uses `coverageId` where no real record is needed, and then expects a 404 or a validation error |
+| `20 - Part 20 Operator Revenue & Settlement` | 52 | Agreements, revenue, holds, adjustments, settlement accounts and configuration, settlements, approvals by two administrators, webhook, Operator and Fleet Manager views |
+| `99 - Remaining API Endpoints` | 163 | Every other backend route, so each API can be tried by hand. Uses `coverageId` where no real record is needed, and then expects a 404 or a validation error |
 
 Run the folders in this order:
 
@@ -174,7 +175,8 @@ Run the folders in this order:
 17 - Part 17 Payment Management
 18 - Part 18 Wallet & Transaction Management
 19 - Part 19 Driver Earnings & Payouts
-20 - Remaining API Endpoints
+20 - Part 20 Operator Revenue & Settlement
+99 - Remaining API Endpoints
 ```
 
 The Part 16 folder includes its own setup requests (Admin/Super Admin login and Customer OTP), so it
@@ -229,12 +231,26 @@ npm run test:part17
 3. Run the requests in order. After an approval, wait for the maintenance job (60 seconds) before
    opening the payout again.
 
+### Folder 20: Operator revenue and settlement
+
+`npm run test:postman:part20` prepares everything and runs the folder. To run it by hand:
+
+1. Start the server and worker on a throwaway database with the values listed in
+   `scripts/helpers/part20-env.ts`. They turn on the Part 20 flags and the mock settlement provider.
+2. Set the `part20...Token` variables (the owner of an Operator with an available payable of at least
+   20.00, a Fleet Manager with `OPERATOR_FINANCE_VIEW`, `OPERATOR_SETTLEMENT_VIEW` and `EARNING_VIEW`,
+   and two different administrators), `part20OperatorId`, and `part20NewOperatorId`: an Operator
+   without an agreement.
+3. Run the requests in order. After an approval, wait for the maintenance job (60 seconds). The
+   automated runner makes the first transfer fail to show a retry; by hand it succeeds.
+
 ### Automated runs
 
 ```powershell
 npm run test:postman:all         # every folder
 npm run test:postman:part19      # folder 19
-npm run test:postman:coverage    # folder 20
+npm run test:postman:part20      # folder 20
+npm run test:postman:coverage    # folder 99
 npm run postman:verify:coverage  # compares the collection with the backend routes
 ```
 
@@ -259,7 +275,7 @@ In Postman:
 3. Populate the Part 9, Part 10 and Part 13 fixture variables using Section 5 below.
 4. Select the collection and click **Run**.
 5. In a full run, `fullE2E=true` skips legacy Part 6/7/registration requests that are intentionally covered by dedicated suites. Skipped requests are not failures.
-6. The reference automated full run (`npm run test:postman:all`) reports **627 requests / 1,541 assertions / 0 failures**.
+6. The reference automated full run (`npm run test:postman:all`) reports **688 requests / 1,624 assertions / 0 failures**.
 
 ### Important notes about Postman auth
 
