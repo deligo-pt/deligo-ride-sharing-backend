@@ -474,7 +474,11 @@ export const cleanup = async (): Promise<void> => {
   }
 };
 
-export const runSuite = (name: string, suite: () => Promise<void>): void => {
+export const runSuite = (
+  name: string,
+  suite: () => Promise<void>,
+  beforeCleanup: () => Promise<void> = () => Promise.resolve(),
+): void => {
   start()
     .then(suite)
     .then(
@@ -487,6 +491,7 @@ export const runSuite = (name: string, suite: () => Promise<void>): void => {
         process.exitCode = 1;
       },
     )
+    .then(beforeCleanup)
     .then(() => cleanup())
     .catch((err: unknown) => {
       console.error(`${name} cleanup failed:`, err);

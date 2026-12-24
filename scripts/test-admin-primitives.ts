@@ -152,12 +152,12 @@ async function catalogueTests(): Promise<void> {
 
   await test('the catalogue is well formed and matches the specification tables', async () => {
     assert.deepEqual(validateCatalogue(), []);
-    assert.equal(ADMIN_PERMISSION_CATALOGUE.length, 145);
+    assert.equal(ADMIN_PERMISSION_CATALOGUE.length, 149);
     const tiers = ADMIN_PERMISSION_CATALOGUE.reduce<Record<string, number>>((acc, d) => {
       acc[d.tier] = (acc[d.tier] ?? 0) + 1;
       return acc;
     }, {});
-    assert.deepEqual(tiers, { T1: 73, T2: 45, T3: 27 });
+    assert.deepEqual(tiers, { T1: 73, T2: 46, T3: 30 });
     assert.equal(ADMIN_PERMISSION_CATALOGUE.filter((d) => d.superAdminOnly).length, 11);
   });
 
@@ -187,7 +187,7 @@ async function catalogueTests(): Promise<void> {
 
   await test('syncing the catalogue creates one Permission row per code, idempotently', async () => {
     const first = await syncAdminPermissions(prisma);
-    assert.equal(first.total, 145);
+    assert.equal(first.total, 149);
     const second = await syncAdminPermissions(prisma);
     assert.equal(second.created, 0);
     assert.equal(second.updated, 0);
@@ -281,7 +281,7 @@ async function catalogueTests(): Promise<void> {
 
   await test('startup succeeds on a clean registry and reports the catalogue size', async () => {
     const report = await validateAdminPermissionRegistry(prisma, { strict: true });
-    assert.equal(report.sync.total, 145);
+    assert.equal(report.sync.total, 149);
     assert.deepEqual(report.unclassified, []);
   });
 
