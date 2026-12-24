@@ -22,6 +22,7 @@ import { createApp } from '../src/app';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
 import { currentAdminCode, giveAdminMfa } from './helpers/admin-mfa';
 import { startLocalOutboxRelay } from './helpers/local-outbox-relay';
+import { purgeCancellations } from './helpers/purge-cancellations';
 
 const ROOT = path.resolve(__dirname, '..');
 const COLLECTION = path.join('postman', 'DeliGo Ride-Sharing API.postman_collection.json');
@@ -159,6 +160,7 @@ const cleanupCustomer = async (email: string): Promise<void> => {
       for (const offer of offers) {
         await redis.del(`dispatch:offer:${offer.id}`).catch(() => undefined);
       }
+      await purgeCancellations(prisma, rideIds);
       await prisma.paymentRefund.deleteMany({ where: { payment: { rideId: { in: rideIds } } } });
       await prisma.payment.deleteMany({ where: { rideId: { in: rideIds } } });
       await prisma.ride.deleteMany({ where: { id: { in: rideIds } } });

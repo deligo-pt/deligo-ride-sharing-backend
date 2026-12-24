@@ -135,7 +135,7 @@ The seed also creates pricing rules, Lisbon surcharge zones, the `WELCOME20` pro
 
 ## 4. Recommended manual run order
 
-The collection has seventeen top-level folders (748 requests):
+The collection has eighteen top-level folders (787 requests):
 
 | Folder | Requests | Purpose |
 |---|---:|---|
@@ -155,6 +155,7 @@ The collection has seventeen top-level folders (748 requests):
 | `18 - Part 18 Wallet & Transaction Management` | 24 | Wallet, top-up, wallet and split payment, admin adjustments, ledger and reconciliation |
 | `19 - Part 19 Driver Earnings & Payouts` | 61 | Earning policies, earnings, payout accounts, payout requests, approvals by two administrators, webhook, Operator and Fleet Manager views |
 | `20 - Part 20 Operator Revenue & Settlement` | 52 | Agreements, revenue, holds, adjustments, settlement accounts and configuration, settlements, approvals by two administrators, webhook, Operator and Fleet Manager views |
+| `21 - Part 21 Cancellation & Refund Management` | 39 | Policies, cancellation with a fee, review by an administrator, no-shows, refund requests and approval by a second administrator, disputes, Operator and Fleet Manager reports |
 | `99 - Remaining API Endpoints` | 163 | Every other backend route, so each API can be tried by hand. Uses `coverageId` where no real record is needed, and then expects a 404 or a validation error |
 
 Run the folders in this order:
@@ -176,6 +177,7 @@ Run the folders in this order:
 18 - Part 18 Wallet & Transaction Management
 19 - Part 19 Driver Earnings & Payouts
 20 - Part 20 Operator Revenue & Settlement
+21 - Part 21 Cancellation & Refund Management
 99 - Remaining API Endpoints
 ```
 
@@ -244,12 +246,26 @@ npm run test:part17
 3. Run the requests in order. After an approval, wait for the maintenance job (60 seconds). The
    automated runner makes the first transfer fail to show a retry; by hand it succeeds.
 
+### Folder 21: Cancellation and refunds
+
+`npm run test:postman:part21` prepares everything and runs the folder. To run it by hand:
+
+1. Start the server and worker on a throwaway database with the values listed in
+   `scripts/helpers/part21-env.ts`. They turn on fees, no-shows and disputes, and use the mock payment
+   provider.
+2. Set the `part21...Token` variables: two Customers, two Drivers, the owner and a Fleet Manager
+   (`DRIVER_VIEW`) of one Operator, a Super Admin and two different administrators.
+3. Prepare the five Rides described in
+   [08 - Testing & Postman](../docs/backend/modules/Part-21/08-TESTING.md) and set their variables.
+4. Run the requests in order.
+
 ### Automated runs
 
 ```powershell
 npm run test:postman:all         # every folder
 npm run test:postman:part19      # folder 19
 npm run test:postman:part20      # folder 20
+npm run test:postman:part21      # folder 21
 npm run test:postman:coverage    # folder 99
 npm run postman:verify:coverage  # compares the collection with the backend routes
 ```

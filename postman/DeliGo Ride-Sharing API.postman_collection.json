@@ -36623,6 +36623,2122 @@
       ]
     },
     {
+      "name": "21 - Part 21 Cancellation & Refund Management",
+      "description": "Part 21: cancellation policies, fees, no-shows, refunds and disputes. Run in order. Runs offline with the mock payment provider via `npm run test:postman:part21`; every flag it needs is off by default (see docs/backend/modules/Part-21).",
+      "item": [
+        {
+          "name": "01 - Super Admin creates a cancellation policy",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellation-policies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellation-policies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Cancellation after assignment {{part21Run}}\",\n  \"scenario\": \"CANCELLATION\",\n  \"applicableActor\": \"CUSTOMER\",\n  \"applicableRideStatuses\": [\n    \"DRIVER_ASSIGNED\"\n  ],\n  \"feeCalculationType\": \"FIXED_AMOUNT\",\n  \"feeAmount\": \"4.00\",\n  \"feePayer\": \"CUSTOMER\",\n  \"allocation\": {\n    \"driver\": \"50\",\n    \"operator\": \"30\",\n    \"platform\": \"20\"\n  },\n  \"effectiveFrom\": \"2026-01-01T00:00:00.000Z\",\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21SuperAdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:cancellation-policy:manage` (Super Admin only). A new policy does nothing until it is activated. Its rules never change: send `basedOnPolicyId` to create the next version."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Is not active yet', () => { pm.expect(json.data.policy.isActive).to.eql(false); });",
+                  "pm.environment.set('part21PolicyId', json.data.policy.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Super Admin lists cancellation policies",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellation-policies?applicableActor=CUSTOMER&page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellation-policies"
+              ],
+              "query": [
+                {
+                  "key": "applicableActor",
+                  "value": "CUSTOMER"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21SuperAdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Filters: `scenario`, `applicableActor`, `policyKey`, `isActive`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Has policies', () => { pm.expect(json.data.policies).to.not.be.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Super Admin views a cancellation policy",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellation-policies/{{part21PolicyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellation-policies",
+                "{{part21PolicyId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21SuperAdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The rules of one version."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Is version 1', () => { pm.expect(json.data.policy.version).to.eql(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Super Admin activates the policy",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellation-policies/{{part21PolicyId}}/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellation-policies",
+                "{{part21PolicyId}}",
+                "activate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21SuperAdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Applies from `effectiveFrom`. A second active policy for the same case is refused. Fees also need `CANCELLATION_FEES_ENABLED`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Is active', () => { pm.expect(json.data.policy.isActive).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - Customer sees what a cancellation would cost",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part21RideId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part21RideId}}",
+                "cancellation"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Before the cancellation: `preview` with the fee of this moment. Nothing is recorded."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Shows the fee', () => { pm.expect(json.data.cancellation).to.eql(null); pm.expect(JSON.stringify(json.data.preview)).to.include('4.00'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - Customer cancels the Ride with a reason",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part21RideId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part21RideId}}",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reasonCode\": \"CHANGE_OF_PLANS\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The Part 13 route. `reasonCode` comes from the public setting `cancellation.reasons.customer`; `OTHER` needs a `reason` text. `pendingApproval` is true when a policy asks for an administrator."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Ride cancelled', () => { pm.expect(json.data.ride.status).to.eql('CANCELLED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 - Customer lists refunds",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/refunds?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "refunds"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The refund starts by itself after the cancellation. Filters: `status`, `from`, `to`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('The fare without the fee', () => { pm.expect(json.data.refunds[0].refundAmount).to.eql('16.00'); });",
+                  "pm.environment.set('part21RefundId', json.data.refunds[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 - Customer views a refund",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/refunds/{{part21RefundId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "refunds",
+                "{{part21RefundId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "`state` is one word for the app; `timeline` holds the steps."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Refund succeeded', () => { pm.expect(json.data.refund.refundStatus).to.eql('SUCCEEDED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 - Customer views the cancellation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part21RideId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part21RideId}}",
+                "cancellation"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "After the cancellation: reason, fee, no-show, own disputes and what can still be refunded."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Shows the fee', () => { pm.expect(json.data.cancellation.cancellationFee.amount).to.eql('4.00'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 - Customer disputes the refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/refunds/{{part21RefundId}}/disputes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "refunds",
+                "{{part21RefundId}}",
+                "disputes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"disputeReason\": \"REFUND_NOT_RECEIVED\",\n  \"description\": \"The money is not on my card yet.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "`REFUND_AMOUNT`, `REFUND_NOT_RECEIVED` or `DUPLICATE_CHARGE_OR_REFUND`. One open dispute per person and reason."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Is open', () => { pm.expect(json.data.dispute.status).to.eql('OPEN'); });",
+                  "pm.environment.set('part21DisputeId', json.data.dispute.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 - Customer disputes the cancellation fee",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part21RideId}}/cancellation/disputes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part21RideId}}",
+                "cancellation",
+                "disputes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"disputeReason\": \"CANCELLATION_FEE\",\n  \"description\": \"The driver was going the wrong way.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "`CANCELLATION_FEE`, `NO_SHOW_DECISION` or `DUPLICATE_CHARGE_OR_REFUND`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Is open', () => { pm.expect(json.data.dispute.status).to.eql('OPEN'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 - Driver views the cancellation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/driver/rides/{{part21RideId}}/cancellation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "rides",
+                "{{part21RideId}}",
+                "cancellation"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Reason, own no-shows, earning adjustments and own disputes. Never the refund of the Customer."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Cancelled by the Customer', () => { pm.expect(json.data.cancellation.cancellationSource).to.eql('CUSTOMER'); });",
+                  "pm.test('No refund data', () => { pm.expect(pm.response.text()).to.not.include('refundAmount'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13 - Driver disputes the cancellation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/driver/rides/{{part21RideId}}/cancellation/disputes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "rides",
+                "{{part21RideId}}",
+                "cancellation",
+                "disputes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"disputeReason\": \"EARNING_ADJUSTMENT\",\n  \"description\": \"I was already near the pickup.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21DriverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "`CANCELLATION_ATTRIBUTION`, `NO_SHOW_DECISION` or `EARNING_ADJUSTMENT`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14 - Operator lists cancellations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/cancellations?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "cancellations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Rides of the own Operator. Filters: `source`, `driverId`, `from`, `to`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Has the Ride', () => { pm.expect(json.data.cancellations.map((row) => row.rideId)).to.include(pm.environment.get('part21RideId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "15 - Operator views the cancellation summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/operator/cancellations/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "cancellations",
+                "summary"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Totals by source and per Driver. Filters: `from`, `to`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Counts by source', () => { pm.expect(json.data.summary.bySource.CUSTOMER).to.be.at.least(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "16 - Operator disputes the cancellation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/operator/cancellations/rides/{{part21RideId}}/disputes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "operator",
+                "cancellations",
+                "rides",
+                "{{part21RideId}}",
+                "disputes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"disputeReason\": \"REVENUE_ADJUSTMENT\",\n  \"description\": \"Our share of the fee is missing.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21OperatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Only `REVENUE_ADJUSTMENT`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "17 - Fleet Manager lists cancellations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/fleet/cancellations?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet",
+                "cancellations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21ManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `DRIVER_VIEW` in the own Operator."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Has cancellations', () => { pm.expect(json.data.cancellations).to.not.be.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "18 - Fleet Manager views the cancellation summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/fleet/cancellations/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fleet",
+                "cancellations",
+                "summary"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21ManagerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `DRIVER_VIEW`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Has a total', () => { pm.expect(json.data.summary.total).to.be.at.least(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "19 - Admin lists cancellations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellations?rideId={{part21RideId}}&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellations"
+              ],
+              "query": [
+                {
+                  "key": "rideId",
+                  "value": "{{part21RideId}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:cancellation:view`. Filters: `source`, `status`, `feeStatus`, `reason`, `rideId`, `driverId`, `operatorId`, `from`, `to`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.environment.set('part21CancellationId', json.data.cancellations[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "20 - Admin views a cancellation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellations/{{part21CancellationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellations",
+                "{{part21CancellationId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Policy snapshot, fee calculation, no-show, refunds, adjustments, disputes and history."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Keeps the policy it used', () => { pm.expect(json.data.cancellation.policySnapshot).to.be.an('object'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "21 - Admin corrects the cancellation reason",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellations/{{part21CancellationId}}/reason-correction",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellations",
+                "{{part21CancellationId}}",
+                "reason-correction"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reasonCode\": \"LONG_WAITING_TIME\",\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:cancellation:review`. The first reason is kept next to the correction."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Keeps the first reason', () => { pm.expect(json.data.cancellation.cancellationReason).to.eql('CHANGE_OF_PLANS'); });",
+                  "pm.test('Stores the correction', () => { pm.expect(json.data.cancellation.correctedReason).to.eql('LONG_WAITING_TIME'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "22 - Admin lowers the cancellation fee",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellations/{{part21CancellationId}}/fee-adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellations",
+                "{{part21CancellationId}}",
+                "fee-adjustments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"adjustedAmount\": \"2.00\",\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:cancellation-fee:adjust`. A fee can only go down. The difference becomes a refund that waits for a second administrator."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "23 - Admin lists refund disputes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/refund-disputes?status=OPEN&rideId={{part21RideId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "refund-disputes"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "OPEN"
+                },
+                {
+                  "key": "rideId",
+                  "value": "{{part21RideId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:refund:view`. Filters: `status`, `disputeReason`, `rideId`, `from`, `to`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Four open disputes', () => { pm.expect(json.data.disputes).to.have.length(4); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "24 - Admin resolves a dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/refund-disputes/{{part21DisputeId}}/resolve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "refund-disputes",
+                "{{part21DisputeId}}",
+                "resolve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"NO_CHANGE\",\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:refund-dispute:resolve`. Decisions: `FEE_REVERSAL`, `ADDITIONAL_REFUND` (with `amount`), `REFUND_REJECTION`, `DRIVER_EARNING_ADJUSTMENT`, `OPERATOR_REVENUE_ADJUSTMENT` or `NO_CHANGE`. Money decisions also need the permission of that action."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Is resolved', () => { pm.expect(json.data.dispute.status).to.eql('RESOLVED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "25 - Admin finds a cancellation that waits for approval",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellations?status=PENDING_APPROVAL&rideId={{part21PendingRideId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellations"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "PENDING_APPROVAL"
+                },
+                {
+                  "key": "rideId",
+                  "value": "{{part21PendingRideId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "A policy with `requiresApproval` holds the cancellation. The Ride goes on meanwhile."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('One is waiting', () => { pm.expect(json.data.cancellations.length).to.eql(1); });",
+                  "pm.environment.set('part21CancellationId', json.data.cancellations[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "26 - Admin approves the cancellation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellations/{{part21CancellationId}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellations",
+                "{{part21CancellationId}}",
+                "review"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVE\",\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:cancellation:review`. `APPROVE` cancels the Ride, `REJECT` lets it go on."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Is completed', () => { pm.expect(json.data.cancellation.status).to.eql('COMPLETED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "27 - Driver reports a Customer no-show",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/driver/rides/{{part21NoShowRideId}}/no-show",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "driver",
+                "rides",
+                "{{part21NoShowRideId}}",
+                "no-show"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Called twice, nobody came.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21NoShowDriverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Off unless `NO_SHOW_CUSTOMER_ENABLED` is on. Needs an active policy, an arrival confirmed by the tracked location, and the whole waiting time."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Is a Customer no-show', () => { pm.expect(json.data.noShow.noShowType).to.eql('CUSTOMER_NO_SHOW'); });",
+                  "pm.environment.set('part21NoShowId', json.data.noShow.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "28 - Admin lists no-shows",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/no-shows?rideId={{part21NoShowRideId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "no-shows"
+              ],
+              "query": [
+                {
+                  "key": "rideId",
+                  "value": "{{part21NoShowRideId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:cancellation:view`. Filters: `noShowType`, `status`, `rideId`, `from`, `to`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Has the evidence', () => { pm.expect(json.data.noShows.length).to.eql(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "29 - Admin confirms the no-show",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/no-shows/{{part21NoShowId}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "no-shows",
+                "{{part21NoShowId}}",
+                "review"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"CONFIRM\",\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:no-show:review`. `REJECT` asks for the fee to be paid back."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Is confirmed', () => { pm.expect(json.data.noShow.status).to.eql('CONFIRMED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "30 - Customer reports a Driver no-show",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part21LateRideId}}/driver-no-show",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part21LateRideId}}",
+                "driver-no-show"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"CANCEL\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21LateCustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Off unless `NO_SHOW_DRIVER_ENABLED` is on. `CANCEL` ends the Ride without a fee, `REASSIGN` looks for another Driver."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Is a Driver no-show', () => { pm.expect(json.data.noShow.noShowType).to.eql('DRIVER_NO_SHOW'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "31 - Customer requests a partial refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part21-request-{{part21Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part21CompletedRideId}}/refund-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part21CompletedRideId}}",
+                "refund-requests"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"5.00\",\n  \"reason\": \"INCORRECT_CHARGE\",\n  \"description\": \"The driver took a longer way.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs an `Idempotency-Key`. Without `amount` everything refundable is requested. After a completed Ride it needs `REFUND_COMPLETED_RIDE_REQUESTS_ENABLED`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Waits', () => { pm.expect(json.data.refunds[0].refundStatus).to.eql('PENDING'); });",
+                  "pm.environment.set('part21RefundId', json.data.refunds[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "32 - Customer repeats the same refund request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part21-request-{{part21Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rides/{{part21CompletedRideId}}/refund-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "rides",
+                "{{part21CompletedRideId}}",
+                "refund-requests"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"5.00\",\n  \"reason\": \"INCORRECT_CHARGE\",\n  \"description\": \"The driver took a longer way.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The same key returns the same refund; nothing is reserved twice."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Same refund', () => { pm.expect(json.data.refunds[0].id).to.eql(pm.environment.get('part21RefundId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "33 - Customer cannot open the admin refunds",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/refunds",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "refunds"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CustomerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Administrator routes need an administrator with `admin:refund:view`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 403', () => { pm.expect(pm.response.code).to.eql(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "34 - Admin lists refunds that wait for approval",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/refunds?approvalStatus=AWAITING_APPROVAL&rideId={{part21CompletedRideId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "refunds"
+              ],
+              "query": [
+                {
+                  "key": "approvalStatus",
+                  "value": "AWAITING_APPROVAL"
+                },
+                {
+                  "key": "rideId",
+                  "value": "{{part21CompletedRideId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:refund:view`. Filters: `status`, `approvalStatus`, `refundMethod`, `rideId`, `customerId`, `refundReference`, `from`, `to`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('One is waiting', () => { pm.expect(json.data.refunds.length).to.eql(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "35 - Admin views a refund",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/refunds/{{part21RefundId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "refunds",
+                "{{part21RefundId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Eligibility snapshot, attempts, history, disputes and the approval request with its `payloadHash`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.environment.set('part21ApprovalPayloadHash', json.data.refund.approval.payloadHash);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "36 - Second admin approves the refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/refunds/{{part21RefundId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "refunds",
+                "{{part21RefundId}}",
+                "approve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedPayloadHash\": \"{{part21ApprovalPayloadHash}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CheckerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:refund:approve`. Nobody approves their own request. The refund is sent at once."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Refund succeeded', () => { pm.expect(json.data.refund.refundStatus).to.eql('SUCCEEDED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "37 - Admin starts a refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "part21-admin-{{part21Run}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/rides/{{part21CompletedRideId}}/refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "rides",
+                "{{part21CompletedRideId}}",
+                "refund"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"3.00\",\n  \"refundReason\": \"CUSTOMER_SUPPORT_REQUEST\",\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21AdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:refund:initiate` and an `Idempotency-Key`. Waits for a second administrator. A payment made with wallet and card can give two refunds."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 202', () => { pm.expect(pm.response.code).to.eql(202); });",
+                  "pm.environment.set('part21RefundId', json.data.refunds[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "38 - Second admin rejects the refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/refunds/{{part21RefundId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "refunds",
+                "{{part21RefundId}}",
+                "reject"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Already refunded once for this trip\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21CheckerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Needs `admin:refund:reject`. The reserved amount can be refunded again."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Is rejected', () => { pm.expect(json.data.refund.approvalStatus).to.eql('REJECTED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "39 - Super Admin deactivates the policy",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/cancellation-policies/{{part21PolicyId}}/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "cancellation-policies",
+                "{{part21PolicyId}}",
+                "deactivate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Checked with both parties by support\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{part21SuperAdminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "New cancellations stop using it. Recorded cancellations keep their snapshot."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let json = null; try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Status code is 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Is not active', () => { pm.expect(json.data.policy.isActive).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get('part21Run')) pm.environment.set('part21Run', String(Date.now()));"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "99 - Remaining API Endpoints",
       "description": "Every backend endpoint that no other folder calls, one request each, grouped by module. Sign in with folder 01 first; the requests use the role tokens it stores. They check that the endpoint exists and answers without a server error; use the numbered part folders for full flows. `coverageId` stands for any id. Sign-out and account deactivation are the last group.",
       "item": [
