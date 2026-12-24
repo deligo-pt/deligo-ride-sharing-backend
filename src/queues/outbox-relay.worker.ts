@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { relayOutboxEvents } from '../modules/events/outbox.relay';
 import { registerDomainEventSubscribers } from '../modules/events/subscribers';
 import { OUTBOX_RELAY_QUEUE_NAME, scheduleOutboxRelay } from './outbox-relay.queue';
@@ -6,7 +6,7 @@ import { bullmqConnection } from './ride.queue';
 
 export const startOutboxRelayWorker = async (): Promise<{ close: () => Promise<void> }> => {
   registerDomainEventSubscribers();
-  const worker = new Worker(OUTBOX_RELAY_QUEUE_NAME, () => relayOutboxEvents(), {
+  const worker = createWorker(OUTBOX_RELAY_QUEUE_NAME, () => relayOutboxEvents(), {
     connection: bullmqConnection,
     concurrency: 1,
   });

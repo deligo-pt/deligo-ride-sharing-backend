@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { EarningMaintenanceService } from '../modules/earning/earning.maintenance.service';
 import {
   DRIVER_EARNINGS_MAINTENANCE_QUEUE_NAME,
@@ -12,7 +12,7 @@ const message = (err: unknown): string =>
 export const startDriverEarningsMaintenanceWorker = async (): Promise<{
   close: () => Promise<void>;
 }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     DRIVER_EARNINGS_MAINTENANCE_QUEUE_NAME,
     async () => {
       const result = await EarningMaintenanceService.run();

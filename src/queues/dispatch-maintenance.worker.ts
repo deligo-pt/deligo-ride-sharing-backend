@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { runDispatchMaintenance } from '../modules/dispatch/dispatch.maintenance.service';
 import { DispatchMetrics, logDispatch } from '../modules/dispatch/dispatch.observability';
 import {
@@ -8,7 +8,7 @@ import {
 import { bullmqConnection } from './ride.queue';
 
 export const startDispatchMaintenanceWorker = async (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     DISPATCH_MAINTENANCE_QUEUE_NAME,
     async () => {
       try {

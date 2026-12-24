@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import prisma from '../config/db';
 import { LocationHistoryService } from '../modules/location/location.history.service';
 import { logLocation } from '../modules/location/location.observability';
@@ -9,7 +9,7 @@ import {
 } from './location-history.queue';
 
 export const startLocationHistoryWorker = (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker<LocationHistoryRetryJob>(
+  const worker = createWorker<LocationHistoryRetryJob>(
     LOCATION_HISTORY_QUEUE_NAME,
     async (job) => {
       const data = job.data;

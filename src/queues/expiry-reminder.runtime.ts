@@ -1,4 +1,5 @@
-import { Queue, Worker, type ConnectionOptions, type Job } from 'bullmq';
+import { Queue, type ConnectionOptions, type Job, type Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import {
   deliverExpiryReminder,
   dispatchDueDeliveries,
@@ -98,12 +99,12 @@ export const createExpiryReminderRuntime = (
     return { reconcile, dispatch };
   };
 
-  const reconcileWorker = new Worker(EXPIRY_RECONCILE_QUEUE_NAME, () => tick(), {
+  const reconcileWorker = createWorker(EXPIRY_RECONCILE_QUEUE_NAME, () => tick(), {
     ...shared,
     concurrency: 1,
   });
 
-  const deliveryWorker = new Worker<ExpiryDeliveryJobData, DeliveryResult>(
+  const deliveryWorker = createWorker<ExpiryDeliveryJobData, DeliveryResult>(
     EXPIRY_DELIVERY_QUEUE_NAME,
     (job: Job<ExpiryDeliveryJobData>) =>
       deliverExpiryReminder(

@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { OperatorFinanceMaintenanceService } from '../modules/operator-finance/operator-finance.maintenance.service';
 import {
   OPERATOR_FINANCE_MAINTENANCE_QUEUE_NAME,
@@ -12,7 +12,7 @@ const message = (err: unknown): string =>
 export const startOperatorFinanceMaintenanceWorker = async (): Promise<{
   close: () => Promise<void>;
 }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     OPERATOR_FINANCE_MAINTENANCE_QUEUE_NAME,
     async () => {
       const result = await OperatorFinanceMaintenanceService.run();

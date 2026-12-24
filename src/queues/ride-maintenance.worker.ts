@@ -1,10 +1,10 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { runRideMaintenance } from '../modules/ride/ride.maintenance.service';
 import { RIDE_MAINTENANCE_QUEUE_NAME, scheduleRideMaintenance } from './ride-maintenance.queue';
 import { bullmqConnection } from './ride.queue';
 
 export const startRideMaintenanceWorker = async (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     RIDE_MAINTENANCE_QUEUE_NAME,
     async () => {
       const result = await runRideMaintenance();
@@ -14,13 +14,15 @@ export const startRideMaintenanceWorker = async (): Promise<{ close: () => Promi
         result.outboxRideIdsRetried > 0 ||
         result.outboxRequeued > 0 ||
         result.emergenciesRestored > 0 ||
-        result.ineligibleReleased > 0
+        result.ineligibleReleased > 0 ||
+        result.scheduledRidesRestored > 0
       ) {
         console.info(
           `[RideMaintenance] expired ${result.expired}, no-driver ${result.noDriverFound}, ` +
             `skipped ${result.skipped}, outbox rides retried ${result.outboxRideIdsRetried}, ` +
             `outbox requeued ${result.outboxRequeued}, emergencies restored ` +
-            `${result.emergenciesRestored}, ineligible released ${result.ineligibleReleased}.`,
+            `${result.emergenciesRestored}, ineligible released ${result.ineligibleReleased}, ` +
+            `scheduled rides restored ${result.scheduledRidesRestored}.`,
         );
       }
     },

@@ -1,12 +1,16 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { runWalletMaintenance } from '../modules/wallet/wallet.maintenance.service';
-import { WALLET_MAINTENANCE_QUEUE_NAME, scheduleWalletMaintenance } from './wallet-maintenance.queue';
+import {
+  WALLET_MAINTENANCE_QUEUE_NAME,
+  scheduleWalletMaintenance,
+} from './wallet-maintenance.queue';
 import { bullmqConnection } from './ride.queue';
 
-const message = (err: unknown): string => (err instanceof Error ? err.message.slice(0, 200) : 'unknown');
+const message = (err: unknown): string =>
+  err instanceof Error ? err.message.slice(0, 200) : 'unknown';
 
 export const startWalletMaintenanceWorker = async (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     WALLET_MAINTENANCE_QUEUE_NAME,
     async () => {
       try {

@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { CancellationRefundMaintenanceService } from '../modules/cancellation-refund/cancellation-refund.maintenance.service';
 import {
   CANCELLATION_REFUND_MAINTENANCE_QUEUE_NAME,
@@ -12,7 +12,7 @@ const message = (err: unknown): string =>
 export const startCancellationRefundMaintenanceWorker = async (): Promise<{
   close: () => Promise<void>;
 }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     CANCELLATION_REFUND_MAINTENANCE_QUEUE_NAME,
     async () => {
       const result = await CancellationRefundMaintenanceService.run();

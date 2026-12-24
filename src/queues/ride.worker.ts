@@ -1,26 +1,19 @@
-import { Worker } from 'bullmq';
-import { RIDE_QUEUE_NAME, ScheduledRideJobData, bullmqConnection } from './ride.queue';
-import { processScheduledRide } from './ride.processor';
+import { createWorker } from '../infrastructure/queue/worker.factory';
+import { processScheduledRide, type ScheduledRideOutcome } from './ride.processor';
+import { RIDE_QUEUE_NAME, bullmqConnection, type ScheduledRideJobData } from './ride.queue';
 
-export const rideWorker = new Worker<ScheduledRideJobData>(
-  RIDE_QUEUE_NAME,
-  (job) => processScheduledRide(job),
-  {
-    connection: bullmqConnection,
-    concurrency: 5,
-  },
-);
-
-rideWorker.on('completed', (job) => {
-  console.info(`[RideWorker] Job ${job.id} completed successfully.`);
-});
-
-rideWorker.on('failed', (job, err) => {
-  console.error(`[RideWorker] Job ${job?.id} failed:`, err.message);
-});
-
-rideWorker.on('error', (err) => {
-  console.error('[RideWorker] Worker error:', err.message);
-});
-
-console.info('[RideWorker] Worker started and listening on queue:', RIDE_QUEUE_NAME);
+export const startRideWorker = (): Promise<{ close: () => Promise<void> }> => {
+  const worker = createWorker<ScheduledRideJobData, ScheduledRideOutcome>(
+    RIDE_QUEUE_NAME,
+    (job) => processScheduledRide(job),
+    { connection: bullmqConnection, concurrency: 5 },
+  );
+  worker.on('completed', (job) => {
+    console.info(`[RideWorker] Job ${job.id} completed successfully.`);
+  });
+  worker.on('error', (err) => {
+    console.error('[RideWorker] Worker error:', err.message);
+  });
+  console.info('[RideWorker] Worker started and listening on queue:', RIDE_QUEUE_NAME);
+  return Promise.resolve({ close: () => worker.close() });
+};
