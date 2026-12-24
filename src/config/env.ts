@@ -302,6 +302,56 @@ const envObject = z.object({
   DRIVER_EARNINGS_ESCALATE_AFTER_RUNS: z.coerce.number().int().min(1).max(100).default(3),
   DRIVER_EARNINGS_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(200),
 
+  // Part 20 — every open business, legal or accounting decision (§30) stays off by default.
+  OPERATOR_REVENUE_ENABLED: boolOptIn,
+  OPERATOR_PAYABLE_RECOGNITION: upperEnum(['UNCONFIRMED', 'ON_CONFIRMATION'], 'UNCONFIRMED'),
+  OPERATOR_REVENUE_AVAILABILITY_ENABLED: boolOptIn,
+  OPERATOR_REVENUE_AVAILABILITY_DELAY_HOURS: z.coerce.number().int().min(0).max(8760).default(0),
+  OPERATOR_AGREEMENT_APPROVAL_REQUIRED: z
+    .preprocess((val) => String(val).toLowerCase() !== 'false', z.boolean())
+    .default(true),
+  OPERATOR_REFUND_ADJUSTMENT_ENABLED: boolOptIn,
+  OPERATOR_CHARGEBACK_ADJUSTMENT_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENTS_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_PROVIDER: upperEnum(['NONE', 'MOCK'], 'NONE'),
+  OPERATOR_SETTLEMENT_WEBHOOK_SECRET: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim() : undefined),
+    z.string().min(16).optional(),
+  ),
+  OPERATOR_SETTLEMENT_SELF_SERVICE_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_AUTOMATIC_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_PARTIAL_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_INACTIVE_OPERATOR_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_APPROVAL_MODE: upperEnum(
+    ['ADMIN', 'SUPER_ADMIN', 'THRESHOLD', 'CONTRACT', 'AUTOMATIC'],
+    'ADMIN',
+  ),
+  OPERATOR_SETTLEMENT_AUTO_APPROVAL_MAX_AMOUNT: z.coerce.number().min(0).max(10_000_000).default(0),
+  /** From this amount on a SUPER_ADMIN must approve. 0 means never. */
+  OPERATOR_SETTLEMENT_SUPER_ADMIN_MIN_AMOUNT: z.coerce.number().min(0).max(10_000_000).default(0),
+  OPERATOR_SETTLEMENT_PROVIDER_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(120_000)
+    .default(15_000),
+  OPERATOR_SETTLEMENT_STUCK_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+  OPERATOR_FINANCE_RECOVERY_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  OPERATOR_FINANCE_MAINTENANCE_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(3600)
+    .default(60),
+  OPERATOR_FINANCE_RECONCILIATION_INTERVAL_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10_080)
+    .default(60),
+  OPERATOR_FINANCE_ESCALATE_AFTER_RUNS: z.coerce.number().int().min(1).max(100).default(3),
+  OPERATOR_FINANCE_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(200),
+
   LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
   LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
   LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
@@ -455,6 +505,18 @@ const envSchema = envObject.superRefine((data, ctx) => {
   }
   if (data.DRIVER_PAYOUTS_ENABLED && data.DRIVER_PAYOUT_PROVIDER === 'NONE') {
     fail('DRIVER_PAYOUTS_ENABLED', 'DRIVER_PAYOUTS_ENABLED needs a verified payout provider');
+  }
+  if (data.OPERATOR_SETTLEMENT_PROVIDER === 'MOCK') {
+    fail(
+      'OPERATOR_SETTLEMENT_PROVIDER',
+      'OPERATOR_SETTLEMENT_PROVIDER cannot be MOCK in production',
+    );
+  }
+  if (data.OPERATOR_SETTLEMENTS_ENABLED && data.OPERATOR_SETTLEMENT_PROVIDER === 'NONE') {
+    fail(
+      'OPERATOR_SETTLEMENTS_ENABLED',
+      'OPERATOR_SETTLEMENTS_ENABLED needs a verified settlement provider',
+    );
   }
 
   if (!process.env.PAYMENT_DEFAULT_PROVIDER?.trim()) {

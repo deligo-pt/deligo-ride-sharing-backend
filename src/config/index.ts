@@ -183,6 +183,36 @@ export const config = {
     stuckMinutes: env.DRIVER_PAYOUT_STUCK_MINUTES,
   },
 
+  operatorFinance: {
+    revenueEnabled: env.OPERATOR_REVENUE_ENABLED === true,
+    payableRecognition: env.OPERATOR_PAYABLE_RECOGNITION,
+    availabilityEnabled: env.OPERATOR_REVENUE_AVAILABILITY_ENABLED === true,
+    availabilityDelayHours: env.OPERATOR_REVENUE_AVAILABILITY_DELAY_HOURS,
+    agreementApprovalRequired: env.OPERATOR_AGREEMENT_APPROVAL_REQUIRED,
+    refundAdjustmentEnabled: env.OPERATOR_REFUND_ADJUSTMENT_ENABLED === true,
+    chargebackAdjustmentEnabled: env.OPERATOR_CHARGEBACK_ADJUSTMENT_ENABLED === true,
+    recoveryLookbackDays: env.OPERATOR_FINANCE_RECOVERY_LOOKBACK_DAYS,
+    maintenanceIntervalSeconds: env.OPERATOR_FINANCE_MAINTENANCE_INTERVAL_SECONDS,
+    reconciliationIntervalMinutes: env.OPERATOR_FINANCE_RECONCILIATION_INTERVAL_MINUTES,
+    escalateAfterRuns: env.OPERATOR_FINANCE_ESCALATE_AFTER_RUNS,
+    batchSize: env.OPERATOR_FINANCE_BATCH_SIZE,
+  },
+
+  operatorSettlements: {
+    enabled: env.OPERATOR_SETTLEMENTS_ENABLED === true,
+    provider: env.OPERATOR_SETTLEMENT_PROVIDER,
+    webhookSecret: env.OPERATOR_SETTLEMENT_WEBHOOK_SECRET,
+    selfServiceEnabled: env.OPERATOR_SETTLEMENT_SELF_SERVICE_ENABLED === true,
+    automaticEnabled: env.OPERATOR_SETTLEMENT_AUTOMATIC_ENABLED === true,
+    partialEnabled: env.OPERATOR_SETTLEMENT_PARTIAL_ENABLED === true,
+    inactiveOperatorEnabled: env.OPERATOR_SETTLEMENT_INACTIVE_OPERATOR_ENABLED === true,
+    approvalMode: env.OPERATOR_SETTLEMENT_APPROVAL_MODE,
+    autoApprovalMaxAmount: env.OPERATOR_SETTLEMENT_AUTO_APPROVAL_MAX_AMOUNT,
+    superAdminMinAmount: env.OPERATOR_SETTLEMENT_SUPER_ADMIN_MIN_AMOUNT,
+    providerTimeoutMs: env.OPERATOR_SETTLEMENT_PROVIDER_TIMEOUT_MS,
+    stuckMinutes: env.OPERATOR_SETTLEMENT_STUCK_MINUTES,
+  },
+
   pricing: {
     quoteExpiryMinutes: env.PRICING_QUOTE_EXPIRY_MINUTES,
     maxBillableDistanceKm: env.PRICING_MAX_BILLABLE_DISTANCE_KM,
