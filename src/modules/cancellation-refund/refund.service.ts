@@ -363,10 +363,12 @@ const executeGateway = async (seen: Refund): Promise<Refund> => {
 
 /** Part 17 or 18 refused before moving money, so the reservation is released (§23.3). */
 const refuse = async (refundId: string, err: AppError): Promise<Refund> => {
-  await prisma.$transaction(async (tx) => {
+  const refused = await prisma.$transaction(async (tx) => {
     const refund = await lockRefund(tx, refundId);
-    if (executable(refund)) await submit(tx, refund, refund.refundMethod);
+    return executable(refund) ? submit(tx, refund, refund.refundMethod) : null;
   });
+  // Another worker handed it over in between: its result counts.
+  if (!refused) return reload(refundId);
   return settle(refundId, { to: 'FAILED', responseStatus: 'REFUSED', ...failure(err) });
 };
 

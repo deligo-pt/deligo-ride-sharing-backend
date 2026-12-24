@@ -1,4 +1,5 @@
 import prisma from '../../config/db';
+import { CancellationRecorder } from './cancellation.recorder';
 import { AdjustmentInstructionService } from './instruction.service';
 import { NoShowService } from './no-show.service';
 import { announceRefund } from './cancellation-refund.notification';
@@ -13,6 +14,12 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 const onRideEndedOrPaid = async (payload: Record<string, unknown>): Promise<void> => {
   const rideId = text(payload.rideId);
   if (rideId) await EndedRideSettlementService.settleEndedRide(rideId);
+};
+
+/** `ride.completed`: a cancellation that still waited for an administrator can no longer happen. */
+const onRideCompleted = async (payload: Record<string, unknown>): Promise<void> => {
+  const rideId = text(payload.rideId);
+  if (rideId) await CancellationRecorder.closeOvertaken(1, rideId);
 };
 
 /** `payment.refund.succeeded` and `payment.refund.failed`, whichever webhook or job confirmed them. */
@@ -36,6 +43,7 @@ const onCancellationRecorded = async (payload: Record<string, unknown>): Promise
 
 export const CancellationRefundIntegrationService = {
   onRideEndedOrPaid,
+  onRideCompleted,
   onPaymentRefundResult,
   onDriverArrived,
   onCancellationRecorded,

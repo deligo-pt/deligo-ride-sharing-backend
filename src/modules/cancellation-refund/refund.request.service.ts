@@ -5,7 +5,7 @@ import type { FinanceAdmin } from '../earning/earning.approval';
 import { CANCELLATION_CURRENCY } from './cancellation-refund.constant';
 import { CancellationRefundErrors } from './cancellation-refund.errors';
 import { announceRefund } from './cancellation-refund.notification';
-import { requestReferenceOf } from './cancellation-refund.state';
+import { lockRideRefunds, requestReferenceOf } from './cancellation-refund.state';
 import type { AdminRefundBody, RefundRequestBody } from './cancellation-refund.validation';
 import { RefundEligibilityService } from './eligibility.service';
 import { RefundApprovalService } from './refund.approval';
@@ -39,6 +39,8 @@ const byCustomer = async (
   if (!ride) throw CancellationRefundErrors.rideNotFound();
   const requestReference = requestReferenceOf('customer', customer.userId, key);
   const { refunds, replayed } = await prisma.$transaction(async (tx) => {
+    // Before the checks, so two requests at once cannot both find none open.
+    await lockRideRefunds(tx, rideId);
     const earlier = await tx.refund.count({ where: { requestReference } });
     const open = await tx.refund.count({
       where: { rideId, approvalStatus: 'AWAITING_APPROVAL', refundStatus: 'PENDING' },

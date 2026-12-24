@@ -16,9 +16,11 @@ import {
   CANCELLATION_CURRENCY,
   ENDED_WITHOUT_TRIP,
   OTHER_REASON,
+  PERMISSION,
   type SystemReason,
 } from './cancellation-refund.constant';
 import { CancellationRefundErrors } from './cancellation-refund.errors';
+import { notifyAdmins, notifyUsers } from './cancellation-refund.notification';
 import {
   publishCancellationRecorded,
   recordCancellationHistory,
@@ -77,8 +79,9 @@ const current = (
  * Applies the policy before Part 13 is asked. Returns the pending record when an administrator has
  * to agree first, and null when the Ride may be cancelled now.
  */
-const authorize = async (request: CancellationRequest): Promise<RideCancellation | null> =>
-  prisma.$transaction(async (tx) => {
+const authorize = async (request: CancellationRequest): Promise<RideCancellation | null> => {
+  let created = false;
+  const waiting = await prisma.$transaction(async (tx) => {
     const at = request.at ?? new Date();
     const policy = await CancellationPolicyService.resolve(tx, contextOf(request, at));
     if (policy && !policy.cancellationAllowed) throw CancellationRefundErrors.notAllowedByPolicy();
@@ -107,8 +110,21 @@ const authorize = async (request: CancellationRequest): Promise<RideCancellation
       reason: request.reasonCode,
       metadata: { policyId: policy.id, policyVersion: policy.version },
     });
+    created = true;
     return pending;
   });
+  if (waiting && created) announceRequest(waiting);
+  return waiting;
+};
+
+/** §24. Once per request: a repeat finds the pending record. */
+const announceRequest = ({ id, rideId, initiatedByUserId }: RideCancellation): void => {
+  const title = 'Cancellation request received';
+  const data = { rideId, cancellationId: id };
+  const text = 'Your request to cancel the ride is being reviewed. The ride goes on until then.';
+  notifyUsers([initiatedByUserId], title, text, data);
+  notifyAdmins(PERMISSION.CANCELLATION_REVIEW, title, 'A cancellation waits for a decision.', data);
+};
 
 export interface CancellationPreview {
   allowed: boolean;
@@ -139,9 +155,10 @@ const preview = async (
 };
 
 /** Closes requests whose Ride went on: a trip that started can no longer be cancelled this way. */
-const closeOvertaken = async (limit: number): Promise<number> => {
+const closeOvertaken = async (limit: number, rideId?: string): Promise<number> => {
   const overtaken = await prisma.rideCancellation.findMany({
     where: {
+      rideId,
       status: 'PENDING_APPROVAL',
       ride: { status: { in: ['IN_PROGRESS', 'COMPLETED', ...ENDED_WITHOUT_TRIP] } },
     },

@@ -232,6 +232,13 @@ const settleEndedRides = async (now = new Date()): Promise<string[]> => {
                  AND NOT EXISTS (SELECT 1 FROM "ride_cancellations" c
                                   WHERE c."rideId" = r."id" AND NOT c."refundApplicable"))
              OR f."collectionStatus" = 'PENDING'
+             OR EXISTS (SELECT 1 FROM "refunds" x
+                         WHERE x."rideId" = r."id" AND x."refundStatus" = 'FAILED'
+                           AND x."requestReference" LIKE 'ride-ended:%'
+                           AND NOT EXISTS (SELECT 1 FROM "refunds" y
+                                            WHERE y."rideId" = r."id"
+                                              AND y."requestReference" LIKE 'ride-ended:%'
+                                              AND y."requestedAt" > x."requestedAt"))
              OR EXISTS (SELECT 1 FROM "wallet_reservations" w
                          WHERE w."sourceId" = r."id" AND w."status" = 'ACTIVE')
            )

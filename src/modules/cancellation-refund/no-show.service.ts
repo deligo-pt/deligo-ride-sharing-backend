@@ -261,6 +261,24 @@ const assertDriverMissing = (ride: Ride): void => {
   }
 };
 
+/**
+ * A repeat finds the Ride cancelled, without a Driver, or with a new Driver who still has time. A
+ * new Driver whose waiting time is over is a report of its own.
+ */
+const isRepeatedReport = async (ride: Ride, last: RideNoShow): Promise<boolean> => {
+  if (ride.status === 'CANCELLED' || !ride.driverProfileId) return true;
+  if (ride.driverProfileId === last.reportedAgainst) return false;
+  const now = new Date();
+  const policy = await CancellationPolicyService.resolve(prisma, {
+    source: 'CUSTOMER',
+    scenario: 'DRIVER_NO_SHOW',
+    ride,
+    at: now,
+  });
+  const endsAt = waitingEndsAt(ride.assignedAt, policy?.waitingPeriodSeconds ?? null);
+  return endsAt === null || endsAt > now;
+};
+
 /** §8.2. The Customer chooses another Driver (Part 14) or the end of the Ride (Part 13). */
 const reportDriver = async (
   customerUserId: string,
@@ -276,9 +294,7 @@ const reportDriver = async (
     where: { rideId, noShowType: 'DRIVER_NO_SHOW' },
     orderBy: { createdAt: 'desc' },
   });
-  // A repeat finds the Ride already cancelled or handed on to another Driver.
-  const handled = ride.status === 'CANCELLED' || ride.driverProfileId !== last?.reportedAgainst;
-  if (last && handled) return { noShow: last, replayed: true };
+  if (last && (await isRepeatedReport(ride, last))) return { noShow: last, replayed: true };
   assertDriverMissing(ride);
   const waiting = await requireWaiting(ride, 'DRIVER_NO_SHOW', ride.assignedAt, new Date());
   const noShow = await createDriverReport(ride, waiting, {

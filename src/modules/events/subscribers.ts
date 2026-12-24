@@ -122,6 +122,10 @@ const onRideEndedOrPaid = async (event: DomainEventEnvelope): Promise<void> => {
   await CancellationRefundIntegrationService.onRideEndedOrPaid(payloadOf(event));
 };
 
+const onRideCompletedCancellation = async (event: DomainEventEnvelope): Promise<void> => {
+  await CancellationRefundIntegrationService.onRideCompleted(payloadOf(event));
+};
+
 const onPaymentRefundResult = async (event: DomainEventEnvelope): Promise<void> => {
   await CancellationRefundIntegrationService.onPaymentRefundResult(payloadOf(event));
 };
@@ -206,6 +210,7 @@ export const registerDomainEventSubscribers = (): void => {
   for (const eventName of ['ride.cancelled', 'ride.no_driver_found', 'ride.expired']) {
     subscribeDomainEvent(eventName, onRideEndedOrPaid);
   }
+  subscribeDomainEvent('ride.completed', onRideCompletedCancellation);
   subscribeDomainEvent(PAYMENT_EVENT_NAMES.REFUND_SUCCEEDED, onPaymentRefundResult);
   subscribeDomainEvent(PAYMENT_EVENT_NAMES.REFUND_FAILED, onPaymentRefundResult);
   subscribeDomainEvent('ride.driver.arrived', onDriverArrivedNoShow);

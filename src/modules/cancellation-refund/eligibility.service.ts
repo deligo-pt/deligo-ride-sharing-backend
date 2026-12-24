@@ -230,7 +230,10 @@ const describe = (found: RefundPosition, asCustomer: boolean): RefundEligibility
     reason,
     maximumRefundableAmount: toFixedMoney(reason === null ? found.available : ZERO),
     partialRefundPermitted: found.sources.every((source) => source.partialSupported),
-    cancellationFee: toFixedMoney(found.fee?.adjustedAmount ?? ZERO),
+    // What the Customer pays. A Driver's fee is not part of the refund.
+    cancellationFee: toFixedMoney(
+      found.fee?.feePayer === 'CUSTOMER' ? found.fee.adjustedAmount : ZERO,
+    ),
     requiresApproval: needsApproval(found.available),
     methods: found.sources.map((source) =>
       source.kind === 'WALLET' ? 'WALLET' : 'PAYMENT_GATEWAY',
