@@ -190,7 +190,7 @@ const envObject = z.object({
 
   PAYMENT_DEFAULT_PROVIDER: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : undefined),
-    z.string().max(40).default('REDUNIQ'),
+    z.string().max(40).default('STRIPE'),
   ),
   PAYMENT_CURRENCY_SUPPORTED: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : undefined),

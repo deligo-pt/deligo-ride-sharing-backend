@@ -8,7 +8,7 @@ credentials are never stored in ordinary settings or audit metadata.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PAYMENT_DEFAULT_PROVIDER` | `REDUNIQ` | Provider key used when a payment does not specify one. Set `STRIPE` for Stripe or `MOCK` for local simulation. |
+| `PAYMENT_DEFAULT_PROVIDER` | `STRIPE` | Provider key used when a payment does not specify one. Set `STRIPE` for Stripe or `MOCK` for local simulation. |
 | `PAYMENT_CURRENCY_SUPPORTED` | `EUR` | Comma-separated supported currencies. |
 | `PAYMENT_MAX_AMOUNT` | `9999999999.99` | Upper bound for a single payment/refund amount. |
 | `PAYMENT_SESSION_TTL_MINUTES` | `30` | Hosted payment session / action expiration TTL. |
