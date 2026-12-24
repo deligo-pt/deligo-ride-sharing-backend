@@ -1,14 +1,16 @@
 import { Queue } from 'bullmq';
 import type { ConnectionOptions } from 'bullmq';
 import { config } from '../config';
+import { currentContext } from '../infrastructure/monitoring/execution-context';
 
 export const RIDE_QUEUE_NAME = 'ride-scheduling';
 
-const DISPATCH_LEAD_TIME_MS = 30 * 60 * 1000;
+export const DISPATCH_LEAD_TIME_MS = 30 * 60 * 1000;
 
 export interface ScheduledRideJobData {
   rideId: string;
   busyRetry?: number;
+  correlationId?: string;
 }
 
 export function parseBullMQConnection(redisUrl: string = config.redis.url): ConnectionOptions {
@@ -36,7 +38,7 @@ export const rideQueue = new Queue<ScheduledRideJobData>(RIDE_QUEUE_NAME, {
   connection: bullmqConnection,
   defaultJobOptions: {
     removeOnComplete: { age: 3600, count: 100 },
-    removeOnFail: { age: 86_400, count: 500 },
+    removeOnFail: { age: 7 * 86_400, count: 500 },
     attempts: 3,
     backoff: {
       type: 'exponential',
@@ -51,7 +53,7 @@ export async function addScheduledRideJob(rideId: string, scheduledAt: Date): Pr
 
   await rideQueue.add(
     'dispatch-scheduled-ride',
-    { rideId },
+    { rideId, correlationId: currentContext()?.correlationId },
     {
       delay,
       jobId: `scheduled-ride-${rideId}`,
@@ -65,6 +67,13 @@ export async function addScheduledRideJob(rideId: string, scheduledAt: Date): Pr
   );
 }
 
+/** Queues the job again if Redis no longer has it. Returns whether it was missing. */
+export async function restoreScheduledRideJob(rideId: string, scheduledAt: Date): Promise<boolean> {
+  if (await rideQueue.getJob(`scheduled-ride-${rideId}`)) return false;
+  await addScheduledRideJob(rideId, scheduledAt);
+  return true;
+}
+
 export async function addBusyRetryJob(
   rideId: string,
   busyRetry: number,
@@ -72,7 +81,7 @@ export async function addBusyRetryJob(
 ): Promise<void> {
   await rideQueue.add(
     'dispatch-scheduled-ride',
-    { rideId, busyRetry },
+    { rideId, busyRetry, correlationId: currentContext()?.correlationId },
     { delay: delayMs, jobId: `scheduled-ride-${rideId}-busy-${busyRetry}` },
   );
 }
