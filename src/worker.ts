@@ -18,6 +18,7 @@ import { startPricingMaintenanceWorker } from './queues/pricing-maintenance.work
 import { startPaymentMaintenanceWorker } from './queues/payment-maintenance.worker';
 import { startWalletMaintenanceWorker } from './queues/wallet-maintenance.worker';
 import { startDriverEarningsMaintenanceWorker } from './queues/driver-earnings-maintenance.worker';
+import { startOperatorFinanceMaintenanceWorker } from './queues/operator-finance-maintenance.worker';
 import { registerDomainEventTransports } from './modules/dispatch/dispatch.outbox.runtime';
 import { initializeSettings } from './modules/settings/settings.startup';
 import { NotificationService } from './modules/notification/notification.service';
@@ -81,6 +82,7 @@ async function bootstrapWorker(): Promise<void> {
   const paymentMaintenance = await startPaymentMaintenanceWorker();
   const walletMaintenance = await startWalletMaintenanceWorker();
   const driverEarningsMaintenance = await startDriverEarningsMaintenanceWorker();
+  const operatorFinanceMaintenance = await startOperatorFinanceMaintenanceWorker();
 
   // ── 3. Graceful Shutdown ───────────────────────────────────────────────────
   const shutdown = async (signal: string): Promise<void> => {
@@ -101,6 +103,7 @@ async function bootstrapWorker(): Promise<void> {
       await paymentMaintenance.close();
       await walletMaintenance.close();
       await driverEarningsMaintenance.close();
+      await operatorFinanceMaintenance.close();
       await vehicleExpiryWorker.close();
       console.info('   BullMQ worker closed');
       await socketPublisher.close();
