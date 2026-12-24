@@ -13,7 +13,7 @@ npm run postman:verify:coverage  # every route has a request, none is stale or r
 
 | Suite | Covers |
 |---|---|
-| `test:part20:revenue` (29) | Agreements and versions, calculation per type, duplicate and parallel events, payable and ledger, holds, adjustments, refunds, chargebacks, access, recovery |
+| `test:part20:revenue` (31) | Agreements and versions, calculation per type, duplicate and parallel events, payable and ledger, holds, adjustments, refunds, chargebacks, access, recovery |
 | `test:part20:settlements` (29) | Accounts, configuration, periods, conditions, parallel requests, approval modes, success, failure, timeout, crash, retry, webhooks, reversal, schedule, reports, reconciliation, database guards |
 
 ## Postman

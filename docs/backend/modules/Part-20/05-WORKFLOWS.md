@@ -26,7 +26,8 @@ one approved after its start date begins at the approval.
   it off, the revenue is held. When a person releases that hold, the refund counts as decided and is
   never deducted automatically later.
 - **Chargeback.** The revenue is held from the first report. A dispute that is won releases it. A
-  deduction happens only after the final allocation and with the flag on.
+  deduction happens only after the final allocation and with the flag on. If the chargeback is
+  reversed later, the deduction is given back, also on a revenue that it had reversed in full.
 - **Adjustment.** Always needs a second administrator. Money already settled becomes a negative
   balance that the next settlement recovers. `SETTLEMENT_REVERSAL` returns a completed settlement to
   the payable and leaves the settlement itself unchanged.
@@ -59,6 +60,7 @@ is blocked stays `PENDING` and is tried again.
 | Positive adjustment | `FINANCIAL_ADJUSTMENT` | `OPERATOR_PAYABLE` |
 | Negative adjustment | `OPERATOR_PAYABLE` | `FINANCIAL_ADJUSTMENT` |
 | Refund, chargeback | `OPERATOR_PAYABLE` | `REFUND_CLEARING` |
+| Chargeback reversed | `REFUND_CLEARING` | `OPERATOR_PAYABLE` |
 | Settlement succeeded | `OPERATOR_PAYABLE` | `OPERATOR_SETTLEMENT_CLEARING` |
 | Settlement reversed | `OPERATOR_SETTLEMENT_CLEARING` | `OPERATOR_PAYABLE` |
 

@@ -87,7 +87,7 @@ The envelope is `{ success, statusCode, message, meta?, data? }`. `data` holds o
 | `AVAILABLE_FOR_SETTLEMENT` | Can be settled |
 | `ON_HOLD` | A refund, a dispute or an administrator holds it |
 | `PARTIALLY_SETTLED`, `SETTLED` | Partly or fully transferred |
-| `ADJUSTED` | Changed after it was settled |
+| `ADJUSTED` | Changed by an adjustment; what is left can still be settled |
 | `REVERSED` | Cancelled in full |
 
 A Ride can appear a little later than it was completed: the server waits for the final fare, the

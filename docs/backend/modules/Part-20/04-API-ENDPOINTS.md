@@ -47,7 +47,7 @@ The report leaves out `settlements` and `dailyReports` without `OPERATOR_SETTLEM
 | POST | `/admin/operator-settlement-destinations/:destinationId/{verify,reject,suspend}` | `admin:settlement-destination:verify` |
 | GET | `/admin/operator-agreements`, `/:agreementId` | `admin:operator-finance:view` |
 | POST | `/admin/operator-agreements`, `/:agreementId/versions` | `admin:operator-agreement:manage`. Creates a draft |
-| POST | `/admin/operator-agreements/:agreementId/submit` | 202 when an approval is needed, else 200 |
+| POST | `/admin/operator-agreements/:agreementId/submit` | `admin:operator-agreement:manage`. 202 when an approval is needed, else 200 |
 | POST | `/admin/operator-agreements/:agreementId/{suspend,activate,terminate}` | `admin:operator-agreement:manage` |
 
 A 202 answer holds `data.approval` with `approvalId` and `payloadHash`; a second administrator decides
