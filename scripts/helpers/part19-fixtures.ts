@@ -460,6 +460,7 @@ export const cleanup = async (): Promise<void> => {
   await prisma.payment.deleteMany({ where: rides });
   await prisma.rideFare.deleteMany({ where: rides });
   await prisma.ride.deleteMany({ where: { customerId } });
+  await prisma.fareQuote.deleteMany({ where: { pricingConfigId } });
   await prisma.pricingConfig.deleteMany({ where: { id: pricingConfigId } });
   await prisma.driverOperatorAssociation.deleteMany({
     where: { tvdeOperatorId: { in: operatorIds } },
