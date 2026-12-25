@@ -157,11 +157,12 @@ runSuite('Part 19 payouts test', async () => {
     const row = await prisma.driverPayoutDestination.findUniqueOrThrow({ where: { id } });
     assert.ok(!JSON.stringify(row).includes(account));
     for (const data of [{ accountHolderName: 'Someone Else' }, { accountLast4: '0000' }]) {
-      // Prisma reports the trigger's restrict_violation as a foreign key error and keeps
-      // the trigger's own message only in the adapter's cause.
+      // The trigger's message arrives either in the error itself (raw adapter error) or, when
+      // Prisma maps restrict_violation to a foreign key error, only in the adapter's cause.
       await assert.rejects(
         () => prisma.driverPayoutDestination.update({ where: { id }, data }),
-        (error: { meta?: unknown }) => /immutable/.test(JSON.stringify(error.meta)),
+        (error: { message?: string; meta?: unknown }) =>
+          /immutable/.test(`${error.message} ${JSON.stringify(error.meta)}`),
       );
     }
     const unchanged = await prisma.driverPayoutDestination.findUniqueOrThrow({ where: { id } });

@@ -80,9 +80,27 @@ const forCardSetup = async (userId: string, apiVersion?: string): Promise<SetupS
     throw PaymentErrors.capabilityUnsupported('native card setup');
   }
   const customer = await ensureProviderCustomer(profile.id, gateway);
-  if (!customer.ok || !customer.data) throw PaymentErrors.providerUnavailable();
+  if (!customer.ok || !customer.data) {
+    if (!customer.ok) {
+      logPayment('warn', {
+        operation: 'setup-intent-customer',
+        provider: gateway.provider,
+        code: customer.error.code,
+        metadata: { providerCode: customer.error.providerCode },
+      });
+    }
+    throw PaymentErrors.providerUnavailable();
+  }
   const intent = await gateway.createSetupIntent({ providerCustomerId: customer.data });
-  if (!intent.ok) throw PaymentErrors.providerUnavailable();
+  if (!intent.ok) {
+    logPayment('warn', {
+      operation: 'setup-intent',
+      provider: gateway.provider,
+      code: intent.error.code,
+      metadata: { providerCode: intent.error.providerCode },
+    });
+    throw PaymentErrors.providerUnavailable();
+  }
   const ephemeralKey = await ephemeralKeyFor(gateway, customer.data, apiVersion);
   if (!ephemeralKey) throw PaymentErrors.providerUnavailable();
   return {
