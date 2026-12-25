@@ -84,8 +84,11 @@ jobs:
         include:
           - group: infrastructure
             suites: part22:infrastructure error-handler
+          - group: driver-registration
+            suites: driver-registration
           - group: identity
-            suites: driver-registration admin driver google social e2e auth-security auth-hardening
+            seed: true
+            suites: admin driver google social e2e auth-security auth-hardening
           - group: rides
             seed: true
             suites: part13 part14
