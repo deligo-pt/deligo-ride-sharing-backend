@@ -1,7 +1,8 @@
+import prisma from '../../config/db';
+import { DISPATCH_LEAD_TIME_MS, restoreScheduledRideJob } from '../../queues/ride.queue';
 import { flushPendingRideEvents, requeueFailedRideEvents } from './ride.events';
 import { logRide } from './ride.observability';
 import { RidePrepaymentService } from './ride.prepayment.service';
-import { RideRefundService } from './ride.refund.service';
 import { releaseRidesOfIneligibleDrivers } from './ride.suspension.service';
 import { restoreResolvedEmergencies } from './ride.emergency.service';
 import { finalizeStaleDispatchSearches } from '../dispatch/dispatch.orchestrator.service';
@@ -20,7 +21,9 @@ import { finalizeStaleDispatchSearches } from '../dispatch/dispatch.orchestrator
  * 4. A ride not yet started is released from a Driver who is no longer eligible. Expiry by date
  *    raises no event of its own, so this is what catches it.
  * 5. A ride waiting for payment is searched once paid, or cancelled when it is left unpaid.
- * 6. A paid ride that ended without a trip is refunded, if its event did not manage it.
+ * 6. A scheduled ride that is due but has no job, because Redis lost it, gets a new one.
+ *
+ * A paid ride that ended without a trip is refunded by the Part 21 maintenance job.
  */
 
 export interface StaleSearchSweepResult {
@@ -36,7 +39,7 @@ export interface RideMaintenanceResult extends StaleSearchSweepResult {
   emergenciesRestored: number;
   ineligibleReleased: number;
   awaitingPaymentSettled: number;
-  endedRidesRefunded: number;
+  scheduledRidesRestored: number;
 }
 
 export const sweepStaleSearches = async (
@@ -48,6 +51,29 @@ export const sweepStaleSearches = async (
   // Part 14 §10/§13 — delegated to the single Part 14 dispatch exhaustion authority. Part 13 keeps
   // this compatibility export so existing maintenance jobs and callers do not compete with dispatch.
   return finalizeStaleDispatchSearches(options);
+};
+
+/** Leaves the regular job a minute, so that only a missing one is replaced. */
+const SCHEDULED_JOB_GRACE_MS = 60_000;
+
+export const restoreLostScheduledRides = async (now = new Date()): Promise<string[]> => {
+  const due = await prisma.ride.findMany({
+    where: {
+      status: 'SCHEDULED',
+      isDeleted: false,
+      scheduledAt: {
+        lte: new Date(now.getTime() + DISPATCH_LEAD_TIME_MS - SCHEDULED_JOB_GRACE_MS),
+      },
+    },
+    orderBy: { scheduledAt: 'asc' },
+    take: 100,
+    select: { id: true, scheduledAt: true },
+  });
+  const restored: string[] = [];
+  for (const { id, scheduledAt } of due) {
+    if (scheduledAt && (await restoreScheduledRideJob(id, scheduledAt))) restored.push(id);
+  }
+  return restored;
 };
 
 export const runRideMaintenance = async (options: { now?: Date; limit?: number } = {}) => {
@@ -71,8 +97,8 @@ export const runRideMaintenance = async (options: { now?: Date; limit?: number }
   const awaitingPaymentSettled = await attempt('awaiting_payment', () =>
     RidePrepaymentService.settleAwaitingPayment(options.now),
   );
-  const endedRidesRefunded = await attempt('ride_refund', () =>
-    RideRefundService.settleEndedRides(options.now),
+  const scheduledRidesRestored = await attempt('scheduled_restore', () =>
+    restoreLostScheduledRides(options.now),
   );
   let outboxRideIdsRetried = 0;
   let outboxRequeued = 0;
@@ -93,6 +119,6 @@ export const runRideMaintenance = async (options: { now?: Date; limit?: number }
     emergenciesRestored,
     ineligibleReleased,
     awaitingPaymentSettled,
-    endedRidesRefunded,
+    scheduledRidesRestored,
   } satisfies RideMaintenanceResult;
 };

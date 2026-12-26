@@ -5,7 +5,7 @@
  *  - verifies the seed Operator/Admin/Fleet Manager/Driver accounts exist;
  *  - creates one temporary VEHICLE_VIEW-only Fleet Manager;
  *  - starts the API in-process with the test-only Redis stand-in;
- *  - runs the `Part 7 - ...` folders of `postman/DeliGo Ride-Sharing API.postman_collection.json`;
+ *  - runs the vehicle requests of `postman/DeliGo Ride-Sharing API.postman_collection.json` in flow order;
  *  - removes the temporary vehicle, documents, Fleet Manager and related data.
  *
  * Run: `ALLOW_HOSTED_DB_TEST=true npm run test:postman:vehicle`
@@ -63,10 +63,92 @@ const ROOT = path.resolve(__dirname, '..');
 const COLLECTION = path.join('postman', 'DeliGo Ride-Sharing API.postman_collection.json');
 const ENVIRONMENT = path.join('postman', 'DeliGo-TVDE-Local.postman_environment.json');
 const TEMP_ENVIRONMENT = path.join('.tmp-part7-postman-env.json');
+const TEMP_COLLECTION = path.join('.tmp-part7-postman-collection.json');
 const PASSWORD = 'Test@12345';
 const RUN = crypto.randomBytes(4).toString('hex');
 const VEHICLE_PLATE = `P7-PM-${RUN}`.toUpperCase();
 const VEHICLE_VIN = `1HGCM82633A${RUN.toUpperCase()}`.slice(0, 17);
+
+interface PostmanItem {
+  name: string;
+  item?: PostmanItem[];
+}
+
+/** The sub-folders of the role panels that hold the Part 7 requests (see postman:verify:part7). */
+const PART7_FOLDERS: ReadonlyArray<readonly [panel: string, folder: string]> = [
+  ['03 - Driver Panel', 'Vehicle'],
+  ['04 - TVDE Operator Panel', 'Vehicles and Documents'],
+  ['05 - Fleet Manager Panel', 'Vehicle lifecycle'],
+  ['06 - Admin Panel', 'Vehicle review'],
+];
+
+/** The Part 7 requests, and the sign-ins they need, in the order the vehicle life cycle needs. */
+const PART7_FLOW: readonly string[] = [
+  'Login - Operator owner',
+  'Login - Fleet Manager (full permissions)',
+  'Login - Driver',
+  'Create vehicle',
+  'List my Operator vehicles',
+  'Get vehicle detail',
+  'Update vehicle',
+  'Submit without documents is refused',
+  'Upload vehicle document file',
+  'Add registration document',
+  'Add insurance document',
+  'Add inspection document',
+  'Add TVDE registration evidence',
+  'OTHER document needs a label',
+  'Submit vehicle for review',
+  'Get vehicle documents',
+  'Admin lists pending vehicles',
+  'Admin gets vehicle detail',
+  'Start document review',
+  'Reject document without reason is refused',
+  'Reject document with reason',
+  'Replace insurance document',
+  'Approval before verification is refused',
+  'Verify registration document',
+  'Verify replacement insurance document',
+  'Verify inspection document',
+  'Verify TVDE registration evidence',
+  'Approve vehicle',
+  'Fleet Manager suspends vehicle',
+  'Admin reinstates vehicle',
+  'Admin deactivates vehicle',
+  'Admin reactivates vehicle',
+  'Reject vehicle without reason is refused',
+  'Reject vehicle with reason',
+  'Operator edits rejected vehicle',
+  'Operator resubmits vehicle',
+  'Admin approves resubmitted vehicle',
+  'Admin final detail and history',
+  'Driver reads own vehicle',
+  'Driver vehicle creation is removed',
+];
+
+const writeFlowCollection = (): void => {
+  const collection = JSON.parse(fs.readFileSync(COLLECTION, 'utf8')) as { item: PostmanItem[] };
+  const requests = (items: PostmanItem[]): PostmanItem[] =>
+    items.flatMap((item) => (item.item ? requests(item.item) : [item]));
+  const all = requests(collection.item);
+  const flow = PART7_FLOW.map((name) => {
+    const matches = all.filter((item) => item.name === name);
+    if (matches.length !== 1) {
+      throw new Error(`Part 7 flow request "${name}" matched ${matches.length} requests.`);
+    }
+    return matches[0];
+  });
+  // A request added to a Part 7 folder but missing from the flow would silently never run.
+  const missing = PART7_FOLDERS.flatMap(([panel, folder]) => {
+    const items = collection.item
+      .find((entry) => entry.name === panel)
+      ?.item?.find((entry) => entry.name === folder)?.item;
+    if (!items?.length) throw new Error(`Missing or empty Postman folder "${panel} / ${folder}".`);
+    return items.map((item) => item.name).filter((name) => !PART7_FLOW.includes(name));
+  });
+  if (missing.length > 0) throw new Error(`Missing from PART7_FLOW: ${missing.join(', ')}`);
+  fs.writeFileSync(TEMP_COLLECTION, JSON.stringify({ ...collection, item: flow }), 'utf8');
+};
 
 interface EnvValue {
   key: string;
@@ -81,24 +163,33 @@ const setEnv = (values: EnvValue[], key: string, value: string): void => {
   else values.push({ key, value, type: 'default', enabled: true });
 };
 
+/** The vehicle review requests use `adminToken`; the shared sign-in stores a Super Admin elsewhere. */
+const adminLogin = async (baseUrl: string): Promise<string> => {
+  const response = await fetch(`${baseUrl}/auth/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'superadmin@deligo.test', password: 'SuperAdmin@123' }),
+  });
+  const payload = (await response.json()) as {
+    data?: { tokens?: { accessToken?: string } };
+    message?: string;
+  };
+  const token = payload.data?.tokens?.accessToken;
+  if (!token) throw new Error(`Admin login failed: ${response.status} ${payload.message ?? ''}`);
+  return token;
+};
+
 const runNewman = (): Promise<number> =>
   new Promise((resolve) => {
     const reports = path.join('docs', 'backend', 'postman');
     fs.mkdirSync(reports, { recursive: true });
-    const collection = JSON.parse(fs.readFileSync(COLLECTION, 'utf8')) as {
-      item: { name: string }[];
-    };
-    const folders = collection.item
-      .filter((folder) => folder.name.startsWith('Part 7 - '))
-      .map((folder) => folder.name);
     const args = [
       '--yes',
       'newman',
       'run',
-      COLLECTION,
+      TEMP_COLLECTION,
       '-e',
       TEMP_ENVIRONMENT,
-      ...folders.flatMap((folder) => ['--folder', folder]),
       '--reporters',
       'cli,json,html',
       '--reporter-json-export',
@@ -212,8 +303,6 @@ async function main(): Promise<number> {
     setEnv(values, 'fmPassword', 'Fleet@123');
     setEnv(values, 'fmLimitedEmail', limitedEmail);
     setEnv(values, 'fmLimitedPassword', PASSWORD);
-    setEnv(values, 'adminEmail', 'superadmin@deligo.test');
-    setEnv(values, 'adminPassword', 'SuperAdmin@123');
     setEnv(values, 'driverEmail', 'driver.ready@deligo.test');
     setEnv(values, 'driverPassword', 'Driver@123');
     setEnv(values, 'vehiclePlate', VEHICLE_PLATE);
@@ -225,7 +314,9 @@ async function main(): Promise<number> {
     await new Promise<void>((resolve) => activeServer.listen(0, '127.0.0.1', () => resolve()));
     const address = activeServer.address();
     const port = typeof address === 'object' && address ? address.port : 0;
-    setEnv(values, 'baseUrl', `http://127.0.0.1:${port}/api/v1`);
+    const baseUrl = `http://127.0.0.1:${port}/api/v1`;
+    setEnv(values, 'baseUrl', baseUrl);
+    setEnv(values, 'adminToken', await adminLogin(baseUrl));
 
     fs.writeFileSync(
       TEMP_ENVIRONMENT,
@@ -242,8 +333,9 @@ async function main(): Promise<number> {
     );
 
     console.log(`\nPart 7 Postman workflow (run ${RUN})`);
-    console.log(`API: http://127.0.0.1:${port}/api/v1`);
+    console.log(`API: ${baseUrl}`);
     console.log(`Collection: ${COLLECTION}\n`);
+    writeFlowCollection();
     return await runNewman();
   } finally {
     try {
@@ -272,7 +364,7 @@ async function main(): Promise<number> {
         await prisma.user.deleteMany({ where: { id: limitedUserId } });
       }
     } finally {
-      if (fs.existsSync(TEMP_ENVIRONMENT)) fs.unlinkSync(TEMP_ENVIRONMENT);
+      for (const file of [TEMP_ENVIRONMENT, TEMP_COLLECTION]) fs.rmSync(file, { force: true });
       if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
       await prisma.$disconnect();
     }

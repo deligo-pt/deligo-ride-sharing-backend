@@ -6,10 +6,14 @@ import { PricingFinalFareService } from '../pricing/pricing.final.service';
 import { PaymentService } from '../payment/payment.service';
 import { WalletIntegrationService } from '../wallet/wallet.integration.service';
 import { EarningIntegrationService } from '../earning/earning.integration.service';
+import { EARNING_EVENT_NAMES } from '../earning/earning.constant';
+import { OperatorFinanceIntegrationService } from '../operator-finance/operator-finance.integration.service';
 import { PAYMENT_EVENT_NAMES } from '../payment/payment.constant';
 import { PRICING_EVENT_NAMES } from '../pricing/pricing.constants';
 import { RidePrepaymentService } from '../ride/ride.prepayment.service';
-import { RideRefundService } from '../ride/ride.refund.service';
+import { CancellationRefundIntegrationService } from '../cancellation-refund/cancellation-refund.integration.service';
+import { CANCELLATION_EVENTS } from '../cancellation-refund/cancellation-refund.constant';
+import { registerInstructionHandler } from '../cancellation-refund/instruction.service';
 import { asDriverId } from '../../types/identity';
 import { subscribeDomainEvent, type DomainEventEnvelope } from './outbox.relay';
 
@@ -113,9 +117,25 @@ const onPaymentSecuredRide = async (event: DomainEventEnvelope): Promise<void> =
   await RidePrepaymentService.onPaymentSecured(payloadOf(event));
 };
 
-/** A Ride that ends without a trip, or a payment confirmed after it ended, is paid back. */
-const onRideRefundDue = async (event: DomainEventEnvelope): Promise<void> => {
-  await RideRefundService.onRideOrPaymentEvent(payloadOf(event));
+/** Part 21 settles a Ride that ended without a trip, and follows the refunds Part 17 executes. */
+const onRideEndedOrPaid = async (event: DomainEventEnvelope): Promise<void> => {
+  await CancellationRefundIntegrationService.onRideEndedOrPaid(payloadOf(event));
+};
+
+const onRideCompletedCancellation = async (event: DomainEventEnvelope): Promise<void> => {
+  await CancellationRefundIntegrationService.onRideCompleted(payloadOf(event));
+};
+
+const onPaymentRefundResult = async (event: DomainEventEnvelope): Promise<void> => {
+  await CancellationRefundIntegrationService.onPaymentRefundResult(payloadOf(event));
+};
+
+const onDriverArrivedNoShow = async (event: DomainEventEnvelope): Promise<void> => {
+  await CancellationRefundIntegrationService.onDriverArrived(payloadOf(event));
+};
+
+const onCancellationRecorded = async (event: DomainEventEnvelope): Promise<void> => {
+  await CancellationRefundIntegrationService.onCancellationRecorded(payloadOf(event));
 };
 
 /** Part 19 consumes Ride completion, the final fare, fare adjustments, refunds and account changes. */
@@ -133,6 +153,19 @@ const onFareAdjustedEarning = async (event: DomainEventEnvelope): Promise<void> 
 
 const onDriverAccountStatusEarning = async (event: DomainEventEnvelope): Promise<void> => {
   await EarningIntegrationService.onDriverAccountStatusChanged(payloadOf(event));
+};
+
+/** Part 20 consumes Ride completion, the final fare, Driver earnings and payment changes. */
+const onRideInformationOperator = async (event: DomainEventEnvelope): Promise<void> => {
+  await OperatorFinanceIntegrationService.onRideInformation(payloadOf(event), event.aggregateId);
+};
+
+const onPaymentChangedOperator = async (event: DomainEventEnvelope): Promise<void> => {
+  await OperatorFinanceIntegrationService.onPaymentChanged(payloadOf(event), event.aggregateId);
+};
+
+const onRefundSucceededOperator = async (event: DomainEventEnvelope): Promise<void> => {
+  await OperatorFinanceIntegrationService.onRefundSucceeded(payloadOf(event));
 };
 
 export const registerDomainEventSubscribers = (): void => {
@@ -172,10 +205,32 @@ export const registerDomainEventSubscribers = (): void => {
     PAYMENT_EVENT_NAMES.SUCCEEDED,
   ]) {
     subscribeDomainEvent(eventName, onPaymentSecuredRide);
-    subscribeDomainEvent(eventName, onRideRefundDue);
+    subscribeDomainEvent(eventName, onRideEndedOrPaid);
   }
   for (const eventName of ['ride.cancelled', 'ride.no_driver_found', 'ride.expired']) {
-    subscribeDomainEvent(eventName, onRideRefundDue);
+    subscribeDomainEvent(eventName, onRideEndedOrPaid);
   }
+  subscribeDomainEvent('ride.completed', onRideCompletedCancellation);
+  subscribeDomainEvent(PAYMENT_EVENT_NAMES.REFUND_SUCCEEDED, onPaymentRefundResult);
+  subscribeDomainEvent(PAYMENT_EVENT_NAMES.REFUND_FAILED, onPaymentRefundResult);
+  subscribeDomainEvent('ride.driver.arrived', onDriverArrivedNoShow);
+  subscribeDomainEvent(CANCELLATION_EVENTS.RECORDED, onCancellationRecorded);
+  registerInstructionHandler('DRIVER_EARNING', EarningIntegrationService.onCancellationInstruction);
+  registerInstructionHandler(
+    'OPERATOR_REVENUE',
+    OperatorFinanceIntegrationService.onCancellationInstruction,
+  );
   subscribeDomainEvent('driver.account.status.changed', onDriverAccountStatusEarning);
+  subscribeDomainEvent('ride.completed', onRideInformationOperator);
+  subscribeDomainEvent('fare.final.calculated', onRideInformationOperator);
+  subscribeDomainEvent(EARNING_EVENT_NAMES.CREATED, onRideInformationOperator);
+  for (const eventName of [
+    PAYMENT_EVENT_NAMES.CAPTURED,
+    PAYMENT_EVENT_NAMES.SUCCEEDED,
+    PAYMENT_EVENT_NAMES.REFUND_SUCCEEDED,
+    PAYMENT_EVENT_NAMES.DISPUTED,
+  ]) {
+    subscribeDomainEvent(eventName, onPaymentChangedOperator);
+  }
+  subscribeDomainEvent('refund.succeeded', onRefundSucceededOperator);
 };

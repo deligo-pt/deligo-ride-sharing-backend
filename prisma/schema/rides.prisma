@@ -186,6 +186,12 @@ model Ride {
   fareQuote       FareQuote?          @relation("RideFareQuote", fields: [fareQuoteId], references: [id], onDelete: SetNull)
   rideFare        RideFare?           @relation("RideFinalFare")
   driverEarning DriverEarning? @relation("RideDriverEarning")
+
+  operatorRevenue OperatorRevenue? @relation("RideOperatorRevenue")
+  cancellations   RideCancellation[]  @relation("RideCancellations")
+  refunds         Refund[]            @relation("RideRefunds")
+  noShows         RideNoShow[]        @relation("RideNoShows")
+  refundDisputes  RefundDispute[]     @relation("RideRefundDisputes")
   fareAdjustments FareAdjustment[]    @relation("RideFareAdjustments")
   waitingCharges  FareWaitingCharge[] @relation("RideFareWaitingCharges")
 
@@ -209,6 +215,7 @@ model Ride {
   @@index([vehicleId])
   @@index([status, scheduledAt])
   @@index([status, createdAt])
+  @@index([createdAt])
   @@index([customerId, createdAt])
   @@index([driverProfileId, completedAt])
   @@map("rides")

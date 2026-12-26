@@ -137,6 +137,7 @@ model DriverProfile {
   earnings             DriverEarning[]             @relation("DriverEarnings")
   payoutDestinations   DriverPayoutDestination[]   @relation("DriverPayoutDestinations")
   payouts              DriverPayout[]              @relation("DriverPayouts")
+  operatorRevenues     OperatorRevenue[]           @relation("DriverOperatorRevenues")
 
   @@index([accountStatus])
   @@map("driver_profiles")

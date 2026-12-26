@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { runPricingMaintenance } from '../modules/pricing/pricing.maintenance.service';
 import { PricingMetrics, logPricing } from '../modules/pricing/pricing.observability';
 import {
@@ -8,7 +8,7 @@ import {
 import { bullmqConnection } from './ride.queue';
 
 export const startPricingMaintenanceWorker = async (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     PRICING_MAINTENANCE_QUEUE_NAME,
     async () => {
       try {

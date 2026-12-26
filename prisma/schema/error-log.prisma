@@ -6,6 +6,9 @@ model ErrorLog {
   path         String
   method       String
   userId       String?
+  /// `requestId` is also in the error response, so a report from a user leads to this row.
+  requestId     String?
+  correlationId String?
   ip           String?
   userAgent    String?
   requestBody  Json?
@@ -16,5 +19,6 @@ model ErrorLog {
 
   @@index([statusCode, createdAt])
   @@index([createdAt])
+  @@index([requestId])
   @@map("error_logs")
 }

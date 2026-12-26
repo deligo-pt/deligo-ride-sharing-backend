@@ -35,16 +35,17 @@ type PolicyTerms = Pick<
   | 'excludeIncludedTax'
 >;
 
-const percentOf = (amount: Prisma.Decimal, percent: unknown): Prisma.Decimal =>
+export const percentOf = (amount: Prisma.Decimal, percent: unknown): Prisma.Decimal =>
   roundMoney(multiply(amount, percent).div(100));
 
 const isEligible = (component: FareComponent, eligible: ReadonlySet<string>): boolean =>
   eligible.has(component.componentType) ||
   (component.chargeType !== undefined && eligible.has(component.chargeType));
 
-const eligibleBase = (
+/** The part of the final fare an allocation may be based on. Shared with Part 20. */
+export const eligibleBase = (
   fare: RideFare,
-  policy: PolicyTerms,
+  policy: Pick<PolicyTerms, 'eligibleFareComponents' | 'excludeIncludedTax'>,
 ): { base: Prisma.Decimal; components: Prisma.InputJsonObject[] } => {
   const breakdown = fare.fareBreakdown as unknown as Partial<FareBreakdown> | null;
   if (!breakdown || !Array.isArray(breakdown.components)) {

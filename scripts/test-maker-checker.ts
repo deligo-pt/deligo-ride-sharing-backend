@@ -563,7 +563,7 @@ async function main(): Promise<void> {
     const actionTypes = (policies.data as unknown as { actionType: string }[]).map(
       (policy) => policy.actionType,
     );
-    assert.equal(actionTypes.length, 10);
+    assert.equal(actionTypes.length, 15);
     assert.ok(actionTypes.includes('REFUND_APPROVAL'));
     assert.ok(actionTypes.includes('WALLET_MANUAL_ADJUSTMENT'));
     for (const actionType of [
@@ -571,6 +571,9 @@ async function main(): Promise<void> {
       'EARNING_MANUAL_ADJUSTMENT',
       'PAYOUT_APPROVAL',
       'PAYOUT_OVERRIDE',
+      'OPERATOR_AGREEMENT_APPROVAL',
+      'SETTLEMENT_APPROVAL',
+      'OPERATOR_FINANCIAL_ADJUSTMENT',
     ]) {
       assert.ok(actionTypes.includes(actionType), actionType);
     }

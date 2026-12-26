@@ -93,6 +93,8 @@ Direct arrival from `DRIVER_ASSIGNED` is accepted. Do not skip start.
 ## 5. Cancellation
 
 - Customer/Driver: `POST /rides/:id/cancel` or `POST /driver/rides/:rideId/cancel`, with a reason.
+- `202` with `pendingApproval: true`: an administrator has to agree first and the ride goes on. Reasons,
+  fees, no-shows and refunds: [Cancellation & Refunds](../23-cancellation-and-refunds/README.md).
 - Admin: `POST /admin/rides/:rideId/cancel`, only before the ride is under way. An `IN_PROGRESS` ride
   answers `403 RIDE_CANCELLATION_NOT_ALLOWED`; it ends only through
   [`POST /admin/rides/:rideId/terminate`](admin-panel-ride-oversight.md#4a-terminate-a-ride-in-progress-two-administrators)

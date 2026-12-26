@@ -47,6 +47,8 @@ export function persistErrorLog(req: Request, input: ErrorLogInput): void {
           path: clip(path, 500) ?? '',
           method: req.method,
           userId: req.user?.id,
+          requestId: req.requestId,
+          correlationId: req.correlationId,
           ip: req.ip,
           userAgent: clip(req.get('user-agent'), 500),
           requestBody: toJson(req.body),

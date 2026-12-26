@@ -11,20 +11,39 @@ import { getMessaging } from 'firebase-admin/messaging';
 import { Resend } from 'resend';
 import { config } from '../../config';
 import prisma from '../../config/db';
+import { callProvider } from '../../infrastructure/providers/provider.client';
 import { isDevTestRecipient } from '../../utils/devTestRecipient';
 import { firebaseApp } from '../../utils/firebase';
 import { createPrismaEmailContactStore, type EmailSenderDeps } from './expiry-reminder.email';
 import { createPrismaPushTokenStore, type PushSenderDeps } from './expiry-reminder.push';
 
+// Measured only: the delivery ledger already decides when a reminder is sent again.
+const measured = { operation: 'expiry-reminder', protect: false } as const;
+
 export const createExpiryReminderPushDeps = (): PushSenderDeps => ({
-  messaging: getMessaging(firebaseApp),
+  messaging: {
+    send: (message) =>
+      callProvider({ provider: 'FCM_PUSH', ...measured }, () =>
+        getMessaging(firebaseApp).send(message),
+      ),
+  },
   tokens: createPrismaPushTokenStore(prisma),
 });
 
 /** `resend` is null when RESEND_API_KEY is not set: the sender then reports a config failure. */
-export const createExpiryReminderEmailDeps = (): EmailSenderDeps => ({
-  resend: config.resend.apiKey ? new Resend(config.resend.apiKey) : null,
-  from: config.email.fromAddress,
-  contacts: createPrismaEmailContactStore(prisma),
-  isSuppressedAddress: isDevTestRecipient,
-});
+export const createExpiryReminderEmailDeps = (): EmailSenderDeps => {
+  const resend = config.resend.apiKey ? new Resend(config.resend.apiKey) : null;
+  return {
+    resend: resend && {
+      emails: {
+        send: (payload, options) =>
+          callProvider({ provider: 'RESEND_EMAIL', ...measured }, () =>
+            resend.emails.send(payload, options),
+          ),
+      },
+    },
+    from: config.email.fromAddress,
+    contacts: createPrismaEmailContactStore(prisma),
+    isSuppressedAddress: isDevTestRecipient,
+  };
+};

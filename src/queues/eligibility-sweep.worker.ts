@@ -1,10 +1,10 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { EligibilitySweepService } from '../modules/eligibility/eligibility.sweep';
 import { ELIGIBILITY_SWEEP_QUEUE_NAME, scheduleEligibilitySweep } from './eligibility-sweep.queue';
 import { bullmqConnection } from './ride.queue';
 
 export const startEligibilitySweepWorker = async (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     ELIGIBILITY_SWEEP_QUEUE_NAME,
     async () => {
       const result = await EligibilitySweepService.run();

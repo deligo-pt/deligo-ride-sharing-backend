@@ -6,6 +6,7 @@ import { AppError, type ErrorMeta } from '../utils/errors';
 import { ErrorSource, errorResponse } from '../types/api.types';
 import { redactContacts } from '../utils/redact';
 import { config } from '../config';
+import { ProviderUnavailableError } from '../infrastructure/providers/provider.client';
 import { persistErrorLog, shouldPersistError } from '../utils/errorLogger';
 
 interface ResolvedError {
@@ -198,6 +199,14 @@ function resolveError(err: unknown): ResolvedError {
   const bodyParserError = resolveBodyParserError(err);
   if (bodyParserError) return bodyParserError;
 
+  if (err instanceof ProviderUnavailableError) {
+    return {
+      statusCode: 503,
+      message: 'This service is temporarily unavailable. Please try again shortly.',
+      code: 'PROVIDER_UNAVAILABLE',
+    };
+  }
+
   if (err instanceof Error) {
     if (err.name === 'JsonWebTokenError') {
       return { statusCode: 401, message: 'Invalid token', code: 'INVALID_TOKEN' };
@@ -228,6 +237,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   res.status(resolved.statusCode).json(
     errorResponse(resolved.statusCode, resolved.message, resolved.code, {
       errorSources: resolved.errorSources,
+      requestId: req.requestId,
       meta: resolved.meta,
       stack: config.isDevelopment && !resolved.hideStack ? stack : undefined,
     }),

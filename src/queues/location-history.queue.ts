@@ -1,4 +1,5 @@
 import { Queue } from 'bullmq';
+import { currentContext } from '../infrastructure/monitoring/execution-context';
 import { bullmqConnection } from './ride.queue';
 
 export interface LocationHistoryRetryJob {
@@ -16,6 +17,7 @@ export interface LocationHistoryRetryJob {
   source: string;
   deviceId: string | null;
   sessionId: string | null;
+  correlationId?: string;
 }
 
 export const LOCATION_HISTORY_QUEUE_NAME = 'location-history';
@@ -34,5 +36,8 @@ export function enqueueLocationHistoryRetry(job: LocationHistoryRetryJob): Promi
       },
     });
   }
-  return locationHistoryQueue.add('retry-history-write', job).then(() => undefined);
+  const correlationId = currentContext()?.correlationId;
+  return locationHistoryQueue
+    .add('retry-history-write', { ...job, correlationId })
+    .then(() => undefined);
 }

@@ -13,18 +13,62 @@ function resolveAllowedOrigins(): string[] {
   return env.NODE_ENV === 'production' ? [] : DEV_FALLBACK_ORIGINS;
 }
 
+const DEFAULT_APP_ENV = {
+  development: 'LOCAL',
+  test: 'TEST',
+  production: 'PRODUCTION',
+} as const;
+
 export const config = {
   env: env.NODE_ENV,
   isProduction: env.NODE_ENV === 'production',
   isDevelopment: env.NODE_ENV === 'development',
   isExplicitDevelopment,
   isTest: env.NODE_ENV === 'test',
+  release: env.RELEASE_VERSION,
+  /** LOCAL, DEVELOPMENT, TEST, STAGING or PRODUCTION (Part 22 §16). */
+  appEnv: env.APP_ENV ?? DEFAULT_APP_ENV[env.NODE_ENV],
   port: env.PORT,
   sameSiteCookie: env.SAMESITE_COOKIE,
 
   database: {
     url: env.DATABASE_URL,
     logQueries: env.PRISMA_LOG_QUERIES === true,
+    poolMax: env.DATABASE_POOL_MAX,
+    connectionTimeoutMs: env.DATABASE_CONNECTION_TIMEOUT_MS,
+    slowQueryMs: env.DATABASE_SLOW_QUERY_MS,
+  },
+
+  http: {
+    requestTimeoutMs: env.HTTP_REQUEST_TIMEOUT_MS,
+    keepAliveTimeoutMs: env.HTTP_KEEP_ALIVE_TIMEOUT_MS,
+    maxConnections: env.HTTP_MAX_CONNECTIONS,
+  },
+
+  shutdown: {
+    drainSeconds: env.SHUTDOWN_DRAIN_SECONDS ?? (env.NODE_ENV === 'production' ? 5 : 0),
+    timeoutSeconds: env.SHUTDOWN_TIMEOUT_SECONDS,
+  },
+
+  logging: {
+    level: env.LOG_LEVEL,
+    format: env.LOG_FORMAT ?? (env.NODE_ENV === 'production' ? 'json' : 'pretty'),
+  },
+
+  /** Internal listener for metrics and health. Port 0 keeps it closed. */
+  internal: {
+    port: env.INTERNAL_PORT,
+    host: env.INTERNAL_HOST,
+  },
+
+  tracing: {
+    enabled: env.TRACING_ENABLED === true,
+  },
+
+  circuitBreaker: {
+    /** 0 turns every breaker off. */
+    failureThreshold: env.CIRCUIT_BREAKER_FAILURE_THRESHOLD,
+    openMs: env.CIRCUIT_BREAKER_OPEN_SECONDS * 1_000,
   },
 
   superAdmin: {
@@ -41,6 +85,7 @@ export const config = {
 
   worker: {
     embedded: env.ENABLE_WORKER,
+    jobTimeoutMs: env.JOB_TIMEOUT_SECONDS * 1_000,
   },
 
   expiryReminders: {
@@ -181,6 +226,54 @@ export const config = {
     maxOpenRequests: env.DRIVER_PAYOUT_MAX_OPEN_REQUESTS,
     providerTimeoutMs: env.DRIVER_PAYOUT_PROVIDER_TIMEOUT_MS,
     stuckMinutes: env.DRIVER_PAYOUT_STUCK_MINUTES,
+  },
+
+  operatorFinance: {
+    revenueEnabled: env.OPERATOR_REVENUE_ENABLED === true,
+    payableRecognition: env.OPERATOR_PAYABLE_RECOGNITION,
+    availabilityEnabled: env.OPERATOR_REVENUE_AVAILABILITY_ENABLED === true,
+    availabilityDelayHours: env.OPERATOR_REVENUE_AVAILABILITY_DELAY_HOURS,
+    agreementApprovalRequired: env.OPERATOR_AGREEMENT_APPROVAL_REQUIRED,
+    refundAdjustmentEnabled: env.OPERATOR_REFUND_ADJUSTMENT_ENABLED === true,
+    chargebackAdjustmentEnabled: env.OPERATOR_CHARGEBACK_ADJUSTMENT_ENABLED === true,
+    recoveryLookbackDays: env.OPERATOR_FINANCE_RECOVERY_LOOKBACK_DAYS,
+    maintenanceIntervalSeconds: env.OPERATOR_FINANCE_MAINTENANCE_INTERVAL_SECONDS,
+    reconciliationIntervalMinutes: env.OPERATOR_FINANCE_RECONCILIATION_INTERVAL_MINUTES,
+    escalateAfterRuns: env.OPERATOR_FINANCE_ESCALATE_AFTER_RUNS,
+    batchSize: env.OPERATOR_FINANCE_BATCH_SIZE,
+  },
+
+  operatorSettlements: {
+    enabled: env.OPERATOR_SETTLEMENTS_ENABLED === true,
+    provider: env.OPERATOR_SETTLEMENT_PROVIDER,
+    webhookSecret: env.OPERATOR_SETTLEMENT_WEBHOOK_SECRET,
+    selfServiceEnabled: env.OPERATOR_SETTLEMENT_SELF_SERVICE_ENABLED === true,
+    automaticEnabled: env.OPERATOR_SETTLEMENT_AUTOMATIC_ENABLED === true,
+    partialEnabled: env.OPERATOR_SETTLEMENT_PARTIAL_ENABLED === true,
+    inactiveOperatorEnabled: env.OPERATOR_SETTLEMENT_INACTIVE_OPERATOR_ENABLED === true,
+    approvalMode: env.OPERATOR_SETTLEMENT_APPROVAL_MODE,
+    autoApprovalMaxAmount: env.OPERATOR_SETTLEMENT_AUTO_APPROVAL_MAX_AMOUNT,
+    superAdminMinAmount: env.OPERATOR_SETTLEMENT_SUPER_ADMIN_MIN_AMOUNT,
+    providerTimeoutMs: env.OPERATOR_SETTLEMENT_PROVIDER_TIMEOUT_MS,
+    stuckMinutes: env.OPERATOR_SETTLEMENT_STUCK_MINUTES,
+  },
+
+  cancellationRefund: {
+    feesEnabled: env.CANCELLATION_FEES_ENABLED === true,
+    compensationEnabled: env.CANCELLATION_COMPENSATION_ENABLED === true,
+    autoApprovalMaxAmount: env.REFUND_AUTO_APPROVAL_MAX_AMOUNT,
+    superAdminMinAmount: env.REFUND_SUPER_ADMIN_MIN_AMOUNT,
+    completedRideRequestsEnabled: env.REFUND_COMPLETED_RIDE_REQUESTS_ENABLED === true,
+    refundToWalletEnabled: env.REFUND_TO_WALLET_ENABLED === true,
+    customerNoShowEnabled: env.NO_SHOW_CUSTOMER_ENABLED === true,
+    driverNoShowEnabled: env.NO_SHOW_DRIVER_ENABLED === true,
+    driverNoShowDetectionEnabled: env.NO_SHOW_DRIVER_DETECTION_ENABLED === true,
+    noShowDisputesEnabled: env.NO_SHOW_DISPUTES_ENABLED === true,
+    disputeDeadlineDays: env.REFUND_DISPUTE_DEADLINE_DAYS,
+    stuckMinutes: env.REFUND_STUCK_MINUTES,
+    lookbackDays: env.CANCELLATION_REFUND_LOOKBACK_DAYS,
+    maintenanceIntervalSeconds: env.CANCELLATION_REFUND_MAINTENANCE_INTERVAL_SECONDS,
+    batchSize: env.CANCELLATION_REFUND_BATCH_SIZE,
   },
 
   pricing: {

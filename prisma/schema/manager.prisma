@@ -44,6 +44,8 @@ enum FleetManagerPermission {
   EARNING_VIEW
   PAYOUT_VIEW
   PAYOUT_REVIEW
+  OPERATOR_FINANCE_VIEW
+  OPERATOR_SETTLEMENT_VIEW
 }
 
 /// Reserved for the dev versioned-contract flow (association-contracts.prisma). No code writes this

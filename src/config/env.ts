@@ -35,6 +35,29 @@ const upperEnum = <const T extends readonly [string, ...string[]]>(
 
 const envObject = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
+  /** Which deployment this is. NODE_ENV only says how the code runs. Derived from it when unset. */
+  APP_ENV: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim().toUpperCase() : undefined),
+    z.enum(['LOCAL', 'DEVELOPMENT', 'TEST', 'STAGING', 'PRODUCTION']).optional(),
+  ),
+  RELEASE_VERSION: z.string().trim().max(100).default('dev'),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  LOG_FORMAT: z.enum(['json', 'pretty']).optional(),
+  HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(120_000),
+  HTTP_KEEP_ALIVE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(65_000),
+  HTTP_MAX_CONNECTIONS: z.coerce.number().int().min(0).default(0),
+  SHUTDOWN_DRAIN_SECONDS: z.coerce.number().int().min(0).max(120).optional(),
+  SHUTDOWN_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(300).default(30),
+  /** At least 2: the startup lock holds one connection while the startup data uses another. */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(200).default(10),
+  DATABASE_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(0).max(120_000).default(10_000),
+  DATABASE_SLOW_QUERY_MS: z.coerce.number().int().min(0).default(500),
+  INTERNAL_PORT: z.coerce.number().int().min(0).max(65_535).default(0),
+  INTERNAL_HOST: z.string().trim().min(1).default('127.0.0.1'),
+  TRACING_ENABLED: boolOptIn,
+  JOB_TIMEOUT_SECONDS: z.coerce.number().int().min(0).max(86_400).default(600),
+  CIRCUIT_BREAKER_FAILURE_THRESHOLD: z.coerce.number().int().min(0).max(1_000).default(5),
+  CIRCUIT_BREAKER_OPEN_SECONDS: z.coerce.number().int().min(1).max(3_600).default(30),
   SAMESITE_COOKIE: z.enum(['lax', 'strict', 'none']).default('lax'),
   PORT: z.coerce.number().positive().default(3000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL must be set'),
@@ -302,6 +325,81 @@ const envObject = z.object({
   DRIVER_EARNINGS_ESCALATE_AFTER_RUNS: z.coerce.number().int().min(1).max(100).default(3),
   DRIVER_EARNINGS_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(200),
 
+  // Part 20 — every open business, legal or accounting decision (§30) stays off by default.
+  OPERATOR_REVENUE_ENABLED: boolOptIn,
+  OPERATOR_PAYABLE_RECOGNITION: upperEnum(['UNCONFIRMED', 'ON_CONFIRMATION'], 'UNCONFIRMED'),
+  OPERATOR_REVENUE_AVAILABILITY_ENABLED: boolOptIn,
+  OPERATOR_REVENUE_AVAILABILITY_DELAY_HOURS: z.coerce.number().int().min(0).max(8760).default(0),
+  OPERATOR_AGREEMENT_APPROVAL_REQUIRED: z
+    .preprocess((val) => String(val).toLowerCase() !== 'false', z.boolean())
+    .default(true),
+  OPERATOR_REFUND_ADJUSTMENT_ENABLED: boolOptIn,
+  OPERATOR_CHARGEBACK_ADJUSTMENT_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENTS_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_PROVIDER: upperEnum(['NONE', 'MOCK'], 'NONE'),
+  OPERATOR_SETTLEMENT_WEBHOOK_SECRET: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? val.trim() : undefined),
+    z.string().min(16).optional(),
+  ),
+  OPERATOR_SETTLEMENT_SELF_SERVICE_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_AUTOMATIC_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_PARTIAL_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_INACTIVE_OPERATOR_ENABLED: boolOptIn,
+  OPERATOR_SETTLEMENT_APPROVAL_MODE: upperEnum(
+    ['ADMIN', 'SUPER_ADMIN', 'THRESHOLD', 'CONTRACT', 'AUTOMATIC'],
+    'ADMIN',
+  ),
+  OPERATOR_SETTLEMENT_AUTO_APPROVAL_MAX_AMOUNT: z.coerce.number().min(0).max(10_000_000).default(0),
+  /** From this amount on a SUPER_ADMIN must approve. 0 means never. */
+  OPERATOR_SETTLEMENT_SUPER_ADMIN_MIN_AMOUNT: z.coerce.number().min(0).max(10_000_000).default(0),
+  OPERATOR_SETTLEMENT_PROVIDER_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(120_000)
+    .default(15_000),
+  OPERATOR_SETTLEMENT_STUCK_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+  OPERATOR_FINANCE_RECOVERY_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  OPERATOR_FINANCE_MAINTENANCE_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(3600)
+    .default(60),
+  OPERATOR_FINANCE_RECONCILIATION_INTERVAL_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10_080)
+    .default(60),
+  OPERATOR_FINANCE_ESCALATE_AFTER_RUNS: z.coerce.number().int().min(1).max(100).default(3),
+  OPERATOR_FINANCE_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(200),
+
+  // Part 21 — every open business or legal decision (§30) stays off by default.
+  CANCELLATION_FEES_ENABLED: boolOptIn,
+  CANCELLATION_COMPENSATION_ENABLED: boolOptIn,
+  /** Up to this amount a Customer's request needs no administrator. 0 means it always does. */
+  REFUND_AUTO_APPROVAL_MAX_AMOUNT: z.coerce.number().min(0).max(1_000_000).default(0),
+  /** From this amount on a SUPER_ADMIN must approve. 0 means never. */
+  REFUND_SUPER_ADMIN_MIN_AMOUNT: z.coerce.number().min(0).max(1_000_000).default(0),
+  REFUND_COMPLETED_RIDE_REQUESTS_ENABLED: boolOptIn,
+  REFUND_TO_WALLET_ENABLED: boolOptIn,
+  NO_SHOW_CUSTOMER_ENABLED: boolOptIn,
+  NO_SHOW_DRIVER_ENABLED: boolOptIn,
+  NO_SHOW_DRIVER_DETECTION_ENABLED: boolOptIn,
+  NO_SHOW_DISPUTES_ENABLED: boolOptIn,
+  /** Open disputes older than this are escalated. 0 means no deadline. */
+  REFUND_DISPUTE_DEADLINE_DAYS: z.coerce.number().int().min(0).max(365).default(0),
+  REFUND_STUCK_MINUTES: z.coerce.number().int().min(1).max(10_080).default(30),
+  CANCELLATION_REFUND_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  CANCELLATION_REFUND_MAINTENANCE_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(3600)
+    .default(60),
+  CANCELLATION_REFUND_BATCH_SIZE: z.coerce.number().int().min(1).max(5000).default(100),
+
   LOCATION_UPDATE_INTERVAL_ONLINE_SECONDS: z.coerce.number().int().min(1).max(300).default(8),
   LOCATION_UPDATE_INTERVAL_RESERVED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
   LOCATION_UPDATE_INTERVAL_ASSIGNED_SECONDS: z.coerce.number().int().min(1).max(300).default(4),
@@ -393,6 +491,35 @@ const envSchema = envObject.superRefine((data, ctx) => {
     });
   }
 
+  if (data.SHUTDOWN_TIMEOUT_SECONDS <= (data.SHUTDOWN_DRAIN_SECONDS ?? 0)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SHUTDOWN_TIMEOUT_SECONDS'],
+      message: 'SHUTDOWN_TIMEOUT_SECONDS includes SHUTDOWN_DRAIN_SECONDS and must be longer',
+    });
+  }
+
+  if (data.APP_ENV === 'STAGING' || data.APP_ENV === 'PRODUCTION') {
+    if (data.NODE_ENV !== 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['APP_ENV'],
+        message: `APP_ENV=${data.APP_ENV} needs NODE_ENV=production`,
+      });
+    }
+  }
+  if (
+    data.APP_ENV &&
+    data.APP_ENV !== 'PRODUCTION' &&
+    /^[sr]k_live_/.test(data.STRIPE_SECRET_KEY ?? '')
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['STRIPE_SECRET_KEY'],
+      message: `A live Stripe key must not be used when APP_ENV=${data.APP_ENV}`,
+    });
+  }
+
   if (data.NODE_ENV !== 'production') return;
 
   const fail = (path: keyof typeof data, message: string): void => {
@@ -456,6 +583,18 @@ const envSchema = envObject.superRefine((data, ctx) => {
   if (data.DRIVER_PAYOUTS_ENABLED && data.DRIVER_PAYOUT_PROVIDER === 'NONE') {
     fail('DRIVER_PAYOUTS_ENABLED', 'DRIVER_PAYOUTS_ENABLED needs a verified payout provider');
   }
+  if (data.OPERATOR_SETTLEMENT_PROVIDER === 'MOCK') {
+    fail(
+      'OPERATOR_SETTLEMENT_PROVIDER',
+      'OPERATOR_SETTLEMENT_PROVIDER cannot be MOCK in production',
+    );
+  }
+  if (data.OPERATOR_SETTLEMENTS_ENABLED && data.OPERATOR_SETTLEMENT_PROVIDER === 'NONE') {
+    fail(
+      'OPERATOR_SETTLEMENTS_ENABLED',
+      'OPERATOR_SETTLEMENTS_ENABLED needs a verified settlement provider',
+    );
+  }
 
   if (!process.env.PAYMENT_DEFAULT_PROVIDER?.trim()) {
     fail(
@@ -497,7 +636,10 @@ const envSchema = envObject.superRefine((data, ctx) => {
       data.STRIPE_SECRET_KEY &&
       data.STRIPE_PUBLISHABLE_KEY.split('_')[1] !== data.STRIPE_SECRET_KEY.split('_')[1]
     ) {
-      fail('STRIPE_PUBLISHABLE_KEY', 'STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY must both be test or both be live keys');
+      fail(
+        'STRIPE_PUBLISHABLE_KEY',
+        'STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY must both be test or both be live keys',
+      );
     }
   }
 

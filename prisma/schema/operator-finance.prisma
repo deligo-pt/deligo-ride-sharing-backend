@@ -1,0 +1,690 @@
+// Part 20 — Operator Revenue & Settlement. `driverId` is always DriverProfile.id (ADR-002).
+
+enum OperatorAgreementType {
+  COMMISSION_BASED
+  FIXED_FEE
+  REVENUE_SHARE
+  HYBRID
+  CUSTOM
+}
+
+/// What the commission-free part of the allocation is taken from.
+enum OperatorRevenueModel {
+  ELIGIBLE_FARE
+  ELIGIBLE_FARE_LESS_DRIVER_EARNING
+}
+
+enum OperatorCommissionType {
+  PERCENTAGE
+  FIXED
+  NONE
+}
+
+/// REMAINDER is what the revenue model leaves after the platform commission.
+enum OperatorShareType {
+  PERCENTAGE
+  FIXED
+  REMAINDER
+}
+
+enum OperatorAgreementStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  TERMINATED
+}
+
+enum OperatorRevenueStatus {
+  PENDING
+  PROCESSING
+  CONFIRMED
+  AVAILABLE_FOR_SETTLEMENT
+  ON_HOLD
+  PARTIALLY_SETTLED
+  SETTLED
+  REVERSED
+  ADJUSTED
+}
+
+enum OperatorIssueStatus {
+  OPEN
+  RESOLVED
+}
+
+enum OperatorPayableTransactionType {
+  REVENUE
+  ADJUSTMENT
+  REFUND_ADJUSTMENT
+  CHARGEBACK_ADJUSTMENT
+  SETTLEMENT
+  SETTLEMENT_REVERSAL
+}
+
+enum OperatorPayableDirection {
+  CREDIT
+  DEBIT
+}
+
+enum OperatorSettlementFrequency {
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  ON_DEMAND
+  CONTRACT_SPECIFIC
+}
+
+enum OperatorSettlementPeriodStatus {
+  PENDING
+  SETTLED
+  SKIPPED
+}
+
+enum OperatorSettlementStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REJECTED
+  CANCELLED
+  REQUIRES_REVIEW
+}
+
+enum OperatorSettlementAllocationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+}
+
+enum OperatorSettlementAttemptStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  UNCERTAIN
+}
+
+enum OperatorAdjustmentType {
+  BONUS
+  INCENTIVE
+  COMMERCIAL_CREDIT
+  CORRECTION_CREDIT
+  CORRECTION_DEBIT
+  PENALTY
+  DEDUCTION
+  REFUND
+  CHARGEBACK
+  REVENUE_REVERSAL
+  /// The bank returned a completed transfer: the amount is owed again, the settlement is unchanged.
+  SETTLEMENT_REVERSAL
+}
+
+enum OperatorAdjustmentStatus {
+  PENDING_APPROVAL
+  APPLIED
+  REJECTED
+  CANCELLED
+}
+
+enum OperatorDestinationType {
+  BANK_TRANSFER
+  PROVIDER_ACCOUNT
+}
+
+enum OperatorDestinationStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum OperatorHoldType {
+  FINANCIAL
+  CONTRACTUAL
+  COMPLIANCE
+  DISPUTE
+  OPERATIONAL
+}
+
+enum OperatorHoldStatus {
+  ACTIVE
+  RELEASED
+}
+
+enum OperatorChargebackStage {
+  OPENED
+  UNDER_REVIEW
+  WON
+  LOST
+  REVERSED
+  FINAL_ALLOCATION
+}
+
+enum OperatorFinanceCheck {
+  MISSING_LEDGER_POSTING
+  LEDGER_AMOUNT_MISMATCH
+  PAYABLE_BALANCE_MISMATCH
+  ADJUSTMENT_MISMATCH
+  SETTLEMENT_LEDGER_MISMATCH
+  STALE_RESERVATION
+  UNCERTAIN_SETTLEMENT
+  REFUND_REVIEW_REQUIRED
+  CHARGEBACK_REVIEW_REQUIRED
+}
+
+enum OperatorFinanceRecordStatus {
+  OPEN
+  RESOLVED
+  ESCALATED
+}
+
+/// A version is immutable once it leaves DRAFT (database trigger): a change is a new version.
+model OperatorCommercialAgreement {
+  id           String       @id @default(uuid())
+  agreementKey String
+  version      Int          @default(1)
+  operatorId   String
+  operator     TvdeOperator @relation("OperatorAgreements", fields: [operatorId], references: [id], onDelete: Restrict)
+
+  agreementName String
+  agreementType OperatorAgreementType
+  revenueModel  OperatorRevenueModel
+
+  platformCommissionType  OperatorCommissionType
+  platformCommissionValue Decimal?               @db.Decimal(12, 4)
+  operatorShareType       OperatorShareType
+  operatorShareValue      Decimal?               @db.Decimal(12, 4)
+  fixedServiceFee         Decimal                @default(0) @db.Decimal(12, 2)
+
+  /// Part 16 component or charge types counted as eligible Ride revenue.
+  eligibleFareComponents String[]
+  /// Leaves out the tax Part 16 recorded as included. No tax is calculated here.
+  excludeIncludedTax     Boolean  @default(true)
+  /// Empty means every Ride type.
+  applicableRideTypes    String[]
+  currency               String   @default("EUR")
+
+  effectiveFrom   DateTime
+  effectiveUntil  DateTime?
+  agreementStatus OperatorAgreementStatus @default(DRAFT)
+
+  createdBy    String
+  approvedBy   String?
+  updatedBy    String
+  suspendedBy  String?
+  terminatedBy String?
+  approvedAt   DateTime?
+  suspendedAt  DateTime?
+  terminatedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  revenues OperatorRevenue[]
+
+  @@unique([agreementKey, version])
+  @@index([operatorId, agreementStatus, effectiveFrom])
+  @@map("operator_commercial_agreements")
+}
+
+/// One per Ride. The calculation never changes (database trigger); corrections are adjustments.
+model OperatorRevenue {
+  id               String        @id @default(uuid())
+  revenueReference String        @unique
+  /// `operator-revenue:{rideId}:{operatorId}:{agreementVersion}`
+  idempotencyKey   String        @unique
+  operatorId       String
+  operator         TvdeOperator  @relation("OperatorRevenues", fields: [operatorId], references: [id], onDelete: Restrict)
+  rideId           String        @unique
+  ride             Ride          @relation("RideOperatorRevenue", fields: [rideId], references: [id], onDelete: Restrict)
+  rideReference    String
+  rideCompletedAt  DateTime
+  paymentId        String
+  payment          Payment       @relation("PaymentOperatorRevenue", fields: [paymentId], references: [id], onDelete: Restrict)
+  driverId         String
+  driver           DriverProfile @relation("DriverOperatorRevenues", fields: [driverId], references: [id], onDelete: Restrict)
+
+  grossEligibleAmount Decimal  @db.Decimal(12, 2)
+  /// Part 19 net earning. Null when it did not exist and the agreement does not need it.
+  driverEarningAmount Decimal? @db.Decimal(12, 2)
+  platformCommission  Decimal  @db.Decimal(12, 2)
+  /// Contractual deductions already taken from `operatorRevenue`.
+  deductions          Decimal  @default(0) @db.Decimal(12, 2)
+  operatorRevenue     Decimal  @db.Decimal(12, 2)
+  /// Sum of the applied adjustments; reconciled against them.
+  adjustments         Decimal  @default(0) @db.Decimal(12, 2)
+  settledAmount       Decimal  @default(0) @db.Decimal(12, 2)
+  reservedAmount      Decimal  @default(0) @db.Decimal(12, 2)
+  currency            String   @default("EUR")
+
+  revenueStatus  OperatorRevenueStatus  @default(PENDING)
+  heldFromStatus OperatorRevenueStatus?
+  version        Int                    @default(0)
+
+  commercialAgreementId String
+  commercialAgreement   OperatorCommercialAgreement @relation(fields: [commercialAgreementId], references: [id], onDelete: Restrict)
+  agreementVersion      Int
+  agreementSnapshot     Json
+  fareSnapshot          Json
+  driverEarningSnapshot Json?
+  calculationBreakdown  Json
+
+  calculatedAt        DateTime
+  confirmedAt         DateTime?
+  availableAt         DateTime?
+  /// When it became a payable in the shared ledger. A zero amount posts no journal.
+  ledgerPostedAt      DateTime?
+  ledgerTransactionId String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  adjustmentRows OperatorSettlementAdjustment[]
+  allocations    OperatorSettlementAllocation[]
+  holds          OperatorFinancialHold[]
+  transactions   OperatorPayableTransaction[]
+  chargebacks    OperatorChargebackCase[]
+
+  @@index([operatorId, revenueStatus, rideCompletedAt])
+  @@index([operatorId, rideCompletedAt])
+  @@index([driverId, rideCompletedAt])
+  @@index([paymentId])
+  @@index([commercialAgreementId])
+  @@index([revenueStatus, confirmedAt])
+  @@map("operator_revenues")
+}
+
+/// A completed Ride for which no revenue could be calculated, and why (§6.4).
+model OperatorRevenueIssue {
+  id               String              @id @default(uuid())
+  rideId           String              @unique
+  operatorId       String?
+  code             String
+  message          String
+  sourceReferences Json
+  status           OperatorIssueStatus @default(OPEN)
+  attempts         Int                 @default(1)
+  firstSeenAt      DateTime            @default(now())
+  lastSeenAt       DateTime            @default(now())
+  resolvedAt       DateTime?
+
+  @@index([status, lastSeenAt])
+  @@index([operatorId, status])
+  @@map("operator_revenue_issues")
+}
+
+/// The Operator view of the shared ledger: which Operator a posting to OPERATOR_PAYABLE belongs to
+/// and why. Written with its journal, append-only. It is not a second ledger.
+model OperatorPayableTransaction {
+  id                  String                         @id @default(uuid())
+  operatorId          String
+  operator            TvdeOperator                   @relation("OperatorPayableTransactions", fields: [operatorId], references: [id], onDelete: Restrict)
+  operatorRevenueId   String?
+  operatorRevenue     OperatorRevenue?               @relation(fields: [operatorRevenueId], references: [id], onDelete: Restrict)
+  transactionType     OperatorPayableTransactionType
+  direction           OperatorPayableDirection
+  amount              Decimal                        @db.Decimal(12, 2)
+  currency            String                         @default("EUR")
+  referenceType       String
+  referenceId         String
+  description         String?
+  idempotencyKey      String                         @unique
+  ledgerTransactionId String                         @unique
+  createdAt           DateTime                       @default(now())
+
+  @@index([operatorId, createdAt])
+  @@index([operatorId, transactionType, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("operator_payable_transactions")
+}
+
+/// A change is a new row that starts where the previous one ends.
+model OperatorSettlementConfiguration {
+  id                      String                      @id @default(uuid())
+  operatorId              String
+  operator                TvdeOperator                @relation("OperatorSettlementConfigurations", fields: [operatorId], references: [id], onDelete: Restrict)
+  settlementFrequency     OperatorSettlementFrequency
+  /// ISO weekday 1 to 7 (WEEKLY, BIWEEKLY) or day of the month 1 to 28 (MONTHLY).
+  settlementDay           Int?
+  minimumSettlementAmount Decimal                     @db.Decimal(12, 2)
+  currency                String                      @default("EUR")
+  automaticSettlement     Boolean                     @default(false)
+  approvalRequired        Boolean                     @default(true)
+  effectiveFrom           DateTime
+  effectiveUntil          DateTime?
+  isActive                Boolean                     @default(true)
+  createdBy               String
+  updatedBy               String
+  createdAt               DateTime                    @default(now())
+  updatedAt               DateTime                    @updatedAt
+
+  periods OperatorSettlementPeriod[]
+
+  @@index([operatorId, isActive, effectiveFrom])
+  @@map("operator_settlement_configurations")
+}
+
+/// One closed settlement period of an automatic schedule, so a job never settles it twice.
+model OperatorSettlementPeriod {
+  id              String                          @id @default(uuid())
+  operatorId      String
+  configurationId String
+  configuration   OperatorSettlementConfiguration @relation(fields: [configurationId], references: [id], onDelete: Restrict)
+  periodStart     DateTime
+  periodEnd       DateTime
+  status          OperatorSettlementPeriodStatus  @default(PENDING)
+  settlementId    String?                         @unique
+  lastErrorCode   String?
+  createdAt       DateTime                        @default(now())
+  updatedAt       DateTime                        @updatedAt
+
+  @@unique([operatorId, periodEnd])
+  @@index([status, periodEnd])
+  @@map("operator_settlement_periods")
+}
+
+model OperatorSettlement {
+  id                  String       @id @default(uuid())
+  settlementReference String       @unique
+  operatorId          String
+  operator            TvdeOperator @relation("OperatorSettlements", fields: [operatorId], references: [id], onDelete: Restrict)
+
+  settlementPeriodStart DateTime
+  settlementPeriodEnd   DateTime
+
+  grossRevenue               Decimal @db.Decimal(12, 2)
+  platformCommission         Decimal @db.Decimal(12, 2)
+  deductions                 Decimal @db.Decimal(12, 2)
+  adjustments                Decimal @db.Decimal(12, 2)
+  /// The part of `settlementAmount` that was already owed, or due back, before the period.
+  previousOutstandingBalance Decimal @db.Decimal(12, 2)
+  settlementAmount           Decimal @db.Decimal(12, 2)
+  currency                   String  @default("EUR")
+
+  settlementStatus OperatorSettlementStatus @default(DRAFT)
+  version          Int                      @default(0)
+
+  payoutDestinationId String
+  payoutDestination   OperatorSettlementDestination @relation(fields: [payoutDestinationId], references: [id], onDelete: Restrict)
+  destinationSnapshot Json
+  calculationSnapshot Json
+  /// SHA-256 of both snapshots. An approval is bound to it.
+  snapshotHash        String
+
+  provider          String
+  providerReference String?
+  idempotencyKey    String  @unique
+  failureCode       String?
+  failureReason     String?
+  reviewReason      String?
+
+  requestedBy    String?
+  approvedBy     String?
+  /// The last status the Operator was told about.
+  notifiedStatus OperatorSettlementStatus?
+
+  requestedAt DateTime  @default(now())
+  approvedAt  DateTime?
+  processedAt DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  allocations OperatorSettlementAllocation[]
+  history     OperatorSettlementHistory[]
+  attempts    OperatorSettlementAttempt[]
+  adjustedBy  OperatorSettlementAdjustment[]
+
+  @@index([operatorId, requestedAt])
+  @@index([operatorId, settlementStatus])
+  @@index([settlementStatus, updatedAt])
+  @@map("operator_settlements")
+}
+
+/// The reservation: how much of which revenue or stand-alone adjustment a settlement holds.
+model OperatorSettlementAllocation {
+  id                String                             @id @default(uuid())
+  settlementId      String
+  settlement        OperatorSettlement                 @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  operatorRevenueId String?
+  operatorRevenue   OperatorRevenue?                   @relation(fields: [operatorRevenueId], references: [id], onDelete: Restrict)
+  adjustmentId      String?
+  adjustment        OperatorSettlementAdjustment?      @relation("AdjustmentAllocations", fields: [adjustmentId], references: [id], onDelete: Restrict)
+  /// Negative when it recovers a debt.
+  amount            Decimal                            @db.Decimal(12, 2)
+  status            OperatorSettlementAllocationStatus @default(ACTIVE)
+  createdAt         DateTime                           @default(now())
+  consumedAt        DateTime?
+  releasedAt        DateTime?
+
+  @@index([settlementId, status])
+  @@index([operatorRevenueId, status])
+  @@index([adjustmentId, status])
+  @@map("operator_settlement_allocations")
+}
+
+model OperatorSettlementAdjustment {
+  id                  String                   @id @default(uuid())
+  adjustmentReference String                   @unique
+  operatorId          String
+  operator            TvdeOperator             @relation("OperatorSettlementAdjustments", fields: [operatorId], references: [id], onDelete: Restrict)
+  settlementId        String?
+  settlement          OperatorSettlement?      @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  /// Null for an amount that belongs to no single Ride; it is then settled on its own.
+  operatorRevenueId   String?
+  operatorRevenue     OperatorRevenue?         @relation(fields: [operatorRevenueId], references: [id], onDelete: Restrict)
+  adjustmentType      OperatorAdjustmentType
+  /// Signed: positive adds to what the Operator is owed.
+  amount              Decimal                  @db.Decimal(12, 2)
+  currency            String                   @default("EUR")
+  reason              String
+  description         String?
+  reference           String?
+  status              OperatorAdjustmentStatus @default(PENDING_APPROVAL)
+  settledAmount       Decimal                  @default(0) @db.Decimal(12, 2)
+  reservedAmount      Decimal                  @default(0) @db.Decimal(12, 2)
+  /// Null when the platform applied an authorised instruction.
+  createdBy           String?
+  approvedBy          String?
+  approvedAt          DateTime?
+  idempotencyKey      String                   @unique
+  ledgerPostedAt      DateTime?
+  ledgerTransactionId String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  allocations OperatorSettlementAllocation[] @relation("AdjustmentAllocations")
+
+  @@index([operatorId, createdAt])
+  @@index([operatorRevenueId, status])
+  @@index([settlementId])
+  @@map("operator_settlement_adjustments")
+}
+
+model OperatorSettlementDestination {
+  id                       String                    @id @default(uuid())
+  operatorId               String
+  operator                 TvdeOperator              @relation("OperatorSettlementDestinations", fields: [operatorId], references: [id], onDelete: Restrict)
+  destinationType          OperatorDestinationType   @default(BANK_TRANSFER)
+  accountHolderName        String
+  legalEntityName          String?
+  bankName                 String?
+  encryptedAccountDetails  String
+  maskedAccountDetails     String
+  /// Keyed hash that finds a repeated account without storing it.
+  accountFingerprint       String
+  providerAccountReference String?
+  currency                 String                    @default("EUR")
+  verificationStatus       OperatorDestinationStatus @default(PENDING_VERIFICATION)
+  statusReason             String?
+  verifiedAt               DateTime?
+  isDefault                Boolean                   @default(false)
+  createdBy                String
+  updatedBy                String
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+
+  settlements OperatorSettlement[]
+
+  @@index([operatorId, verificationStatus])
+  @@map("operator_settlement_destinations")
+}
+
+/// Append-only (database trigger).
+model OperatorSettlementHistory {
+  id             String                    @id @default(uuid())
+  settlementId   String
+  settlement     OperatorSettlement        @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  action         String
+  previousStatus OperatorSettlementStatus?
+  newStatus      OperatorSettlementStatus
+  actorId        String?
+  actorRole      String
+  reason         String?
+  metadata       Json?
+  createdAt      DateTime                  @default(now())
+
+  @@index([settlementId, createdAt])
+  @@map("operator_settlement_history")
+}
+
+/// Every change to an agreement, revenue, configuration, destination or hold. Append-only.
+model OperatorFinanceHistory {
+  id             String   @id @default(uuid())
+  operatorId     String
+  subjectType    String
+  subjectId      String
+  action         String
+  previousStatus String?
+  newStatus      String?
+  actorId        String?
+  actorRole      String
+  reason         String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([subjectType, subjectId, createdAt])
+  @@index([operatorId, createdAt])
+  @@map("operator_finance_history")
+}
+
+model OperatorSettlementAttempt {
+  id                        String                           @id @default(uuid())
+  settlementId              String
+  settlement                OperatorSettlement               @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  attemptNumber             Int
+  provider                  String
+  providerReference         String?
+  /// The settlement reference, the same for every attempt.
+  idempotencyKey            String
+  requestStatus             OperatorSettlementAttemptStatus  @default(INITIATED)
+  responseStatus            OperatorSettlementAttemptStatus?
+  failureCode               String?
+  failureReason             String?
+  sanitizedProviderResponse Json?
+  requestedAt               DateTime                         @default(now())
+  respondedAt               DateTime?
+  reconciledAt              DateTime?
+  createdAt                 DateTime                         @default(now())
+  updatedAt                 DateTime                         @updatedAt
+
+  @@unique([settlementId, attemptNumber])
+  @@map("operator_settlement_attempts")
+}
+
+model OperatorSettlementWebhookEvent {
+  id               String   @id @default(uuid())
+  provider         String
+  eventId          String
+  eventType        String
+  settlementId     String?
+  outcome          String
+  sanitizedPayload Json
+  receivedAt       DateTime @default(now())
+
+  @@unique([provider, eventId])
+  @@index([settlementId])
+  @@map("operator_settlement_webhook_events")
+}
+
+/// Never changes the revenue amount. Without an amount or a revenue it covers the whole Operator.
+model OperatorFinancialHold {
+  id                String             @id @default(uuid())
+  operatorId        String
+  operator          TvdeOperator       @relation("OperatorFinancialHolds", fields: [operatorId], references: [id], onDelete: Restrict)
+  holdType          OperatorHoldType
+  amount            Decimal?           @db.Decimal(12, 2)
+  currency          String             @default("EUR")
+  reason            String
+  status            OperatorHoldStatus @default(ACTIVE)
+  operatorRevenueId String?
+  operatorRevenue   OperatorRevenue?   @relation(fields: [operatorRevenueId], references: [id], onDelete: Restrict)
+  referenceType     String?
+  referenceId       String?
+  /// Null when the platform placed it.
+  createdBy         String?
+  approvedBy        String?
+  releasedBy        String?
+  releaseReason     String?
+  createdAt         DateTime           @default(now())
+  releasedAt        DateTime?
+
+  @@index([operatorId, status])
+  @@index([operatorRevenueId, status])
+  @@map("operator_financial_holds")
+}
+
+/// The latest known stage of a payment dispute (§18.2). Only FINAL_ALLOCATION can cost the Operator.
+model OperatorChargebackCase {
+  id                String                  @id @default(uuid())
+  disputeReference  String                  @unique
+  operatorId        String
+  operatorRevenueId String
+  operatorRevenue   OperatorRevenue         @relation(fields: [operatorRevenueId], references: [id], onDelete: Restrict)
+  paymentId         String
+  stage             OperatorChargebackStage @default(OPENED)
+  allocatedAmount   Decimal?                @db.Decimal(12, 2)
+  currency          String                  @default("EUR")
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  @@index([operatorId, stage])
+  @@index([operatorRevenueId])
+  @@map("operator_chargeback_cases")
+}
+
+model OperatorFinanceReconciliationRecord {
+  id            String                      @id @default(uuid())
+  operatorId    String
+  check         OperatorFinanceCheck
+  subjectType   String
+  subjectId     String
+  expectedValue String?
+  actualValue   String?
+  status        OperatorFinanceRecordStatus @default(OPEN)
+  occurrences   Int                         @default(1)
+  firstSeenAt   DateTime                    @default(now())
+  lastSeenAt    DateTime                    @default(now())
+  escalatedAt   DateTime?
+  resolvedAt    DateTime?
+
+  @@index([operatorId, status])
+  @@index([status, check])
+  @@map("operator_finance_reconciliation_records")
+}
+
+/// One statement per Operator and finished Lisbon day. Derived data: it can always be rebuilt.
+model OperatorFinanceReport {
+  id          String   @id @default(uuid())
+  operatorId  String
+  periodStart DateTime
+  periodEnd   DateTime
+  data        Json
+  generatedAt DateTime @default(now())
+
+  @@unique([operatorId, periodStart])
+  @@map("operator_finance_reports")
+}

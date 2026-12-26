@@ -25,6 +25,7 @@ import {
 } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { ConfigProvider } from '../src/modules/settings/config.provider';
+import { purgeCancellations } from './helpers/purge-cancellations';
 import { purgeWalletData } from './helpers/purge-wallet-ledger';
 import { payForRide, recordPayment } from './helpers/prepay';
 import { registerDomainEventSubscribers } from '../src/modules/events/subscribers';
@@ -271,6 +272,7 @@ const cleanupRide = async (rideId: string): Promise<void> => {
   await prisma.rideEventOutbox.deleteMany({ where: { rideId } });
   await prisma.rideAssignment.deleteMany({ where: { rideId } });
   await prisma.rideStatusHistory.deleteMany({ where: { rideId } });
+  await purgeCancellations(prisma, [rideId]);
   await prisma.payment.deleteMany({ where: { rideId } });
   await prisma.review.deleteMany({ where: { rideId } });
   await prisma.rideOffer.deleteMany({ where: { rideId } });

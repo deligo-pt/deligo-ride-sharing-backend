@@ -1,5 +1,5 @@
 import { adminActionContext } from '../admin/admin-actor';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { RideService } from './ride.service';
 import { RecurringService } from './recurring.service';
 import {
@@ -260,19 +260,28 @@ const driverComplete = catchAsync(async (req, res) => {
   });
 });
 
+/** 202 when the cancellation policy needs an administrator first: the ride is unchanged until then. */
+const sendCancellation = (
+  res: Response,
+  { ride, pendingApproval }: { ride: unknown; pendingApproval: boolean },
+): void =>
+  sendResponse(res, {
+    statusCode: pendingApproval ? 202 : 200,
+    success: true,
+    message: pendingApproval
+      ? 'Cancellation request received and waiting for review'
+      : 'Ride cancelled successfully',
+    data: { ride, pendingApproval },
+  });
+
 const adminCancelRideByRideId = catchAsync(async (req, res) => {
-  const ride = await RideService.cancelRideByAdmin(
+  const result = await RideService.cancelRideByAdmin(
     String(req.params.rideId),
     req.body as AdminCancelRideInput,
     { id: req.user!.id, role: req.user!.role },
     { ipAddress: req.ip, userAgent: req.headers['user-agent'] },
   );
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Ride cancelled successfully',
-    data: { ride },
-  });
+  sendCancellation(res, result);
 });
 
 /** ADR-015: only asks. A second administrator approves at /admin/approvals. */
@@ -300,18 +309,13 @@ const adminTerminateRide = catchAsync(async (req, res) => {
 });
 
 const driverCancelRide = catchAsync(async (req, res) => {
-  const ride = await RideService.cancelRide(
+  const result = await RideService.cancelRide(
     req.user!.id,
     String(req.params.rideId),
     req.body as CancelRideDto,
     { ipAddress: req.ip, userAgent: req.headers['user-agent'] },
   );
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Ride cancelled successfully',
-    data: { ride },
-  });
+  sendCancellation(res, result);
 });
 
 const rideTracking = catchAsync(async (req, res) => {
@@ -361,19 +365,14 @@ const updateRideStatus = catchAsync(async (req, res) => {
 });
 
 const cancelRide = catchAsync(async (req, res) => {
-  const ride = await RideService.cancelRide(
+  const result = await RideService.cancelRide(
     req.user!.id,
     String(req.params.id),
     req.body as CancelRideDto,
     { ipAddress: req.ip, userAgent: req.headers['user-agent'] },
   );
 
-  sendResponse(res, {
-    statusCode: 200,
-    success: true,
-    message: 'Ride cancelled successfully',
-    data: { ride },
-  });
+  sendCancellation(res, result);
 });
 
 const shareRide = catchAsync(async (req, res) => {

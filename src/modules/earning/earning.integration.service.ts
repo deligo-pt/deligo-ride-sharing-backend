@@ -1,4 +1,5 @@
 import prisma from '../../config/db';
+import type { InstructionHandler } from '../cancellation-refund/instruction.service';
 import { toDecimal } from '../../utils/money';
 import { PayoutService } from '../payout/payout.service';
 import { EARNING_CURRENCY } from './earning.constant';
@@ -51,7 +52,23 @@ const onDriverAccountStatusChanged = async (payload: Record<string, unknown>): P
   await EarningService.syncAccountHold(driverId);
 };
 
+/** Part 21's instruction to share a collected cancellation fee. This module decides if it applies. */
+const onCancellationInstruction: InstructionHandler = async (instruction) => {
+  const earning = await EarningService.createCompensation({
+    driverId: instruction.beneficiaryId,
+    rideId: instruction.rideId,
+    amount: instruction.amount,
+    currency: instruction.currency,
+    reason: instruction.reason,
+    reference: instruction.idempotencyKey,
+  });
+  return earning
+    ? { applied: true, reference: earning.id }
+    : { applied: false, reason: 'NO_EARNING_POLICY' };
+};
+
 export const EarningIntegrationService = {
+  onCancellationInstruction,
   onRideCompleted,
   onRefundSucceeded,
   onFareAdjusted,

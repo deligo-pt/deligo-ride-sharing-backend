@@ -5,3 +5,10 @@ allowBuilds:
   msgpackr-extract: false
   prisma: false
   protobufjs: false
+# Patched versions of packages that a dependency pins to a vulnerable one. Remove an entry once
+# `pnpm audit --prod` stays clean without it.
+overrides:
+  effect@<3.22.1: ^3.22.1
+  mysql2@<3.24.7: ^3.24.7
+  semver@>=7 <7.8.6: ^7.8.6
+  ws@>=8 <8.23.0: ^8.23.0

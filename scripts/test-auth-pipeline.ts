@@ -176,6 +176,7 @@ const OPEN_TO_UNGRANTED_ADMIN = new Set<string>([
   'POST /upload/multiple',
   'POST /webhooks/payments/:provider',
   'POST /webhooks/payouts/:provider',
+  'POST /webhooks/operator-settlements/status',
   // Every administrator sets up their own authenticator, whatever they are permitted to do.
   'POST /security/mfa/setup',
   'POST /security/mfa/verify',

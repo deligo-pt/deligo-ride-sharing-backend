@@ -1,5 +1,6 @@
 import type { PaymentStatus } from '@prisma/client';
 import prisma from '../../config/db';
+import { CancellationRecorder } from '../cancellation-refund/cancellation.recorder';
 import { startDispatchForRide } from '../dispatch/dispatch.orchestrator.service';
 import { NotificationService, logNotificationFailure } from '../notification/notification.service';
 import { PromotionService } from '../promotion/promotion.service';
@@ -87,7 +88,7 @@ const cancelUnpaidRide = async (rideId: string, now: Date): Promise<boolean> => 
     });
     if (!ride || ride.status !== 'REQUESTED' || ride.driverProfileId) return null;
     if (await isRidePrepaid(tx, rideId)) return null;
-    await transitionRide({
+    const { ride: updated } = await transitionRide({
       tx,
       ride,
       action: 'CANCEL',
@@ -110,6 +111,13 @@ const cancelUnpaidRide = async (rideId: string, now: Date): Promise<boolean> => 
         refundRequested: false,
         stoppedDispatch: false,
       },
+    });
+    await CancellationRecorder.recordSystemInTx(tx, {
+      ride: updated,
+      previousStatus: ride.status,
+      reasonCode: 'PAYMENT_FAILED',
+      description: UNPAID_REASON,
+      at: now,
     });
     return ride;
   });

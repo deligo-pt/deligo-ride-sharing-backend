@@ -18,6 +18,8 @@ import { AuthService } from '../../src/modules/auth/auth.service';
 import type { SingleDocumentPayload } from '../../src/modules/kyc/kyc.interface';
 import { grantAdminPermissions } from './admin-permissions';
 
+export { runner, sleep } from './runner';
+
 /** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
 type User = Omit<UserRow, 'fid'>;
 
@@ -169,9 +171,6 @@ export const validDocuments = (tag: string): SingleDocumentPayload[] =>
     }),
   );
 
-export const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Holds the user's row lock (the one every KYC decision takes) while `inside` runs. */
 export const holdingUserLock = async (
   userId: string,
@@ -203,33 +202,6 @@ export const capturingLog = async <T>(
   } finally {
     console.info = original;
   }
-};
-
-export const runner = () => {
-  const failures: string[] = [];
-  let passed = 0;
-  return {
-    section: (title: string): void => {
-      process.stdout.write(`\n── ${title}\n`);
-    },
-    test: async (name: string, body: () => Promise<void>): Promise<void> => {
-      try {
-        await body();
-        passed += 1;
-        process.stdout.write(`✅ ${name}\n`);
-      } catch (err) {
-        failures.push(name);
-        process.stdout.write(
-          `❌ ${name}\n   ${(err as Error).message.split('\n').join('\n   ')}\n`,
-        );
-      }
-    },
-    finish: (): number => {
-      process.stdout.write(`\n${passed} passed, ${failures.length} failed\n`);
-      for (const name of failures) process.stdout.write(`  ✗ ${name}\n`);
-      return failures.length === 0 ? 0 : 1;
-    },
-  };
 };
 
 export const cleanup = async (): Promise<void> => {

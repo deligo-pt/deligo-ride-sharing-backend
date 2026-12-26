@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { runPaymentMaintenance } from '../modules/payment/payment.maintenance.service';
 import { PaymentMetrics, logPayment } from '../modules/payment/payment.observability';
 import {
@@ -8,7 +8,7 @@ import {
 import { bullmqConnection } from './ride.queue';
 
 export const startPaymentMaintenanceWorker = async (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     PAYMENT_MAINTENANCE_QUEUE_NAME,
     async () => {
       try {

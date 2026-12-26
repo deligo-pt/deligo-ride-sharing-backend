@@ -86,12 +86,12 @@ const listTickets = async (viewer: { id: string; role: string }, query: ListTick
     ...(priority && { priority }),
   };
 
-  const include: Prisma.SupportTicketInclude = isAdmin
+  const include = isAdmin
     ? {
         user: { select: { id: true, firstName: true, lastName: true, email: true, role: true } },
         admin: { select: { id: true, firstName: true, lastName: true, email: true } },
       }
-    : { messages: { orderBy: { createdAt: 'asc' } } };
+    : { messages: { orderBy: { createdAt: 'asc' as const } } };
 
   const [tickets, total] = await prisma.$transaction([
     prisma.supportTicket.findMany({

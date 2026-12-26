@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { haversineKm } from './geo.utils';
 import { config } from '../config';
+import { callProvider } from '../infrastructure/providers/provider.client';
 
 export interface Coordinate {
   lat: number;
@@ -117,14 +118,18 @@ export async function getMultiStopRouteData(coordinates: Coordinate[]): Promise<
 
   if (mapboxToken) {
     try {
-      return await getRouteFromMapbox(coordinates, mapboxToken);
+      return await callProvider({ provider: 'MAPBOX', operation: 'directions' }, () =>
+        getRouteFromMapbox(coordinates, mapboxToken),
+      );
     } catch (err) {
       console.warn('[MapService] Mapbox failed, falling back to OSRM:', (err as Error).message);
     }
   }
 
   try {
-    return await getRouteFromOSRM(coordinates);
+    return await callProvider({ provider: 'OSRM', operation: 'directions' }, () =>
+      getRouteFromOSRM(coordinates),
+    );
   } catch (err) {
     console.warn('[MapService] OSRM failed, falling back to Haversine:', (err as Error).message);
   }

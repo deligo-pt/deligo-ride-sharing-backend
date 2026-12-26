@@ -116,6 +116,15 @@ model TvdeOperator {
   licenceRenewals          OperatorLicenceRenewal[]
   auditLogs                OperatorAuditLog[]
 
+  commercialAgreements     OperatorCommercialAgreement[]     @relation("OperatorAgreements")
+  revenues                 OperatorRevenue[]                 @relation("OperatorRevenues")
+  payableTransactions      OperatorPayableTransaction[]      @relation("OperatorPayableTransactions")
+  settlementConfigurations OperatorSettlementConfiguration[] @relation("OperatorSettlementConfigurations")
+  settlements              OperatorSettlement[]              @relation("OperatorSettlements")
+  settlementAdjustments    OperatorSettlementAdjustment[]    @relation("OperatorSettlementAdjustments")
+  settlementDestinations   OperatorSettlementDestination[]   @relation("OperatorSettlementDestinations")
+  financialHolds           OperatorFinancialHold[]           @relation("OperatorFinancialHolds")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

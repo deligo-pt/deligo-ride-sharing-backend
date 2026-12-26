@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { TransactionClient } from '../config/db';
+import { currentContext } from '../infrastructure/monitoring/execution-context';
 
 export interface OutboxEventInput {
   eventName: string;
@@ -15,5 +16,6 @@ export const enqueueOutboxEvent = async (
   tx: TransactionClient,
   event: OutboxEventInput,
 ): Promise<void> => {
-  await tx.outboxEvent.create({ data: event });
+  const correlationId = event.correlationId ?? currentContext()?.correlationId;
+  await tx.outboxEvent.create({ data: { ...event, correlationId } });
 };

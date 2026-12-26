@@ -197,6 +197,7 @@ model User {
   @@index([referrerId])
   @@index([createdById])
   @@index([status])
+  @@index([role, status])
   @@map("users")
 }
 
@@ -329,6 +330,7 @@ model CustomerProfile {
   rideFares              RideFare[]              @relation("CustomerRideFares")
   payments               Payment[]               @relation("CustomerPayments")
   paymentMethods         PaymentMethod[]         @relation("CustomerPaymentMethods")
+  refunds                Refund[]                @relation("CustomerRefunds")
 
   @@index([accountStatus, createdAt])
   @@index([statusSource])

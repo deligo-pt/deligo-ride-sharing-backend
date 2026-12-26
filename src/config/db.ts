@@ -2,6 +2,9 @@ import 'dotenv/config';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { config } from './index';
+import { log } from '../infrastructure/monitoring/logger';
+import { dbErrors, dbQueryDuration, dbSlowQueries } from '../infrastructure/monitoring/metrics';
+import { recordSpan } from '../infrastructure/monitoring/tracing';
 
 const SOFT_DELETE_MODELS = new Set(['User', 'Ride', 'SupportTicket', 'PromoCode']);
 
@@ -55,11 +58,33 @@ const softDeleteExtension = Prisma.defineExtension({
 const OMIT = { user: { fid: true } } as const;
 
 function createBaseClient() {
-  return new PrismaClient({
-    adapter: new PrismaPg({ connectionString: config.database.url }),
+  const { url, poolMax, connectionTimeoutMs, logQueries, slowQueryMs } = config.database;
+  const client = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: url,
+      max: poolMax,
+      connectionTimeoutMillis: connectionTimeoutMs,
+    }),
     omit: OMIT,
-    log: config.database.logQueries ? ['query', 'warn', 'error'] : ['warn', 'error'],
+    log: [
+      { emit: 'event', level: 'query' },
+      { emit: 'event', level: 'error' },
+      { emit: 'stdout', level: 'warn' },
+      { emit: 'stdout', level: 'error' },
+      ...(logQueries ? [{ emit: 'stdout' as const, level: 'query' as const }] : []),
+    ],
   });
+
+  client.$on('query', ({ duration, query }) => {
+    dbQueryDuration.observe(duration / 1_000);
+    recordSpan('db.query', duration);
+    if (slowQueryMs === 0 || duration < slowQueryMs) return;
+    dbSlowQueries.inc();
+    // The statement only: parameters can hold personal data.
+    log('warn', 'db.slow_query', { durationMs: duration, statement: query.slice(0, 1_000) });
+  });
+  client.$on('error', () => dbErrors.inc());
+  return client;
 }
 
 function buildExtendedClient(base: ReturnType<typeof createBaseClient>) {

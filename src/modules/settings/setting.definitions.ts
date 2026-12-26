@@ -1,4 +1,9 @@
 import { config } from '../../config';
+import {
+  ADMIN_REASONS,
+  CUSTOMER_REASONS,
+  DRIVER_REASONS,
+} from '../cancellation-refund/cancellation-refund.constant';
 
 /**
  * Setting definitions (Global Settings spec §2). A definition is the authority for a key's type,
@@ -612,6 +617,35 @@ export const SETTING_DEFINITIONS = {
     'customers',
     'Customers may deactivate their own profile.',
     false,
+  ),
+
+  // ── Cancellation reasons (Part 21 §5)
+  'cancellation.reasons.customer': define(
+    'STRING_LIST',
+    'cancellation-refund',
+    'Reasons a customer can choose when cancelling a ride.',
+    CUSTOMER_REASONS,
+    { isPublic: true, maxItems: 30 },
+  ),
+  'cancellation.reasons.driver': define(
+    'STRING_LIST',
+    'cancellation-refund',
+    'Reasons a driver can choose when cancelling a ride.',
+    DRIVER_REASONS,
+    { isPublic: true, maxItems: 30 },
+  ),
+  'cancellation.reasons.admin': define(
+    'STRING_LIST',
+    'cancellation-refund',
+    'Reasons an administrator can choose when cancelling a ride.',
+    ADMIN_REASONS,
+    { maxItems: 30 },
+  ),
+  'cancellation.reasons.other_requires_explanation': bool(
+    'cancellation-refund',
+    'The reason OTHER needs an explanation.',
+    false,
+    { isPublic: true },
   ),
 } as const;
 

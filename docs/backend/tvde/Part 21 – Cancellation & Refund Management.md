@@ -8,10 +8,9 @@
 
 **Architecture Status:** Aligned with Parts 13–20
 
-> **Implementation note (2026-12-23).** Part 21 is not built. The ride module already refunds paid rides
-> that end without a trip (full refund, no cancellation fee, no maker-checker), and Part 17 publishes
-> `payment.refund.succeeded`. The `refund.*` events below have no publisher yet; Part 21 must take over
-> or reuse the existing refund so that no ride is refunded twice.
+> **Implementation note (2026-12-24).** Built. Part 21 took over the automatic refund of the ride module.
+> The open decisions of §30 stay behind flags that are off by default. Reference:
+> [docs/backend/modules/Part-21](../modules/Part-21/README.md).
 
 ---
 

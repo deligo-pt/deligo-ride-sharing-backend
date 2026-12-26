@@ -31,3 +31,7 @@ newman-report*
 # Private AI context (never commit)
 ai-context/
 CLAUDE.md
+
+# Database backups and TLS keys
+backups/
+infra/nginx/certs/

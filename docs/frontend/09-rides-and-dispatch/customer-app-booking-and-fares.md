@@ -203,7 +203,8 @@ for the status to change.
 ### Refunds
 
 A paid ride that is `CANCELLED`, `EXPIRED` or `NO_DRIVER_FOUND` before the trip started is refunded
-**in full, automatically**, the way it was paid. The app calls nothing.
+**automatically**, the way it was paid, without the cancellation fee if there is one. The app calls
+nothing.
 
 | Paid with | What the customer sees |
 |---|---|
@@ -212,9 +213,9 @@ A paid ride that is `CANCELLED`, `EXPIRED` or `NO_DRIVER_FOUND` before the trip 
 | Wallet | A `REFUND` wallet transaction; payment `REFUNDED` |
 | Split | Wallet part returned or released to the wallet, card part to the card |
 
-Show "Refund started" and read the payment for its status; bank timing depends on the provider. A
-ride with a `cancellationFeeReference`, or one whose trip had started, is **not** refunded
-automatically: say that support will review it.
+Show "Refund started" and read `GET /refunds` for its status; bank timing depends on the provider. A ride
+whose trip had started is **not** refunded automatically: say that support will review it. See
+[Cancellation & Refunds](../23-cancellation-and-refunds/README.md).
 
 Errors:
 
@@ -271,10 +272,12 @@ When no Driver/location is available, `available` is `false`, `driver`/`location
 ### `POST /api/v1/rides/:id/cancel`
 
 ```json
-{ "reason": "Changed my plans", "note": "Optional detail" }
+{ "reasonCode": "CHANGE_OF_PLANS", "reason": "Optional text", "note": "Optional detail" }
 ```
 
-`reason` required (max 500). Customer or assigned Driver. Completed -> `409 RIDE_ALREADY_COMPLETED`;
+`reasonCode` or `reason` (max 500) is required; the codes, the fee preview and the 202 answer of a
+cancellation that waits for approval are in
+[Cancellation & Refunds](../23-cancellation-and-refunds/README.md#2-cancel-a-ride). Customer or assigned Driver. Completed -> `409 RIDE_ALREADY_COMPLETED`;
 a stage that is not cancellable -> `403 RIDE_CANCELLATION_NOT_ALLOWED`. An `IN_PROGRESS` ride cannot be
 cancelled from the app; only an Admin termination approved by a second Admin ends it early. Before the
 trip starts, an assigned ride can also return to `SEARCHING` (the Driver is no longer eligible): show
@@ -282,7 +285,7 @@ trip starts, an assigned ride can also return to `SEARCHING` (the Driver is no l
 cancelled ride without overwriting the reason. The promo is released, the assignment is closed and
 the other party is notified.
 
-`200` returns `data.ride` with `status: "CANCELLED"`, `cancelledByRole`, `cancellationReason`,
+`200` returns `data.pendingApproval: false` and `data.ride` with `status: "CANCELLED"`, `cancelledByRole`, `cancellationReason`,
 `cancelledAt` and the optional `cancellationFeeReference`. Internal `cancelledById` and
 `cancellationNote` are deliberately absent from Customer/Driver responses; never expect or display
 them. Outstanding offers are withdrawn and offered Drivers are notified.

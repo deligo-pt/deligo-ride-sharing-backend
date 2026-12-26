@@ -29,6 +29,7 @@ import {
 } from './helpers/compliance-fixtures';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { payForRide, recordPayment } from './helpers/prepay';
+import { purgeCancellations } from './helpers/purge-cancellations';
 
 /** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
 type User = Omit<UserRow, 'fid'>;
@@ -443,6 +444,7 @@ const cleanup = async (): Promise<void> => {
     },
   });
   await prisma.payment.deleteMany({ where: { rideId: { in: allRideIds } } });
+  await purgeCancellations(prisma, allRideIds);
   await prisma.ride.deleteMany({ where: { id: { in: allRideIds } } });
   await prisma.auditLog.deleteMany({
     where: { OR: [{ rideId: { in: allRideIds } }, { actorId: { in: userIds } }] },

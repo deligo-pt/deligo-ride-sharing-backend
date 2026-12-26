@@ -89,7 +89,7 @@ A payload that needs both identities carries both fields.
 | `ride.driver.reassigned` | An authorized reassignment releases and replaces the Driver before pickup | New | Part 14, Notification, Part 15 |
 | `ride.driver.arrived` | Ride enters `DRIVER_ARRIVED` | Existing | Notification, Part 21 (no-show timers) |
 | `ride.started` | Ride enters `IN_PROGRESS` | Existing | Part 15, Part 17, Notification |
-| `ride.completed` | Ride enters `COMPLETED` | Existing | Part 16, Part 17, Part 19, Part 20, Rating, Reporting |
+| `ride.completed` | Ride enters `COMPLETED` | Existing | Part 16, Part 17, Part 19, Part 20, Part 21, Rating, Reporting |
 | `ride.cancelled` | Ride enters `CANCELLED`. Payload carries `actorType` and a `terminationType` (`NORMAL` or `EXCEPTIONAL`, ADR-015) | Existing | Part 14, Part 21, Part 17, Notification |
 | `ride.no_driver_found` | Ride enters `NO_DRIVER_FOUND` | New | Notification, Part 17 (release authorization) |
 | `ride.expired` | Ride enters `EXPIRED` | New | Notification, Part 17 (release authorization) |
@@ -155,18 +155,19 @@ Part 24 (Admin) §6.2 listed the audit entry types `driver.account.suspended` an
 
 | Event | Trigger | Status |
 | --- | --- | --- |
-| `cancellation.recorded` | A `RideCancellation` is recorded after Part 13 confirms the transition | New |
-| `refund.requested` | A `Refund` is created in `PENDING` (Part 24 (Admin) §6.2 lists the audit entry type `refund.initiated`) | New |
-| `refund.approved` | An approval required by policy or Maker-Checker is granted | New |
-| `refund.succeeded` | Part 21 sets `SUCCEEDED` after `payment.refund.succeeded` or a wallet credit | New |
-| `refund.failed` | Part 21 sets `FAILED` after confirmation | New |
-| `refund.requires_review` | Part 21 sets `REQUIRES_REVIEW` (uncertain or unresolved provider result) | New |
-| `refund.cancelled` | An authorized process cancels the refund | New |
+| `cancellation.recorded` | A `RideCancellation` is recorded after Part 13 confirms the transition | Existing |
+| `refund.requested` | A `Refund` is created in `PENDING` (Part 24 (Admin) §6.2 lists the audit entry type `refund.initiated`) | Existing |
+| `refund.approved` | An approval required by policy or Maker-Checker is granted | Existing |
+| `refund.succeeded` | Part 21 sets `SUCCEEDED` after `payment.refund.succeeded` or a wallet credit | Existing |
+| `refund.failed` | Part 21 sets `FAILED` after confirmation | Existing |
+| `refund.requires_review` | Part 21 sets `REQUIRES_REVIEW` (uncertain or unresolved provider result) | Existing |
+| `refund.cancelled` | An authorized process cancels the refund | Existing |
 
 Notification trigger `REFUND_SUCCEEDED` maps to `refund.succeeded`.
 
-As of 2026-12-23 Part 21 is not built and none of these events is published. Consumers that need a
-confirmed refund (for example Part 19) use `payment.refund.succeeded`.
+Published since 2026-12-24. `refund.requested` carries no `destination`: Part 21 credits the wallet
+through Part 18 itself. Consumers that need confirmed money (Parts 19 and 20) use
+`payment.refund.succeeded`, which also covers refunds started in Part 17.
 
 ### 5.7 Wallet and ledger (publisher: Part 18)
 
@@ -191,10 +192,12 @@ Notification trigger `PAYOUT_SUCCEEDED` maps to `payout.succeeded`.
 
 ### 5.9 Operator revenue and settlement (publisher: Part 20)
 
+Published as of 2026-12-24 (`src/modules/operator-finance/`).
+
 | Event | Trigger | Status |
 | --- | --- | --- |
-| `operator.revenue.recorded`, `operator.revenue.reversed` | Revenue entry created or reversed | New |
-| `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded`, `operator.settlement.failed` | Settlement lifecycle | New (Part 24 (Admin) §6.2 lists the audit entry type `settlement.approved`) |
+| `operator.revenue.recorded`, `operator.revenue.reversed` | Revenue entry created or reversed | Implemented |
+| `operator.settlement.created`, `operator.settlement.approved`, `operator.settlement.succeeded`, `operator.settlement.failed` | Settlement lifecycle | Implemented (Part 24 (Admin) §6.2 lists the audit entry type `settlement.approved`) |
 
 Notification trigger `OPERATOR_SETTLEMENT_SUCCEEDED` maps to `operator.settlement.succeeded`.
 

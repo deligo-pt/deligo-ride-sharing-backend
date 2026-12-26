@@ -18,6 +18,7 @@ import type { AddressInfo } from 'node:net';
 import { Prisma, type User as UserRow, type UserRole, type Ride } from '@prisma/client';
 import { grantAdminPermissions } from './helpers/admin-permissions';
 import { withoutAuditedUsers } from './helpers/audited-users';
+import { purgeCancellations } from './helpers/purge-cancellations';
 import { purgeWalletData } from './helpers/purge-wallet-ledger';
 
 /** A user row as the app's Prisma client returns it: `fid` is omitted unless selected. */
@@ -26,8 +27,8 @@ type User = Omit<UserRow, 'fid'>;
 /* eslint-disable @typescript-eslint/no-require-imports -- the app must load after the test env */
 const { RidePrepaymentService } =
   require('../src/modules/ride/ride.prepayment.service') as typeof import('../src/modules/ride/ride.prepayment.service');
-const { RideRefundService } =
-  require('../src/modules/ride/ride.refund.service') as typeof import('../src/modules/ride/ride.refund.service');
+const { EndedRideSettlementService } =
+  require('../src/modules/cancellation-refund/settlement.service') as typeof import('../src/modules/cancellation-refund/settlement.service');
 const { registerDomainEventSubscribers } =
   require('../src/modules/events/subscribers') as typeof import('../src/modules/events/subscribers');
 const { relayOutboxEvents } =
@@ -833,14 +834,14 @@ async function run(): Promise<void> {
       const ride = await makeRide(rider.profileId, 18);
       expectStatus(await call('POST', '/wallet/payments', rider.token, { rideId: ride.id }, key()), 201);
       await prisma.ride.update({ where: { id: ride.id }, data: { status: 'CANCELLED' } });
-      assert.equal(await RideRefundService.settleEndedRide(ride.id), 'MANUAL', 'the trip had started');
+      assert.equal(await EndedRideSettlementService.settleEndedRide(ride.id), 'MANUAL', 'the trip had started');
 
       await endWithoutTrip(ride.id, 'CANCELLED');
       await Promise.all([
-        RideRefundService.settleEndedRide(ride.id),
-        RideRefundService.settleEndedRide(ride.id),
+        EndedRideSettlementService.settleEndedRide(ride.id),
+        EndedRideSettlementService.settleEndedRide(ride.id),
       ]);
-      await RideRefundService.settleEndedRide(ride.id);
+      await EndedRideSettlementService.settleEndedRide(ride.id);
       assert.equal(await balanceOf(rider.user.id), '50.00');
       assert.deepEqual(await refundsOf(ride.id), { status: 'REFUNDED', refunds: ['SUCCEEDED 18.00'] });
     });
@@ -862,8 +863,8 @@ async function run(): Promise<void> {
       });
       assert.equal(await balanceOf(rider.user.id), '0.00');
       await endWithoutTrip(ride.id, 'EXPIRED');
-      await RideRefundService.settleEndedRide(ride.id);
-      await RideRefundService.settleEndedRide(ride.id);
+      await EndedRideSettlementService.settleEndedRide(ride.id);
+      await EndedRideSettlementService.settleEndedRide(ride.id);
       assert.equal(await balanceOf(rider.user.id), '30.00');
       assert.deepEqual(await refundsOf(ride.id), { status: 'REFUNDED', refunds: ['SUCCEEDED 20.00'] });
     });
@@ -882,7 +883,7 @@ async function run(): Promise<void> {
         data: { status: 'AUTHORIZED', paymentType: 'AUTHORIZATION' },
       });
       await endWithoutTrip(ride.id, 'NO_DRIVER_FOUND');
-      assert.equal(await RideRefundService.settleEndedRide(ride.id), 'VOIDED');
+      assert.equal(await EndedRideSettlementService.settleEndedRide(ride.id), 'VOIDED');
       const wallet = await walletOf(rider.user.id);
       assert.equal(wallet.balance.toFixed(2), '10.00');
       assert.equal(wallet.reservedBalance.toFixed(2), '0.00');
@@ -928,8 +929,8 @@ async function run(): Promise<void> {
       });
       await endWithoutTrip(ride.id, 'CANCELLED');
       // The sweep picks up what no event delivered.
-      assert.ok((await RideRefundService.settleEndedRides()).includes(ride.id));
-      await RideRefundService.settleEndedRides();
+      assert.ok((await EndedRideSettlementService.settleEndedRides()).includes(ride.id));
+      await EndedRideSettlementService.settleEndedRides();
       assert.deepEqual(await refundsOf(ride.id), {
         status: 'PARTIALLY_REFUNDED',
         refunds: ['SUCCEEDED 15.00'],
@@ -950,6 +951,7 @@ async function run(): Promise<void> {
     console.log(`\nPart 18 wallet test passed (${passed} checks)`);
   } finally {
     try {
+      await purgeCancellations(prisma, rideIds);
       await prisma.paymentRefund
         .deleteMany({ where: { payment: { customerId: { in: customerProfileIds } } } })
         .catch(() => undefined);

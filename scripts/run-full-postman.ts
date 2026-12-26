@@ -21,6 +21,7 @@ import { createPart10Fixtures } from './helpers/part10-fixtures';
 import { createPart13Fixtures } from './helpers/part13-fixtures';
 import { currentAdminCode, giveAdminMfa } from './helpers/admin-mfa';
 import { startLocalOutboxRelay } from './helpers/local-outbox-relay';
+import { purgeCancellations } from './helpers/purge-cancellations';
 import { DriverAvailabilityService } from '../src/utils/redis';
 import { asDriverId } from '../src/types/identity';
 
@@ -72,10 +73,10 @@ const REPORT_JSON = path.join(TEMP_DIR, 'full-newman.json');
 const RUN = crypto.randomBytes(4).toString('hex');
 
 /**
- * Parts 17 to 19 and the remaining endpoints need their own provider doubles, flags and accounts, so
+ * Parts 17 to 22 and the remaining endpoints need their own provider doubles, flags and accounts, so
  * they have their own runners. `npm run test:postman:all` runs this one and those.
  */
-const OWN_RUNNER = /^(17|18|19|20) - /;
+const OWN_RUNNER = /^(17|18|19|20|21|22|99) - /;
 const FOLDERS = (
   JSON.parse(fs.readFileSync(path.join(ROOT, COLLECTION), 'utf8')) as { item: { name: string }[] }
 ).item
@@ -262,6 +263,7 @@ async function cleanupPart13Customer(email: string): Promise<void> {
     if (rideIds.length > 0) {
       await prisma.dispatchEventOutbox.deleteMany({ where: { rideId: { in: rideIds } } });
     }
+    await purgeCancellations(prisma, rideIds);
     await prisma.paymentRefund.deleteMany({ where: { payment: { rideId: { in: rideIds } } } });
     await prisma.payment.deleteMany({ where: { rideId: { in: rideIds } } });
     for (const ride of rides) {

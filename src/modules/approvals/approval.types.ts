@@ -44,6 +44,8 @@ export interface ApprovalDecider {
  */
 export interface ApprovalExecutor {
   readonly actionType: MakerCheckerActionType;
+  /** Set when several modules gate the same action type, each for its own subject. */
+  readonly subjectType?: string;
   /** The `admin:*` code a checker holds, or `SUPER_ADMIN`. */
   readonly checkerRule: string;
   /** The code that let the maker ask. */

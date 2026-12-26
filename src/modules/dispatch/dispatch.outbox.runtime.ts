@@ -4,10 +4,14 @@ import { setDispatchEventTransport, type DispatchOutboxRow } from './dispatch.ev
 import { consumeRideDomainEvent } from './dispatch.event-consumer';
 
 const DISPATCH_STREAM = 'deligo:dispatch-events';
+const STREAM_MAX_LENGTH = 100_000;
 
 export const publishDispatchEventToStream = async (event: DispatchOutboxRow): Promise<void> => {
   await redis.xadd(
     DISPATCH_STREAM,
+    'MAXLEN',
+    '~',
+    STREAM_MAX_LENGTH,
     '*',
     'eventId',
     event.eventId,

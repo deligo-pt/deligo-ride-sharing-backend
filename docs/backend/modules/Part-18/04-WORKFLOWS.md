@@ -17,12 +17,9 @@ Full: debit and `Payment(provider=WALLET, SUCCEEDED)` in one transaction. Split:
 (`RIDE_PAYMENT`), cancellation or expiry releases it, and the sweep releases overdue reservations.
 
 ## Refund to wallet
-Part 21 emits `refund.requested` with `destination=WALLET`. Part 18 credits the wallet once per
-`refundReference`, bounded by the original amount minus earlier refunds.
-
-A paid ride that ends without a trip is credited directly (no `refund.requested`, no approval):
-reference `RIDE-ENDED-{rideId}`. A reserved split part is released. See
-[Part 13 workflows §11.0](../Part-13/04-WORKFLOWS.md).
+Part 21 calls `WalletRefundService.credit` with the refund id as reference. The wallet is credited once
+per reference, bounded by the original amount minus earlier refunds. A reserved split part is released
+instead. See [Part 21 workflows](../Part-21/05-WORKFLOWS.md).
 
 ## Manual adjustment
 `POST /admin/wallets/:id/adjustments` creates a `WalletAdjustment` and a `WALLET_MANUAL_ADJUSTMENT`

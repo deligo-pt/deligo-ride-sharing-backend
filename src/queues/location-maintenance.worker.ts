@@ -1,4 +1,4 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { runLocationMaintenance } from '../modules/location/location.maintenance.service';
 import { LocationMetrics, logLocation } from '../modules/location/location.observability';
 import {
@@ -8,7 +8,7 @@ import {
 import { bullmqConnection } from './ride.queue';
 
 export const startLocationMaintenanceWorker = async (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     LOCATION_MAINTENANCE_QUEUE_NAME,
     async () => {
       try {

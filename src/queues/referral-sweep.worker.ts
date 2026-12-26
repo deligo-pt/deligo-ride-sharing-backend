@@ -1,10 +1,10 @@
-import { Worker } from 'bullmq';
+import { createWorker } from '../infrastructure/queue/worker.factory';
 import { ReferralService } from '../modules/referral/referral.service';
 import { REFERRAL_SWEEP_QUEUE_NAME, scheduleReferralSweep } from './referral-sweep.queue';
 import { bullmqConnection } from './ride.queue';
 
 export const startReferralSweepWorker = async (): Promise<{ close: () => Promise<void> }> => {
-  const worker = new Worker(
+  const worker = createWorker(
     REFERRAL_SWEEP_QUEUE_NAME,
     async () => {
       const result = await ReferralService.sweep();

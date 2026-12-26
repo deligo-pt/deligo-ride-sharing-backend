@@ -460,6 +460,7 @@ export const cleanup = async (): Promise<void> => {
   await prisma.payment.deleteMany({ where: rides });
   await prisma.rideFare.deleteMany({ where: rides });
   await prisma.ride.deleteMany({ where: { customerId } });
+  await prisma.fareQuote.deleteMany({ where: { pricingConfigId } });
   await prisma.pricingConfig.deleteMany({ where: { id: pricingConfigId } });
   await prisma.driverOperatorAssociation.deleteMany({
     where: { tvdeOperatorId: { in: operatorIds } },
@@ -474,7 +475,11 @@ export const cleanup = async (): Promise<void> => {
   }
 };
 
-export const runSuite = (name: string, suite: () => Promise<void>): void => {
+export const runSuite = (
+  name: string,
+  suite: () => Promise<void>,
+  beforeCleanup: () => Promise<void> = () => Promise.resolve(),
+): void => {
   start()
     .then(suite)
     .then(
@@ -487,6 +492,7 @@ export const runSuite = (name: string, suite: () => Promise<void>): void => {
         process.exitCode = 1;
       },
     )
+    .then(beforeCleanup)
     .then(() => cleanup())
     .catch((err: unknown) => {
       console.error(`${name} cleanup failed:`, err);

@@ -4,6 +4,7 @@ import ejs from 'ejs';
 import path from 'path';
 import fs from 'fs';
 import { config } from '../config';
+import { callProvider } from '../infrastructure/providers/provider.client';
 import { redactContacts } from './redact';
 
 export interface SendEmailOptions<T = Record<string, unknown>> {
@@ -53,6 +54,9 @@ class EmailService {
       },
       maxConnections: 5,
       maxMessages: 100,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 30_000,
     });
 
     if (!config.isTest && config.smtp.user && config.smtp.pass) {
@@ -133,12 +137,9 @@ class EmailService {
         return { success: true, messageId: 'dev-mock-id' };
       }
 
-      const info = await this.transporter.sendMail({
-        from,
-        to: options.to,
-        subject: options.subject,
-        html,
-      });
+      const info = await callProvider({ provider: 'SMTP_EMAIL', operation: 'send' }, () =>
+        this.transporter.sendMail({ from, to: options.to, subject: options.subject, html }),
+      );
 
       return { success: true, messageId: info.messageId };
     } catch (err: unknown) {

@@ -141,6 +141,8 @@ model Payment {
   webhookEvents         PaymentWebhookEvent[]
   statusHistory         PaymentStatusHistory[]
   reconciliationRecords PaymentReconciliationRecord[]
+  operatorRevenues      OperatorRevenue[]             @relation("PaymentOperatorRevenue")
+  refundRequests        Refund[]                      @relation("PaymentRefundRequests")
 
   @@index([customerId, createdAt])
   @@index([status, createdAt])

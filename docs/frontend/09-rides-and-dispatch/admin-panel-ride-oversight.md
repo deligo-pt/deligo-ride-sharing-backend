@@ -105,6 +105,7 @@ Counters are process-local since boot; `searchingNow`/`activeNow` come from the 
 
 ```json
 {
+  "reasonCode": "CUSTOMER_SUPPORT",
   "reason": "Customer requested cancellation via support",
   "note": "Optional detail",
   "cancellationFeeReference": "FEE-123"
@@ -113,7 +114,9 @@ Counters are process-local since boot; `searchingNow`/`activeNow` come from the 
 
 Rules:
 
-- `reason` 5-500 chars.
+- `reasonCode` (from the setting `cancellation.reasons.admin`) or `reason` (5-500 chars) is required.
+- `202` with `data.pendingApproval: true` means that a policy needs another administrator: see
+  [Cancellation & Refunds](../23-cancellation-and-refunds/README.md#7-admin-panel).
 - Not allowed for `COMPLETED` (`409 RIDE_ALREADY_COMPLETED`) or `CANCELLED` (idempotent return).
 - A ride that is `IN_PROGRESS`, or in `EMERGENCY` after it started, **cannot** be cancelled here:
   `403 RIDE_CANCELLATION_NOT_ALLOWED`. Use termination (section 4a). There is no `exceptional` flag.
@@ -129,9 +132,10 @@ Rules:
   audit insert fails the cancellation rolls back.
 - Notifies the customer, assigned Driver and Drivers who still had an offer.
 - The legacy `PATCH /api/v1/rides/:id/admin-cancel` is still accepted.
-- **Refunds:** a paid ride cancelled before the trip started is refunded in full automatically. Rides
-  with a `cancellationFeeReference` and terminated trips are not: refund them from the
-  [payment screen](../19-payment-management/README.md#6-admin-payment-apis). Reassigning an unpaid
+- **Refunds:** a paid ride cancelled before the trip started is refunded automatically, without the
+  cancellation fee. Rides cancelled with a `cancellationFeeReference` of your own and terminated trips
+  are not: use `POST /admin/rides/:rideId/refund`
+  ([guide](../23-cancellation-and-refunds/README.md#7-admin-panel)). Reassigning an unpaid
   ride answers `409 RIDE_PAYMENT_REQUIRED`.
 
 ## 4a. Terminate a ride in progress (two administrators)
@@ -245,7 +249,7 @@ Use Socket.IO for live operations and the admin detail/history endpoints for a d
 - Show the canonical status and timestamps; map legacy `ACCEPTED` to "Driver assigned".
 - Show `EMERGENCY` prominently.
 - Admin cancel requires a reason. For a ride under way offer **Terminate** (section 4a), not Cancel.
-- Do not cancel a completed ride; use the payment/refund screen.
+- Do not cancel a completed ride; use the refund screen.
 - For an already cancelled ride, show the original actor/reason.
 - Operator/Fleet screens should show masked customer data; Admin screens may show contact details.
 

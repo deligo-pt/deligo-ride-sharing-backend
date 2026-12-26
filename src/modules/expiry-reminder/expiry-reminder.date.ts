@@ -208,10 +208,10 @@ export const isInsideDeliveryWindow = (instant: Date): boolean => {
 /**
  * The instant at which `hour:00` Lisbon wall-clock time occurs on a Lisbon date. Lisbon's UTC
  * offset is only ever +00:00 or +01:00, so the instant is one of two candidates; the one whose
- * Lisbon reading matches is returned. Only used for the delivery-window start, which is never in a
- * DST gap or overlap (those are 01:00-02:00), so exactly one candidate matches.
+ * Lisbon reading matches is returned. Only for hours outside 01:00-02:00, which are never in a
+ * DST gap or overlap, so exactly one candidate matches.
  */
-const lisbonHourToInstant = (date: LisbonDate, hour: number): Date => {
+export const lisbonHourToInstant = (date: LisbonDate, hour: number): Date => {
   const [, y, m, d] = LISBON_DATE_PATTERN.exec(date) as RegExpExecArray;
   const utcGuess = Date.UTC(Number(y), Number(m) - 1, Number(d), hour);
   for (const offsetHours of [0, 1]) {

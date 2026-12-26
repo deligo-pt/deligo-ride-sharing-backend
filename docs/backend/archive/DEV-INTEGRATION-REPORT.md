@@ -317,7 +317,7 @@ Customer → Driver → Operator once and exporting the environment.
 
 ---
 
-## 11. Part 8 addendum � Driver�Vehicle Assignment
+## 11. Part 8 addendum — Driver–Vehicle Assignment
 
 **Branch:** `Part-8-by-Mesbah`  
 **Status:** Phase 1 + Phase 2 + Phase 3 complete, committed and pushed to the Part 8 branch only.

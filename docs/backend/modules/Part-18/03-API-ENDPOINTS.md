@@ -42,7 +42,8 @@ Consumed (idempotent, at-least-once):
 | `refund.requested` | Only when `destination` is `WALLET`: credit the wallet |
 | `fare.final.calculated`, `ride.completed` | Pay a ride booked with the `WALLET` method |
 
-`refund.requested` payload contract (Part 21 to Part 18): `customerId` (`CustomerProfile.id`),
+`refund.requested` payload contract for a publisher that wants Part 18 to credit the wallet (Part 21 calls
+the service directly and sends no `destination`): `customerId` (`CustomerProfile.id`),
 `refundId`, `amount`, `currency`, `destination: 'WALLET'`, and one of `originalTransactionId` or
 `rideId`; optional `idempotencyKey`, `reasonCode`. The refund total can never exceed the original.
 

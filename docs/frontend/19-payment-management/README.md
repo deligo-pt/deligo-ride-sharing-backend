@@ -451,12 +451,13 @@ Permission `admin:payment:view`.
 
 ### Automatic refunds
 
-A paid Ride that is cancelled, expires or finds no Driver before the trip starts is refunded in full
-by the backend, without admin approval. A collected card payment gets a refund row with
-`reasonCode: "RIDE_ENDED_WITHOUT_TRIP"` and `initiatedBy: null`; an authorized-only payment is
-voided (`CANCELLED`); a wallet payment is credited back and shows `REFUNDED`. A payment confirmed
-after the Ride ended is refunded the same way. Rides with a `cancellationFeeReference`, started
-trips, and refunds the provider keeps refusing are left to an admin. Do not request a second refund
+A paid Ride that is cancelled, expires or finds no Driver before the trip starts is refunded by the
+backend, without admin approval and without the cancellation fee, if there is one. A collected card
+payment gets a refund row with a `refundId`, a `reasonCode` such as `CUSTOMER_CANCELLATION` and
+`initiatedBy: null`; an authorized-only payment is voided (`CANCELLED`), or captured for the fee only; a
+wallet payment is credited back and shows `REFUNDED`. A payment confirmed after the Ride ended is
+refunded the same way. Started trips and refunds the provider keeps refusing are left to an admin. The
+refund a Customer sees is in [Cancellation & Refunds](../23-cancellation-and-refunds/README.md). Do not request a second refund
 while one is `PENDING` or `PROCESSING`.
 
 ### Refund `POST /api/v1/admin/payments/:paymentId/refund` (202: request only)

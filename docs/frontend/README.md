@@ -342,6 +342,18 @@ sign in -> invite other administrators
 |---|---|
 | [Driver Earnings & Payouts](21-driver-earnings-and-payouts/README.md) | Driver balance, earnings and period totals, payout accounts, payout requests and statuses, Operator and Fleet Manager views, Admin holds, adjustments, approvals, policies and monitoring, feature flags and error codes |
 
+### 22 - Operator Revenue & Settlement (Part 20)
+
+| Guide | Contents |
+|---|---|
+| [Operator Revenue & Settlement](22-operator-revenue-and-settlement/README.md) | Operator balances, revenue per Ride, settlement accounts, settlement requests and statuses, statement and reports, Fleet Manager views, Admin agreements, configuration, holds, adjustments and approvals, feature flags and error codes |
+
+### 23 - Cancellation & Refunds (Part 21)
+
+| Guide | Contents |
+|---|---|
+| [Cancellation & Refunds](23-cancellation-and-refunds/README.md) | Cancellation reasons, fee preview, requests that wait for approval, refund requests and states, no-shows, disputes, Operator and Fleet Manager reports, Admin review, refunds and policies, error codes |
+
 ## 5. Status models at a glance
 
 ### Driver registration
@@ -425,8 +437,8 @@ This guide was cross-checked against every router registered in `src/routes/inde
 | Guide endpoints with no source route | **0** |
 
 The audit includes the six deprecated `/auth/fleet-manager/*` auth aliases and the six deprecated
-`/fleet/onboarding/*` Operator aliases. `GET /health` and `GET /api/v1` are discovery endpoints
-outside the module router and are documented in the shared reference.
+`/fleet/onboarding/*` Operator aliases. `GET /health`, `/health/live`, `/health/ready`,
+`/health/dependencies` and `GET /api/v1` are discovery endpoints outside the module router and are documented in the shared reference.
 
 Part 10 (eligibility and dispatch integration) adds **no** route and **no** new endpoint: it is
 enforcement inside the existing profile, ride and eligibility-audit routes. The audit above is
@@ -574,19 +586,23 @@ docs/frontend/
 |   |-- deprecated-auth-aliases.md
 |   |-- legacy-fleet-onboarding.md
 |   `-- legacy-kyc-document-api.md
-`-- 16-referrals-and-wallet/
-    |-- README.md
-    |-- admin-panel-referral-program.md
-    `-- user-apps-referrals-and-wallet.md
-`-- 17-real-time-location-tracking/
-    `-- README.md
-`-- 18-fare-calculation-and-pricing/
-    `-- README.md
-`-- 19-payment-management/
-    `-- README.md
-`-- 20-wallet-and-transaction-management/
-    `-- README.md
-`-- 21-driver-earnings-and-payouts/
+|-- 16-referrals-and-wallet/
+|   |-- README.md
+|   |-- admin-panel-referral-program.md
+|   `-- user-apps-referrals-and-wallet.md
+|-- 17-real-time-location-tracking/
+|   `-- README.md
+|-- 18-fare-calculation-and-pricing/
+|   `-- README.md
+|-- 19-payment-management/
+|   `-- README.md
+|-- 20-wallet-and-transaction-management/
+|   `-- README.md
+|-- 21-driver-earnings-and-payouts/
+|   `-- README.md
+|-- 22-operator-revenue-and-settlement/
+|   `-- README.md
+`-- 23-cancellation-and-refunds/
     `-- README.md
 ```
 
